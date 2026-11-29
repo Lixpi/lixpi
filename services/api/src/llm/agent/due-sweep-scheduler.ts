@@ -6,6 +6,8 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 // and after a failed sweep. An idle process never touches the database.
 export type DueSweep = () => Promise<number | undefined>
 
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 export class DueSweepScheduler {
     private runScheduledSweep?: () => void
     private sweeping = false
@@ -36,18 +38,21 @@ export class DueSweepScheduler {
         if (!this.runScheduledSweep)
             return
 
+        const now = Date.now()
+        const wakeAt = Math.min(dueAt, now + MAX_TIMEOUT_MS)
+
         if (
             this.timer
             && this.armedAt !== undefined
-            && this.armedAt <= dueAt
+            && this.armedAt <= wakeAt
         )
             return
 
         clearTimeout(this.timer)
-        this.armedAt = dueAt
+        this.armedAt = wakeAt
         this.timer = setTimeout(
             this.runScheduledSweep,
-            Math.max(0, dueAt - Date.now()),
+            Math.max(0, wakeAt - now),
         )
         this.timer.unref()
     }

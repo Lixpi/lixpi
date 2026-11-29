@@ -5,7 +5,13 @@
 	},
 	"USER_SUBJECTS": {
 		"GET_USER": "user.get",
-		"UPDATE_PREFERENCES": "user.preferences.update"
+		"UPDATE_PREFERENCES": "user.preferences.update",
+		"LIST_MODEL_PROFILES": "user.modelProfiles.list",
+		"GET_MODEL_PROFILE": "user.modelProfiles.get",
+		"CREATE_MODEL_PROFILE": "user.modelProfiles.create",
+		"UPDATE_MODEL_PROFILE": "user.modelProfiles.update",
+		"DELETE_MODEL_PROFILE": "user.modelProfiles.delete",
+		"SET_DEFAULT_MODEL_PROFILE": "user.modelProfiles.setDefault"
 	},
 	"AI_INTERACTION_SUBJECTS": {
 		"CHAT_SEND_MESSAGE": "ai.interaction.chat.sendMessage",
@@ -45,8 +51,17 @@
 		"STOP": "conversation.stop",
 		"QUEUE_UPDATE": "conversation.queue.update",
 		"REPLAY": "conversation.events.replay",
+		"SESSION_COMMAND": "conversation.session.command",
+		"SESSION_STATUS": "conversation.session.status",
+		"SESSION_APPROVALS": "conversation.session.approvals",
+		"SESSION_PARTICIPANTS": "conversation.session.participants",
+		"SESSION_ACTIVITY": "conversation.session.activity",
+		"SESSION_REPORTS": "conversation.session.reports",
 		"STATUS": "conversation.status",
 		"DISPATCH": "conversation.internal.dispatch",
+		"NATIVE_MODEL_INVOKE": "conversation.internal.model.invoke",
+		"NATIVE_MODEL_CANCEL": "conversation.internal.model.cancel",
+		"NATIVE_MODEL_REPLY": "conversation.internal.model.reply",
 		"OPERATION_COMPLETED": "conversation.internal.operationCompleted"
 	},
 	"ASSET_SUBJECTS": {

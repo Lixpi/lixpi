@@ -158,6 +158,7 @@ const failureGuidance: Record<string, string> = {
     CANVAS_DOCUMENT_ARTIFACT_CHANGE_INVALID: 'The step changes fields protected by this Artifact type.',
     NOT_FOUND: 'The Asset or placement is unavailable in this workspace.',
     WORKSPACE_ACCESS_DENIED: 'Current permissions do not allow this workspace action.',
+    AGENT_MUTATION_TARGET_NOT_AUTHORIZED: 'The current turn does not authorize changes to this Asset.',
     CANVAS_TARGET_OWNED: 'Another human holds this canvas target.',
     GENERATED_OUTPUT_NOT_FOUND: 'The generated output or lineage changed. Inspect the canvas before continuing.',
     STALE_MEDIA_REQUEST_REVISION: 'The generation request changed. Inspect current status before cancelling it.',
@@ -481,16 +482,25 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.importMedia(input.url as string, input as CanvasPlacement),
     },
     read_canvas_document: {
-        description: 'Read the current editable ProseMirror JSON and version of the Asset behind a chosen canvas node. The result includes concurrent document steps. Use content for ordinary documents and capabilityArtifact for an editable Artifact.',
+        description: 'Read a document at any authorized workspace node discovered with inspect_canvas. Use content for an ordinary document or capabilityArtifact for an editable Artifact. Omit passage to read the whole document. To read specific top-level blocks, supply a zero-based start and count. Supply expectedVersion on subsequent reads to stay on the same revision.',
         schema: object(
             {
                 nodeId: identifier,
                 role,
+                passage: object({
+                    start: version,
+                    count: { type: 'integer', minimum: 1, maximum: 128 },
+                    expectedVersion: version,
+                }, ['start', 'count']),
             },
             ['nodeId', 'role'],
         ),
         intent: 'inspect',
-        run: async (operations, input) => await operations.readDocument(input.nodeId as string, input.role as CanvasAgentDocumentRole),
+        run: async (operations, input) => await operations.readDocument(
+            input.nodeId as string,
+            input.role as CanvasAgentDocumentRole,
+            input.passage as { start: number, count: number, expectedVersion?: number } | undefined,
+        ),
     },
     edit_canvas_document: {
         description: 'Edit the shared document behind a canvas node at its current version. Provide one ProseMirror step for rich editing, a text replacement with absolute ProseMirror from/to positions, or a serialized JSON array of top-level nodes for a deliberate full replacement. Supply raw steps as serialized JSON. Call read_canvas_document before editing.',
@@ -542,6 +552,7 @@ export const createCanvasAgentTools = (access: CanvasAgentAccess): CapabilityAge
     Object.entries(toolDefinitions).map(
         ([name, tool]) => ({
             kind: 'tool',
+            externalSession: true,
             name,
             description: tool.description,
             schema: tool.schema,

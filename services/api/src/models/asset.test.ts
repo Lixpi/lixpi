@@ -125,6 +125,77 @@ beforeEach(() => {
 })
 
 describe('Asset lease account ownership', () => {
+    it('cannot acquire a legacy conversation lease after migration wins the transaction', async () => {
+        const legacy = {
+            ...asset,
+            states: {
+                ...asset.states,
+                lifecycle: 'active',
+            },
+        }
+        const migrated = {
+            ...legacy,
+            conversationRuntime: 'deep-agents',
+        }
+        dynamo.getItem.mockResolvedValue(legacy)
+        dynamo.updateItem.mockImplementationOnce(async input => {
+            expect(input.conditionExpression).toContain('attribute_not_exists(#runtime)')
+            expect(input.expressionAttributeNames['#runtime']).toBe('conversationRuntime')
+            dynamo.getItem.mockResolvedValue(migrated)
+
+            const error = new Error('Lost legacy lease race')
+            error.name = 'ConditionalCheckFailedException'
+
+            throw error
+        })
+
+        await expect(AssetModel.acquireLease({
+            assetId: asset.assetId,
+            workspaceId: 'workspace-1',
+            holderId: 'legacy-writer',
+            requester,
+            legacyConversation: true,
+        })).resolves.toEqual({ error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' })
+        expect(dynamo.updateItem).toHaveBeenCalledOnce()
+    })
+
+    it('rejects a legacy state update after an intervening migration', async () => {
+        const legacy: Asset = {
+            ...asset,
+            documents: { conversation: {
+                ...asset.documents.content!,
+                role: 'conversation',
+            } },
+            states: {
+                ...asset.states,
+                lifecycle: 'active',
+                conversation: 'receiving',
+            },
+        }
+        const migrated = {
+            ...legacy,
+            conversationRuntime: 'deep-agents',
+        }
+        dynamo.getItem.mockResolvedValue(legacy)
+        dynamo.transactWrite.mockImplementationOnce(async ({ operations }) => {
+            expect(operations[0].conditionExpression).toContain('attribute_not_exists(#runtime)')
+            expect(operations[0].expressionAttributeNames['#runtime']).toBe('conversationRuntime')
+            dynamo.getItem.mockResolvedValue(migrated)
+
+            const error = new Error('Lost state update race')
+            error.name = 'ConditionalCheckFailedException'
+
+            throw error
+        })
+
+        await expect(AssetModel.updateConversationStateSystem({
+            assetId: asset.assetId,
+            organizationId: asset.organizationId,
+            conversation: 'paused',
+        })).rejects.toThrow('CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED')
+        expect(dynamo.transactWrite).toHaveBeenCalledOnce()
+    })
+
     it('records the authenticated editor and preserves it during renewal', async () => {
         const editable = {
             ...asset,

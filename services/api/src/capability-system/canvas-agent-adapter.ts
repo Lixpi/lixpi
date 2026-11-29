@@ -33,6 +33,8 @@ import { MediaGenerationRequestService } from '../services/media-generation-requ
 import { planManagedCanvasRemoval } from './workspace-managed-removal.ts'
 import { resolveCanvasPlacement } from './workspace-placement-geometry.ts'
 import AssetDocumentService from '../services/asset-document-service.ts'
+import { CanvasDocumentPublication } from '../services/canvas-document-publication.ts'
+import { canvasLeaseTransaction } from '../services/canvas-collaboration-transaction.ts'
 import { AssetProseMirrorStepTransport } from '../prosemirror/asset-prosemirror-step-transport.ts'
 import { AccountRequestContext } from '../services/account-request-context.ts'
 import { getAssetRequesterContext } from '../services/asset-requester-context.ts'
@@ -45,13 +47,11 @@ import {
     type CanvasAgentSession as CollaborationActor,
 } from '../services/canvas-collaboration.ts'
 import {
-    AgentExecutionScope,
-    type AgentExecution,
-} from '../llm/agent/agent-execution-scope.ts'
+    CanvasToolScope,
+    type CanvasToolOwner,
+    type CanvasToolExecution,
+} from './canvas-tool-scope.ts'
 import { AgentToolInvocation } from '../llm/agent/agent-tool-invocation.ts'
-import {
-    type ConversationOwner,
-} from '../llm/agent/conversation-owner.ts'
 import {
     apiDocumentKinds,
     documentKindForAsset,
@@ -104,10 +104,10 @@ const resolveWorkspaceWrite = async <T>(write: () => Promise<T>): Promise<T> => 
 }
 
 class CanvasAgentAdapter {
-    private readonly actors = new WeakMap<ConversationOwner, Promise<CollaborationActor>>()
+    private readonly actors = new WeakMap<CanvasToolOwner, Promise<CollaborationActor>>()
 
     readonly access: CanvasAgentAccess = async context => {
-        const execution = AgentExecutionScope.current()
+        const execution = CanvasToolScope.current()
         const { owner } = execution
         const {
             userId,
@@ -149,12 +149,13 @@ class CanvasAgentAdapter {
             ]),
         ).digest('hex')
         const actor = await this.actor(owner)
-        const assertCurrent = async () => {
-            owner.abort.signal.throwIfAborted()
-            await execution.assertContextCurrent?.()
+        const assertCurrent = async () =>
+            await canvasLeaseTransaction.exit(async () => {
+                owner.abort.signal.throwIfAborted()
+                await execution.assertContextCurrent?.()
 
-            return await owner.fences(execution.continuationEpoch)
-        }
+                return await owner.fences(execution.continuationEpoch)
+            })
 
         const verify = async <T>(work: () => Promise<T>): Promise<T> => {
             await assertCurrent()
@@ -211,16 +212,20 @@ class CanvasAgentAdapter {
             inspect: async () => await verify(async () => await canvasCollaboration.syncAgentCanvas(actor)),
             updatePresence: async presence => await verify(async () => await canvasCollaboration.updateAgentPresence(actor, presence)),
             follow: async actorId => await verify(async () => await canvasCollaboration.followAsAgent(actor, actorId)),
-            acquire: async target => await verify(
-                async () => await canvasCollaboration.acquireAgentLease(
-                    actor,
-                    target,
-                    createHash('sha256').update(
-                        JSON.stringify([requestId, target]),
-                    ).digest('hex'),
-                    owner.abort.signal,
-                ),
-            ),
+            acquire: async target => {
+                await execution.observeResource?.(target)
+
+                return await verify(
+                    async () => await canvasCollaboration.acquireAgentLease(
+                        actor,
+                        target,
+                        createHash('sha256').update(
+                            JSON.stringify([requestId, target]),
+                        ).digest('hex'),
+                        owner.abort.signal,
+                    ),
+                )
+            },
             release: async lease => await canvasCollaboration.releaseAgentLease(actor, lease),
             commit: async (
                 revision,
@@ -356,6 +361,7 @@ class CanvasAgentAdapter {
                                                 nodeId: node.nodeId,
                                             },
                                             requester: current,
+                                            assertMutationTargets: execution.assertMutationTargets,
                                         }),
                                     )
 
@@ -384,6 +390,7 @@ class CanvasAgentAdapter {
                                     userId,
                                     generationRequestId: plan.generationRequestId,
                                     requestRevision: plan.requestRevision ?? active.revision,
+                                    assertMutationTargets: execution.assertMutationTargets,
                                 })
 
                                 return true
@@ -400,10 +407,12 @@ class CanvasAgentAdapter {
                 leases,
             }) => {
                 const assetId = placementAssetId(node)
+                await execution.assertMutationTargets([assetId])
+
                 const current = await session.inspect()
 
                 if (!current.canvasState?.nodes.some(item => 'assetId' in item && item.assetId === assetId))
-                    await AgentExecutionScope.assertReadTargets([assetId])
+                    await execution.assertReadTargets([assetId])
 
                 await resolveWorkspaceWrite(
                     async () => await canvasCollaboration.withAgentLeases(
@@ -428,13 +437,16 @@ class CanvasAgentAdapter {
                 revision,
                 leases,
             }) => {
+                const assetId = placementAssetId(node)
+                await execution.assertMutationTargets([assetId])
+
                 await resolveWorkspaceWrite(
                     async () => await canvasCollaboration.withAgentLeases(
                         actor,
                         leases,
                         async () => unwrap(
                             await AssetModel.detachWorkspaceReference({
-                                assetId: placementAssetId(node),
+                                assetId,
                                 workspaceId,
                                 nodeId: node.nodeId,
                                 requester: await requester(),
@@ -452,10 +464,11 @@ class CanvasAgentAdapter {
                 revision,
                 leases,
             }) => {
+                await execution.assertMutationTargets([previousAssetId, assetId])
                 const current = await session.inspect()
 
                 if (!current.canvasState?.nodes.some(node => 'assetId' in node && node.assetId === assetId))
-                    await AgentExecutionScope.assertReadTargets([assetId])
+                    await execution.assertReadTargets([assetId])
 
                 await resolveWorkspaceWrite(
                     async () => await canvasCollaboration.withAgentLeases(
@@ -485,17 +498,21 @@ class CanvasAgentAdapter {
                 title,
                 expectedRevision,
                 lease,
-            ) => await canvasCollaboration.withAgentLeases(
-                actor,
-                [lease],
-                async () => unwrap(await AssetModel.updateMetadata({
-                    assetId,
-                    requester: await requester(),
-                    expectedRevision,
-                    title,
-                })),
-                assertCurrent,
-            ),
+            ) => {
+                await execution.assertMutationTargets([assetId])
+
+                return await canvasCollaboration.withAgentLeases(
+                    actor,
+                    [lease],
+                    async () => unwrap(await AssetModel.updateMetadata({
+                        assetId,
+                        requester: await requester(),
+                        expectedRevision,
+                        title,
+                    })),
+                    assertCurrent,
+                )
+            },
             readDocument: async (assetId, role) => {
                 const asset = await this.asset(
                     assetId,
@@ -519,6 +536,7 @@ class CanvasAgentAdapter {
                 prepare,
                 lease,
             ) => {
+                await execution.assertMutationTargets([assetId])
                 const identity = await requester()
                 const asset = await this.asset(
                     assetId,
@@ -597,47 +615,56 @@ class CanvasAgentAdapter {
                         after: prepared.after,
                         requester: identity,
                     })
-                    const settlement = {
-                        assetId,
-                        organizationId,
-                        role,
-                        workspaceId,
-                        leaseId: editLease.leaseId,
-                        holderId,
-                        requester: identity,
-                    }
-                    const result = await canvasCollaboration.withAgentDocumentPublish(
+                    const publication = new CanvasDocumentPublication()
+                    const accepted = await canvasCollaboration.withAgentDocumentPublish(
                         actor,
                         lease,
                         async () => {
-                            await assertCurrent()
-
-                            return unwrap(
-                                await AssetDocumentService.submitSteps({
-                                    requester: identity,
-                                    payload: {
-                                        ...settlement,
-                                        baseVersion: asset.documents[role]?.version ?? 0,
-                                        expectedVersion,
-                                        steps: [{
-                                            step: prepared.step,
-                                            msgId: requestId,
-                                            clientId: holderId,
-                                        }],
-                                    },
-                                }),
+                            const committed = await resolveWorkspaceWrite(
+                                async () =>
+                                    await canvasCollaboration.withAgentLease(
+                                        actor,
+                                        lease,
+                                        async () => await AssetDocumentService.admitCanvasDocumentStep(
+                                            {
+                                                assetId,
+                                                organizationId,
+                                                role,
+                                                workspaceId,
+                                                expectedVersion,
+                                                step: {
+                                                    step: prepared.step,
+                                                    msgId: requestId,
+                                                    clientId: holderId,
+                                                },
+                                            },
+                                            {
+                                                leaseId: editLease.leaseId,
+                                                holderId,
+                                                requester: identity,
+                                            },
+                                            {
+                                                conversationAssetId,
+                                                userId,
+                                            },
+                                            execution.documentEffectFence?.(
+                                                assetId,
+                                                expectedVersion + 1,
+                                                requestId,
+                                            ),
+                                        ),
+                                        assertCurrent,
+                                    ),
                             )
+                            await publication.project(committed.job)
+
+                            return committed
                         },
                     )
 
-                    if (result.status !== 'ACCEPTED')
-                        throw new Error('CANVAS_DOCUMENT_VERSION_CONFLICT')
-
-                    await AssetDocumentService.settle(settlement)
-
                     return {
                         doc: prepared.after,
-                        version: result.version,
+                        version: accepted.pointer.version,
                     }
                 } finally {
                     await release()
@@ -648,7 +675,7 @@ class CanvasAgentAdapter {
         return session
     }
 
-    private async actor(owner: ConversationOwner): Promise<CollaborationActor> {
+    private async actor(owner: CanvasToolOwner): Promise<CollaborationActor> {
         const existing = this.actors.get(owner)
 
         if (existing)
@@ -658,7 +685,7 @@ class CanvasAgentAdapter {
             workspaceId: owner.job.workspaceId,
             userId: owner.job.userId,
             sessionId: owner.ownerId,
-            name: 'Canvas agent',
+            name: owner.participantName ?? 'Canvas agent',
         }
         const signal = owner.abort.signal
         signal.throwIfAborted()
@@ -711,7 +738,7 @@ class CanvasAgentAdapter {
     private async asset(
         assetId: string,
         requester: AssetRequesterContext,
-        execution: AgentExecution,
+        execution: CanvasToolExecution,
     ): Promise<Asset> {
         const asset = unwrap(await AssetModel.get({
             assetId,

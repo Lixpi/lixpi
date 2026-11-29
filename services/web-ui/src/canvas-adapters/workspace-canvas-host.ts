@@ -70,6 +70,7 @@ export const createWorkspaceCanvasHost = ({
     openWorkspace,
 }: WorkspaceCanvasHostConfig): WorkspaceCanvasHost => {
     const apiBaseUrl = import.meta.env.VITE_API_URL || ''
+    const userPortalUrl = import.meta.env.VITE_USER_PORTAL_URL
 
     return {
         createId: () => crypto.randomUUID(),
@@ -150,7 +151,35 @@ export const createWorkspaceCanvasHost = ({
             stopConversation: request => stopAiChatMessageForThread(auth, request),
             describeMedia: request => describeMedia(auth, request),
         },
-        conversations: new ConversationWorkspaceClient(auth, assetService).ports,
+        conversations: new ConversationWorkspaceClient(
+            auth,
+            assetService,
+            userPortalUrl ? scope => {
+                const organizationId = workspaceStore.getData('organizationId')
+
+                if (!organizationId)
+                    return
+
+                const url = new URL('/preferences', userPortalUrl)
+
+                for (const [key, value] of Object.entries({
+                    ...scope,
+                    organizationId,
+                }))
+                    url.searchParams.set(
+                        key,
+                        String(value),
+                    )
+
+                window.open(
+                    auth.createSessionHandoffUrl(
+                        url.toString(),
+                    ),
+                    '_blank',
+                    'noopener,noreferrer',
+                )
+            } : undefined,
+        ).ports,
         workspace: {
             organizationId: () => workspaceStore.getData('organizationId'),
             userId: () => auth.userStore.getData('userId'),

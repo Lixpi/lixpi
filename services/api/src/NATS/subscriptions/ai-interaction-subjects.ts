@@ -1022,6 +1022,9 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                 )
                     return rejectSend('CONVERSATION_ASSET_NOT_FOUND')
 
+                if (conversationAsset.conversationRuntime !== undefined)
+                    return rejectSend('CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED')
+
                 const organizationId = workspace.organizationId
                 const aiChatThreadId = conversationAssetId
                 const workspaceNodes = workspace.canvasState?.nodes ?? []
@@ -1036,7 +1039,6 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                     if (
                         typeof sourceGenerationRequestId !== 'string'
                         || !regeneration
-                        || conversationAsset.conversationRuntime === 'deep-agents'
                     )
                         return rejectSend('REGENERATION_SOURCE_NOT_FOUND')
 
@@ -1300,6 +1302,7 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                     workspaceId,
                     holderId: leaseHolderId,
                     requester,
+                    legacyConversation: true,
                 })
 
                 if ('error' in lease)
@@ -1559,6 +1562,7 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                             organizationId,
                             userId,
                             conversationAssetId,
+                            legacyConversationLeaseId: lease.leaseId,
                             checkpoint: {
                                 promptDocument: latestUserMessageNode,
                                 selectedReferences: selectedMediaReferences.map(
@@ -1772,12 +1776,19 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                         async () => {
                             try {
                                 scope?.assertActive()
-                                await AssetModel.renewLease({
+                                const renewed = await AssetModel.renewLease({
                                     assetId: conversationAssetId,
                                     workspaceId,
                                     leaseId: lease.leaseId,
                                     holderId: leaseHolderId,
+                                    legacyConversation: true,
                                 })
+
+                                if (
+                                    renewed
+                                    && 'error' in renewed
+                                )
+                                    throw new Error(renewed.error)
                             } catch (error) {
                                 clearInterval(renewal)
                                 scope?.cancel()
@@ -2179,6 +2190,9 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                 )
                     return { error: 'CONVERSATION_ASSET_NOT_FOUND' }
 
+                if (conversation.conversationRuntime !== undefined)
+                    return { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
+
                 responseScopeId = conversation.organizationId
             }
 
@@ -2258,6 +2272,29 @@ export const aiInteractionSubjects = createNatsSubscriptions(
             )
                 return { error: 'CONVERSATION_ASSET_NOT_FOUND' }
 
+            if (conversation.conversationRuntime !== undefined)
+                return { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
+
+            const holderId = `ai-stop:${uuid()}`
+            const lease = await AssetModel.acquireLease({
+                assetId: conversationAssetId,
+                workspaceId,
+                holderId,
+                requester,
+                legacyConversation: true,
+            })
+
+            if ('error' in lease)
+                return lease
+
+            const release = AccountRequestContext.prepareCleanup(async () => {
+                await AssetModel.releaseLease({
+                    assetId: conversationAssetId,
+                    workspaceId,
+                    holderId,
+                    leaseId: lease.leaseId,
+                }).catch(() => undefined)
+            })
             const instanceKey = `${workspaceId}:${conversationAssetId}`
 
             infoStr([
@@ -2267,80 +2304,84 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                 chalk.red(instanceKey),
             ])
 
-            if (generationRequestId) {
-                const llmModule = getLlmModule()
-                const [matrixStopResult, workflowStopResult, durableCancellationResult] = await Promise.allSettled([
-                    llmModule.stopMediaGenerationMatrix({
-                        workspaceId,
-                        aiChatThreadId: conversationAssetId,
-                        ...(!generationRequestId.startsWith('canvas-') ? { generationRequestId } : {}),
-                    }),
-                    llmModule.stop(instanceKey),
-                    new MediaGenerationRequestService().cancelCurrent({
-                        generationRequestId,
-                        workspaceId,
-                        userId: data.user.userId,
-                    }),
-                ])
+            try {
+                if (generationRequestId) {
+                    const llmModule = getLlmModule()
+                    const [matrixStopResult, workflowStopResult, durableCancellationResult] = await Promise.allSettled([
+                        llmModule.stopMediaGenerationMatrix({
+                            workspaceId,
+                            aiChatThreadId: conversationAssetId,
+                            ...(!generationRequestId.startsWith('canvas-') ? { generationRequestId } : {}),
+                        }),
+                        llmModule.stop(instanceKey),
+                        new MediaGenerationRequestService().cancelCurrent({
+                            generationRequestId,
+                            workspaceId,
+                            userId: data.user.userId,
+                        }),
+                    ])
 
-                if (matrixStopResult.status === 'rejected')
-                    err(`Failed to stop media generation request ${generationRequestId}:`, matrixStopResult.reason)
+                    if (matrixStopResult.status === 'rejected')
+                        err(`Failed to stop media generation request ${generationRequestId}:`, matrixStopResult.reason)
 
-                if (workflowStopResult.status === 'rejected')
-                    err(`Failed to stop conversation workflow ${instanceKey}:`, workflowStopResult.reason)
+                    if (workflowStopResult.status === 'rejected')
+                        err(`Failed to stop conversation workflow ${instanceKey}:`, workflowStopResult.reason)
 
-                if (durableCancellationResult.status === 'rejected')
-                    warn(
-                        `Failed to persist cancellation for media generation request ${generationRequestId}: ${String(durableCancellationResult.reason)}`,
-                    )
-
-                try {
-                    const canvasGeometry = await removeMediaGenerationRequestFromCanvas({
-                        workspaceId,
-                        generationRequestId,
-                        conversationAssetId,
-                        requester,
-                    })
+                    if (durableCancellationResult.status === 'rejected')
+                        warn(
+                            `Failed to persist cancellation for media generation request ${generationRequestId}: ${String(durableCancellationResult.reason)}`,
+                        )
 
                     try {
-                        await AssetModel.updateConversationStateSystem({
-                            assetId: conversationAssetId,
-                            organizationId: conversation.organizationId,
-                            conversation: 'paused',
+                        const canvasGeometry = await removeMediaGenerationRequestFromCanvas({
+                            workspaceId,
+                            generationRequestId,
+                            conversationAssetId,
+                            requester,
                         })
-                    } catch (error) {
-                        err(`Failed to pause stopped conversation ${conversationAssetId}:`, error)
-                    }
 
-                    return {
-                        status: 'stopped',
-                        generationRequestId,
-                        ...(canvasGeometry ? { canvasGeometry } : {}),
+                        try {
+                            await AssetModel.updateConversationStateSystem({
+                                assetId: conversationAssetId,
+                                organizationId: conversation.organizationId,
+                                conversation: 'paused',
+                            })
+                        } catch (error) {
+                            err(`Failed to pause stopped conversation ${conversationAssetId}:`, error)
+                        }
+
+                        return {
+                            status: 'stopped',
+                            generationRequestId,
+                            ...(canvasGeometry ? { canvasGeometry } : {}),
+                        }
+                    } catch (error) {
+                        err(`Failed to remove stopped generation request ${generationRequestId}:`, error)
+
+                        return { error: error instanceof Error ? error.message : String(error) }
                     }
+                }
+
+                try {
+                    await getLlmModule().stop(instanceKey)
+                    await getLlmModule().stopMediaGenerationMatrix({
+                        workspaceId,
+                        aiChatThreadId: conversationAssetId,
+                    })
+                    await AssetModel.updateConversationStateSystem({
+                        assetId: conversationAssetId,
+                        organizationId: conversation.organizationId,
+                        conversation: 'paused',
+                    })
+
+                    return { status: 'stopped' }
                 } catch (error) {
-                    err(`Failed to remove stopped generation request ${generationRequestId}:`, error)
+                    err(`Failed to stop ${instanceKey}:`, error)
 
                     return { error: error instanceof Error ? error.message : String(error) }
                 }
-            }
-
-            try {
-                await getLlmModule().stop(instanceKey)
-                await getLlmModule().stopMediaGenerationMatrix({
-                    workspaceId,
-                    aiChatThreadId: conversationAssetId,
-                })
-                await AssetModel.updateConversationStateSystem({
-                    assetId: conversationAssetId,
-                    organizationId: conversation.organizationId,
-                    conversation: 'paused',
-                })
-
-                return { status: 'stopped' }
-            } catch (error) {
-                err(`Failed to stop ${instanceKey}:`, error)
-
-                return { error: error instanceof Error ? error.message : String(error) }
+            } finally {
+                await release()
             }
         }
     },
@@ -2441,6 +2482,9 @@ export const resumeAiInteractionMediaGenerationRequest = async ({
 
     const payload = {
         ...configuration.resumePayload,
+        organizationId: request.organizationId,
+        workspaceId: request.workspaceId,
+        conversationAssetId: request.conversationAssetId,
         user: {
             userId: user.userId,
         },

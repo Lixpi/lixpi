@@ -25,6 +25,12 @@ Put this bootstrap in the first prompt, before the assignment:
 
 Identify any task-specific skill by name and include applicable instructions that Codex received outside the checkout. Ask Claude to return the paths of the instructions and task-specific skills it actually applied. For a repository smoke check, ask it to report the configured test and linter modes and demonstrate that it resolved a canonical skill without a Claude link, such as `talk-like-a-human`.
 
+## Required Luna monitoring
+
+Before every Claude launch or resume, the lead must assign a Luna-class agent to monitor that invocation. Start only when Luna is ready and can observe the process and its output. Keep the run attended until Luna reports how it ended.
+
+Luna checks status throughout the run and immediately relays clarification requests, approval prompts, errors, and unexpected exits to the lead. Include the exact question or error and any available exit status or partial result. On completion, send the result to the lead for verification. Luna coordinates only. The lead handles substantive questions, obtains any required approvals, and decides whether to retry, resume, or reassign the work.
+
 ## Start and resume an assignment
 
 Pass `--effort low` by default on every launch and resume. For genuinely complex assignments that need deeper reasoning, use `--effort medium` or `--effort high` as needed. Never set Claude Code effort above `high`.

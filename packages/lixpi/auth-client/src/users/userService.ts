@@ -1,7 +1,16 @@
 import {
+    isAccountModelProfileError,
     LoadingStatus,
     NATS_SUBJECTS,
+    type AccountModelProfileDefaultResult,
+    type AccountModelProfileDraft,
+    type AccountModelProfileListRequest,
+    type AccountModelProfileResult,
+    type AccountModelProfilesPage,
     type AccountPreferences,
+    type AccountPreferencesUpdate,
+    type AgentModelConfigurationProfile,
+    type AgentOrchestrationOptions,
     type User,
 } from '@lixpi/constants'
 
@@ -26,8 +35,32 @@ export type UserServiceConfig = {
 export type WebClientUserService = {
     getUser: () => Promise<void>
     refreshUser: () => Promise<void>
-    updatePreferences: (preferences: AccountPreferences) => Promise<void>
+    updatePreferences: (preferences: AccountPreferencesUpdate) => Promise<void>
+    getAgentOrchestrationOptions: () => Promise<AgentOrchestrationOptions>
+    listModelProfiles: (request?: AccountModelProfileListRequest) => Promise<AccountModelProfilesPage>
+    getModelProfile: (profileId: string) => Promise<AccountModelProfileResult>
+    createModelProfile: (profile: AccountModelProfileDraft) => Promise<AccountModelProfileResult>
+    updateModelProfile: (
+        profile: AgentModelConfigurationProfile,
+        baseRevision: number,
+    ) => Promise<AccountModelProfileResult>
+    deleteModelProfile: (
+        profileId: string,
+        baseRevision: number,
+    ) => Promise<AccountModelProfileDefaultResult>
+    setDefaultModelProfile: (
+        profileId: string,
+        defaultRevision: number,
+    ) => Promise<AccountModelProfileDefaultResult>
 }
+
+const orchestrationPreferenceErrors = new Set([
+    'ACCOUNT_ORCHESTRATION_PREFERENCES_STALE',
+    'ACCOUNT_RUNNER_ENROLLMENT_UNAVAILABLE',
+    'ACCOUNT_RUNNER_PROFILE_UNAVAILABLE',
+    'ACCOUNT_PARTICIPANT_UNAVAILABLE',
+    'ACCOUNT_MODEL_TIER_UNAVAILABLE',
+])
 
 class UserService implements WebClientUserService {
     constructor(private readonly config: UserServiceConfig) {}
@@ -62,7 +95,27 @@ class UserService implements WebClientUserService {
             this.config.store.setDataValues(user)
     }
 
-    async updatePreferences(preferences: AccountPreferences): Promise<void> {
+    async getAgentOrchestrationOptions(): Promise<AgentOrchestrationOptions> {
+        const userId = this.config.store.getData('userId')
+        const user = await this.readUser({ includeAgentOrchestrationOptions: true })
+
+        if (
+            !userId
+            || user.userId !== userId
+            || this.config.store.getData('userId') !== userId
+        )
+            throw new Error('CURRENT_USER_UNAVAILABLE')
+
+        return (
+            user.agentOrchestrationOptions ?? {
+                enrollmentAvailable: false,
+                profiles: [],
+                tiers: [],
+            }
+        )
+    }
+
+    async updatePreferences(preferences: AccountPreferencesUpdate): Promise<void> {
         const userId = this.config.store.getData('userId')
 
         if (!userId)
@@ -73,21 +126,134 @@ class UserService implements WebClientUserService {
         if (
             !saved
             || typeof saved !== 'object'
-            || 'error' in saved
             || this.config.store.getData('userId') !== userId
         )
             throw new Error('ACCOUNT_PREFERENCES_UPDATE_FAILED')
 
+        if ('error' in saved) {
+            if (
+                preferences.orchestration
+                && typeof saved.error === 'string'
+                && orchestrationPreferenceErrors.has(saved.error)
+            )
+                throw new Error(saved.error)
+
+            throw new Error('ACCOUNT_PREFERENCES_UPDATE_FAILED')
+        }
+
+        const previous = this.config.store.getData('preferences')
+        const {
+            orchestration,
+            ...independent
+        } = saved as AccountPreferences
         this.config.store.setDataValues({
             preferences: {
-                ...this.config.store.getData('preferences'),
-                ...saved,
+                ...previous,
+                ...independent,
+                ...(orchestration
+                    && orchestration.revision >= (previous?.orchestration?.revision ?? 0)
+                    ? { orchestration }
+                    : {}),
             },
         })
     }
 
-    private async readUser(): Promise<Partial<User>> {
-        const user = (await this.request(NATS_SUBJECTS.USER_SUBJECTS.GET_USER)) as Partial<User>
+    async listModelProfiles(request: AccountModelProfileListRequest = {}): Promise<AccountModelProfilesPage> {
+        return await this.modelProfileRequest<AccountModelProfilesPage>(
+            NATS_SUBJECTS.USER_SUBJECTS.LIST_MODEL_PROFILES,
+            {
+                ...(request.cursor !== undefined ? { cursor: request.cursor } : {}),
+                ...(request.limit !== undefined ? { limit: request.limit } : {}),
+            },
+        )
+    }
+
+    async getModelProfile(profileId: string): Promise<AccountModelProfileResult> {
+        return await this.modelProfileRequest<AccountModelProfileResult>(
+            NATS_SUBJECTS.USER_SUBJECTS.GET_MODEL_PROFILE,
+            { profileId },
+        )
+    }
+
+    async createModelProfile(profile: AccountModelProfileDraft): Promise<AccountModelProfileResult> {
+        return await this.modelProfileRequest<AccountModelProfileResult>(
+            NATS_SUBJECTS.USER_SUBJECTS.CREATE_MODEL_PROFILE,
+            { profile },
+        )
+    }
+
+    async updateModelProfile(
+        profile: AgentModelConfigurationProfile,
+        baseRevision: number,
+    ): Promise<AccountModelProfileResult> {
+        return await this.modelProfileRequest<AccountModelProfileResult>(
+            NATS_SUBJECTS.USER_SUBJECTS.UPDATE_MODEL_PROFILE,
+            {
+                profile,
+                baseRevision,
+            },
+        )
+    }
+
+    async deleteModelProfile(
+        profileId: string,
+        baseRevision: number,
+    ): Promise<AccountModelProfileDefaultResult> {
+        return await this.modelProfileRequest<AccountModelProfileDefaultResult>(
+            NATS_SUBJECTS.USER_SUBJECTS.DELETE_MODEL_PROFILE,
+            {
+                profileId,
+                baseRevision,
+            },
+        )
+    }
+
+    async setDefaultModelProfile(
+        profileId: string,
+        defaultRevision: number,
+    ): Promise<AccountModelProfileDefaultResult> {
+        return await this.modelProfileRequest<AccountModelProfileDefaultResult>(
+            NATS_SUBJECTS.USER_SUBJECTS.SET_DEFAULT_MODEL_PROFILE,
+            {
+                profileId,
+                baseRevision: defaultRevision,
+            },
+        )
+    }
+
+    // A reply that arrives after the signed-in account changed belongs to the
+    // previous account and is discarded. Only known profile errors pass through.
+    private async modelProfileRequest<Reply>(
+        subject: string,
+        payload: Record<string, unknown>,
+    ): Promise<Reply> {
+        const userId = this.config.store.getData('userId')
+
+        if (!userId)
+            throw new Error('CURRENT_USER_UNAVAILABLE')
+
+        const reply = await this.request(
+            subject,
+            payload,
+        )
+
+        if (this.config.store.getData('userId') !== userId)
+            throw new Error('CURRENT_USER_UNAVAILABLE')
+
+        if (
+            !reply
+            || typeof reply !== 'object'
+        )
+            throw new Error('ACCOUNT_MODEL_PROFILE_REQUEST_FAILED')
+
+        if ('error' in reply)
+            throw new Error(isAccountModelProfileError(reply.error) ? reply.error : 'ACCOUNT_MODEL_PROFILE_REQUEST_FAILED')
+
+        return reply as Reply
+    }
+
+    private async readUser(payload?: Record<string, unknown>): Promise<Partial<User>> {
+        const user = (await this.request(NATS_SUBJECTS.USER_SUBJECTS.GET_USER, payload)) as Partial<User>
 
         if (
             !user

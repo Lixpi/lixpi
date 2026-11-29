@@ -32,6 +32,7 @@ import {
 } from '@lixpi/prosemirror/frontend/document-view'
 import { Lifetime } from '@lixpi/canvas-engine/frontend/runtime'
 import { createDocumentHtml } from '@lixpi/ui-primitives/dom'
+import { createContextPreviewTile } from '@lixpi/canvas-components/workspace/context'
 import { initializeCanvasThemeStore } from '$src/canvas-adapters/canvas-theme.ts'
 import { workspaceStore } from '$src/stores/workspaceStore.ts'
 import { assetsStore } from '$src/stores/assetsStore.ts'
@@ -52,6 +53,69 @@ export type WorkspaceCanvasViewConfig = {
     auth: AuthClientInstance
     router: WebClientRouterService
     theme?: CanvasThemeSource
+}
+
+class WorkspaceAgentOutputPreview {
+    private readonly lifetime = new Lifetime()
+    private readonly environment: ReturnType<ReturnType<typeof createWorkspaceCanvasHost>['contextEnvironment']>
+    private tile?: ReturnType<typeof createContextPreviewTile>
+    private revision?: string
+
+    constructor(
+        contextEnvironment: ReturnType<typeof createWorkspaceCanvasHost>['contextEnvironment'],
+        private readonly workspaceId: string,
+        private readonly assetId: string,
+        private readonly target: HTMLElement,
+    ) {
+        this.environment = contextEnvironment({
+            document: target.ownerDocument,
+            getAsset: id => assetsStore.get(id),
+            getDocuments: () => [{
+                documentId: assetId,
+                content: assetDocumentsStore.get(assetId, 'content')?.doc,
+            }],
+            getThreads: () => [],
+        })
+        this.lifetime.own(workspaceStore.subscribe(this.refresh))
+        this.lifetime.own(assetsStore.subscribe(this.refresh))
+        this.lifetime.own(assetDocumentsStore.subscribe(this.refresh))
+        this.refresh()
+    }
+
+    private refresh = (): void => {
+        const asset = assetsStore.get(this.assetId)
+        const currentWorkspace = workspaceStore.getData('workspaceId') === this.workspaceId
+        const visible = currentWorkspace && asset?.states.lifecycle === 'active'
+        const placement = visible && asset
+            ? workspaceStore.getData('canvasState')?.nodes.find(candidate => 'assetId' in candidate && candidate.assetId === this.assetId)
+            : undefined
+        const mediaKind = asset?.media?.kind
+        const kind = mediaKind === 'document' ? 'mediaDocument' : mediaKind ?? (asset?.documents.content ? 'document' : undefined)
+        const content = asset?.artifact
+            ? { type: 'capabilityArtifact' as const, artifactTypeId: asset.artifact.artifactTypeId }
+            : kind ? { type: kind } : undefined
+        const node = placement ?? (visible && asset?.originWorkspaceId === this.workspaceId && content ? {
+            ...content,
+            nodeId: this.assetId,
+            assetId: this.assetId,
+            position: { x: 0, y: 0 },
+            dimensions: { width: 120, height: 80 },
+        } : undefined)
+        const next = node ? JSON.stringify([node.nodeId, asset?.revision, assetDocumentsStore.get(this.assetId, 'content')?.version]) : undefined
+        if (next === this.revision)
+            return
+
+        this.revision = next
+        this.tile?.destroy()
+        this.tile = node ? createContextPreviewTile({ node, environment: this.environment }) : undefined
+        this.target.replaceChildren(...(this.tile ? [this.tile.dom] : []))
+    }
+
+    destroy = (): void => {
+        this.lifetime.destroy()
+        this.tile?.destroy()
+        this.target.replaceChildren()
+    }
 }
 
 class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
@@ -130,6 +194,22 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
             router,
         } = this.config
 
+        const host = createWorkspaceCanvasHost({
+            assetService,
+            auth,
+            theme,
+            openWorkspace: workspaceId => {
+                router.navigateTo(
+                    '/workspace/:workspaceId',
+                    {
+                        params: { workspaceId },
+                        shouldFetchData: true,
+                    },
+                )
+                workspaceStore.beginWorkspaceLoad(workspaceId)
+            },
+        })
+
         return new WorkspaceCanvasSurface(
             {
                 panel: settings.rightSidePanel,
@@ -139,6 +219,21 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
             },
             {
                 document,
+                agents: {
+                    conversations: host.conversations,
+                    mountOutputPreview: (
+                        workspaceId,
+                        assetId,
+                        target,
+                    ) => new WorkspaceAgentOutputPreview(
+                        host.contextEnvironment,
+                        workspaceId,
+                        assetId,
+                        target,
+                    ).destroy,
+                    appearance: host.settings,
+                    theme: host.theme,
+                },
                 caret: {
                     read: readDocumentCaret,
                     rects: (
@@ -250,24 +345,7 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
 
                     return () => window.removeEventListener('pagehide', callback)
                 },
-                createRenderer: options => createWorkspaceCanvas(
-                    options,
-                    createWorkspaceCanvasHost({
-                        assetService,
-                        auth,
-                        theme,
-                        openWorkspace: workspaceId => {
-                            router.navigateTo(
-                                '/workspace/:workspaceId',
-                                {
-                                    params: { workspaceId },
-                                    shouldFetchData: true,
-                                },
-                            )
-                            workspaceStore.beginWorkspaceLoad(workspaceId)
-                        },
-                    }),
-                ),
+                createRenderer: options => createWorkspaceCanvas(options, host),
                 reportError: (message, error) => console.error(message, error),
             },
         )

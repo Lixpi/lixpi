@@ -17,9 +17,10 @@ import {
     toWorkspaceViewport,
 } from './workspace-canvas-collaboration.ts'
 
+import { WorkspaceCanvasPages } from './workspace-canvas-pages.ts'
 import { resolveFollowedActor } from '../../shared/scene/resolve-followed-actor.ts'
 
-const mountView = (initialX: number, storage: Map<string, string>, actorId = 'local', width = 420) => {
+const mountView = (initialX: number, storage: Map<string, string>, actorId = 'local', width = 420, chooserMount?: HTMLElement) => {
     const pane = document.createElement('div')
     const controls = document.createElement('div')
     Object.defineProperties(pane, {
@@ -58,6 +59,7 @@ const mountView = (initialX: number, storage: Map<string, string>, actorId = 'lo
         workspaceId: 'workspace',
         pane,
         controls,
+        chooserMount,
         setViewport: next => void (viewport = next),
         getViewport: () => viewport,
         setFollowedActor,
@@ -172,6 +174,64 @@ describe('workspace collaboration camera', () => {
         } finally {
             first.destroy()
             second.destroy()
+        }
+    })
+
+    it('keeps the canvas switch independent of the participant switch and preserves both mounted views', async () => {
+        const main = document.createElement('div')
+        const draft = document.createElement('textarea')
+        draft.value = 'Unsent draft'
+        main.append(draft)
+        const destroyGraph = vi.fn()
+        const mount = vi.fn(async () => ({ destroy: destroyGraph }))
+        const pages = new WorkspaceCanvasPages(main, mount)
+        pages.setWorkspace('workspace')
+        document.body.append(pages.element)
+        const scene = mountView(10, new Map(), 'local', 420, pages.element)
+        main.append(scene.pane, scene.controls)
+        const choose = (group: string, value: string) => pages.element.querySelector(`${group} [data-value="${value}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        const selected = (group: string) => pages.element.querySelector(`${group} [role=radio][aria-checked=true]`)?.getAttribute('data-value')
+        const participant = '.workspace-canvas-follow'
+        const canvas = '.workspace-canvas-page-switch'
+        const self = {
+            actorId: 'local',
+            kind: 'human' as const,
+            name: 'Me',
+        }
+        const peer = {
+            actorId: 'peer',
+            kind: 'agent' as const,
+            name: 'Codex',
+        }
+
+        try {
+            scene.receive(1, [self, peer])
+            choose(participant, 'actor:peer')
+            expect(scene.follow).toHaveBeenCalledExactlyOnceWith('peer')
+            scene.receive(2, [{
+                ...self,
+                followingActorId: 'peer',
+            }, peer])
+            expect(selected(canvas)).toBe('main')
+            choose(canvas, 'agents')
+            await vi.waitFor(() => expect(mount).toHaveBeenCalledOnce())
+            expect(selected(participant)).toBe('actor:peer')
+            expect(selected(canvas)).toBe('agents')
+            expect(main.inert).toBe(true)
+            expect(main.isConnected).toBe(true)
+            expect(pages.element.querySelector(participant)?.closest('[inert]')).toBeNull()
+            expect(scene.follow).toHaveBeenCalledOnce()
+            choose(canvas, 'main')
+            expect(main.inert).toBe(false)
+            expect(main.querySelector('textarea')).toBe(draft)
+            expect(draft.value).toBe('Unsent draft')
+            choose(canvas, 'agents')
+            expect(mount).toHaveBeenCalledOnce()
+            pages.setWorkspace('next')
+            expect(destroyGraph).toHaveBeenCalledOnce()
+        } finally {
+            scene.destroy()
+            pages.destroy()
         }
     })
 

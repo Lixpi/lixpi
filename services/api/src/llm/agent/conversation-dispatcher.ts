@@ -2,7 +2,7 @@ import {
     AGENT_DISPATCH_RETRY_MS,
     AGENT_DISPATCH_SHARDS,
     NATS_SUBJECTS,
-    type AccountWorkContext,
+    type ConversationSessionIntent,
 } from '@lixpi/constants'
 import { warn } from '@lixpi/debug-tools'
 import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
@@ -10,21 +10,25 @@ import {
     type default as NatsService,
 } from '@lixpi/nats-service'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { departedFailureWakeTurn } from './conversation-delivery-failures.ts'
 import {
     conversationDueKey,
     conversationPartition,
+    conversationSessionKeys,
     type ConversationRepository,
     type ConversationDispatch,
+    type ConversationDispatchResult,
     type ConversationMeta,
 } from './conversation-repository.ts'
 import { DueSweepScheduler } from './due-sweep-scheduler.ts'
 
-const streamName = 'AGENT_CONVERSATIONS'
-const consumerName = 'api-agent-conversations'
+const dispatchStream = 'AGENT_CONVERSATIONS'
+const dispatchConsumer = 'api-agent-conversations'
 
 export class ConversationDispatcher {
     private static readonly running = new Set<ConversationDispatcher>()
     private stopped = true
+    private consumers: Promise<void>[] = []
     private readonly scheduler = new DueSweepScheduler(
         () => this.publishDue(),
         AGENT_DISPATCH_RETRY_MS,
@@ -34,7 +38,7 @@ export class ConversationDispatcher {
     constructor(
         private readonly nats: NatsService,
         private readonly repository: ConversationRepository,
-        private readonly execute: (job: ConversationDispatch) => Promise<'done' | 'defer'>,
+        private readonly execute: (job: ConversationDispatch) => Promise<ConversationDispatchResult>,
     ) {}
 
     // Every API process runs a dispatcher, and a due row is always committed
@@ -47,16 +51,16 @@ export class ConversationDispatcher {
 
     async start(): Promise<void> {
         await this.nats.ensureJetStreamStream({
-            name: streamName,
+            name: dispatchStream,
             subjects: [NATS_SUBJECTS.CONVERSATION_SUBJECTS.DISPATCH],
             retention: 'workqueue',
             storage: 'file',
             num_replicas: Number(process.env.NATS_STREAM_REPLICAS || 3),
         })
         await this.nats.ensureJetStreamConsumer(
-            streamName,
+            dispatchStream,
             {
-                durable_name: consumerName,
+                durable_name: dispatchConsumer,
                 ack_policy: 'explicit',
                 deliver_policy: 'all',
                 filter_subject: NATS_SUBJECTS.CONVERSATION_SUBJECTS.DISPATCH,
@@ -68,14 +72,18 @@ export class ConversationDispatcher {
         ConversationDispatcher.running.add(this)
         this.scheduler.start()
 
-        for (let slot = 0; slot < 4; slot++)
-            void this.consume()
+        this.consumers = Array.from({ length: 4 }, () => this.consume())
     }
 
     stop(): void {
         this.stopped = true
         ConversationDispatcher.running.delete(this)
         this.scheduler.stop()
+    }
+
+    async drain(): Promise<void> {
+        this.stop()
+        await Promise.all(this.consumers)
     }
 
     // Publishes every due row and returns the earliest due time still waiting.
@@ -142,8 +150,8 @@ export class ConversationDispatcher {
         while (!this.stopped) {
             try {
                 await this.nats.processJetStreamMessages<ConversationDispatch>(
-                    streamName,
-                    consumerName,
+                    dispatchStream,
+                    dispatchConsumer,
                     async message => {
                         const job = message.data
                         const key = conversationPartition(job.organizationId, job.conversationAssetId)
@@ -155,9 +163,14 @@ export class ConversationDispatcher {
                         // Ignore message-carried scope after looking up the trusted
                         // accepted command. Only stored API metadata is resumable.
                         try {
-                            return await AccountRequestContext.resumeWork(stored.account as AccountWorkContext, async () => {
-                                if (await this.execute(stored) === 'defer')
+                            const execute = async () => {
+                                const result = await this.execute(stored)
+
+                                if (result === 'defer')
                                     return { nakDelayMs: 2_000 }
+
+                                if (typeof result === 'object')
+                                    return { nakDelayMs: Math.max(1, result.retryAt - Date.now()) }
 
                                 if (!await this.removeDispatched(
                                     key,
@@ -165,7 +178,12 @@ export class ConversationDispatcher {
                                     stored,
                                 ))
                                     return { nakDelayMs: 2_000 }
-                            })
+                            }
+
+                            if (await this.isTerminalOrRecoveryWork(key, stored))
+                                return await execute()
+
+                            return await AccountRequestContext.resumeWork(stored.account, execute)
                         } catch (error) {
                             if (
                                 !(error instanceof Error)
@@ -191,6 +209,46 @@ export class ConversationDispatcher {
         }
     }
 
+    private async isTerminalOrRecoveryWork(
+        pk: string,
+        stored: ConversationDispatch,
+    ): Promise<boolean> {
+        if (
+            stored.purpose === 'session-recovery'
+            || stored.purpose === 'attempt-expiry'
+            || stored.purpose === 'canvas-document-publication'
+        )
+            return true
+
+        if (
+            stored.purpose !== 'session-intent'
+            || stored.intentSeq === undefined
+        )
+            return false
+
+        const intent = await this.repository.read<ConversationSessionIntent>(
+            pk,
+            conversationSessionKeys.intent(stored.intentSeq),
+        )
+
+        // A failure wake selects and rechecks the recipient's account at
+        // dispatch. A report pickup uses the saved assigning account.
+        if (
+            intent?.kind === 'terminate'
+            || intent?.kind === 'clear'
+            || intent?.kind === 'wake-delivery-failure'
+            || (intent?.kind === 'notify-delegator' && intent.reportSeq !== undefined)
+        )
+            return true
+
+        if (intent?.kind !== 'deliver-message')
+            return false
+
+        const meta = await this.repository.read<ConversationMeta>(pk, 'META')
+
+        return !!meta && !!(await departedFailureWakeTurn(this.repository, pk, meta, intent))
+    }
+
     private async removeDispatched(
         partition: string,
         key: string,
@@ -207,6 +265,16 @@ export class ConversationDispatcher {
             operation.expressionAttributeValues = { ':projectionRevision': job.projectionRevision }
         }
 
+        if (job.purpose === 'session-intent') {
+            operation.conditionExpression = job.deliveryRevision === undefined
+                ? 'attribute_not_exists(#deliveryRevision)'
+                : '#deliveryRevision = :deliveryRevision'
+            operation.expressionAttributeNames = { '#deliveryRevision': 'deliveryRevision' }
+
+            if (job.deliveryRevision !== undefined)
+                operation.expressionAttributeValues = { ':deliveryRevision': job.deliveryRevision }
+        }
+
         try {
             await this.repository.commit([operation])
 
@@ -220,7 +288,10 @@ export class ConversationDispatcher {
     }
 
     private async pauseDenied(job: ConversationDispatch): Promise<void> {
-        if (job.purpose === 'projection')
+        if (
+            job.purpose === 'projection'
+            || job.purpose === 'session-intent'
+        )
             return
 
         const pk = conversationPartition(job.organizationId, job.conversationAssetId)

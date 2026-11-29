@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 
-import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk'
 import {
     type Message,
     type MessageParam,
@@ -37,6 +36,12 @@ import {
 import { bedrockInference } from '../providers/bedrock-inference.ts'
 import { estimateInputTokens } from '../providers/provider-input-budget.ts'
 import {
+    createAgentBedrockTransport,
+    type AgentBedrockTransport,
+} from './agent-bedrock-transport.ts'
+
+export { type AgentBedrockTransport } from './agent-bedrock-transport.ts'
+import {
     type AgentModelCallInput,
 } from './agent-model-calls.ts'
 
@@ -47,17 +52,6 @@ export type AgentBedrockModelProfile = Pick<AiModel, 'model' | 'modelVersion' | 
 export type AgentBedrockCallOptions = BaseChatModelCallOptions & {
     tools?: Tool[]
     emitText?: boolean
-}
-
-export type AgentBedrockTransport = {
-    create: (
-        request: MessageCreateParamsNonStreaming,
-        signal?: AbortSignal,
-    ) => Promise<Message>
-    stream: (
-        request: MessageCreateParamsNonStreaming,
-        signal?: AbortSignal,
-    ) => AsyncIterable<RawMessageStreamEvent> & { finalMessage: () => Promise<Message> }
 }
 
 export type AgentBedrockModelOptions = {
@@ -155,18 +149,7 @@ export class AgentBedrockModel extends BaseChatModel<AgentBedrockCallOptions> {
         )
             throw new Error('AGENT_MODEL_REASONING_EFFORT_UNSUPPORTED')
 
-        if (options.transport)
-            this.transport = options.transport
-        else {
-            const client = new AnthropicBedrock({
-                awsRegion: options.region ?? bedrockInference.region,
-                maxRetries: 0,
-            })
-            this.transport = {
-                create: async (request, signal) => await client.messages.create(request, { signal }),
-                stream: (request, signal) => client.messages.stream(request, { signal }),
-            }
-        }
+        this.transport = options.transport ?? createAgentBedrockTransport(options.region)
     }
 
     _llmType(): string {

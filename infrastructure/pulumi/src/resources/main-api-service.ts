@@ -33,6 +33,7 @@ export type MainApiServiceArgs = {
     cpu?: number
     memory?: number
     desiredCount?: number
+    agentRunnerAutoScalingGroupName?: string
 
     // Resource bindings
     resourceBindings: {
@@ -52,6 +53,11 @@ export type MainApiServiceArgs = {
         NATS_SERVERS: string
         NATS_API_NKEY_SEED: string
         NATS_APPLICATION_REGISTRATION: string
+        NATS_AGENT_RUNNER_ENROLLMENTS?: string
+        NATS_GRAPH_WORKER_ENROLLMENTS?: string
+        AGENT_NATIVE_GRAPH_WORKER_ENABLED?: 'true' | 'false'
+        AGENT_NATIVE_SANDBOX_RUNNER_ID?: string
+        AGENT_NATIVE_SANDBOX_PROFILE_ID?: string
         NATS_REGISTRATION_PASSWORD: string
         ORIGIN_HOST_URL: string
         API_HOST_URL: string
@@ -63,6 +69,7 @@ export type MainApiServiceArgs = {
         METRICS_FAIL_OPEN: 'false'
         METRICS_REQUEST_TIMEOUT_MS: string
         SAVE_LLM_RESPONSES_TO_DEBUG_DIR: string
+        AGENT_NATIVE_WORKER_ENABLED?: 'true'
         AGENT_MAX_MODEL_CALLS: string
         AGENT_MAX_TOOL_CALLS: string
         AGENT_MAX_SPECIALIST_CALLS: string
@@ -95,6 +102,7 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
         cpu = 512, // 0.5 vCPU
         memory = 512, // 512 MiB
         desiredCount = 1,
+        agentRunnerAutoScalingGroupName,
         resourceBindings,
         environment,
         dockerBuildContext,
@@ -351,7 +359,12 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
                             containerPort: containerPort,
                             protocol: 'tcp',
                         }],
-                        environment: Object.entries(environment).map(
+                        environment: Object.entries({
+                            ...environment,
+                            ...(agentRunnerAutoScalingGroupName && {
+                                AGENT_RUNNER_HOSTED_AUTO_SCALING_GROUP_NAME: agentRunnerAutoScalingGroupName,
+                            }),
+                        }).map(
                             ([name, value]) => ({
                                 name,
                                 value: value || '',
@@ -443,6 +456,7 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
     return {
         repository,
         image,
+        imageRef,
         taskDefinition,
         executionRole,
         taskRole,

@@ -64,6 +64,27 @@ const expectSourceNotToContain = (source: string, snippet: string, label = 'sour
 // =============================================================================
 
 describe('aiResponseMessage — id attribute', () => {
+    it('renders, serializes and retains the participant attribution when the response changes', () => {
+        const initial = response({
+            participantId: 'participant-2',
+            authorLabel: 'Campaign agent',
+        }, p('Working'))
+        const attrs = aiResponseMessageNodeSpec.toDOM(initial as never)[1]
+        expect(attrs).toMatchObject({
+            'data-participant-id': 'participant-2',
+            'data-author-label': 'Campaign agent',
+        })
+        const nodeView = aiResponseMessageNodeView(initial, null, () => 0)
+        expect(nodeView.dom.dataset.participantId).toBe('participant-2')
+        const label = nodeView.dom.querySelector<HTMLElement>('.ai-response-message-author')!
+        expect(label.textContent).toBe('Campaign agent')
+        expect(label.hidden).toBe(false)
+
+        nodeView.update(response(p('Older history')))
+        expect(nodeView.dom.dataset.participantId).toBeUndefined()
+        expect(label.hidden).toBe(true)
+    })
+
     it('stores the id attribute from node creation', () => {
         const responseNode = response({ id: 'msg-abc-123' }, p('Hello from AI'))
         const state = createEditorState(doc(thread(responseNode)))
@@ -196,6 +217,8 @@ describe('aiResponseMessage — parseDOM spec', () => {
         expect(parsed).toEqual({
             id: 'msg-parsed-123',
             style: 'color: red',
+            participantId: '',
+            authorLabel: '',
             aiProvider: 'OpenAI',
             conversationRole: 'assistant',
             failure: null,

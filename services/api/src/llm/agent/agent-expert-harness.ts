@@ -252,7 +252,7 @@ export class AgentExpertHarness {
 
                 return await results.messages(await pending.beforeModel(messages))
             },
-            consumeToolBudget: () => owner.consumeBudget('toolCalls', execution.continuationEpoch),
+            consumeToolBudget: (name, callId) => owner.consumeToolCallBudget(name, callId, execution.continuationEpoch, invocation.operationId),
             authorizeTool: (name, input) => registry.authorize(name, input),
         })
         const config = {

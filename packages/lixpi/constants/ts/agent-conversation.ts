@@ -1,4 +1,17 @@
 import {
+    type AgentTierBand,
+    type ConversationDeliveryFailureNotice,
+    type ConversationFileLock,
+    type ConversationParticipant,
+    type ConversationPeerMessage,
+    type ConversationReportDeliveryFailure,
+    type ConversationSessionCommandKind,
+    type ConversationSessionLifecycle,
+    type ConversationSessionRecovery,
+    type ConversationTaskAttempt,
+    type ConversationTaskReport,
+} from './agent-session.ts'
+import {
     type AiInteractionMediaGenerationRequest,
 } from './types.ts'
 
@@ -125,6 +138,8 @@ export type ConversationListRequest = Pick<ConversationCommandBase, 'protocolVer
 
 export type ConversationGetRequest = ConversationCommandBase & {
     clientMessageId?: string
+    includeChildTraces?: boolean
+    childTraceCursor?: string
 }
 
 export type ConversationMessagesRequest = ConversationCommandBase & {
@@ -191,6 +206,8 @@ export type ConversationSubmitRequest = ConversationCommandBase & {
     midRunPolicy?: ConversationMidRunPolicy
     interruptId?: string
     humanActionResult?: ConversationHumanActionResult
+    // Omitted for the session lead at acceptance time.
+    recipientParticipantId?: string
 }
 
 export type ConversationSettingsRequest = ConversationCommandBase & {
@@ -231,6 +248,7 @@ export type ConversationAcknowledgement = {
     eventSeq: number
     documentRevision: number
     projectionPending: boolean
+    recipientParticipantId?: string
 } | {
     status: 'rejected'
     clientMessageId: string
@@ -254,6 +272,42 @@ export type ConversationTurn = {
     humanActionAnswer?: ConversationHumanActionAnswer
     // Set on a turn another workspace's agent submitted.
     delegation?: ConversationTurnDelegation
+    // The participant this message was accepted for and the lead revision
+    // that resolved it. Turns stored before sessions existed omit both and
+    // belong to the default Lixpi participant.
+    recipientParticipantId?: string
+    leadRevision?: number
+    // Set when this turn runs a session task delegated to the built-in agent.
+    // Finishing the turn finishes that attempt and notifies the delegator.
+    sessionTask?: {
+        taskId: string
+        attemptId: string
+    }
+    // A pickup names its wake. The wake's report references are separate
+    // rows read page by page, so the turn stays the same size however many
+    // reports it covers. `reportSeqs` appears only on pickups stored before
+    // the references moved to their own rows. `referenceWakeIntentSeq` names
+    // the earlier wake whose references the session lead inherited when that
+    // wake's participant left the session.
+    sessionReportPickup?: {
+        wakeIntentSeq: number
+        referenceWakeIntentSeq?: number
+        reportSeqs?: number[]
+    }
+    sessionRecoveryAttempt?: {
+        attemptId: string
+        predecessorAttemptId: string
+        recoveryOrigin: 'heartbeat-recovery' | 'provider-quota'
+        recoveryTierBand?: AgentTierBand
+    }
+    sessionPeerMessage?: Pick<ConversationPeerMessage, 'messageId' | 'senderParticipantId'> & { deliveryIntentSeq?: number }
+    // Set on a turn that tells a participant about a failed delivery. It
+    // names the failure wake, which holds the notice. A failure wake never
+    // starts another wake when it fails itself.
+    sessionDeliveryFailure?: {
+        wakeIntentSeq: number
+        inheritedFromParticipantId?: string
+    }
 }
 
 // The limits and authority a delegated turn runs under. The caller's
@@ -268,6 +322,7 @@ export type ConversationTurnDelegation = {
     operationId: string
     allowedOperationFamilies: string[]
     budgetLimits: Pick<AgentTurnBudget, 'maxModelCalls' | 'maxToolCalls' | 'maxSpecialistCalls' | 'maxDelegationCalls'>
+    liveBudgetAccounting?: true
 }
 
 export type AgentTurnBudget = {
@@ -297,6 +352,8 @@ export type ConversationRun = {
     runId: string
     continuedFromRunId?: string
     budgetAllocationId?: string
+    budgetBlockedOn?: 'modelCalls' | 'toolCalls' | 'specialistCalls' | 'delegationCalls'
+    externalDelegationsPending?: number
     continuedFromBudgetAllocationId?: string
     turnId: string
     state: ConversationRunState
@@ -348,8 +405,9 @@ export type ConversationMessage = {
     failure?: ConversationFailure
     text: string
     clientMessageId?: string
-    // Set when a workspace agent, not a person, wrote a user-side message.
+    // Labels an agent-authored message in the transcript.
     authorLabel?: string
+    participantId?: string
     complete: boolean
     createdAt: number
     orderKey?: string
@@ -363,6 +421,12 @@ export type ConversationMessagesPage = {
 
 export type ConversationOperationSummary = Pick<AgentOperation, 'operationId' | 'turnId' | 'responseMessageId' | 'operationKey' | 'executionId' | 'stepId' | 'stepLabel' | 'state' | 'outputAssetIds' | 'error' | 'createdAt' | 'updatedAt'>
 
+export type ConversationChildTrace = {
+    operationId: string
+    childWorkspaceId: string
+    childConversationAssetId: string
+}
+
 export type ConversationSnapshot = ConversationCommandBase & {
     title: string
     settings: ConversationSettings
@@ -373,6 +437,8 @@ export type ConversationSnapshot = ConversationCommandBase & {
     run?: ConversationRun
     messages: ConversationMessage[]
     operations?: ConversationOperationSummary[]
+    childTraces?: ConversationChildTrace[]
+    childTraceCursor?: string
     messageCursor?: string
     documentRevision: number
     eventSeq: number
@@ -407,6 +473,87 @@ export type ConversationEventPayloads = {
         revision: number
     }
     error: ConversationFailure
+    'session.command.accepted': {
+        commandId: string
+        kind: ConversationSessionCommandKind
+        sessionCommandSeq: number
+        sessionGeneration: number
+    }
+    'session.lead.changed': {
+        leadParticipantId: string
+        leadRevision: number
+        sessionGeneration: number
+    }
+    'session.lifecycle.changed': {
+        state: ConversationSessionLifecycle
+        sessionGeneration: number
+    }
+    'session.model-configuration.changed': { profileId?: string; sessionGeneration: number }
+    'session.recovery.changed': {
+        recovery: ConversationSessionRecovery | null
+        sessionGeneration: number
+    }
+    'session.participant.changed': ConversationParticipant
+    'session.attempt.changed': Pick<ConversationTaskAttempt, 'taskId' | 'attemptId' | 'participantId' | 'state' | 'turnId' | 'terminationReason' | 'terminationRequestedAt' | 'terminationConfirmedAt' | 'predecessorAttemptId' | 'recoveryOrigin' | 'nativeTurnEndedAt' | 'providerQuotaRetryAt'>
+    'session.report.completed': Pick<ConversationTaskReport, 'reportSeq' | 'taskId' | 'attemptId' | 'reporterParticipantId' | 'delegatorParticipantId'>
+    // `recipientParticipantId` is the session lead that receives the report
+    // because its delegator has left the session.
+    'session.task.parallel-assignment': {
+        taskId: string
+        requestedParticipantId: string
+        assigneeParticipantId: string
+    }
+    'session.workflow.inputs-ready': {
+        taskId: string
+        reports?: { taskId: string, reportSeq: number }[]
+        reportSeqs?: number[]
+    }
+    'session.report.delivered': ConversationEventPayloads['session.report.completed'] & {
+        wakeIntentSeq: number
+        recipientParticipantId?: string
+    }
+    'session.report.pickup': NonNullable<ConversationTurn['sessionReportPickup']> & { participantId: string }
+    'session.report.delivery-failed': ConversationReportDeliveryFailure
+    'session.report.pickup-failed': ConversationReportDeliveryFailure
+    'session.delivery.processing-failed': ConversationDeliveryFailureNotice & {
+        assignerParticipantId: string
+        sessionGeneration: number
+    }
+    'session.delivery-failure.pickup': NonNullable<ConversationTurn['sessionDeliveryFailure']> & {
+        participantId: string
+        failure: ConversationDeliveryFailureNotice
+    }
+    'session.file-lock.changed': ConversationFileLock & {
+        transition: 'requested' | 'acquired' | 'released'
+        attemptId?: string
+    }
+    'session.peer-message.changed': Omit<ConversationPeerMessage, 'text'>
+    'session.task.correction': {
+        taskId: string
+        participantId: string
+        commandId: string
+        predecessorAttemptId?: string
+        requestedByParticipantId?: string
+        state: 'accepted' | 'interrupt-requested' | 'continuation-queued'
+    }
+    'session.delegation.changed': {
+        invocationId: string
+        participantId: string
+        attemptId?: string
+        destination: 'workspace' | 'expert' | 'session'
+        destinationId: string
+        state: 'assigned' | 'pending' | 'completed' | 'failed'
+        operationId?: string
+        taskId?: string
+    }
+    'session.delivery.routed': {
+        sessionGeneration: number
+        intentSeq: number
+        participantId?: string
+        attemptId?: string
+        transport: 'synadia' | 'native'
+        reason?: string
+    }
 }
 
 export type ConversationEvent = {

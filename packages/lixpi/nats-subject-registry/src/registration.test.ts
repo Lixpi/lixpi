@@ -1,10 +1,10 @@
 import { createUser, fromPublic } from '@nats-io/nkeys'
 import { describe, expect, it } from 'vitest'
-import { NATS_SUBJECTS } from '@lixpi/constants'
+import { NATS_SUBJECTS, conversationGraphScope } from '@lixpi/constants'
 import { authPolicy, createPolicyArtifact } from './policy.ts'
 import { applicationManifest, registrationEnvironment } from './registration.ts'
 
-const fixture = () => ({
+const fixture = (): Record<string, string> => ({
     ENVIRONMENT: 'local',
     MOCK_AUTH0: 'true',
     MOCK_AUTH0_DOMAIN: 'identity:3000',
@@ -14,6 +14,60 @@ const fixture = () => ({
 })
 
 describe('deployment registration signing', () => {
+    it('grants each graph worker its own lane and extends only the API owner', () => {
+        const env = fixture()
+        const workers = [
+            {
+                instanceId: 'worker-1',
+                publicKey: createUser().getPublicKey(),
+            },
+            {
+                instanceId: 'worker-2',
+                publicKey: createUser().getPublicKey(),
+            },
+        ]
+        const baseline = applicationManifest(env, 1)
+        const signed = applicationManifest({
+            ...env,
+            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify(workers),
+        }, 2)
+        const first = conversationGraphScope(workers[0].instanceId)
+        const second = conversationGraphScope(workers[1].instanceId)
+        expect(signed.services.find(service => service.userId === 'svc:graph-worker-worker-1')).toEqual({
+            userId: 'svc:graph-worker-worker-1',
+            publicKey: workers[0].publicKey,
+            account: 'AUTH',
+            permissions: {
+                pub: { allow: [`${first}.*.callback`, `${first}.*.done`, `${first}.*.exit`] },
+                sub: { allow: [`${first}.dispatch`, `${first}.*.response`, `${first}.*.exit-ack`] },
+            },
+        })
+        const api = signed.services.find(service => service.userId === 'svc:api')!
+        expect(api.permissions.pub.allow?.slice(-4)).toEqual([
+            `${first}.dispatch`, `${first}.*.response`, `${second}.dispatch`, `${second}.*.response`,
+        ])
+        expect(api.permissions.sub.allow?.slice(-4)).toEqual([
+            `${first}.*.callback`, `${first}.*.done`, `${second}.*.callback`, `${second}.*.done`,
+        ])
+        expect(signed.services.find(service => service.userId === 'svc:agent-worker'))
+            .toEqual(baseline.services.find(service => service.userId === 'svc:agent-worker'))
+        expect(signed.browsers).toEqual(baseline.browsers)
+        expect(() => applicationManifest({
+            ...env,
+            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify([{
+                ...workers[0],
+                publicKey: env.NATS_API_NKEY_PUBLIC,
+            }]),
+        }, 2)).toThrow('already has a service registration')
+        expect(() => applicationManifest({
+            ...env,
+            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify([workers[0], {
+                ...workers[1],
+                instanceId: workers[0].instanceId,
+            }]),
+        }, 2)).toThrow('duplicate')
+    })
+
     it('binds admission to the signed browser profile only for the coordinated release', () => {
         const env = fixture()
         expect(applicationManifest(env, 1).browsers[0].admission).toBeUndefined()

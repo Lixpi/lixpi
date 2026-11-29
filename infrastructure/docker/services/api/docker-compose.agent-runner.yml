@@ -1,0 +1,48 @@
+services:
+    lixpi-agent-runner:
+        profiles: ["agent-runner"]
+        image: lixpi/agent-runner:local
+        build:
+            context: ../../../..
+            dockerfile: services/agent-runner/Dockerfile
+        restart: unless-stopped
+        init: true
+        read_only: true
+        security_opt:
+            - no-new-privileges:true
+        cap_drop: [ALL]
+        # The controller assigns each private MCP socket to its participant UID.
+        cap_add: [CHOWN]
+        environment:
+            NATS_SERVERS: ${NATS_SERVERS}
+            NATS_AGENT_RUNNER_NKEY_SEED_FILE: /var/lib/lixpi-runner/config/runner.seed
+            AGENT_RUNNER_CONFIG_FILE: /var/lib/lixpi-runner/config/runner.json
+            AGENT_RUNNER_STATE_DIRECTORY: /var/lib/lixpi-runner/state
+            AGENT_RUNNER_DOCKER_SOCKET: /var/run/docker.sock
+            AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE: ${AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE:-}
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,size=16m
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock
+            - agent-runner-config:/var/lib/lixpi-runner/config:ro
+            - agent-runner-state:/var/lib/lixpi-runner/state
+            - browser-terminal-control:/run/lixpi-claude:ro
+        networks: [nats]
+
+    # Build inputs for the runner. The runner creates each workload on demand.
+    lixpi-claude-workload-base:
+        profiles: ["agent-runner-build"]
+        scale: 0
+        image: lixpi/claude-code-interactive:latest
+        build:
+            context: ../../../../dev-tools/dev-console/claude-code
+    lixpi-agent-sandbox-image:
+        profiles: ["agent-runner-build"]
+        scale: 0
+        image: lixpi/agent-sandbox
+        build:
+            context: ../../../../services/agent-runner/workloads/agent-sandbox
+            args:
+                CLAUDE_WORKLOAD_BASE: claude-workload
+            additional_contexts:
+                claude-workload: service:lixpi-claude-workload-base

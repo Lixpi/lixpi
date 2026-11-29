@@ -37,6 +37,30 @@
     background: var(--canvas-background, transparent);
 }
 
+.workspace-canvas-pages {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+.workspace-main-canvas-inactive,
+.workspace-agents-page[inert] {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.workspace-agents-page {
+    position: absolute;
+    inset: 0;
+}
+
+.workspace-agents-page-content {
+    width: 100%;
+    height: 100%;
+}
+
+.workspace-canvas-page-switch,
 .workspace-canvas-follow {
     --workspace-follow-left-inset: var(--application-panel-left-inset, 0px);
     --workspace-follow-right-inset: 0px;
@@ -60,10 +84,21 @@
     background: var(--canvas-surface-raised, #fff);
 }
 
+.workspace-canvas-page-switch {
+    --workspace-follow-width: 164px;
+}
+
+.workspace-canvas-pages .workspace-canvas-follow {
+    margin-block-start: 38px;
+}
+
+.workspace-canvas-page-switch svg,
 .workspace-canvas-follow svg {
     display: block;
 }
 
+.workspace-canvas-pages:has(> .workspace-canvas-right-side-panel-open:not(.workspace-main-canvas-inactive)) > .workspace-canvas-follow,
+.workspace-canvas-pages:has(> .workspace-canvas-right-side-panel-open:not(.workspace-main-canvas-inactive)) > .workspace-canvas-page-switch,
 .workspace-canvas-right-side-panel-open .workspace-canvas-follow {
     --workspace-follow-right-inset: var(--workspace-right-side-panel-width, 0px);
 }

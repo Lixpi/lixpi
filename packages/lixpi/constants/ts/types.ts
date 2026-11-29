@@ -3,6 +3,7 @@ import {
 } from './account-admission.ts'
 import {
     type AccountPreferences,
+    type AgentOrchestrationOptions,
 } from './account-preferences.ts'
 import {
     type AssetSubjectIdentity,
@@ -22,6 +23,7 @@ export type User = {
     recentTags: string[]
     organizations: string[]
     preferences?: AccountPreferences
+    agentOrchestrationOptions?: AgentOrchestrationOptions
     createdAt: number
     updatedAt: number
 }

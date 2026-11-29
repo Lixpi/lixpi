@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AIMessage, type AIMessageChunk, HumanMessage, ToolMessage } from '@langchain/core/messages'
+import { AIMessage, type AIMessageChunk, type BaseMessage, HumanMessage, ToolMessage } from '@langchain/core/messages'
 import { MemorySaver } from '@langchain/langgraph-checkpoint'
 import { DynamicStructuredTool, tool } from '@langchain/core/tools'
 import { z } from 'zod'
@@ -12,10 +12,12 @@ import {
     AgentScopedBackend,
     createAgentHarness,
     type AgentScratchFile,
+    type AgentScopedBackendPorts,
 } from './agent-harness.ts'
 import { AgentPendingTools } from './agent-pending-tools.ts'
 import { AgentToolResults } from './agent-tool-results.ts'
 import { ConversationCheckpointSaver } from './conversation-checkpoint-saver.ts'
+import { prepareConversationGraph } from './conversation-graph-driver.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 const profile: AgentBedrockModelProfile = {
@@ -317,10 +319,16 @@ describe('AgentBedrockModel', () => {
         const branches = [{ required: ['edgeId'] }, { required: ['sourceNodeId'] }]
         const schema = {
             type: 'object' as const,
-            properties: { edgeId: { type: 'string' }, sourceNodeId: { type: 'string' } },
+            properties: {
+                edgeId: { type: 'string' },
+                sourceNodeId: { type: 'string' },
+            },
             [keyword]: branches,
         }
-        await fixture.model.bindTools([{ name: 'edit_connection', input_schema: schema }]).invoke('Hello.')
+        await fixture.model.bindTools([{
+            name: 'edit_connection',
+            input_schema: schema,
+        }]).invoke('Hello.')
         const request = fixture.requests[0] as { tools: Array<{ input_schema: unknown }> }
 
         expect(request.tools[0].input_schema).toEqual({
@@ -428,7 +436,7 @@ const backendFixture = () => {
             updatedAt: '2026-10-24T00:00:00Z',
         })
     })
-    const backend = new AgentScopedBackend({
+    const ports: AgentScopedBackendPorts = {
         assertCurrent: async () => {},
         list: async () => [...files.values()].map(file => ({
             ...file,
@@ -436,10 +444,12 @@ const backendFixture = () => {
         })),
         read: async path => files.get(path),
         write,
-    })
+    }
+    const backend = new AgentScopedBackend(ports)
 
     return {
         backend,
+        ports,
         files,
         write,
     }
@@ -558,7 +568,17 @@ describe('scoped DeepAgents harness', () => {
             writeFences: () => durable.owner.fences(0),
         })
         const toolResults = new AgentToolResults(durable.repository, durable.payloads, durable.owner, 'context-1-turn-1', 0, async () => {})
-        const agent = createAgentHarness({
+        const {
+            backend,
+            ports,
+        } = backendFixture()
+        const invocation = {
+            systemPrompt: 'Use submit_pipeline for the requested work.',
+            pinnedContext: 'The user requested this pipeline execution.',
+            multiStep: true,
+            maxGraphSteps: 20,
+        }
+        const ownerPorts = {
             model: fixture.model,
             tools: [tool(submit, {
                 name: 'submit_pipeline',
@@ -566,15 +586,15 @@ describe('scoped DeepAgents harness', () => {
                 schema: z.object({}),
             })],
             checkpointer: saver,
-            backend: backendFixture().backend,
-            systemPrompt: 'Use submit_pipeline for the requested work.',
-            pinnedContext: 'The user requested this pipeline execution.',
-            multiStep: true,
-            maxGraphSteps: 20,
             assertCurrent: async () => {},
             authorizeTool: async () => true,
             consumeToolBudget: async () => {},
-            beforeModel: async messages => await toolResults.messages(await pending.beforeModel(messages)),
+            beforeModel: async (messages: BaseMessage[]) => await toolResults.messages(await pending.beforeModel(messages)),
+        }
+        const agent = createAgentHarness({
+            ...invocation,
+            ...ownerPorts,
+            backend,
         })
         const config = { configurable: { thread_id: 'conversation:pending-tool' } }
         await expect(agent.invoke({ messages: [new HumanMessage('Execute this pipeline.')] }, config)).rejects.toThrow('AGENT_TOOLS_PENDING')
@@ -591,9 +611,20 @@ describe('scoped DeepAgents harness', () => {
             ...response(),
             id: 'completed-response',
         })
-        const resumed = await agent.invoke(null, config)
+        const seed = vi.fn(async () => [new HumanMessage('Do not seed an existing thread.')])
+        const resume = await prepareConversationGraph({
+            ...invocation,
+            checkpointThreadId: config.configurable.thread_id,
+            signal: new AbortController().signal,
+        }, {
+            ...ownerPorts,
+            scratch: ports,
+            seed,
+        })
+        const resumed = await resume()
+        expect(seed).not.toHaveBeenCalled()
         expect(fixture.calls.execute).toHaveBeenCalledTimes(2)
-        expect(resumed.messages.at(-1)?.content).toBe('A visible answer.')
+        expect(resumed.at(-1)?.content).toBe('A visible answer.')
         expect(submit).toHaveBeenCalledTimes(1)
         expect(fixture.calls.execute).toHaveBeenCalledTimes(2)
         expect(acknowledge).toHaveBeenCalledWith(durable.owner, 'pipeline-operation')

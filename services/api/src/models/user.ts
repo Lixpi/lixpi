@@ -1,8 +1,10 @@
 import { err as debugError } from '@lixpi/debug-tools'
 import * as process from 'process'
+import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
 import {
     getDynamoDbTableStageName,
     type AccountPreferences,
+    type AccountPreferencesUpdate,
     type User,
 } from '@lixpi/constants'
 
@@ -30,6 +32,7 @@ export default {
         const {
             appearancePreference,
             agentPreferences,
+            agentOrchestrationPreferences,
             ...profile
         } = item
 
@@ -38,33 +41,79 @@ export default {
             preferences: {
                 ...(appearancePreference !== undefined ? { appearance: appearancePreference } : {}),
                 ...(agentPreferences !== undefined ? { agent: agentPreferences } : {}),
+                ...(agentOrchestrationPreferences !== undefined ? { orchestration: agentOrchestrationPreferences } : {}),
             },
         } as User
     },
 
-    updatePreferences: async (userId: string, preferences: AccountPreferences): Promise<AccountPreferences> => {
+    updatePreferences: async (userId: string, preferences: AccountPreferencesUpdate): Promise<AccountPreferences> => {
+        const {
+            orchestration,
+            ...independent
+        } = preferences
         const {
             appearance,
             agent,
-        } = preferences
+        } = independent
+        const baseRevision = orchestration?.baseRevision
+        const saved = orchestration && {
+            defaults: orchestration.defaults,
+            overrides: orchestration.overrides,
+            launchGrants: orchestration.launchGrants,
+            ...(orchestration.helperLaunch && { helperLaunch: orchestration.helperLaunch }),
+            ...(orchestration.modelConfigurations && { modelConfigurations: orchestration.modelConfigurations }),
+            revision: orchestration.baseRevision + 1,
+        }
         const updates = {
             ...(appearance !== undefined ? { appearancePreference: appearance } : {}),
             ...(agent !== undefined ? { agentPreferences: agent } : {}),
+            ...(saved ? { agentOrchestrationPreferences: saved } : {}),
+        }
+        const condition = baseRevision === undefined
+            ? {}
+            : baseRevision === 0
+                ? {
+                    expression: ' AND attribute_not_exists(#orchestration)',
+                    names: { '#orchestration': 'agentOrchestrationPreferences' },
+                }
+                : {
+                    expression: ' AND #orchestration.#revision = :baseRevision',
+                    names: {
+                        '#orchestration': 'agentOrchestrationPreferences',
+                        '#revision': 'revision',
+                    },
+                    values: { ':baseRevision': baseRevision },
+                }
+
+        try {
+            await updateAccountItem({
+                tableName: getDynamoDbTableStageName(
+                    'USERS',
+                    ORG_NAME,
+                    STAGE,
+                ),
+                key: { userId },
+                updates,
+                conditionExpression: `attribute_exists(userId)${  condition.expression ?? ''}`,
+                ...(condition.names ? { expressionAttributeNames: condition.names } : {}),
+                ...(condition.values ? { expressionAttributeValues: condition.values } : {}),
+                ...(saved ? { logConditionalCheckFailures: false } : {}),
+                origin: 'model::User->updatePreferences()',
+            })
+        } catch (error) {
+            if (
+                saved
+                && isTransactionConditionalCheckFailure(error)
+            )
+                throw new Error('ACCOUNT_ORCHESTRATION_PREFERENCES_STALE')
+
+            throw error
         }
 
-        await updateAccountItem({
-            tableName: getDynamoDbTableStageName(
-                'USERS',
-                ORG_NAME,
-                STAGE,
-            ),
-            key: { userId },
-            updates,
-            conditionExpression: 'attribute_exists(userId)',
-            origin: 'model::User->updatePreferences()',
-        })
-
-        return preferences
+        return {
+            ...independent,
+            ...(saved ? { orchestration: saved } : {}),
+        }
     },
 
     create: async (user: Partial<User>): Promise<User | undefined> => {

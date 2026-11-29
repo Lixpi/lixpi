@@ -68,6 +68,9 @@ export class ConversationProjector {
     ) {}
 
     async project(owner: ConversationOwner): Promise<void> {
+        if (owner.nativeSessionWorker)
+            return
+
         await this.drain(owner)
         const meta = await owner.read()
         const asset = await this.ports.getAsset(meta.conversationAssetId)
@@ -163,6 +166,7 @@ export class ConversationProjector {
                             id: message.messageId,
                             createdAt: message.createdAt,
                             referenceNodeIds: [],
+                            ...(message.authorLabel ? { authorLabel: message.authorLabel } : {}),
                             ...(turn.delegation ? { authorLabel: delegatedAuthorLabel(turn.delegation.parentWorkspaceName) } : {}),
                         },
                     })
@@ -187,6 +191,8 @@ export class ConversationProjector {
                             ...response.attrs,
                             id: message.messageId,
                             failure: failure ?? existing?.attrs?.failure ?? null,
+                            ...(message.authorLabel ? { authorLabel: message.authorLabel } : {}),
+                            ...(message.participantId ? { participantId: message.participantId } : {}),
                             isInitialRenderAnimation: false,
                             isReceivingAnimation: message.complete === false && !['completed', 'failed', 'stopped'].includes(turn.state),
                         },

@@ -87,6 +87,14 @@ Run `./run.sh` and choose **Create or edit a configuration**. That action starts
 
 The Lixpi wizard offers **Generate new** and **Edit existing**. Existing files can be replaced or edited by group. Partial edits preserve unrelated variables, comments, quoting, interpolation, multiline values, and line endings. NATS keys and passwords are reused unless replacement is selected. Every save regenerates or refreshes the signed NATS application registration from the resulting configuration.
 
+To refresh an existing local signed NATS registration after changing the subject registry or its enrolled services, use the cached config-utils image with the current registry and constants mounted read-only. Use the same `LOCAL_UID` and `LOCAL_GID` values as the developer console. Replace the example filename with your local environment file.
+
+```bash
+docker compose --env-file env.lixpi -f infrastructure/docker/utilities/setup/docker-compose.config-utils.yml --profile dev run --rm --no-deps -T --pull never --entrypoint node --volume "$PWD/packages/lixpi/nats-subject-registry/src:/usr/src/config-utils/packages/lixpi/nats-subject-registry/src:ro" --volume "$PWD/packages/lixpi/constants:/usr/src/config-utils/packages/lixpi/constants:ro" lixpi-config-utils --experimental-transform-types /usr/src/config-utils/repository/setup-env.ts refresh-local-nats-registration .env.shelby-local
+```
+
+The command checks the existing signature and reuses the local authority seed and registration password. It refreshes only the authority list and signed manifest, retaining the original formatting and comments. It compares the file identity and bytes again before atomic replacement and prints only whether the registration changed. Invoking the adapter directly avoids rewriting `env.lixpi`. Restart the affected services separately to load the refreshed registration.
+
 When adding the AI Model Registry identity to an existing configuration, edit the NATS group to generate its missing key pair. Saving also supplies its required user ID if absent, without rotating saved keys.
 
 Local real Auth0 defaults to `AUTH0_USE_DEVELOPER_KEYS=true`. The authentication group explains the shared Google keys and uses the canonical `AUTH0_TENANT_DOMAIN` for both `AUTH0_DOMAIN` and `VITE_AUTH0_DOMAIN`. Google client credentials are unnecessary in this mode. Selecting false uses `auth.${DOMAIN_NAME}` and your own provider credentials. Deployed environments require false. Auth0 does not support shared keys with custom login domains or silent login; see [its development-key limitations](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/devkeys). Apple remains optional and requires its own setup when enabled.

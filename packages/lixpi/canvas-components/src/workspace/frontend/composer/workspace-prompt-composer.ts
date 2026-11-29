@@ -194,6 +194,27 @@ export class WorkspacePromptComposer {
         } catch {}
     }
 
+    clearConversationDraft(conversationAssetId: string): void {
+        if (!this.options.userId)
+            return
+
+        const key = `lixpi:conversation-draft:${this.options.userId}:${this.options.workspaceId}:${conversationAssetId}`
+
+        try {
+            this.options.storage.setItem(key, '{}')
+        } catch {}
+
+        if (this.conversationAssetId !== conversationAssetId)
+            return
+
+        const empty = this.input.emptyContent()
+
+        if (this.previewing)
+            this.ownContent = empty ?? {}
+        else if (empty)
+            this.input.restoreContent(empty)
+    }
+
     selectConversation(
         conversationAssetId: string,
         models?: ConversationModelPreferences,

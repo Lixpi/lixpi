@@ -9,6 +9,10 @@ The AI Model Registry owns the model catalog. It records which provider models L
 
 Registry data and production code form one contract. A model or parameter fact is not updated until both sides agree.
 
+## Agent capability tiers
+
+The shared session contract defines the shipped model classes and exact native model IDs. The registry exposes the shipped tiers at `GET /api/model-catalog/agent-capability-tiers`. A session can instead use the owner's named model configuration and resolve current classes by model ID, with harness-specific overrides when configured. A custom adapter's self-reported ID is display metadata. A custom worker qualifies only when the owner's profile maps its enrolled runner and profile to a model or class. A model without a mapping cannot satisfy a tier restriction.
+
 ## Two trees
 
 | Tree | What it holds | Who writes it |

@@ -29,6 +29,19 @@ export class AgentModelSnapshot {
         private readonly resolve: (modelVersion: string) => Promise<string>,
     ) {}
 
+    async read(partition: string, turnId: string): Promise<ModelSnapshot | undefined> {
+        return await this.readKey(partition, `MODEL_PROFILE#${turnId}`)
+    }
+
+    private async readKey(partition: string, key: string): Promise<ModelSnapshot | undefined> {
+        const saved = await this.repository.read<{ payload: AgentPayload }>(partition, key)
+
+        if (saved)
+            return JSON.parse(Buffer.from(await this.payloads.read(saved.payload)).toString('utf8')) as ModelSnapshot
+
+        return undefined
+    }
+
     async load(
         owner: ConversationOwner,
         selectionId: string,
@@ -45,13 +58,9 @@ export class AgentModelSnapshot {
 
         const suffix = scope === undefined ? '' : `#${createHash('sha256').update(scope).digest('hex')}`
         const key = `MODEL_PROFILE#${run.turnId}${suffix}`
-        const saved = await this.repository.read<{ payload: AgentPayload }>(owner.partition, key)
+        const snapshot = await this.readKey(owner.partition, key)
 
-        if (saved) {
-            const snapshot = JSON.parse(
-                Buffer.from(await this.payloads.read(saved.payload)).toString('utf8'),
-            ) as ModelSnapshot
-
+        if (snapshot) {
             if (
                 snapshot.selectionId !== selectionId
                 || snapshot.profile.modelVersion !== profile.modelVersion
@@ -64,7 +73,7 @@ export class AgentModelSnapshot {
             return snapshot
         }
 
-        const snapshot: ModelSnapshot = {
+        const created: ModelSnapshot = {
             selectionId,
             profile: structuredClone(profile),
             resolvedModelId: await this.resolve(profile.modelVersion),
@@ -72,7 +81,7 @@ export class AgentModelSnapshot {
         const prepared = await this.payloads.prepare(
             'json',
             Buffer.from(
-                JSON.stringify(snapshot),
+                JSON.stringify(created),
             ),
             key,
         )
@@ -96,6 +105,6 @@ export class AgentModelSnapshot {
             await owner.fences(run.continuationEpoch)
         }
 
-        return snapshot
+        return created
     }
 }

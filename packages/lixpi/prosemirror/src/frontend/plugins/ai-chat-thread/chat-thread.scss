@@ -1040,6 +1040,17 @@ $aiResponseMessageEmptyNodeMinHeight: 1.5rem;
     background: color-mix(in srgb, var(--canvas-danger, #{themeScope.token("danger", themePalette.$roles)}) 5%, transparent);
 }
 
+.ai-response-message-author {
+    margin-bottom: 4px;
+    color: var(--canvas-text-muted, var(--theme-text-muted));
+    font-size: 0.8em;
+    font-weight: 600;
+}
+
+.ai-response-message-author[hidden] {
+    display: none;
+}
+
 .ai-response-failure-label {
     display: flex;
     align-items: center;

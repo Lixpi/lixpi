@@ -1,0 +1,14 @@
+{
+    "name": "lixpi-agent-sandbox",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "test:run": "node --test src/*.test.ts"
+    },
+    "devDependencies": {
+        "@types/node": "26.6.6",
+        "typescript": "7.0.2"
+    },
+    "packageManager": "pnpm@12.16.1"
+}

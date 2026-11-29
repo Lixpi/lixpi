@@ -330,8 +330,22 @@ Each service gets a `taskRole` with only the permissions it actually needs:
 - `nats` — CloudWatch Logs + Secrets Manager read (for the TLS cert). Nothing else.
 
 {% callout type="note" %}
-**Historical note.** The previous architecture split AI orchestration into a separate `llm-api` Fargate task with its own narrower IAM role (no DynamoDB) so a compromise of the LLM container couldn't touch user data. After the migration to in-process LangGraph TS, the API container is the trust boundary for both. If that trade-off becomes a concern, the LLM module can be split into a separate `llm-workers` ECS service, but the worker subscriptions and internal-service auth registration still need to be implemented. See [`services/api/src/llm/README.md`](../../../services/api/src/llm/README.md).
+**Historical note.** The former `llm-api` service ran AI orchestration in a separate Fargate task. The current API owns the checkpointed agent loop, tool execution, account admission, and usage records. [API orchestration](../../../services/api/README.md)
 {% /callout %}
+
+### Optional Bedrock inference worker
+
+Set `AGENT_NATIVE_WORKER_CONFIG` in the hosted stage to create a private Fargate service for individual Bedrock Claude calls. The JSON config requires `cpu`, `memory`, `desiredCount`, `concurrency`, and `natsSeedSecretArn`. The service uses the API image with a separate entry point, a Claude-invocation task role, and a dedicated NATS credential. Configure the matching `NATS_AGENT_WORKER_NKEY_PUBLIC` in the signed registration and enable `ANTHROPIC_USE_AWS_BEDROCK_INFERENCE`. The worker accepts the platform Bedrock route. Customer API keys, customer sign-in, and other inference providers require their existing execution paths. [Worker configuration and local Compose](../../../services/api/README.md#native-bedrock-inference-worker)
+
+### Optional hosted agent runners
+
+Set `AGENT_RUNNER_HOSTED_CONFIG` to enable the separate private EC2 runner fleet. Its ECS daemon reserves host resources for participant containers and drains the host on scale-in. The deployment supplies the AMI, digest-pinned images, sandbox limits, fleet capacity, and any allowed sandbox egress. Each instance needs its own enrolled NATS identity. Instance enrollment and secret provisioning must be arranged before scale-out hosts can accept work. [Hosted runner configuration contract](../../../infrastructure/pulumi/src/resources/hosted-agent-runner-config.ts) · [Runner enrollment](../../../packages/lixpi/nats-subject-registry/README.md#agent-runner-enrollment)
+
+External Codex profiles support customer API keys and customer sign-in. External Claude Code profiles require a customer API key. Lixpi-metered external execution is unavailable. The API filters launch choices against the profile and the account's selected mode, so a missing credential or unsupported mode leaves the launch unavailable. [Trusted agent runners](../../../services/api/README.md#trusted-agent-runners)
+
+### Optional built-in agent script sandbox
+
+Set `AGENT_NATIVE_SANDBOX_RUNNER_ID` and `AGENT_NATIVE_SANDBOX_PROFILE_ID` to select an enrolled Lixpi-hosted runner profile for the built-in agent's private scratch tools. The designated runner uses its existing signed NATS control subject and the selected profile stays out of external participant launch choices. Provision its identity and add the intended accounts to the runner's customer allowlist before enabling the API settings. Commands run with networking disabled, a non-root user, a read-only root filesystem and bounded local scratch. [Profile and tool configuration](../../../services/api/README.md#built-in-agent-private-scratch)
 
 ## Web Client Deployment
 

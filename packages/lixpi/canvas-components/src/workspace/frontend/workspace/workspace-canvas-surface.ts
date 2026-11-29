@@ -43,6 +43,12 @@ import {
     type WorkspaceCanvasControlsSettings,
 } from './workspace-canvas-controls.ts'
 
+import {
+    WorkspaceCanvasPages,
+    workspaceAgentsPage,
+    type WorkspaceAgentsPagePorts,
+} from './workspace-canvas-pages.ts'
+
 export type WorkspaceCanvasDocument = {
     documentId: string
     assetId: string
@@ -169,6 +175,7 @@ export type WorkspaceCanvasRenderer = {
 }
 
 export type WorkspaceCanvasSurfacePorts = {
+    agents?: WorkspaceAgentsPagePorts
     document: Document
     readSnapshot: () => WorkspaceCanvasSurfaceSnapshot
     readDocument: (
@@ -210,6 +217,7 @@ const cloneViewport = (value: Viewport | null | undefined): Viewport | null => {
 export class WorkspaceCanvasSurface {
     readonly el: HTMLElement
     private readonly lifetime = new Lifetime()
+    private readonly pages?: WorkspaceCanvasPages
     private readonly controls: WorkspaceCanvasControls
     private readonly actions: WorkspaceCanvasActions
     private renderer: WorkspaceCanvasRenderer | null = null
@@ -308,7 +316,15 @@ export class WorkspaceCanvasSurface {
                 }),
             },
         )
-        this.el = this.controls.element
+
+        if (ports.agents)
+            this.pages = new WorkspaceCanvasPages(
+                this.controls.element,
+                workspaceAgentsPage(ports.agents),
+            )
+
+        this.el = this.pages?.element ?? this.controls.element
+        this.lifetime.own(() => this.pages?.destroy())
         this.lifetime.own(() => this.controls.destroy())
         this.lifetime.own(() => this.actions.destroy())
         this.lifetime.own(() => this.stopSynchronization?.())
@@ -548,6 +564,7 @@ export class WorkspaceCanvasSurface {
         }
 
         this.snapshot = snapshot
+        this.pages?.setWorkspace(this.isLoaded() ? snapshot.workspaceId : null)
         this.canvasState = nextCanvasState
         const assets = this.isLoaded() ? snapshot.assets : []
         const documentView = (
@@ -672,7 +689,8 @@ export class WorkspaceCanvasSurface {
         this.collaboration = new WorkspaceCanvasCollaboration({
             workspaceId,
             pane: this.controls.pane,
-            controls: this.el,
+            controls: this.controls.element,
+            chooserMount: this.pages?.element,
             setViewport: viewport => {
                 renderer.setViewport(viewport)
                 this.viewport = viewport

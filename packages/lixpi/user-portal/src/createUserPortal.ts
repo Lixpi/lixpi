@@ -9,7 +9,7 @@ import {
 } from '@lixpi/auth-client'
 import { ApplicationThemeBinding } from '@lixpi/themes/browser'
 import { createWorkspaceLoadingLayer } from '@lixpi/canvas-components/workspace/loading'
-import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings'
+import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings/canvas'
 import {
     type LoadingLayer,
 } from '@lixpi/canvas-components/loading/layer'
@@ -91,6 +91,9 @@ class UserPortal implements WebClientServiceInstance {
             userStore: dependencies.auth.userStore,
             getToken: () => dependencies.auth.getTokenSilently(),
             createSessionHandoffUrl: dependencies.auth.createSessionHandoffUrl,
+            codexAccount: dependencies.codexAccount,
+            browserAgent: dependencies.browserAgent ?? dependencies.desktopClaude,
+            desktopClaude: dependencies.desktopClaude,
             nats: dependencies.nats,
         }
     }

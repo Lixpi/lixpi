@@ -4,6 +4,11 @@ export * from './aws-resources.ts'
 export * from './account-admission.ts'
 export * from './account-preferences.ts'
 export * from './agent-conversation.ts'
+export * from './agent-session.ts'
+export * from './agent-model-configuration.ts'
+export * from './account-model-profiles.ts'
+export * from './agent-private-sandbox.ts'
+export * from './codex-account.ts'
 export * from './media-generation-progress.ts'
 export {
     mediaGenerationLayoutSettings,

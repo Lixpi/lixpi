@@ -84,6 +84,23 @@ export const getTableDefinitions = () => ({
         }],
         'userId',
     ),
+    // The base key prefix lists a user's profiles beside name reservations
+    // and the default pointer without a local secondary index.
+    accountModelProfilesTable: table(
+        'ACCOUNT_MODEL_PROFILES',
+        [
+            {
+                name: 'userId',
+                type: 'S',
+            },
+            {
+                name: 'recordKey',
+                type: 'S',
+            },
+        ],
+        'userId',
+        'recordKey',
+    ),
     organizationsTable: table(
         'ORGANIZATIONS',
         [{

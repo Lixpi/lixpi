@@ -1,6 +1,7 @@
 import { getNatsSubjectPath } from '@lixpi/constants'
 import { createNatsSubscriptions } from '../create-nats-subscriptions.ts'
 import { ConversationAdapters } from '../../llm/agent/conversation-adapters.ts'
+import { ConversationApprovals } from '../../llm/agent/conversation-approvals.ts'
 import {
     ConversationProtocol,
     type ConversationRequests,
@@ -36,12 +37,43 @@ const handle = async <Kind extends keyof ConversationRequests>(
     const service = new ConversationAdapters(
         new ConversationRepository(),
     ).service()
-    const execute = service[kind].bind(service) as (
+    const execute = (kind === 'submit' ? service.submitUser : service[kind]).bind(service) as (
         request: ConversationRequests[Kind],
         userId: string,
     ) => Promise<unknown>
 
     return await execute(request, user.userId)
+}
+
+const approvals = async (input: unknown) => {
+    if (
+        !input
+        || typeof input !== 'object'
+        || !('user' in input)
+    )
+        throw new Error('Authentication required')
+
+    const {
+        user,
+        ...request
+    } = input as { user: { userId?: string } }
+
+    if (
+        typeof user?.userId !== 'string'
+        || !user.userId
+    )
+        throw new Error('Authentication required')
+
+    const repository = new ConversationRepository()
+    const adapters = new ConversationAdapters(repository)
+
+    return await new ConversationApprovals(
+        repository,
+        {
+            authorize: adapters.authorize,
+            now: Date.now,
+        },
+    ).browser(request, user.userId)
 }
 
 export const conversationSubjects = createNatsSubscriptions(
@@ -56,5 +88,11 @@ export const conversationSubjects = createNatsSubscriptions(
         [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.STOP)]: data => handle('stop', data),
         [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.QUEUE_UPDATE)]: data => handle('queue', data),
         [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.REPLAY)]: data => handle('replay', data),
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_COMMAND)]: data => handle('session', data),
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_STATUS)]: data => handle('sessionStatus', data),
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_APPROVALS)]: approvals,
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_PARTICIPANTS)]: data => handle('participants', data),
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_ACTIVITY)]: data => handle('activity', data),
+        [getNatsSubjectPath(subjects => subjects.CONVERSATION_SUBJECTS.SESSION_REPORTS)]: data => handle('reports', data),
     },
 )

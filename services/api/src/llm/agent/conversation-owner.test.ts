@@ -297,6 +297,59 @@ describe('conversation owner', () => {
         expect((row.run as { budget: { toolCalls: number } }).budget.toolCalls).toBe(0)
     })
 
+    it('releases only the finished owner and retains its closed conversation state', async () => {
+        const {
+            owner,
+            repository,
+            partition,
+            ports,
+        } = await createConversationExecutionFixture()
+        const before = await owner.read()
+        const closedAt = ports.now()
+        await repository.commit([repository.replace(partition, 'META', {
+            ...before,
+            sessionClosedAt: closedAt,
+            revision: before.revision + 1,
+        })])
+        owner.abort.abort(new Error('CONVERSATION_SESSION_CLOSED'))
+        const authorize = vi.spyOn(ports, 'authorize').mockRejectedValue(new Error('CLOSED_ACCESS'))
+        await owner.release()
+        const released = await repository.read(partition, 'META')
+        expect(released).toMatchObject({
+            epoch: owner.epoch,
+            sessionClosedAt: closedAt,
+            revision: before.revision + 2,
+        })
+        expect(released).not.toHaveProperty('leaseOwner')
+        expect(released).not.toHaveProperty('leaseExpiresAt')
+        expect(authorize).not.toHaveBeenCalled()
+    })
+
+    it('cannot release a replacement owner that wins after the cleanup read', async () => {
+        const {
+            database,
+            owner,
+            partition,
+            repository,
+        } = await createConversationExecutionFixture()
+        const key = `${partition}|META`
+        const prior = database.rows.get(key)!
+        const replacement = {
+            ...prior,
+            leaseOwner: 'replacement',
+            leaseExpiresAt: Number(prior.leaseExpiresAt) + 1000,
+            epoch: Number(prior.epoch) + 1,
+            revision: Number(prior.revision) + 1,
+        }
+        database.beforeCommit = () => {
+            database.beforeCommit = undefined
+            database.rows.set(key, replacement)
+        }
+
+        await owner.release()
+        expect(await repository.read(partition, 'META')).toEqual(replacement)
+    })
+
     it('rejects old continuations and terminal runs before consuming another action', async () => {
         const { owner } = await createConversationExecutionFixture()
         await owner.mutate(meta => ({
@@ -312,6 +365,34 @@ describe('conversation owner', () => {
         await owner.finish('stopped')
         await expect(owner.fences(1)).rejects.toThrow('CONVERSATION_CONTINUATION_STOPPED')
         await expect(owner.consumeBudget('toolCalls', 1)).rejects.toThrow('CONVERSATION_CONTINUATION_STOPPED')
+    })
+
+    it('resumes a budget-blocked task only when the same allocation has capacity', async () => {
+        const {
+            owner,
+            turn,
+        } = await createConversationExecutionFixture()
+        await owner.consumeBudget('modelCalls', 0)
+        const original = (await owner.read()).run!
+        await owner.waitForBudget('modelCalls')
+        const exhausted = new AgentConfiguration({ AGENT_MAX_MODEL_CALLS: '1' })
+        expect(await owner.resumeAvailableBudget(turn, exhausted)).toBe(false)
+        expect((await owner.read()).run).toMatchObject({
+            state: 'waiting-tools',
+            budgetBlockedOn: 'modelCalls',
+        })
+        const increased = new AgentConfiguration({ AGENT_MAX_MODEL_CALLS: '2' })
+        expect(await owner.resumeAvailableBudget(turn, increased)).toBe(true)
+        expect((await owner.read()).run).toMatchObject({
+            state: 'running',
+            budgetAllocationId: original.budgetAllocationId,
+            budget: {
+                modelCalls: 1,
+                maxModelCalls: 2,
+            },
+        })
+        await owner.consumeBudget('modelCalls', 0)
+        await expect(owner.consumeBudget('modelCalls', 0)).rejects.toThrow('AGENT_BUDGET_EXHAUSTED:modelCalls')
     })
 
     it('enforces the persisted finite budget under concurrent consumption', async () => {

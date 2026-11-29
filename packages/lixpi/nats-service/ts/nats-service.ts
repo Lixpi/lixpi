@@ -127,6 +127,17 @@ export type ReplyMiddleware<T = any, R = any> = (
     msg: Msg
 }
 
+export class NatsSubscriptionStartupError extends Error {
+    constructor(
+        subject: string,
+        queue: string | undefined,
+        cause: unknown,
+    ) {
+        super(`Required NATS subscription ${subject}${queue ? ` (queue ${queue})` : ''} was rejected`, { cause })
+        this.name = 'NatsSubscriptionStartupError'
+    }
+}
+
 export type NatsServiceConfig = {
     servers?: string[]
     webSocket?: boolean
@@ -590,60 +601,124 @@ export default class NatsService {
     }
 
     private async initSubscriptions(): Promise<void> {
+        const connection = this.nc
+
         if (
-            !this.nc
+            !connection
             || this.subscriptionsInitialized
         )
             return
 
-        const subs = this.config.subscriptions || []
+        const listeners = this.config.subscriptions ?? []
+        const registered = listeners.map(listener => {
+            const {
+                subject,
+                queue,
+                payloadType,
+            } = listener
+            const type = listener.type ?? 'subscribe'
 
-        if (subs.length === 0) {
-            this.subscriptionsInitialized = true
-
-            return
-        }
-
-        for (const listener of subs) {
             try {
-                const subscriptionType = listener.type ?? 'subscribe'
-
-                let subscription: Subscription | null
-
-                if (subscriptionType === 'reply') {
-                    subscription = this.reply(
-                        listener.subject,
+                const subscription = type === 'reply'
+                    ? this.reply(
+                        subject,
                         listener.handler as ReplyHandler,
-                        { queue: listener.queue },
-                        listener.payloadType,
+                        { queue },
+                        payloadType,
                     )
-                } else {
-                    subscription = this.subscribe(
-                        listener.subject,
+                    : this.subscribe(
+                        subject,
                         listener.handler as MessageHandler,
-                        { queue: listener.queue },
-                        listener.payloadType,
+                        { queue },
+                        payloadType,
                     )
-                }
 
-                if (subscription) {
-                    infoStr([
-                        c.green('NATS -> '),
-                        c.grey.italic('register:'),
-                        c.white.italic(
-                            subscriptionType.padEnd(10, ' '),
-                        ),
-                        c.grey(': '),
-                        c.green(listener.subject),
-                        listener.queue ? `${c.white(' with queue:')} ${c.green(listener.queue)}` : '',
-                    ])
+                if (!subscription)
+                    throw new Error('NATS connection unavailable')
+
+                return {
+                    subject,
+                    queue,
+                    type,
+                    subscription,
                 }
             } catch (error) {
-                err(`Failed to subscribe to NATS subject ${listener.subject}`, error)
+                throw new NatsSubscriptionStartupError(
+                    subject,
+                    queue,
+                    error,
+                )
             }
+        })
+
+        if (registered.length)
+            await this.flushSubscriptions(connection)
+
+        for (const {
+            subject,
+            queue,
+            type,
+            subscription,
+        } of registered) {
+            if (subscription.isClosed()) {
+                const cause = await subscription.closed
+
+                if (cause instanceof errors.PermissionViolationError)
+                    throw new NatsSubscriptionStartupError(
+                        subject,
+                        queue,
+                        cause,
+                    )
+
+                throw cause ?? new Error(`NATS subscription ${subject} closed during startup`)
+            }
+
+            infoStr([
+                c.green('NATS -> '),
+                c.grey.italic('register:'),
+                c.white.italic(
+                    type.padEnd(10, ' '),
+                ),
+                c.grey(': '),
+                c.green(subject),
+                queue ? `${c.white(' with queue:')} ${c.green(queue)}` : '',
+            ])
         }
 
         this.subscriptionsInitialized = true
+    }
+
+    // A successful subscribe() means the command was queued locally. The broker
+    // processes preceding SUB commands and their permission errors before PONG.
+    private async flushSubscriptions(connection: NatsConnection): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const deadline = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+                () => reject(
+                    new Error('Timed out waiting for NATS subscription confirmation'),
+                ),
+                this.connectTimeout,
+            )
+        })
+
+        try {
+            await Promise.race([connection.flush(), deadline])
+        } finally {
+            clearTimeout(timer)
+        }
+    }
+
+    private async consumeSubscription(
+        subject: string,
+        subscription: Subscription,
+        processMessage: (msg: Msg) => Promise<void>,
+    ): Promise<void> {
+        try {
+            for await (const msg of subscription)
+                await processMessage(msg)
+        } catch (error) {
+            err(`NATS subscription stopped for subject ${subject}`, error)
+        }
     }
 
     private async applyMiddleware<T = any>(
@@ -743,17 +818,28 @@ export default class NatsService {
         // The client honours `options.timeout` and rejects on failure (see
         // waitOnFirstConnect: false), so there is no need for a Promise.race
         // timeout that would leave a background client retrying forever.
-        this.nc = await (this.config.webSocket ? wsconnect(options) : connect(options))
+        const connection = await (this.config.webSocket ? wsconnect(options) : connect(options))
+        this.nc = connection
+        this.subscriptionsInitialized = false
+
+        try {
+            await this.initSubscriptions()
+        } catch (error) {
+            this.nc = null
+            await connection.close()
+
+            throw error
+        }
+
         // Connected: reset the reconnect backoff.
         this.reconnectAttempts = 0
         this.lastAttemptRejected = false
         infoStr([
             c.green('NATS -> listening on: '),
-            c.blue(`${this.config.webSocket ? 'wss://' : 'nats://'}${this.nc.getServer()}`),
+            c.blue(`${this.config.webSocket ? 'wss://' : 'nats://'}${connection.getServer()}`),
         ])
-        this.watchClose(this.nc)
+        this.watchClose(connection)
         this.monitorStatus()
-        await this.initSubscriptions()
         this.notifyReconnect()
     }
 
@@ -818,6 +904,9 @@ export default class NatsService {
 
                     return
                 } catch (error) {
+                    if (error instanceof NatsSubscriptionStartupError)
+                        throw error
+
                     await this.reportConnectError(error)
 
                     if (this.authRejected)
@@ -1064,8 +1153,10 @@ export default class NatsService {
         const middlewareChain = this.config.replyMiddleware
             || this.config.middleware
             || []
-        ;(async () => {
-            for await (const msg of subscription) {
+        void this.consumeSubscription(
+            subject,
+            subscription,
+            async msg => {
                 try {
                     let data = decode(msg, payloadType) as T
 
@@ -1094,8 +1185,8 @@ export default class NatsService {
                         },
                     )
                 }
-            }
-        })()
+            },
+        )
 
         return subscription
     }
@@ -1216,27 +1307,31 @@ export default class NatsService {
         // Requests run concurrently, the same as they would across the
         // instances of a queue group. The cap keeps a burst from starting
         // unbounded work; past it, new requests wait for a running one.
-        ;(async () => {
-            const running = new Set<Promise<void>>()
-
-            for await (const msg of subscription) {
+        const running = new Set<Promise<void>>()
+        void this.consumeSubscription(
+            subject,
+            subscription,
+            async msg => {
                 const receivedAt = performance.now()
 
                 while (running.size >= this.maxConcurrentReplies)
                     await Promise.race(running)
 
-                const task = respond(msg, receivedAt)
+                const task = (async () => {
+                    try {
+                        await respond(msg, receivedAt)
+                    } catch (error) {
+                        err(`Failed to send NATS reply on subject ${subject}`, error)
+                    }
+                })()
                 running.add(task)
 
                 void (async () => {
-                    try {
-                        await task
-                    } finally {
-                        running.delete(task)
-                    }
+                    await task
+                    running.delete(task)
                 })()
-            }
-        })()
+            },
+        )
 
         return subscription
     }

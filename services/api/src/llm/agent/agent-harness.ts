@@ -23,11 +23,15 @@ import {
 import {
     type BaseCheckpointSaver,
 } from '@langchain/langgraph-checkpoint'
+import {
+    type BaseChatModel,
+} from '@langchain/core/language_models/chat_models'
 
 import { estimateInputTokens } from '../providers/provider-input-budget.ts'
 import { AgentToolInvocation } from './agent-tool-invocation.ts'
 import {
-    type AgentBedrockModel,
+    type AgentBedrockCallOptions,
+    type AgentBedrockModelProfile,
 } from './agent-bedrock-model.ts'
 
 export type AgentScratchFile = {
@@ -313,8 +317,14 @@ export class AgentScopedBackend implements BackendProtocolV2 {
     }
 }
 
+export type AgentHarnessModel = BaseChatModel<AgentBedrockCallOptions> & {
+    bindTools: NonNullable<BaseChatModel<AgentBedrockCallOptions>['bindTools']>
+    profile: Pick<AgentBedrockModelProfile, 'contextWindow'>
+    maxTokens: number
+}
+
 export type AgentHarnessOptions = {
-    model: AgentBedrockModel
+    model: AgentHarnessModel
     tools: ClientTool[]
     checkpointer: BaseCheckpointSaver
     backend: AgentScopedBackend
@@ -330,7 +340,10 @@ export type AgentHarnessOptions = {
         name: string,
         args: Record<string, unknown>,
     ) => Promise<boolean>
-    consumeToolBudget: () => Promise<void>
+    consumeToolBudget: (
+        name: string,
+        callId: string,
+    ) => Promise<void>
 }
 
 export const createAgentHarness = (options: AgentHarnessOptions) => {
@@ -444,7 +457,7 @@ export const createAgentHarness = (options: AgentHarnessOptions) => {
                             }),
                         })
 
-                    await options.consumeToolBudget()
+                    await options.consumeToolBudget(request.toolCall.name, request.toolCall.id!)
 
                     return await AgentToolInvocation.run(request.toolCall.id!, async () => await handler(request))
                 },
@@ -556,10 +569,13 @@ class AgentContextCompactor {
     }
 }
 
-const safePath = (
+export const safePath = (
     path: string,
     directory = false,
 ): boolean => {
+    if (typeof path !== 'string')
+        return false
+
     if (
         directory
         && path === '/'

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import {
     createConversationSettings,
@@ -30,7 +31,7 @@ export class AtomicConversationTestDatabase {
     beforeCommit?: (operations: TransactOperation[]) => void
 
     private key(item: Record<string, unknown>): string {
-        return `${item.pk}|${item.sk}`
+        return typeof item.userId === 'string' && item.pk === undefined ? `USER|${item.userId}` : `${item.pk}|${item.sk}`
     }
 
     readonly getItem = async ({ key }: { key: Record<string, unknown> }) => structuredClone(
@@ -143,15 +144,44 @@ export class AtomicConversationTestDatabase {
         )
 
         const matches = (condition: string): boolean => {
-            const alternative = /^\((.+)\s+OR\s+(.+)\)$/u.exec(condition)
+            for (const operator of [' OR ', ' AND ']) {
+                let depth = 0
+                for (let index = 0; index < condition.length; index++) {
+                    if (condition[index] === '(')
+                        depth++
+                    else if (condition[index] === ')')
+                        depth--
+                    else if (depth === 0 && condition.startsWith(operator, index)) {
+                        const left = matches(condition.slice(0, index))
+                        const right = () => matches(condition.slice(index + operator.length))
+                        return operator === ' OR ' ? left || right() : left && right()
+                    }
+                }
+            }
 
-            if (alternative)
-                return matches(alternative[1]) || matches(alternative[2])
+            if (condition.startsWith('(') && condition.endsWith(')'))
+                return matches(condition.slice(1, -1))
+
+            const exists = /^attribute_exists\(([^)]+)\)$/u.exec(condition)
+            if (exists)
+                return path(exists[1]) !== undefined
+
+            const any = /^(\S+) IN \(([^)]+)\)$/u.exec(condition)
+            if (any)
+                return any[2].split(',').some(value => isDeepStrictEqual(path(any[1]), operation.expressionAttributeValues?.[value.trim()]))
 
             const missing = /^attribute_not_exists\(([^)]+)\)$/u.exec(condition)
 
             if (missing)
                 return path(missing[1]) === undefined
+
+            const contains = /^contains\(([^,]+),\s*(:[^)]+)\)$/u.exec(condition)
+
+            if (contains) {
+                const collection = path(contains[1])
+
+                return Array.isArray(collection) && collection.includes(operation.expressionAttributeValues?.[contains[2]])
+            }
 
             const comparison = /^(\S+)\s+(=|<>|>=|<=|>|<)\s+(:\S+)$/u.exec(condition)
 
@@ -162,10 +192,10 @@ export class AtomicConversationTestDatabase {
             const expected = operation.expressionAttributeValues?.[comparison[3]]
 
             if (comparison[2] === '=')
-                return actual === expected
+                return isDeepStrictEqual(actual, expected)
 
             if (comparison[2] === '<>')
-                return actual !== expected
+                return !isDeepStrictEqual(actual, expected)
 
             if (actual === undefined)
                 return false
@@ -182,7 +212,7 @@ export class AtomicConversationTestDatabase {
             return (actual as number) <= expected
         }
 
-        return operation.conditionExpression.split(/\s+AND\s+/u).every(matches)
+        return matches(operation.conditionExpression)
     }
 }
 

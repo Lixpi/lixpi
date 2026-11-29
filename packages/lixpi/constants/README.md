@@ -4,6 +4,8 @@ TypeScript dependency declarations are generated from [the version registry](../
 
 Shared runtime contracts for TypeScript services and the browser.
 
+Account agent orchestration preferences resolve each configured field from a participant override, its enrolled runner profile, or the account default in that order. A participant override and helper launch grant include the organization, workspace, conversation and session generation. A helper grant also identifies its parent participant, placement profile, purpose and launch limit. Preference updates carry the base revision so the server can reject stale authorizations.
+
 `WorkspaceNavigationSnapshot` carries one organization's canonical nested-list document, its revision and schema version, and the authorized workspace tree. `SaveWorkspaceNavigationRequest` submits that document with `baseRevision` and a stable `mutationId`. Its optional `createdWorkspaceIds` and `deletedWorkspaceIds` are the exact identities queued by explicit creation and deletion actions. An unlisted new or omitted workspace binding is invalid; clearing a workspace label saves an empty name. A stale save returns `WORKSPACE_NAVIGATION_STALE` and the authoritative snapshot. These contracts are served by `WORKSPACE_SUBJECTS.GET_USER_WORKSPACE_NAVIGATION` and `WORKSPACE_SUBJECTS.SAVE_WORKSPACE_NAVIGATION`.
 
 `nats-subjects.json` owns subject names, wire values, portal templates, and NATS protocol permission patterns. `getNatsSubjectPath(subjects => subjects.ORGANIZATION_SUBJECTS.GET_MEMBERSHIP)` returns the typed identifier path `ORGANIZATION_SUBJECTS.GET_MEMBERSHIP` from that same tree. Contract declarations and handler maps use this helper instead of copying identifier strings. The selector preserves the chosen constant alias even when two names share a wire subject.
@@ -13,6 +15,8 @@ Shared runtime contracts for TypeScript services and the browser.
 `PROTOCOL_SUBJECTS.JETSTREAM` also declares the server evacuation, membership removal and metadata leader-transfer subjects used by infrastructure. Pulumi injects those constants into the isolated scaling Lambda; it does not maintain its own subject-name table. `PROTOCOL_SUBJECTS.SCALING_PROBE` identifies the empty placement probe used to confirm a retiring node is excluded from new assignments.
 
 Broker callout, peer coordination and registration subjects belong to `services/nats/internal/policy`. Application constants do not define the broker's internal protocol. The application subject registry signs its own grants for runtime registration.
+
+The participant session contract in `ts/agent-session.ts` defines workspace-scoped commands, roster and activity records, and runner delivery references. A participant binding names an organization, workspace, conversation, session generation, participant and authenticated runner instance. The execution protocol returns an ownership epoch when the runner accepts work and requires that epoch for lease renewals, peer commands and completion. A replacement attempt has a new attempt ID and retains the original task ID. Lifecycle and recovery events expose when a session is closing, waiting for a replacement lead, or cleared. An addressed message completion can retain bounded assistant text with the replying participant's identity.
 
 The canvas collaboration wire contract lives in `ts/types.ts`. `CanvasCollaborationRequest` covers session membership, sequenced presence, following, target ownership and revision-checked graph changes. `CanvasCollaborationMessage` carries room snapshots or a single actor's transient presence. Human actors share a `viewerId` by account within the workspace, and `actorId` identifies each session. `followingViewerId` records an account follow. The current device is selected by the latest meaningful `lastActiveAt` timestamp. The two revision fields distinguish changes to collaboration state from writes to the durable canvas. Camera and preview coordinates are in workspace units, and the camera position identifies the viewport center. A human client sends `mainCameraAt` with actual Main view movement. Main camera events carry the account viewer ID, source actor, sequence, input time and viewport. Devices viewing the same account camera apply the latest movement without publishing it again. Menu presence can include a control ID. Library presence carries the selected item ID and scroll position. Media playback presence carries the canvas node ID, playhead time in seconds, paused and muted flags, playback rates from 0.25 through 4, and volume from 0 through 1. Composer draft and selection events use a separate encrypted session inbox and sequence. Browser joins provide the receiving session's ephemeral public key. The API wraps drafts in an authenticated encryption envelope for that session. `getCanvasCollaborationEventSubject(userId)` returns the recipient's scoped event subject.
 
@@ -36,6 +40,8 @@ An asset edit-lease holder records the authenticated `userId` alongside its sess
 
 Capability data contracts remain in `ts/types.ts`. Manifest, workflow, resource, and dependency-graph validation lives in [`@lixpi/capability-system`](../capability-system/README.md), because validation is executable Capability behavior rather than a constant.
 
+`ts/account-model-profiles.ts` holds the wire contract for account model profiles: the record, page, default pointer and request shapes behind the `user.modelProfiles.*` subjects, the page size limits, and the error codes a client may show. The profile shape itself comes from `ts/agent-model-configuration.ts`.
+
 `ts/aws-resources.ts` contains only active DynamoDB resource names, including the six revision-2 tables. `nats-subjects.json` contains active Asset/Blob processing and maintenance subjects, Capability subjects, and the internal Character panel fidelity subject.
 
 `AiModel` carries browser-safe model metadata. Provider tariff helpers and the neutral authorization and usage-record types live in [`@lixpi/usage-reporter`](../usage-reporter/README.md). `METRICS_SUBJECTS` declares their paired NATS subjects.
@@ -46,6 +52,7 @@ Capability data contracts remain in `ts/types.ts`. Manifest, workflow, resource,
 packages/lixpi/constants/
 ├── nats-subjects.json
 └── ts/
+    ├── account-model-profiles.ts
     ├── asset-types.ts
     ├── aws-resources.ts
     ├── media-generation-layout-settings.ts

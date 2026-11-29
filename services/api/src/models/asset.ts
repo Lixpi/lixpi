@@ -2387,11 +2387,13 @@ const AssetModel = {
         workspaceId,
         holderId,
         requester,
+        legacyConversation = false,
     }: {
         assetId: string
         workspaceId: string
         holderId: string
         requester: AssetRequesterContext
+        legacyConversation?: boolean
     }): Promise<Asset['editLease'] | { error: string }> => {
         if (!holderId)
             return { error: 'LEASE_HOLDER_REQUIRED' }
@@ -2411,6 +2413,12 @@ const AssetModel = {
                 workspaceId,
             }))
                 return { error: 'PERMISSION_DENIED' }
+
+            if (
+                legacyConversation
+                && authorized.conversationRuntime !== undefined
+            )
+                return { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
 
             const now = Date.now()
             const current = authorized.editLease
@@ -2451,10 +2459,14 @@ const AssetModel = {
                     tableName: assetsTableName(),
                     key: { assetId },
                     updateExpression: 'SET #editLease = :editLease',
-                    conditionExpression: current
-                        ? '#editLease = :expectedEditLease'
-                        : 'attribute_not_exists(#editLease)',
-                    expressionAttributeNames: { '#editLease': 'editLease' },
+                    conditionExpression: [
+                        current ? '#editLease = :expectedEditLease' : 'attribute_not_exists(#editLease)',
+                        ...(legacyConversation ? ['attribute_not_exists(#runtime)'] : []),
+                    ].join(' AND '),
+                    expressionAttributeNames: {
+                        '#editLease': 'editLease',
+                        ...(legacyConversation ? { '#runtime': 'conversationRuntime' } : {}),
+                    },
                     expressionAttributeValues: {
                         ':editLease': editLease,
                         ...(current ? { ':expectedEditLease': current } : {}),
@@ -2477,11 +2489,13 @@ const AssetModel = {
         workspaceId,
         leaseId,
         holderId,
+        legacyConversation = false,
     }: {
         assetId: string
         workspaceId: string
         leaseId: string
         holderId: string
+        legacyConversation?: boolean
     }): Promise<Asset['editLease'] | { error: string }> => {
         for (let attempt = 0; attempt < 5; attempt += 1) {
             const asset = await getAssetRecord(assetId)
@@ -2498,6 +2512,12 @@ const AssetModel = {
                 || !current.holders.some(holder => holder.holderId === holderId && holder.expiresAt > now)
             )
                 return { error: 'LEASE_INVALID' }
+
+            if (
+                legacyConversation
+                && asset.conversationRuntime !== undefined
+            )
+                return { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
 
             const holderExpiresAt = now + ASSET_EDIT_LEASE_DURATION_MS
             const holders = current.holders.filter(holder => holder.expiresAt > now && holder.holderId !== holderId)
@@ -2518,8 +2538,13 @@ const AssetModel = {
                     tableName: assetsTableName(),
                     key: { assetId },
                     updateExpression: 'SET #editLease = :editLease',
-                    conditionExpression: '#editLease = :expectedEditLease',
-                    expressionAttributeNames: { '#editLease': 'editLease' },
+                    conditionExpression: legacyConversation
+                        ? '#editLease = :expectedEditLease AND attribute_not_exists(#runtime)'
+                        : '#editLease = :expectedEditLease',
+                    expressionAttributeNames: {
+                        '#editLease': 'editLease',
+                        ...(legacyConversation ? { '#runtime': 'conversationRuntime' } : {}),
+                    },
                     expressionAttributeValues: {
                         ':editLease': editLease,
                         ':expectedEditLease': current,
@@ -2624,6 +2649,9 @@ const AssetModel = {
             if (asset.states.lifecycle === 'deleting')
                 throw new Error('CONVERSATION_ASSET_NOT_FOUND')
 
+            if (asset.conversationRuntime !== undefined)
+                throw new Error('CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED')
+
             if (
                 expectedConversation
                 && asset.states.conversation !== expectedConversation
@@ -2657,10 +2685,11 @@ const AssetModel = {
                                 updatedAt: now,
                             },
                             conditionExpression: expectedConversation
-                                ? '#revision = :expectedRevision AND #states.#conversation = :expectedConversation'
-                                : '#revision = :expectedRevision',
+                                ? '#revision = :expectedRevision AND attribute_not_exists(#runtime) AND #states.#conversation = :expectedConversation'
+                                : '#revision = :expectedRevision AND attribute_not_exists(#runtime)',
                             expressionAttributeNames: {
                                 '#revision': 'revision',
+                                '#runtime': 'conversationRuntime',
                                 ...(expectedConversation ? {
                                     '#states': 'states',
                                     '#conversation': 'conversation',
@@ -2693,7 +2722,7 @@ const AssetModel = {
     }: {
         assetId: string
         organizationId: string
-    }): Promise<Asset | { error: 'CONVERSATION_BUSY' }> => {
+    }): Promise<Asset | { error: 'CONVERSATION_BUSY' | 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }> => {
         for (let attempt = 0; attempt < 5; attempt += 1) {
             const asset = await getAssetRecord(assetId)
 
@@ -2704,6 +2733,9 @@ const AssetModel = {
                 || asset.states.lifecycle === 'deleting'
             )
                 throw new Error('CONVERSATION_ASSET_NOT_FOUND')
+
+            if (asset.conversationRuntime !== undefined)
+                return { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
 
             if (asset.states.conversation === 'receiving')
                 return { error: 'CONVERSATION_BUSY' }
@@ -2731,9 +2763,10 @@ const AssetModel = {
                                 revision: next.revision,
                                 updatedAt: now,
                             },
-                            conditionExpression: '#revision = :expectedRevision AND #states.#conversation = :expectedConversation',
+                            conditionExpression: '#revision = :expectedRevision AND attribute_not_exists(#runtime) AND #states.#conversation = :expectedConversation',
                             expressionAttributeNames: {
                                 '#revision': 'revision',
+                                '#runtime': 'conversationRuntime',
                                 '#states': 'states',
                                 '#conversation': 'conversation',
                             },
@@ -3357,7 +3390,10 @@ const AssetModel = {
         if (authorized.ownerUserId !== requester.userId)
             return { error: 'PERMISSION_DENIED' }
 
-        if (expectedRevision !== undefined && expectedRevision !== authorized.revision)
+        if (
+            expectedRevision !== undefined
+            && expectedRevision !== authorized.revision
+        )
             return { error: 'REVISION_CONFLICT' }
 
         const referenceKey = buildAssetCatalogReferenceKey(authorized.scope, authorized.scopeOwnerId)

@@ -12,3 +12,12 @@ export * from './users/index.ts'
 export { AccessRecovery } from './accessRecovery.ts'
 export { AuthenticationFailure } from './authenticationFailure.ts'
 export { createSessionHandoffUrl } from './sessionHandoff.ts'
+export {
+    BrowserClaudeHandoff,
+    BrowserClaudeHandoff as DesktopClaudeHandoff,
+    type BrowserAgentConnection,
+    type BrowserAgentConnection as DesktopClaudeConnection,
+    type BrowserAgentTerminal,
+    type ClaudeAccountStatus,
+} from './browserClaudeHandoff.ts'
+export * from './codexAccountConnection.ts'

@@ -29,6 +29,8 @@ import {
 import {
     type WorkspaceCanvasHost,
 } from './workspace-canvas-host.ts'
+import { WorkspaceAgentsCanvas } from './workspace-agents-canvas.ts'
+import { WorkspaceCanvasPages, workspaceAgentsPage } from './workspace-canvas-pages.ts'
 import { createLixpiCanvasSettings } from '../settings/index.ts'
 
 const renderers = vi.hoisted(() => [] as any[])
@@ -851,6 +853,212 @@ describe('LixpiWorkspaceCanvas composition', () => {
 })
 
 describe('workspace presentation flags', () => {
+    it('shows active work and toggles its branches in place using native pointer events', async () => {
+        vi.useRealTimers()
+        const main = fixture()
+        const scope = {
+            protocolVersion: 1 as const,
+            workspaceId: 'first',
+            conversationAssetId: 'chat',
+        }
+        const snapshot: ConversationSnapshot = {
+            ...scope,
+            title: 'Chat',
+            settings: createConversationSettings(),
+            settingsRevision: 0,
+            queueRevision: 0,
+            queuePaused: false,
+            queuedTurns: [],
+            messages: [],
+            documentRevision: 0,
+            eventSeq: 1,
+            createdAt: 1,
+            updatedAt: 1,
+        }
+        const pages = new WorkspaceCanvasPages(main.paneEl, workspaceAgentsPage({
+            appearance: main.host.settings,
+            conversations: {
+                ...main.host.conversations,
+                list: async () => ({ conversations: [snapshot] }),
+                get: async () => snapshot,
+                replay: async () => ({
+                    events: [{
+                        ...scope,
+                        eventSeq: 1,
+                        epoch: 0,
+                        createdAt: 1,
+                        type: 'session.attempt.changed',
+                        turnId: null,
+                        runId: null,
+                        payload: {
+                            taskId: 'task',
+                            attemptId: 'attempt',
+                            participantId: 'helper',
+                            state: 'running',
+                        },
+                    }],
+                    eventSeq: 1,
+                    hasMore: false,
+                    snapshotRequired: false,
+                }),
+                session: {
+                    status: async () => ({
+                        lifecycle: 'active',
+                        sessionGeneration: 1,
+                        leadParticipantId: 'helper',
+                        leadRevision: 1,
+                        outstandingTasks: [],
+                        hasMoreTasks: false,
+                    }),
+                    participants: async () => ({
+                        sessionGeneration: 1,
+                        leadParticipantId: 'helper',
+                        leadRevision: 1,
+                        participants: [{
+                            participantId: 'helper',
+                            harness: 'codex',
+                            displayName: 'Reviewer',
+                            state: 'available',
+                            execution: {
+                                activeAttemptId: 'attempt',
+                                activeTaskId: 'task',
+                            },
+                            sessionGeneration: 1,
+                            createdAt: 1,
+                            updatedAt: 1,
+                        }],
+                    }),
+                    activity: async () => ({ commands: [] }),
+                    reports: async () => ({ reports: [] }),
+                    command: vi.fn(),
+                },
+            },
+        }))
+        pages.setWorkspace(scope.workspaceId)
+        document.body.append(pages.element)
+        const choose = (page: string) => pages.element.querySelector<HTMLElement>(`.workspace-canvas-page-switch [data-value="${page}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        const labels = () => Array.from(pages.element.querySelectorAll('.workspace-agents-node-label'), node => node.textContent)
+        const clickNode = (label: string) => {
+            const node = [...pages.element.querySelectorAll('.workspace-agents-node-label')].find(node => node.textContent === label)!
+
+            for (const type of ['pointerdown', 'pointerup'])
+                node.dispatchEvent(new PointerEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    isPrimary: true,
+                    pointerId: 1,
+                    pointerType: 'mouse',
+                    button: 0,
+                }))
+        }
+
+        try {
+            choose('agents')
+            const activeLabels = ['Codex', 'Delegated task', 'Lixpi', 'Reviewer', 'Task attempt']
+            await vi.waitFor(() => expect(labels().sort()).toEqual(activeLabels))
+            clickNode('Delegated task')
+            expect(labels().sort()).toEqual(['Codex', 'Delegated task', 'Lixpi', 'Reviewer'])
+            clickNode('Delegated task')
+            expect(labels().sort()).toEqual(activeLabels)
+            choose('main')
+            choose('agents')
+            expect(labels()).toContain('Task attempt')
+            clickNode('Reviewer')
+            expect(labels().sort()).toEqual(['Codex', 'Lixpi', 'Reviewer'])
+            clickNode('Reviewer')
+            expect(labels().sort()).toEqual(activeLabels)
+        } finally {
+            pages.destroy()
+        }
+    })
+
+    it('applies the same first wheel, mouse drag and pinch gestures to Main and Agents', async () => {
+        const main = fixture()
+        const mainRenderer = renderers.at(-1)
+        const agents = new WorkspaceAgentsCanvas(document, {
+            appearance: main.host.settings,
+        })
+        document.body.append(agents.element)
+
+        try {
+            agents.update({
+                sessions: [],
+                harnesses: [],
+                inventoryUnavailable: false,
+                profiles: [],
+                enrolledProfiles: [],
+                profilesUnavailable: false,
+                loading: false,
+            })
+            await Promise.resolve()
+            const agentsRenderer = renderers.at(-1)
+            expect(agentsRenderer).not.toBe(mainRenderer)
+            const agentsPane = agents.element.querySelector<HTMLElement>('.workspace-pane')!
+            const exercise = (pane: HTMLElement, readCamera: () => {
+                x: number
+                y: number
+                zoom: number
+            }) => {
+                const cameras = []
+                const wheel = (ctrlKey: boolean) => {
+                    const event = new MouseEvent('wheel', {
+                        bubbles: true,
+                        cancelable: true,
+                        clientX: 100,
+                        clientY: 80,
+                        ctrlKey,
+                    })
+                    Object.defineProperties(event, {
+                        deltaX: { value: 8 },
+                        deltaY: { value: -10 },
+                        deltaMode: { value: 0 },
+                    })
+                    pane.dispatchEvent(event)
+                    expect(event.defaultPrevented).toBe(true)
+                    cameras.push(readCamera())
+                }
+                const pointer = (type: string, x: number, id: number, pointerType: 'mouse' | 'touch') => {
+                    pane.dispatchEvent(new PointerEvent(type, {
+                        bubbles: true,
+                        cancelable: true,
+                        pointerType,
+                        pointerId: id,
+                        clientX: x,
+                        clientY: 100,
+                        buttons: type === 'pointerup' ? 0 : 1,
+                    }))
+                }
+                wheel(false)
+                expect(readCamera()).toEqual({
+                    x: -8,
+                    y: 10,
+                    zoom: 1,
+                })
+                pointer('pointerdown', 100, 1, 'mouse')
+                pointer('pointermove', 130, 1, 'mouse')
+                pointer('pointerup', 130, 1, 'mouse')
+                cameras.push(readCamera())
+                expect(readCamera().x).toBe(22)
+                wheel(true)
+                const wheelZoom = readCamera().zoom
+                expect(wheelZoom).toBeGreaterThan(1)
+                pointer('pointerdown', 100, 2, 'touch')
+                pointer('pointerdown', 180, 3, 'touch')
+                pointer('pointermove', 210, 3, 'touch')
+                cameras.push(readCamera())
+                expect(readCamera().zoom).toBeGreaterThan(wheelZoom)
+                pointer('pointerup', 210, 3, 'touch')
+                pointer('pointerup', 100, 2, 'touch')
+
+                return cameras
+            }
+            const mainCameras = exercise(main.paneEl, () => mainRenderer.setViewport.mock.lastCall[0])
+            expect(exercise(agentsPane, () => agentsRenderer.setViewport.mock.lastCall[0])).toEqual(mainCameras)
+        } finally {
+            agents.destroy()
+        }
+    })
+
     it('keeps composer, conversation panel and side panel enabled by default', () => {
         const createPrompt = vi.fn(() => () => ({
             readContent: vi.fn(() => null),

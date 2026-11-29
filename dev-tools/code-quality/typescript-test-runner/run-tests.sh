@@ -130,6 +130,7 @@ case "$domain" in
         run_domain web-ui-user-portal
         run_domain ai-model-registry
         run_domain nex
+        run_domain agent-runner
         run_shared
         ;;
     *)

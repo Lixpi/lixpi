@@ -61,7 +61,7 @@ export class AccountRequestContext {
     // This entry point accepts only API-created queue metadata on private
     // service subjects. Browser handlers must use verified JWT middleware.
     static async resumeWork<T>(
-        account: AccountWorkContext,
+        account: AccountWorkContext | undefined,
         operation: () => Promise<T>,
     ): Promise<T> {
         if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true')

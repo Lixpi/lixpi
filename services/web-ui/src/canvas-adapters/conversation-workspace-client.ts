@@ -1,9 +1,13 @@
 import {
     getNatsUserSubjectToken,
     NATS_SUBJECTS,
+    type AgentHarnessInventoryEntry,
+    type AgentOrchestrationOptions,
     type ConversationEvent,
+    type AgentOrchestrationParticipantScope,
 } from '@lixpi/constants'
 import {
+    BrowserClaudeHandoff,
     type AuthClientInstance,
 } from '@lixpi/auth-client'
 import type NatsService from '@lixpi/nats-service'
@@ -12,6 +16,7 @@ import {
 } from '@lixpi/canvas-components/workspace'
 
 import { servicesStore } from '$src/stores/servicesStore.ts'
+import { assetDocumentsStore } from '$src/stores/assetDocumentsStore.ts'
 import {
     type AssetService,
 } from '$src/services/asset-service.ts'
@@ -22,6 +27,7 @@ export class ConversationWorkspaceClient {
     constructor(
         private readonly auth: AuthClientInstance,
         assets: AssetService,
+        openPreferences?: (scope: Omit<AgentOrchestrationParticipantScope, 'kind' | 'organizationId'> & { participantName: string }) => void,
     ) {
         const subjects = NATS_SUBJECTS.CONVERSATION_SUBJECTS
         this.ports = {
@@ -52,63 +58,149 @@ export class ConversationWorkspaceClient {
             submit: request => this.request(subjects.SUBMIT, request),
             settings: request => this.request(subjects.SETTINGS_UPDATE, request),
             stop: request => this.request(subjects.STOP, request),
+            session: {
+                participants: request => this.request(subjects.SESSION_PARTICIPANTS, request),
+                status: request => this.request(subjects.SESSION_STATUS, request),
+                activity: request => this.request(subjects.SESSION_ACTIVITY, request),
+                reports: request => this.request(subjects.SESSION_REPORTS, request),
+                approvals: request => this.request(subjects.SESSION_APPROVALS, request),
+                command: request => this.request(subjects.SESSION_COMMAND, request),
+                revokeHistory: assetDocumentsStore.revokeConversation,
+                openPreferences,
+                browserAgent: new BrowserClaudeHandoff(
+                    import.meta.env.VITE_API_URL,
+                    document,
+                    () => auth.userStore.getData('userId'),
+                    () => auth.getTokenSilently(),
+                    'session',
+                ),
+            },
             queue: request => this.request(subjects.QUEUE_UPDATE, request),
             replay: request => this.request(subjects.REPLAY, request),
+            agentHarnessInventory: async () => {
+                const { workspaceAgentInventory } = await this.request<{ workspaceAgentInventory?: AgentHarnessInventoryEntry[] }>(
+                    NATS_SUBJECTS.USER_SUBJECTS.GET_USER,
+                    { includeWorkspaceAgentInventory: true },
+                    25_000,
+                )
+
+                if (!Array.isArray(workspaceAgentInventory))
+                    throw new Error('The workspace agent inventory is unavailable.')
+
+                return workspaceAgentInventory
+            },
+            enrolledAgentProfiles: async () => (await this.request<{ agentOrchestrationOptions: AgentOrchestrationOptions }>(
+                NATS_SUBJECTS.USER_SUBJECTS.GET_USER,
+                {
+                    includeAgentOrchestrationOptions: true,
+                },
+            )).agentOrchestrationOptions,
             subscribe: (
                 workspaceId,
                 conversationAssetId,
                 receive,
+                reconnected,
             ) => {
-                const user = getNatsUserSubjectToken(
-                    auth.userStore.getData('userId'),
+                if (
+                    !conversationAssetId
+                    || /[.\s*>]/u.test(conversationAssetId)
                 )
-                const nats = servicesStore.getData('nats') as NatsService | null
+                    throw new Error('The conversation identity is invalid.')
 
-                if (!nats)
-                    throw new Error('The conversation connection is unavailable.')
-
-                let subscription: ReturnType<NatsService['subscribe']> = null
-                let closed = false
-                const bind = () => {
-                    if (closed)
-                        return
-
-                    subscription?.unsubscribe()
-                    subscription = nats.subscribe(`${subjects.STATUS}.${user}.${workspaceId}.${conversationAssetId}`, (event: ConversationEvent) => {
-                        if (!closed)
-                            receive(event)
-                    })
-
-                    if (!subscription)
-                        throw new Error('The conversation connection is unavailable.')
-                }
-                bind()
-                const removeReconnect = nats.onReconnect(bind)
-
-                return () => {
-                    closed = true
-                    removeReconnect()
-                    subscription?.unsubscribe()
-                }
+                return this.subscribeStatus(
+                    workspaceId,
+                    conversationAssetId,
+                    receive,
+                    reconnected,
+                )
             },
+            subscribeWorkspace: (
+                workspaceId,
+                receive,
+                reconnected,
+            ) => this.subscribeStatus(
+                workspaceId,
+                '*',
+                receive,
+                reconnected,
+            ),
+        }
+    }
+
+    private subscribeStatus(
+        workspaceId: string,
+        conversationToken: string,
+        receive: (event: ConversationEvent) => void,
+        reconnected?: () => void,
+    ): () => void {
+        if (
+            !workspaceId
+            || /[.\s*>]/u.test(workspaceId)
+        )
+            throw new Error('The workspace identity is invalid.')
+
+        const nats = servicesStore.getData('nats') as NatsService | null
+
+        if (!nats)
+            throw new Error('The conversation connection is unavailable.')
+
+        const user = getNatsUserSubjectToken(
+            this.auth.userStore.getData('userId'),
+        )
+        const subject = `${NATS_SUBJECTS.CONVERSATION_SUBJECTS.STATUS}.${user}.${workspaceId}.${conversationToken}`
+        let subscription: ReturnType<NatsService['subscribe']> = null
+        let closed = false
+        let binding = 0
+        const bind = () => {
+            const current = ++binding
+            subscription?.unsubscribe()
+            subscription = nats.subscribe(subject, (event: ConversationEvent) => {
+                if (
+                    !closed
+                    && current === binding
+                )
+                    receive(event)
+            })
+
+            return Boolean(subscription)
+        }
+
+        if (!bind())
+            throw new Error('The conversation connection is unavailable.')
+
+        const removeReconnect = nats.onReconnect(() => {
+            if (
+                !closed
+                && bind()
+            )
+                reconnected?.()
+        })
+
+        return () => {
+            closed = true
+            removeReconnect()
+            subscription?.unsubscribe()
         }
     }
 
     private async request<T>(
         subject: string,
         payload: object,
+        timeout?: number,
     ): Promise<T> {
         const nats = servicesStore.getData('nats')
 
         if (!nats)
             throw new Error('The conversation connection is unavailable.')
 
-        const result = (await nats.request(
+        const input = {
+            token: await this.auth.getTokenSilently(),
+            ...payload,
+        }
+        const result = (timeout === undefined ? await nats.request(subject, input) : await nats.request(
             subject,
-            {
-                token: await this.auth.getTokenSilently(),
-                ...payload,
-            },
+            input,
+            timeout,
         )) as T | { error: unknown }
 
         if (!result)

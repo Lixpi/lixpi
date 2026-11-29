@@ -65,6 +65,7 @@ export type WorkspaceCanvasCollaborationPorts = {
     workspaceId: string
     pane: HTMLElement
     controls: HTMLElement
+    chooserMount?: HTMLElement
     setViewport: (viewport: ViewportSnapshot) => void
     getViewport: () => ViewportSnapshot
     setFollowedActor: (actor: CanvasCollaborationActor | null) => void
@@ -229,7 +230,8 @@ export class WorkspaceCanvasCollaboration {
                 aria-hidden="true"
             ></div>
         ` as HTMLDivElement
-        ports.controls.append(this.chooser)
+        const chooserMount = ports.chooserMount ?? ports.controls
+        chooserMount.append(this.chooser)
         ports.pane.append(this.caretLayer, this.awarenessLayer)
         this.ownCamera = this.restoreCamera()
         this.connection = ports.createConnection(ports.workspaceId, this.receive)

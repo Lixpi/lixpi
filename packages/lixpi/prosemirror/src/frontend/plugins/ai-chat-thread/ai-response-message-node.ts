@@ -27,6 +27,7 @@ export const aiResponseMessageNodeView = (
     const responseMessageContent = responseShell.contentEl
     const capabilityProgressElement = responseShell.capabilityProgressEl
     const failureLabelElement = responseShell.failureLabelEl
+    const authorLabelElement = responseShell.authorEl
 
     // // Create an accept button
     // const acceptButton = document.createElement('button')
@@ -50,6 +51,15 @@ export const aiResponseMessageNodeView = (
     const updateLoadingState = () => {
         parentWrapper.hidden = node.attrs.conversationRole === 'configuration'
         parentWrapper.dataset.conversationRole = node.attrs.conversationRole ?? 'assistant'
+
+        if (node.attrs.participantId)
+            parentWrapper.dataset.participantId = node.attrs.participantId
+        else
+            delete parentWrapper.dataset.participantId
+
+        const authorLabel = typeof node.attrs.authorLabel === 'string' ? node.attrs.authorLabel : ''
+        authorLabelElement.textContent = authorLabel
+        authorLabelElement.hidden = !authorLabel
         const failure = node.attrs.failure
         failureLabelElement.hidden = !failure
         aiResponseMessageContainer.classList.toggle(
@@ -91,6 +101,8 @@ export const aiResponseMessageNodeView = (
                 || capabilityProgressElement.contains(mutation.target)
                 || mutation.target === failureLabelElement
                 || failureLabelElement.contains(mutation.target)
+                || mutation.target === authorLabelElement
+                || authorLabelElement.contains(mutation.target)
             )
                 return true
 
@@ -99,7 +111,8 @@ export const aiResponseMessageNodeView = (
             // style change and reconcile away the externally-set margin.
             if (
                 mutation.type === 'attributes'
-                && mutation.attributeName === 'style'
+                && (mutation.attributeName === 'style'
+                    || (mutation.target === parentWrapper && mutation.attributeName === 'data-participant-id'))
             )
                 return true
 

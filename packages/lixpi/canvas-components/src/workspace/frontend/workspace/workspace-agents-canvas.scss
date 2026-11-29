@@ -1,0 +1,183 @@
+.workspace-agents-render-root {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.workspace-agents-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.workspace-agents-node {
+    --agent-ink: var(--canvas-text, #26343a);
+    --agent-signal: var(--canvas-text-muted, #66747a);
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    color: var(--canvas-text, #26343a);
+    text-align: center;
+    pointer-events: auto;
+
+    &[hidden] {
+        display: none;
+    }
+
+    &[aria-expanded] {
+        cursor: pointer;
+    }
+
+    &:focus-visible {
+        outline: none;
+    }
+
+    &[data-harness="claude-code"] {
+        --agent-ink: var(--canvas-claude-ink, #c26749);
+    }
+
+    &[data-harness="codex"] {
+        --agent-ink: var(--canvas-text, #26343a);
+    }
+
+    &[data-state="idle"],
+    &[data-state="available"],
+    &[data-state="completed"],
+    &[data-state="applied"] {
+        --agent-signal: var(--canvas-success, #36836a);
+    }
+
+    &[data-state="working"],
+    &[data-state="running"] {
+        --agent-signal: var(--canvas-accent, #366cf2);
+    }
+
+    &[data-state="waiting-input"],
+    &[data-state="waiting-tools"],
+    &[data-state="stopping"] {
+        --agent-signal: var(--canvas-warning, #aa7130);
+    }
+
+    &[data-state="failed"],
+    &[data-state="disconnected"] {
+        --agent-signal: var(--canvas-danger, #bb5251);
+    }
+}
+
+.workspace-agents-glyph {
+    position: relative;
+    display: grid;
+    flex: 0 0 var(--workspace-agent-symbol-size);
+    width: var(--workspace-agent-symbol-size);
+    box-sizing: border-box;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 45%, transparent);
+    border-radius: 50%;
+    background: var(--canvas-background, #fff);
+    color: var(--agent-ink);
+
+    svg {
+        display: block;
+        width: 55%;
+        height: 55%;
+        fill: currentColor;
+        pointer-events: none;
+    }
+
+    .workspace-agents-node[data-kind="harness"] & {
+        border-width: 1.5px;
+        background: color-mix(in srgb, var(--agent-ink) 7%, var(--canvas-background, #fff));
+
+        svg {
+            width: 60%;
+            height: 60%;
+        }
+    }
+
+    .workspace-agents-node[data-kind="agent"] & {
+        border-style: dashed;
+    }
+
+    .workspace-agents-node[data-kind="harness"] &::after,
+    .workspace-agents-node[data-kind="agent"] &::after {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        box-sizing: border-box;
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--canvas-background, #fff);
+        border-radius: 50%;
+        background: var(--agent-signal);
+        content: "";
+    }
+
+    .workspace-agents-node[data-state="working"] &,
+    .workspace-agents-node[data-state="running"] & {
+        outline: 2px solid var(--agent-signal);
+        outline-offset: 2px;
+    }
+
+    .workspace-agents-node:focus-visible &,
+    .workspace-agents-node-selected & {
+        outline: 2px solid var(--canvas-accent, #366cf2);
+        outline-offset: 4px;
+    }
+}
+
+.workspace-agents-node-label,
+.workspace-agents-node-state,
+.workspace-agents-node-detail {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.workspace-agents-node-label {
+    margin-top: 3px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 17px;
+}
+
+.workspace-agents-node[data-kind="harness"] .workspace-agents-node-label {
+    font-size: 15px;
+    line-height: 19px;
+}
+
+.workspace-agents-node-state,
+.workspace-agents-node-detail {
+    color: var(--canvas-text-muted, #66747a);
+    font-size: 11px;
+    line-height: 14px;
+}
+
+.workspace-agents-model-profile {
+    max-width: 100%;
+    color: var(--canvas-text, #26343a);
+    font: inherit;
+    pointer-events: auto;
+}
+
+.workspace-agents-output-preview:empty {
+    display: none;
+}
+
+.workspace-agents-output-preview {
+    max-width: 100%;
+    max-height: 56px;
+}
+
+.workspace-agents-node-detail[hidden] {
+    display: none;
+}

@@ -11,6 +11,7 @@ import {
     type Asset,
     type CanvasState,
 } from '@lixpi/constants'
+import { createLixpiCanvasSettings } from '../settings/canvas-settings.ts'
 import { WorkspaceCanvasSession } from '../../shared/persistence/workspace-canvas-session.ts'
 import {
     WorkspaceCanvasSurface,
@@ -279,6 +280,58 @@ describe('workspace canvas surface', () => {
         })
         expect(view.sessions.get('b')?.viewCount).toBe(1)
         expect(view.ports.synchronizeAssets).toHaveBeenLastCalledWith('b')
+    })
+
+    it('opens the real Agents monitor lazily for the loaded workspace and preserves the Main renderer', async () => {
+        const list = vi.fn(async () => ({ conversations: [] }))
+        const release = vi.fn()
+        const test = setup({ configure: ports => {
+            ports.agents = {
+                appearance: createLixpiCanvasSettings(),
+                conversations: {
+                    list,
+                    subscribeWorkspace: () => release,
+                    create: vi.fn(),
+                    get: vi.fn(),
+                    submit: vi.fn(),
+                    settings: vi.fn(),
+                    stop: vi.fn(),
+                    queue: vi.fn(),
+                    replay: vi.fn(),
+                    subscribe: vi.fn(),
+                },
+            }
+        } })
+        const owner = test.mount()
+        document.body.append(owner.el)
+        vi.useRealTimers()
+        const main = owner.el.querySelector<HTMLElement>('.workspace-canvas')!
+        const choose = (page: string) => owner.el.querySelector(`.workspace-canvas-page-switch [data-value="${page}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        const viewport = test.renderer.getViewport()
+        expect(list).not.toHaveBeenCalled()
+        choose('agents')
+        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce(), { timeout: 10_000 })
+        const agents = owner.el.querySelector<HTMLElement>('.workspace-agents-page')!
+        expect(agents.inert).toBe(false)
+        expect(agents.querySelector('.workspace-canvas > .workspace-pane > .workspace-viewport-mount')).not.toBeNull()
+        expect(agents.querySelector('select, .workspace-agents-toolbar, .workspace-agents-inspector')).toBeNull()
+        expect(list).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'a' }))
+        expect(main.inert).toBe(true)
+        choose('main')
+        expect(agents.inert).toBe(true)
+        expect(main.inert).toBe(false)
+        expect(test.renderer.getViewport()).toEqual(viewport)
+        expect(test.renderer.destroy).not.toHaveBeenCalled()
+        expect(test.save).not.toHaveBeenCalled()
+        choose('agents')
+        expect(list).toHaveBeenCalledOnce()
+        test.change({
+            workspaceId: 'b',
+            loadedWorkspaceId: 'b',
+        })
+        expect(release).toHaveBeenCalledOnce()
+        expect(main.inert).toBe(false)
+        expect(owner.el.querySelector('.workspace-agents-page .workspace-pane')).toBeNull()
     })
 
     it('hydrates document and conversation placements through document ports', () => {

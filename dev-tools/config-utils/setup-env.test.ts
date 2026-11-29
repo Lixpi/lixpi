@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import * as prompts from '@clack/prompts'
 import * as nkeys from '@nats-io/nkeys'
-import { registrationEnvironment } from '@lixpi/nats-subject-registry/registration'
+import { registrationEnvironment, type applicationManifest } from '@lixpi/nats-subject-registry/registration'
+import { authPolicy } from '@lixpi/nats-subject-registry/policy'
 import {
     envLiteral,
     EnvFileUpdates,
 } from './environment-file.ts'
 import {
+    refreshLocalNatsRegistration,
     runInteractivePrompts,
     writeFiles,
 } from './setup-env.ts'
@@ -114,6 +118,122 @@ describe('environment literals', () => {
     })
 })
 
+
+describe('local NATS registration refresh', () => {
+    const title = '.env.refresh-test-local'
+    let directory: string
+    let target: string
+    let original: string
+    let sign: typeof registrationEnvironment
+
+    beforeEach(async () => {
+        sign = (await vi.importActual<typeof import('@lixpi/nats-subject-registry/registration')>('@lixpi/nats-subject-registry/registration')).registrationEnvironment
+        vi.mocked(registrationEnvironment).mockImplementation(sign)
+        directory = fs.mkdtempSync(join(tmpdir(), 'registration-refresh-'))
+        target = join(directory, title)
+        const settings: Record<string, string> = {
+            ENVIRONMENT: 'local',
+            MOCK_AUTH0: 'true',
+            MOCK_AUTH0_DOMAIN: 'fixture:3000',
+            MOCK_AUTH0_JWKS_URI: 'http://fixture:3000/jwks',
+            AUTH0_API_IDENTIFIER: 'http://localhost:3005',
+            NATS_REGISTRATION_PASSWORD: 'fixture-registration-password',
+        }
+
+        for (const service of authPolicy.services.filter(profile => profile.required)) {
+            const key = nkeys.createUser()
+            settings[service.publicKeyEnv] = key.getPublicKey()
+            key.clear()
+        }
+
+        const registration = sign(settings)
+        const worker = nkeys.createUser()
+        const graphEnrollment = JSON.stringify([{
+            instanceId: 'refresh-fixture',
+            publicKey: worker.getPublicKey(),
+        }])
+        worker.clear()
+        original = [
+            '# Everything else must retain its original formatting',
+            ...Object.entries({
+                ...settings,
+                ...registration,
+            }).map(([key, value]) => `export ${key}\t=  '${value}'  # keep`),
+            `NATS_GRAPH_WORKER_ENROLLMENTS='${graphEnrollment}'`,
+            'CUSTOM = "${INTERPOLATION} + Ω"',
+            'MULTILINE="first\r\nsecond"',
+            '# The last comment deliberately lacks a newline',
+        ].join('\r\n')
+        fs.writeFileSync(target, original, { mode: 0o600 })
+    })
+
+    afterEach(() => {
+        fs.rmSync(directory, {
+            recursive: true,
+            force: true,
+        })
+        vi.mocked(registrationEnvironment).mockReset().mockReturnValue({})
+    })
+
+    it('signs the current graph worker and preserves every other byte, including signing credentials', () => {
+        const before = parseEnv(original)
+        expect(refreshLocalNatsRegistration(title, directory)).toBe(true)
+        const refreshed = fs.readFileSync(target, 'utf8')
+        const after = parseEnv(refreshed)
+
+        expect(refreshed.replace(after.NATS_APPLICATION_REGISTRATION, before.NATS_APPLICATION_REGISTRATION)).toBe(original)
+        expect(after.NATS_REGISTRATION_PASSWORD).toBe(before.NATS_REGISTRATION_PASSWORD)
+        expect(after.NATS_REGISTRATION_AUTHORITY_SEED).toBe(before.NATS_REGISTRATION_AUTHORITY_SEED)
+        const signed = JSON.parse(after.NATS_APPLICATION_REGISTRATION)
+        const payload = Buffer.from(signed.payload, 'base64')
+        const authority = nkeys.fromPublic(signed.issuer)
+
+        try {
+            expect(authority.verify(payload, Buffer.from(signed.signature, 'base64'))).toBe(true)
+            const manifest: ReturnType<typeof applicationManifest> = JSON.parse(payload.toString())
+            expect(manifest.version).toBe(2)
+            const worker = manifest.services.find(service => service.userId === 'svc:graph-worker-refresh-fixture')
+            const scope = `conversation.internal.graph.${Buffer.from('refresh-fixture').toString('hex')}`
+            expect(worker?.permissions.sub?.allow).toEqual([`${scope}.dispatch`, `${scope}.*.response`])
+        } finally {
+            authority.clear()
+        }
+
+        expect(refreshLocalNatsRegistration(title, directory)).toBe(false)
+        expect(fs.readFileSync(target, 'utf8')).toBe(refreshed)
+    })
+
+    it('refuses to overwrite a concurrent file edit and cleans up the temporary file', () => {
+        const edited = `${original}\r\nCUSTOM_AT_THE_SAME_TIME=keep\r\n`
+        vi.mocked(registrationEnvironment).mockImplementation(values => {
+            fs.writeFileSync(target, edited)
+
+            return sign(values)
+        })
+        expect(() => refreshLocalNatsRegistration(title, directory)).toThrow('changed during registration preparation')
+        expect(fs.readFileSync(target, 'utf8')).toBe(edited)
+        expect(fs.readdirSync(directory)).toEqual([title])
+    })
+
+    it('rejects a non-local file or missing credentials without invoking the signer', () => {
+        const wrongStage = original.replace("ENVIRONMENT\t=  'local'", "ENVIRONMENT\t=  'production'")
+        fs.writeFileSync(target, wrongStage)
+        expect(() => refreshLocalNatsRegistration(title, directory)).toThrow('valid signed local environment')
+        expect(fs.readFileSync(target, 'utf8')).toBe(wrongStage)
+        const withoutPassword = original.replace("NATS_REGISTRATION_PASSWORD\t=  'fixture-registration-password'", "NATS_REGISTRATION_PASSWORD\t=  ''")
+        fs.writeFileSync(target, withoutPassword)
+        expect(() => refreshLocalNatsRegistration(title, directory)).toThrow('existing authority and password')
+        expect(fs.readFileSync(target, 'utf8')).toBe(withoutPassword)
+        expect(registrationEnvironment).not.toHaveBeenCalled()
+    })
+
+    it('redacts invalid registration contents from the error', () => {
+        const malformed = original.replace(parseEnv(original).NATS_APPLICATION_REGISTRATION, 'this-value-is-private')
+        fs.writeFileSync(target, malformed)
+        expect(() => refreshLocalNatsRegistration(title, directory)).toThrow(/^Registration refresh requires a valid signed local environment with its existing authority and password\. No changes were written$/)
+        expect(fs.readFileSync(target, 'utf8')).toBe(malformed)
+    })
+})
 
 describe('shared grouped wizard', () => {
     const envPath = '/workspace/.env.test-local'

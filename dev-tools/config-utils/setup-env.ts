@@ -1830,17 +1830,135 @@ const collectConfiguration = async (
 // File Generation
 // ============================================================================
 
-const withNatsRegistration = (content: string): string => {
+const registrationMetadata = new Set([
+    'NATS_REGISTRATION_AUTHORITIES',
+    'NATS_APPLICATION_REGISTRATION',
+])
+
+const withNatsRegistration = (
+    content: string,
+    refreshOnly = false,
+): string => {
+    const values = parseEnv(content)
     const updates = new EnvFileUpdates(content)
 
-    for (const [name, value] of Object.entries(
-        registrationEnvironment(
-            parseEnv(content),
-        ),
-    ))
-        updates.setValue(name, `'${value}'`)
+    if (
+        refreshOnly
+        && (values.ENVIRONMENT !== 'local' || !values.NATS_REGISTRATION_AUTHORITY_SEED || !values.NATS_REGISTRATION_PASSWORD || !values.NATS_REGISTRATION_AUTHORITIES || !values.NATS_APPLICATION_REGISTRATION)
+    )
+        throw new Error('An existing local environment and signed NATS registration are required')
 
-    return updates.render()
+    let registration: Record<string, string>
+
+    try {
+        registration = registrationEnvironment(values)
+    } catch (error) {
+        if (!refreshOnly)
+            throw error
+
+        throw new Error('Unable to refresh the existing signed registration. No changes were written')
+    }
+
+    if (
+        refreshOnly
+        && (registration.NATS_REGISTRATION_AUTHORITY_SEED !== values.NATS_REGISTRATION_AUTHORITY_SEED || registration.NATS_REGISTRATION_PASSWORD !== values.NATS_REGISTRATION_PASSWORD || ![...registrationMetadata]
+            .every(name => registration[name]))
+    )
+        throw new Error('Registration refresh requires the existing authority and password')
+
+    for (const [name, value] of Object.entries(registration)) {
+        if (
+            !refreshOnly
+            || (registrationMetadata.has(name) && value !== values[name])
+        )
+            updates.setValue(name, `'${value}'`)
+    }
+
+    return updates.render(refreshOnly)
+}
+
+const readLocalRegistrationFile = (target: string) => {
+    const descriptor = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+
+    try {
+        const stat = fs.fstatSync(descriptor, { bigint: true })
+
+        if (
+            !stat.isFile()
+            || stat.size > 2_097_152n
+        )
+            throw new Error('Select a bounded regular local environment file')
+
+        const bytes = fs.readFileSync(descriptor)
+        const text = bytes.toString('utf8')
+
+        if (!Buffer.from(text, 'utf8').equals(bytes))
+            throw new Error('The local environment file must use UTF-8')
+
+        return {
+            stat,
+            bytes,
+            text,
+        }
+    } finally {
+        fs.closeSync(descriptor)
+    }
+}
+
+export const refreshLocalNatsRegistration = (
+    filename: string,
+    workspace = WORKSPACE_DIR,
+): boolean => {
+    if (!/^\.env\.[A-Za-z0-9_-]+-local$/u.test(filename))
+        throw new Error('Select an explicit .env.<name>-local file')
+
+    const target = path.join(workspace, filename)
+    const original = readLocalRegistrationFile(target)
+    let desired: string
+
+    try {
+        desired = withNatsRegistration(original.text, true)
+    } catch {
+        // Parser and signer exceptions can include rejected input. Keep the
+        // non-interactive path's errors free of environment values.
+        throw new Error('Registration refresh requires a valid signed local environment with its existing authority and password. No changes were written')
+    }
+
+    if (desired === original.text)
+        return false
+
+    const temporary = `${target}.${crypto.randomBytes(12).toString('hex')}.tmp`
+    const descriptor = fs.openSync(
+        temporary,
+        'wx',
+        0o600,
+    )
+
+    try {
+        try {
+            fs.writeFileSync(descriptor, desired)
+            fs.fsyncSync(descriptor)
+        } finally {
+            fs.closeSync(descriptor)
+        }
+
+        const current = readLocalRegistrationFile(target)
+
+        if (
+            current.stat.dev !== original.stat.dev
+            || current.stat.ino !== original.stat.ino
+            || current.stat.ctimeNs !== original.stat.ctimeNs
+            || !current.bytes.equals(original.bytes)
+        )
+            throw new Error('The local environment changed during registration preparation. No changes were written')
+
+        fs.renameSync(temporary, target)
+
+        return true
+    } finally {
+        if (fs.existsSync(temporary))
+            fs.unlinkSync(temporary)
+    }
 }
 
 const generateEnvFileContent = (config: EnvConfig): string => {
@@ -2080,6 +2198,19 @@ export const writeFiles = async (config: EnvConfig): Promise<void> => {
 
 const main = async (): Promise<void> => {
     const [command, filename, ...extra] = process.argv.slice(2)
+
+    if (command === 'refresh-local-nats-registration') {
+        if (
+            !filename
+            || extra.length
+        )
+            throw new Error('Usage: refresh-local-nats-registration .env.<name>-local')
+
+        const changed = refreshLocalNatsRegistration(filename)
+        process.stdout.write(changed ? 'NATS registration refreshed.\n' : 'NATS registration already current.\n')
+
+        return
+    }
 
     if (
         ['preview-local-account-auth', 'setup-local-account-auth'].includes(command)

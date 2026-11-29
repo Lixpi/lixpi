@@ -1,6 +1,7 @@
 {
     "apple-codesign": "0.29.0",
     "cargo-zigbuild": "0.24.1",
+    "claude-code-apk": "2.1.323-r1",
     "fnm": "1.39.0",
     "nex": "0.5.0",
     "pulumi": "3.273.0",

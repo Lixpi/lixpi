@@ -17,6 +17,12 @@ const commands = [
     [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.STOP), subjects.STOP],
     [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.QUEUE_UPDATE), subjects.QUEUE_UPDATE],
     [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.REPLAY), subjects.REPLAY],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_COMMAND), subjects.SESSION_COMMAND],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_STATUS), subjects.SESSION_STATUS],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_APPROVALS), subjects.SESSION_APPROVALS],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_PARTICIPANTS), subjects.SESSION_PARTICIPANTS],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_ACTIVITY), subjects.SESSION_ACTIVITY],
+    [getNatsSubjectPath(tree => tree.CONVERSATION_SUBJECTS.SESSION_REPORTS), subjects.SESSION_REPORTS],
 ] as const
 
 export const contracts = commands.map(

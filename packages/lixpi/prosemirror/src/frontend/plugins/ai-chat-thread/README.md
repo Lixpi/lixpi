@@ -127,6 +127,7 @@ Assistant response node created as the request is submitted, then filled by stre
 - The non-editable `.ai-response-capability-progress` mount hosts the shared sequence-deduplicating `CapabilityRunEvent` projection. Durable conversational operation summaries use that same progress timeline, targeted by their response-message ID and retained until the matching NodeView mounts. The shared progress view starts with its activity disclosure closed and preserves the reader's choice through streamed updates. Output actions remain outside the disclosure and resolve current Asset access before opening the installed editor or media preview.
 - A typed `failure` renders a distinct error state with the existing exclamation icon and a visible, accessible `Response failed` label. Its user-facing explanation stays in the native ProseMirror content slot; diagnostic metadata stays in the attribute. Partial assistant output remains a separate preceding response. Failure nodes do not show receiving or entry animations, and historical errors are labeled groups rather than live alerts.
 - Response nodes in the chat thread do not render an assistant avatar.
+- Participant responses retain the server-supplied `participantId` and `authorLabel`. The transcript shows the author label when present. Older responses retain their existing layout.
 
 ### `aiReasoningSection`
 

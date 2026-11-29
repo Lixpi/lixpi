@@ -46,6 +46,14 @@ import {
     enqueueBlobDeletion,
 } from './asset-maintenance-queue.ts'
 import { ensureAssetDocumentEventRelay } from './asset-document-event-relay.ts'
+import {
+    CanvasDocumentPublication,
+    type CanvasDocumentEdit,
+} from './canvas-document-publication.ts'
+import {
+    readConversationProjectionClear,
+    type ConversationDispatch,
+} from '../llm/agent/conversation-repository.ts'
 import { capabilityArtifactBackendRegistry } from '../capability-system/capability-artifacts.ts'
 import {
     collectEmbeddedAssetIds,
@@ -124,6 +132,14 @@ const getHeadlessEngineConfig = (
     version,
 })
 
+const readSessionDocumentClear = (
+    asset: Asset,
+    role: AssetDocumentRole,
+) => role === 'conversation'
+    && asset.conversationRuntime === 'deep-agents'
+    ? readConversationProjectionClear(asset.organizationId, asset.assetId)
+    : undefined
+
 const loadSnapshot = async (
     asset: Asset,
     role: AssetDocumentRole,
@@ -131,6 +147,14 @@ const loadSnapshot = async (
     const pointer = asset.documents[role]
 
     if (!pointer)
+        return null
+
+    const clear = await readSessionDocumentClear(asset, role)
+
+    if (
+        clear
+        && (clear.blankVersion === undefined || pointer.version < clear.blankVersion)
+    )
         return null
 
     const blob = await BlobModel.get({
@@ -150,6 +174,14 @@ const loadSnapshot = async (
 
     if (!bytes)
         throw new Error('DOCUMENT_OBJECT_NOT_FOUND')
+
+    const latestClear = await readSessionDocumentClear(asset, role)
+
+    if (
+        latestClear
+        && (latestClear.blankVersion === undefined || pointer.version < latestClear.blankVersion)
+    )
+        return null
 
     return {
         organizationId: asset.organizationId,
@@ -236,6 +268,10 @@ const loadCurrentSnapshot = async (
     role: AssetDocumentRole,
 ): Promise<AssetDocSnapshot | null> => {
     const settledSnapshot = await loadSnapshot(asset, role)
+
+    if (await readSessionDocumentClear(asset, role))
+        return settledSnapshot
+
     const events = await AssetProseMirrorStepTransport.fromSingleton().replay(
         {
             organizationId: asset.organizationId,
@@ -245,6 +281,9 @@ const loadCurrentSnapshot = async (
         1,
         10000,
     )
+
+    if (await readSessionDocumentClear(asset, role))
+        return await loadSnapshot(asset, role)
 
     if (
         !settledSnapshot
@@ -441,6 +480,15 @@ const validateEmbeddedAssetReferences = async ({
     }
 }
 
+type CanvasStepCommit = {
+    step: object
+    expectedVersion: number
+    commit: (
+        operations: TransactOperation[],
+        priorStreamSequence: number,
+    ) => Promise<void>
+}
+
 const settleOnce = async ({
     asset,
     role,
@@ -448,6 +496,7 @@ const settleOnce = async ({
     leaseId,
     holderId,
     requester,
+    canvasStep,
 }: {
     asset: Asset
     role: AssetDocumentRole
@@ -455,7 +504,14 @@ const settleOnce = async ({
     leaseId: string
     holderId?: string
     requester?: AssetRequesterContext
+    canvasStep?: CanvasStepCommit
 }): Promise<AssetDocumentPointer> => {
+    if (
+        role === 'conversation'
+        && asset.conversationRuntime !== undefined
+    )
+        throw new Error('CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED')
+
     if (!verifyLease(
         asset,
         workspaceId,
@@ -493,6 +549,18 @@ const settleOnce = async ({
             continue
 
         engine.applyStepJson(event.step)
+    }
+
+    if (canvasStep) {
+        const lastEvent = events.at(-1)
+
+        if (
+            engine.version !== canvasStep.expectedVersion
+            || (lastEvent && lastEvent.version !== canvasStep.expectedVersion)
+        )
+            throw new Error('CANVAS_DOCUMENT_VERSION_CONFLICT')
+
+        engine.applyStepJson(canvasStep.step)
     }
 
     if (
@@ -597,30 +665,30 @@ const settleOnce = async ({
         updatedAt: now,
     }
     const projectionOperations = await buildAssetProjectionOperations(next)
-    operations.push(
-        {
-            type: 'update',
-            tableName: assetsTableName(),
-            key: { assetId: asset.assetId },
-            updates: {
-                documents: next.documents,
-                revision: next.revision,
-                updatedAt: now,
-            },
-            conditionExpression: '#revision = :expectedRevision AND #editLease = :expectedEditLease AND #editLease.#expiresAt > :now',
-            expressionAttributeNames: {
-                '#revision': 'revision',
-                '#editLease': 'editLease',
-                '#expiresAt': 'expiresAt',
-            },
-            expressionAttributeValues: {
-                ':expectedRevision': asset.revision,
-                ':expectedEditLease': asset.editLease,
-                ':now': now,
-            },
+    const documentUpdate: TransactOperation = {
+        type: 'update',
+        tableName: assetsTableName(),
+        key: { assetId: asset.assetId },
+        updates: {
+            documents: next.documents,
+            revision: next.revision,
+            updatedAt: now,
         },
-        ...projectionOperations,
-    )
+        conditionExpression: `#revision = :expectedRevision AND #editLease = :expectedEditLease AND #editLease.#expiresAt > :now${
+                 role === 'conversation' ? ' AND attribute_not_exists(#runtime)' : ''}`,
+        expressionAttributeNames: {
+            '#revision': 'revision',
+            '#editLease': 'editLease',
+            '#expiresAt': 'expiresAt',
+            ...(role === 'conversation' ? { '#runtime': 'conversationRuntime' } : {}),
+        },
+        expressionAttributeValues: {
+            ':expectedRevision': asset.revision,
+            ':expectedEditLease': asset.editLease,
+            ':now': now,
+        },
+    }
+    operations.push(documentUpdate, ...projectionOperations)
 
     try {
         if (tracksEmbeddedAssets) {
@@ -656,11 +724,27 @@ const settleOnce = async ({
             })
         }
 
-        await dynamoDBService.transactWrite({
-            operations,
-            logConditionalCheckFailures: false,
-            origin: 'AssetDocumentService.settle',
-        })
+        if (!verifyLease(
+            asset,
+            workspaceId,
+            leaseId,
+            holderId,
+        ))
+            throw new Error('LEASE_INVALID')
+
+        documentUpdate.expressionAttributeValues = {
+            ...documentUpdate.expressionAttributeValues,
+            ':now': Date.now(),
+        }
+
+        if (canvasStep)
+            await canvasStep.commit(operations, incorporatedStreamSequence)
+        else
+            await dynamoDBService.transactWrite({
+                operations,
+                logConditionalCheckFailures: false,
+                origin: 'AssetDocumentService.settle',
+            })
     } catch (error) {
         for (const embeddedAssetId of newlyAttachedEmbeddedAssetIds) {
             await enqueueAssetSurfaceCleanup({
@@ -1162,6 +1246,61 @@ const AssetDocumentService = {
                 throw new Error('CANVAS_DOCUMENT_INVALID_EMBEDDED_ASSET')
         }
     },
+    admitCanvasDocumentStep: async (
+        edit: CanvasDocumentEdit,
+        lease: Pick<AssetDocumentSettlementRequest, 'leaseId' | 'holderId' | 'requester'>,
+        source: Pick<ConversationDispatch, 'conversationAssetId' | 'userId'>,
+        acceptedEffect?: TransactOperation,
+    ): Promise<{
+        job: ConversationDispatch
+        pointer: AssetDocumentPointer
+    }> => {
+        if (
+            edit.role !== 'content'
+            && edit.role !== 'capabilityArtifact'
+        )
+            throw new Error('CANVAS_DOCUMENT_ROLE_UNAVAILABLE')
+
+        const asset = await getAssetRecord(edit.assetId, 'AssetDocumentService.admitCanvasDocumentStep')
+
+        if (
+            !asset
+            || asset.organizationId !== edit.organizationId
+            || !asset.documents[edit.role]
+        )
+            throw new Error('DOCUMENT_ROLE_NOT_FOUND')
+
+        const publication = new CanvasDocumentPublication()
+
+        if (await publication.hasPending(edit))
+            throw new Error('CANVAS_ASSET_WRITE_BUSY')
+
+        let job: ConversationDispatch | undefined
+        const pointer = await settleOnce({
+            ...lease,
+            asset,
+            role: edit.role,
+            workspaceId: edit.workspaceId,
+            canvasStep: {
+                step: edit.step.step,
+                expectedVersion: edit.expectedVersion,
+                commit: async (operations, priorStreamSequence) => void (job = await publication.admit(
+                    edit,
+                    source,
+                    priorStreamSequence,
+                    acceptedEffect ? [...operations, acceptedEffect] : operations,
+                )),
+            },
+        })
+
+        if (!job)
+            throw new Error('CANVAS_DOCUMENT_ADMISSION_MISSING')
+
+        return {
+            job,
+            pointer,
+        }
+    },
     submitSteps: async ({
         payload,
         requester,
@@ -1226,10 +1365,47 @@ const AssetDocumentService = {
         ))
             return { error: 'LEASE_INVALID' }
 
-        const write = () => AssetProseMirrorStepTransport.fromSingleton().submitSteps(payload)
+        const write = async (): Promise<SubmitResult | { error: string }> => {
+            if (
+                payload.role === 'content'
+                || payload.role === 'capabilityArtifact'
+            ) {
+                const current = await getAssetRecord(payload.assetId, 'AssetDocumentService.submitSteps:currentVersion')
+                const version = current?.documents[payload.role]?.version
+
+                if (
+                    !current
+                    || current.organizationId !== payload.organizationId
+                    || version === undefined
+                )
+                    return { error: 'DOCUMENT_ROLE_NOT_FOUND' }
+
+                if (!verifyLease(
+                    current,
+                    payload.workspaceId,
+                    payload.leaseId,
+                    payload.holderId,
+                ))
+                    return { error: 'LEASE_INVALID' }
+
+                if (
+                    payload.expectedVersion < version
+                    || await new CanvasDocumentPublication().hasPending(payload)
+                )
+                    return {
+                        status: 'CONFLICT',
+                        currentVersion: version,
+                    }
+            }
+
+            return await AssetProseMirrorStepTransport.fromSingleton().submitSteps(payload)
+        }
         const result = withWrite ? await withWrite(write) : await write()
 
-        if (result.status === 'ACCEPTED') {
+        if (
+            'status' in result
+            && result.status === 'ACCEPTED'
+        ) {
             const settlementRequest: AssetDocumentSettlementRequest = {
                 organizationId: payload.organizationId,
                 assetId: payload.assetId,
@@ -1291,7 +1467,16 @@ const AssetDocumentService = {
             return { error: 'DOCUMENT_ROLE_NOT_FOUND' }
 
         const asset = authorized
+        const clear = await readSessionDocumentClear(asset, coordinate.role)
+
+        if (
+            clear
+            && (clear.blankVersion === undefined || asset.documents.conversation!.version < clear.blankVersion)
+        )
+            return { error: 'DOCUMENT_ROLE_NOT_FOUND' }
+
         const liveSubject = activateLiveRelay
+            && !clear
             ? workspaceId
                 ? ensureAssetDocumentEventRelay({
                     coordinate,
@@ -1310,13 +1495,21 @@ const AssetDocumentService = {
         const snapshot = getSnapshotReference(asset, coordinate.role)
         const transport = AssetProseMirrorStepTransport.fromSingleton()
         const state = await transport.getCurrentSubjectState(coordinate)
-        const candidates = state.streamSequence > localStreamSeq
+        const candidates = !clear
+            && state.streamSequence > localStreamSeq
             ? await transport.replay(
                 coordinate,
                 localStreamSeq + 1,
                 RESUME_EVENT_SCAN_LIMIT,
             )
             : []
+
+        if (
+            !clear
+            && await readSessionDocumentClear(asset, coordinate.role)
+        )
+            return { error: 'DOCUMENT_ROLE_NOT_FOUND' }
+
         const page = buildResumeEventPage({
             candidates,
             localStreamSeq,

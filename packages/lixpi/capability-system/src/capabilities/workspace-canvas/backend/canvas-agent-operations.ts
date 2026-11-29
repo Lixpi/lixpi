@@ -725,8 +725,28 @@ export class CanvasAgentOperations {
     async readDocument(
         nodeId: string,
         role: CanvasAgentDocumentRole,
+        passage?: { start: number, count: number, expectedVersion?: number },
     ): Promise<object> {
-        return await this.session.readDocument(await this.nodeAssetId(nodeId), role)
+        const document = await this.session.readDocument(await this.nodeAssetId(nodeId), role)
+
+        if (!passage)
+            return document
+
+        if (passage.expectedVersion !== undefined && passage.expectedVersion !== document.version)
+            throw new Error('CANVAS_DOCUMENT_VERSION_CONFLICT')
+
+        const blocks = 'content' in document.doc && Array.isArray(document.doc.content)
+            ? document.doc.content
+            : []
+        const end = Math.min(passage.start + passage.count, blocks.length)
+
+        return {
+            version: document.version,
+            start: passage.start,
+            blocks: blocks.slice(passage.start, end),
+            totalBlocks: blocks.length,
+            ...(end < blocks.length ? { nextStart: end } : {}),
+        }
     }
 
     async editDocument(

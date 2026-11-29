@@ -162,6 +162,9 @@ run_domain() {
         api)
             run_action "$action" '[]' services/api/src services/api/vitest.config.ts
             ;;
+        agent-runner)
+            run_action "$action" '[]' services/agent-runner/src services/agent-runner/vitest.config.ts
+            ;;
         nex)
             run_action "$action" '[]' services/nex/workloads services/nex/vitest.config.ts
             ;;
@@ -188,7 +191,7 @@ run_domain() {
 # the quality boundary accidentally through a broad repository glob.
 run_all() {
     action="${1:-validate}"
-    run_action "$action" '[{"specifierPrefix":"$src","importerScope":"services/web-ui","targetDirectory":"services/web-ui/src"},{"specifierPrefix":"$src","importerScope":"services/web-ui-user-portal","targetDirectory":"services/web-ui-user-portal/src"},{"specifierPrefix":"$src","importerScope":"services/ai-model-registry","targetDirectory":"services/ai-model-registry/src/client"}]' services/web-ui/src services/web-ui/index.html services/web-ui/vite.config.ts services/web-ui/vitest.config.ts services/web-ui-user-portal/src services/web-ui-user-portal/index.html services/web-ui-user-portal/vite.config.ts services/web-ui-user-portal/vitest.config.ts services/api/src services/api/vitest.config.ts services/nex/workloads services/nex/vitest.config.ts services/ai-model-registry/src services/ai-model-registry/vite.config.ts services/ai-model-registry/vitest.config.ts dev-tools/config-utils/setup-env.ts dev-tools/config-utils/environment-file.ts dev-tools/config-utils/run-config.ts dev-tools/config-utils/setup-skills.ts dev-tools/dev-console/src dev-tools/dev-console/vitest.config.ts infrastructure/pulumi/src random-useful-things "$tool_dir/src" "$tool_dir/stylelint.config.ts" packages/lixpi/auth-service packages/lixpi/capability-system packages/lixpi/canvas-engine packages/lixpi/canvas-components packages/lixpi/canvas-components packages/lixpi/constants/ts packages/lixpi/debug-tools/ts packages/lixpi/dynamodb-service packages/lixpi/nats-subject-registry packages/lixpi/nats-service/ts packages/lixpi/prosemirror packages/lixpi/prosemirror-themes/src packages/lixpi/cli-ui packages/lixpi/test-utils packages/lixpi/ui-kit packages/lixpi/ui-kit-gentelella packages/lixpi/ui-primitives packages/lixpi/auth-client packages/lixpi/user-portal packages/lixpi/web-client-service-factory packages/lixpi/usage-reporter
+    run_action "$action" '[{"specifierPrefix":"$src","importerScope":"services/web-ui","targetDirectory":"services/web-ui/src"},{"specifierPrefix":"$src","importerScope":"services/web-ui-user-portal","targetDirectory":"services/web-ui-user-portal/src"},{"specifierPrefix":"$src","importerScope":"services/ai-model-registry","targetDirectory":"services/ai-model-registry/src/client"}]' services/web-ui/src services/web-ui/index.html services/web-ui/vite.config.ts services/web-ui/vitest.config.ts services/web-ui-user-portal/src services/web-ui-user-portal/index.html services/web-ui-user-portal/vite.config.ts services/web-ui-user-portal/vitest.config.ts services/api/src services/api/vitest.config.ts services/agent-runner/src services/agent-runner/vitest.config.ts services/nex/workloads services/nex/vitest.config.ts services/ai-model-registry/src services/ai-model-registry/vite.config.ts services/ai-model-registry/vitest.config.ts dev-tools/config-utils/setup-env.ts dev-tools/config-utils/environment-file.ts dev-tools/config-utils/run-config.ts dev-tools/config-utils/setup-skills.ts dev-tools/dev-console/src dev-tools/dev-console/vitest.config.ts infrastructure/pulumi/src random-useful-things "$tool_dir/src" "$tool_dir/stylelint.config.ts" packages/lixpi/auth-service packages/lixpi/capability-system packages/lixpi/canvas-engine packages/lixpi/canvas-components packages/lixpi/canvas-components packages/lixpi/constants/ts packages/lixpi/debug-tools/ts packages/lixpi/dynamodb-service packages/lixpi/nats-subject-registry packages/lixpi/nats-service/ts packages/lixpi/prosemirror packages/lixpi/prosemirror-themes/src packages/lixpi/cli-ui packages/lixpi/test-utils packages/lixpi/ui-kit packages/lixpi/ui-kit-gentelella packages/lixpi/ui-primitives packages/lixpi/auth-client packages/lixpi/user-portal packages/lixpi/web-client-service-factory packages/lixpi/usage-reporter
 }
 
 cd "$repository_dir"
@@ -197,7 +200,7 @@ cd "$repository_dir"
 # that root. The self-test remains a separate explicit action from normal validation.
 domain="${1:-}"
 if [ -z "$domain" ]; then
-    echo "Usage: run-quality.sh {web-ui|web-ui-user-portal|api|nex|ai-model-registry|infrastructure|random-useful-things|quality-runner|shared|all|self-test|files} [package] [validate|fix|lint|lint-fix|format|validate-formatting] [file paths]" >&2
+    echo "Usage: run-quality.sh {web-ui|web-ui-user-portal|api|nex|agent-runner|ai-model-registry|infrastructure|random-useful-things|quality-runner|shared|all|self-test|files} [package] [validate|fix|lint|lint-fix|format|validate-formatting] [file paths]" >&2
     exit 1
 fi
 shift
@@ -218,7 +221,7 @@ case "$domain" in
     self-test)
         sh "$runner_dir/test-quality.sh"
         ;;
-    web-ui|web-ui-user-portal|api|nex|ai-model-registry|infrastructure|random-useful-things|quality-runner)
+    web-ui|web-ui-user-portal|api|nex|agent-runner|ai-model-registry|infrastructure|random-useful-things|quality-runner)
         run_domain "$domain" "${1:-validate}"
         ;;
     *)

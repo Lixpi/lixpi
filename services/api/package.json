@@ -63,8 +63,10 @@
         "@lixpi/canvas-components": "workspace:*"
     },
     "devDependencies": {
+        "@synadia-ai/agent-service": "0.6.0",
         "@nats-io/nkeys": "2.0.3",
         "@nats-io/transport-node": "3.4.0",
+        "@synadia-ai/agents": "0.6.0",
         "@lixpi/test-utils": "workspace:*",
         "vitest": "5.0.5",
         "nodemon": "3.1.14",

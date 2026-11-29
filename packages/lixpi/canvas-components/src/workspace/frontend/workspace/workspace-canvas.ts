@@ -17,6 +17,10 @@ import { WorkspaceConversationController } from './workspace-conversation-contro
 import { WorkspaceConversationPanel } from './workspace-conversation-panel.ts'
 import { WorkspaceConversationLayout } from './workspace-conversation-layout.ts'
 import {
+    workspaceCanvasScrollCapture,
+    workspaceCanvasViewportOptions,
+} from './workspace-canvas-viewport.ts'
+import {
     type WorkspacePromptCatalog,
 } from './workspace-canvas-editors.ts'
 import {
@@ -1794,7 +1798,7 @@ export class LixpiWorkspaceCanvas {
 
             this.initializePanZoom()
             this.watchModelMenu()
-            this.canvasRuntime.setScrollCapture(this.options.scrollCapture ?? 'always')
+            this.canvasRuntime.setScrollCapture(this.options.scrollCapture ?? workspaceCanvasScrollCapture)
             this.canvasRuntime.setFitOptions(this.options.fit ?? {})
             this.setLocked(this.options.locked ?? false)
             this.canvasRuntime.setAutoFit(this.options.autoFit ?? false)
@@ -2513,6 +2517,7 @@ export class LixpiWorkspaceCanvas {
                         this.host.openExternalUrl(session.verificationUrl)
                     },
                 },
+                conversationAssetId => composer?.clearConversationDraft(conversationAssetId),
             )
 
             if (composer)
@@ -4008,11 +4013,8 @@ export class LixpiWorkspaceCanvas {
         this.syncViewportInteractionState(initialViewport)
 
         this.panZoom = this.canvasRuntime.installViewport({
-            config: this.panZoomConfig,
+            ...workspaceCanvasViewportOptions(this.paneEl, this.panZoomConfig),
             onTransformChange: this.panZoomConfig.onTransformChange,
-            minZoom: 0.1,
-            maxZoom: 2,
-            onDraggingChange: (dragging: boolean) => void this.paneEl.classList.toggle('is-dragging', dragging),
         })
 
         if (this.currentCanvasState?.viewport) {

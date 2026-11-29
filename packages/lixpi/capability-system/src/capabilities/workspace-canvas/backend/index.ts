@@ -1,7 +1,11 @@
 import {
-    createInstructionSkillPackage,
     type InstructionSkillStorage,
 } from '../../../backend/instruction-skill.ts'
+import {
+    createWorkspaceCanvasSkillPackage,
+    WORKSPACE_CANVAS_SKILL_ID,
+    WORKSPACE_CANVAS_TAGS,
+} from '../skills/canvas/index.ts'
 import {
     type CapabilityModuleDefinition,
 } from '../../../backend/capability-module.ts'
@@ -29,9 +33,6 @@ import {
     type CanvasAgentAccess,
 } from './canvas-agent-ports.ts'
 
-const capabilityId = 'global.workspace-canvas'
-const tags = ['canvas', 'workspace', 'collaboration', 'editing']
-
 export const createWorkspaceCanvasModule = (
     access: CanvasAgentAccess,
     storage: InstructionSkillStorage,
@@ -44,7 +45,7 @@ export const createWorkspaceCanvasModule = (
     name: 'Workspace Canvas',
     normalizedName: 'workspace canvas',
     summary: 'Inspect and interact with the active shared workspace canvas.',
-    tags,
+    tags: WORKSPACE_CANVAS_TAGS,
     descriptionSheet: {
         purpose: 'Move around the workspace canvas, inspect its shared state and edit the layout, connections and content.',
         expectedInputs: [{
@@ -63,7 +64,7 @@ export const createWorkspaceCanvasModule = (
     },
     entry: {
         kind: 'skill',
-        capabilityId,
+        capabilityId: WORKSPACE_CANVAS_SKILL_ID,
     },
     operationFamilies: [{
         family: WORKSPACE_CANVAS_OPERATION,
@@ -71,23 +72,7 @@ export const createWorkspaceCanvasModule = (
         operationKeys: ['canvas.interact'],
     }],
     tools: [],
-    skills: [
-        createInstructionSkillPackage(
-            {
-                capabilityId,
-                name: 'Workspace Canvas',
-                description: 'Interact with the current shared workspace canvas.',
-                summary: 'Canvas geometry, Asset edits, participant presence and edit ownership.',
-                tags,
-                exportName: 'workspace-canvas',
-                resourceId: 'workspace-canvas-instructions',
-                resourceName: 'Workspace Canvas',
-                agentSkillName: 'workspace-canvas',
-                skillFile: new URL('../skills/canvas/SKILL.md', import.meta.url),
-            },
-            storage,
-        ),
-    ],
+    skills: [createWorkspaceCanvasSkillPackage(storage)],
     agentEntries: [
         ...createCanvasAgentTools(access),
         ...extended ? createExtendedCanvasAgentTools(access, extended) : [],

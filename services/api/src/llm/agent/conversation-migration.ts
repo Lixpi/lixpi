@@ -16,6 +16,7 @@ import {
 } from '@lixpi/prosemirror'
 import AssetModel, { buildAssetScopeAndOwnerKey } from '../../models/asset.ts'
 import AssetDocumentService from '../../services/asset-document-service.ts'
+import { listWorkspaceMediaGenerationRequests } from '../../models/media-generation-request.ts'
 import { AssetProseMirrorStepTransport } from '../../prosemirror/asset-prosemirror-step-transport.ts'
 import {
     AgentPayloadStore,
@@ -72,6 +73,7 @@ export type ConversationMigrationPorts = {
         blobHash: string
     } | null>
     liveVersion: (asset: Asset) => Promise<number>
+    unfinishedLegacyAssets: (access: ConversationAccess) => Promise<ReadonlySet<string>>
     payloads: (asset: Asset) => AgentPayloadPort
     activate: (
         asset: Asset,
@@ -109,6 +111,17 @@ const defaultPorts = (): ConversationMigrationPorts => ({
         assetId: asset.assetId,
         role: 'conversation',
     })).documentVersion,
+    unfinishedLegacyAssets: async access => {
+        const requests = await listWorkspaceMediaGenerationRequests(access.workspaceId)
+
+        return new Set(
+            requests.filter(
+                request =>
+                    request.organizationId === access.organizationId
+                    && ['submitted', 'running', 'awaiting-reference-resolution', 'action-required'].includes(request.status),
+            ).map(request => request.conversationAssetId),
+        )
+    },
     payloads: asset => new AgentPayloadStore(asset.organizationId, asset.assetId),
     activate: async (
         asset,
@@ -231,7 +244,10 @@ export class ConversationMigration {
 
         const pk = conversationPartition(access.organizationId, assetId)
 
-        if (await this.repository.read(pk, 'META'))
+        if (
+            (await this.repository.read(pk, 'META'))
+            || (await this.ports.unfinishedLegacyAssets(access)).has(assetId)
+        )
             return 'skipped'
 
         let marker = await this.repository.read<ImportRecord>(pk, 'IMPORT')
@@ -371,6 +387,10 @@ export class ConversationMigration {
             createdAt: asset.createdAt,
             updatedAt: now,
         }
+
+        if ((await this.ports.liveVersion(asset)) > pointer.version)
+            return 'pending'
+
         await this.ports.activate(
             asset,
             history.doc,

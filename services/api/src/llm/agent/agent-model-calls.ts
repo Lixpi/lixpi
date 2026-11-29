@@ -51,6 +51,7 @@ export class AgentModelCalls {
         private readonly payloads: AgentPayloadPort,
         private readonly metrics: ProviderUsageClient,
         private readonly continuationEpoch: number,
+        private readonly waitForAuthorization: false | true | 'allowance' = false,
     ) {}
 
     async execute<T>(input: AgentModelCallInput<T>): Promise<T> {
@@ -96,7 +97,6 @@ export class AgentModelCalls {
         await this.assertNoUncertainCall(meta.run.runId, input.invocationId)
 
         if (!receipt) {
-            await this.owner.consumeBudget('modelCalls', this.continuationEpoch)
             receipt = {
                 callId,
                 runId: meta.run.runId,
@@ -107,14 +107,18 @@ export class AgentModelCalls {
                 state: 'prepared',
                 occurredAt: new Date().toISOString(),
             }
-            await this.repository.commit([
-                ...await this.owner.fences(this.continuationEpoch),
-                this.repository.put(
-                    this.owner.partition,
-                    sk,
-                    receipt,
-                ),
-            ])
+            const prepare = this.repository.put(this.owner.partition, sk, receipt)
+
+            try {
+                await this.owner.consumeBudget('modelCalls', this.continuationEpoch, [prepare], meta.run)
+            } catch (error) {
+                const committed = await this.repository.read<ModelCall>(this.owner.partition, sk)
+
+                if (committed?.inputHash !== inputHash)
+                    throw error
+
+                return await this.execute<T>(input)
+            }
         }
 
         let usage: MeasuredUsage | undefined
@@ -160,6 +164,14 @@ export class AgentModelCalls {
                 )
                     authorizationError = 'AGENT_MODEL_AUTHORIZATION_UNAVAILABLE'
 
+                if (
+                    authorizationError
+                    && (this.waitForAuthorization === true
+                        || (this.waitForAuthorization === 'allowance' && authorization.reason === 'request_denied'))
+                    && authorizationError !== 'AGENT_MODEL_AUTHORIZATION_INVALID_REQUEST'
+                )
+                    throw new Error('AGENT_MODEL_AUTHORIZATION_PENDING')
+
                 if (authorizationError)
                     throw new Error(authorizationError)
 
@@ -204,6 +216,12 @@ export class AgentModelCalls {
 
             return result
         } catch (error) {
+            if (
+                error instanceof Error
+                && error.message === 'AGENT_MODEL_AUTHORIZATION_PENDING'
+            )
+                throw error
+
             const status = (error as { status?: number })?.status
             const knownRejection = Boolean(status && [400, 401, 403, 404, 413, 422, 429].includes(status))
             const notSubmitted = !invokeStarted

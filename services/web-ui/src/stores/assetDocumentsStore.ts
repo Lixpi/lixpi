@@ -15,6 +15,8 @@ const snapshotKey = (
     role: AssetDocumentRole,
 ): string => `${assetId}#${role}`
 
+const revokedConversations = new Set<string>()
+
 const applySnapshots = (
     items: Map<string, AssetDocumentSnapshot>,
     snapshots: readonly AssetDocumentSnapshot[],
@@ -22,6 +24,12 @@ const applySnapshots = (
     let next: Map<string, AssetDocumentSnapshot> | undefined
 
     for (const snapshot of snapshots) {
+        if (
+            snapshot.role === 'conversation'
+            && revokedConversations.has(snapshot.assetId)
+        )
+            continue
+
         const key = snapshotKey(snapshot.assetId, snapshot.role)
         const existing = (next ?? items).get(key)
 
@@ -50,6 +58,23 @@ export const assetDocumentsStore = createStore({
             store.get().get(
                 snapshotKey(assetId, role),
             ),
-        reset: (): void => void store.resetStore(),
+        revokeConversation: (assetId: string): void => {
+            revokedConversations.add(assetId)
+            store.update(items => {
+                const key = snapshotKey(assetId, 'conversation')
+
+                if (!items.has(key))
+                    return items
+
+                const next = new Map(items)
+                next.delete(key)
+
+                return next
+            })
+        },
+        reset: (): void => {
+            revokedConversations.clear()
+            store.resetStore()
+        },
     }),
 })

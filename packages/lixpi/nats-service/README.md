@@ -456,6 +456,8 @@ config = NatsServiceConfig(
 
 `init()` resolves only once the connection is established. When the first connect cannot be made it retries on an exponential backoff (0.5s, 1s, 2s, 4s, 8s, then 16s) up to `initialConnectMaxAttempts` / `initial_connect_max_attempts`, which defaults to 9 attempts, roughly 80 seconds of wall clock. That budget covers a Docker cold boot where the NATS hostnames are not yet resolvable and every attempt fails with `EAI_AGAIN`. When the budget runs out `init()` rejects, so a caller never receives a service that is not connected.
 
+When TypeScript `init()` has configured subscriptions, it waits for the broker to process them. A denied subscription closes the startup connection and rejects with `NatsSubscriptionStartupError`, which names the subject and includes the broker error. A connection or broker round-trip failure uses the ordinary retry budget.
+
 Once a connection has been established, every later failure goes through the reconnect path instead, which retries forever on the same backoff and re-registers subscriptions when the connection comes back. A NATS blip after startup never takes the process down.
 
 The broker rejects a connection with the same authorization error whether the credentials are bad or the service that checks them is briefly down, such as an API restarting after a code change. After a rejected attempt the backoff stops growing at 2 seconds, so a client reconnects within a couple of seconds of that service returning. The `onAuthError` callback decides how long rejections may continue before it returns `false` and the client stops.

@@ -58,6 +58,13 @@ vi.mock('@lixpi/auth-client', () => ({
         }
     },
     createAuthClient: mocks.createAuthClient,
+    BrowserClaudeHandoff: class {
+        readonly available = false
+        open = vi.fn()
+    },
+    CodexAccountConnection: class {
+        readonly available = false
+    },
 }))
 
 vi.mock('@lixpi/constants', () => ({
@@ -89,6 +96,8 @@ describe('user portal application composition', () => {
         await expect(config.createDependencies()).resolves.toEqual({
             auth: mocks.auth,
             nats: mocks.nats,
+            codexAccount: expect.objectContaining({ available: false }),
+            browserAgent: expect.objectContaining({ available: false }),
         })
         expect(mocks.getNatsUserInboxPrefix).toHaveBeenCalledWith('user-123')
         expect(mocks.natsInit).toHaveBeenCalledWith(expect.objectContaining({

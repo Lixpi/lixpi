@@ -44,7 +44,10 @@ export const buildMediaGenerationRequestMeta = (request: MediaGenerationRequest)
     statusUpdatedAt: request.statusUpdatedAt,
 })
 
-export const createMediaGenerationRequest = async (request: MediaGenerationRequest): Promise<MediaGenerationRequest> => {
+export const createMediaGenerationRequest = async (
+    request: MediaGenerationRequest,
+    legacyConversationLeaseId?: string,
+): Promise<MediaGenerationRequest> => {
     const accessRows: MediaGenerationRequestAccessList[] = [userPrincipalId(request.userId), workspacePrincipalId(request.workspaceId)].map(
         principalId => ({
             generationRequestId: request.generationRequestId,
@@ -56,6 +59,35 @@ export const createMediaGenerationRequest = async (request: MediaGenerationReque
     )
     await dynamoDBService.transactWrite({
         operations: [
+            // Admission advances the Asset revision so a migration that
+            // scanned before the new legacy request must retry.
+            ...(legacyConversationLeaseId ? [{
+                type: 'update' as const,
+                tableName: getDynamoDbTableStageName(
+                    'ASSETS',
+                    ORG_NAME,
+                    STAGE,
+                ),
+                key: { assetId: request.conversationAssetId },
+                updateExpression: 'ADD #revision :one',
+                conditionExpression: 'attribute_not_exists(#runtime) AND #org = :org AND #workspace = :workspace AND #lease.#leaseId = :leaseId AND #lease.#expiresAt > :now',
+                expressionAttributeNames: {
+                    '#runtime': 'conversationRuntime',
+                    '#org': 'organizationId',
+                    '#workspace': 'originWorkspaceId',
+                    '#revision': 'revision',
+                    '#lease': 'editLease',
+                    '#leaseId': 'leaseId',
+                    '#expiresAt': 'expiresAt',
+                },
+                expressionAttributeValues: {
+                    ':org': request.organizationId,
+                    ':workspace': request.workspaceId,
+                    ':leaseId': legacyConversationLeaseId,
+                    ':now': Date.now(),
+                    ':one': 1,
+                },
+            }] : []),
             {
                 type: 'put',
                 tableName: requestsTableName(),

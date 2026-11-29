@@ -14,6 +14,7 @@ import {
 import {
     type WorkspaceConversationController,
 } from './workspace-conversation-controller.ts'
+import { WorkspaceConversationSessionPanel } from './workspace-conversation-session-panel.ts'
 import {
     type CanvasConversationEditor,
     type CanvasConversationEditorMount,
@@ -79,6 +80,7 @@ export class WorkspaceConversationPanel {
     private readonly queue: HTMLElement
     private readonly stop: HTMLButtonElement
     private readonly handoff?: WorkspaceConversationHandoff
+    private readonly sessionPanel?: WorkspaceConversationSessionPanel
     private readonly origin: HTMLElement
     private readonly unsubscribe: () => void
     private lastSelected = ''
@@ -87,6 +89,7 @@ export class WorkspaceConversationPanel {
     private readonly listTimer: number
     private renderedConversation = ''
     private renderedFollowing = false
+    private renderedHistoryRevoked = false
     private followedConversation: string | null | undefined
     private followedSnapshot?: ConversationSnapshot
     private transcript?: CanvasConversationEditor
@@ -110,8 +113,17 @@ export class WorkspaceConversationPanel {
         private readonly transcriptPorts: WorkspaceConversationTranscriptPorts,
         private readonly openConversation?: OpenWorkspaceConversation,
         handoffPorts?: WorkspaceConversationHandoffPorts,
+        private readonly onSessionHistoryRevoked?: (conversationAssetId: string) => void,
     ) {
         this.html = createDocumentHtml(document)
+
+        if (controller.session)
+            this.sessionPanel = new WorkspaceConversationSessionPanel(
+                document,
+                controller.session,
+                () => void controller.create(),
+            )
+
         this.handoff = handoffPorts ? new WorkspaceConversationHandoff(
             controller,
             document,
@@ -266,7 +278,7 @@ export class WorkspaceConversationPanel {
                 aria-label="Conversation with Lixpi"
                 onpointerdown=${(event: PointerEvent) => event.stopPropagation()}
             >
-                ${this.origin}${this.messages}${this.newMessages}${this.queue}${this.handoff?.element}${this.footer}
+                ${this.origin}${this.messages}${this.newMessages}${this.queue}${this.handoff?.element}${this.sessionPanel?.element}${this.footer}
             </section>
         ` as HTMLElement
         const menuContent = this.html`
@@ -352,12 +364,18 @@ export class WorkspaceConversationPanel {
         )
         this.element.ownerDocument.removeEventListener('keydown', this.closeHistoryOnEscape)
         this.historyMenu.destroy()
+        this.sessionPanel?.destroy()
         this.unsubscribe()
         this.destroyed = true
         this.transcriptGeneration += 1
         this.transcript?.destroy()
         this.controller.destroy()
         this.element.remove()
+    }
+
+    expand(): void {
+        if (this.element.dataset.collapsed === 'true')
+            this.collapse.click()
     }
 
     setFollowedConversation(
@@ -502,9 +520,27 @@ export class WorkspaceConversationPanel {
         const following = this.followedConversation !== undefined
         const current = this.presentedConversation()
         const conversationAssetId = this.presentedConversationId()
-        const hasMessages = following ? Boolean(conversationAssetId) : Boolean(current?.messages.length || current?.documentRevision)
+        const historyRevoked = !following && this.controller.session?.historyRevoked === true
+        const hasMessages = !historyRevoked && (following ? Boolean(conversationAssetId) : Boolean(
+            current?.messages.length || current?.documentRevision,
+        ))
         const hasHistory = following ? Boolean(current) : this.controller.conversations.some(item => item.messages.length || item.documentRevision)
-        const activeRun = Boolean(current?.run && !['completed', 'stopped', 'failed'].includes(current.run.state))
+        const lifecycle = this.controller.session?.status?.lifecycle
+
+        if (
+            !following
+            && !this.controller.selecting
+        )
+            this.controller.session?.observeNativeRun(conversationAssetId, current?.run)
+
+        const activeRun = (lifecycle === undefined || lifecycle === 'active')
+            && Boolean(current?.run && !['completed', 'stopped', 'failed'].includes(current.run.state))
+        this.sessionPanel?.render(
+            conversationAssetId,
+            !following && !this.controller.selecting,
+            this.controller.submitting,
+            activeRun,
+        )
         this.renderPicker()
         this.handoff?.render()
 
@@ -531,7 +567,9 @@ export class WorkspaceConversationPanel {
         this.historyTrigger.hidden = !hasMessages && !hasHistory
         this.messages.hidden = !hasMessages
         this.element.dataset.empty = String(!hasMessages)
-        const changedConversation = this.renderedConversation !== conversationAssetId || this.renderedFollowing !== following
+        const changedConversation = this.renderedConversation !== conversationAssetId
+            || this.renderedFollowing !== following
+            || this.renderedHistoryRevoked !== historyRevoked
 
         if (changedConversation) {
             if (
@@ -542,6 +580,14 @@ export class WorkspaceConversationPanel {
 
             this.renderedConversation = conversationAssetId
             this.renderedFollowing = following
+            this.renderedHistoryRevoked = historyRevoked
+
+            if (
+                historyRevoked
+                && conversationAssetId
+            )
+                this.onSessionHistoryRevoked?.(conversationAssetId)
+
             this.transcriptGeneration += 1
             this.transcript?.destroy()
             this.transcript = undefined
@@ -604,6 +650,7 @@ export class WorkspaceConversationPanel {
             && !hasHistory
             && this.state.hidden
             && !this.queue.childElementCount
+            && (!this.sessionPanel || this.sessionPanel.element.hidden)
     }
 
     private renderState(): void {

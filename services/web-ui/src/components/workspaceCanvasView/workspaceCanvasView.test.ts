@@ -32,7 +32,7 @@ vi.mock(
 
 vi.mock(
     '$src/canvas-adapters/workspace-canvas-host.ts',
-    () => ({ createWorkspaceCanvasHost: vi.fn() }),
+    () => ({ createWorkspaceCanvasHost: vi.fn(() => ({ conversations: {} })) }),
 )
 
 vi.mock(
