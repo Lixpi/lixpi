@@ -113,7 +113,10 @@ describe('attempt-scoped native approvals', () => {
     })
 
     it('routes allowlisted commands to the active task assigner and keeps external changes in human review', async () => {
-        const { fixture, service } = await setup()
+        const {
+            fixture,
+            service,
+        } = await setup()
         const pk = fixture.partition
         const taskId = 'delegate-review'
         const taskKey = conversationSessionKeys.task(taskId)
@@ -149,8 +152,14 @@ describe('attempt-scoped native approvals', () => {
             sk: 'META',
             sessionIntentSeq: 1,
         })
-        const routed = { ...approval, approvalId: 'approval_to_task_assigner_123' }
-        const requester = { ...target, taskId }
+        const routed = {
+            ...approval,
+            approvalId: 'approval_to_task_assigner_123',
+        }
+        const requester = {
+            ...target,
+            taskId,
+        }
         const approver = {
             ...request,
             organizationId: 'org',
@@ -171,7 +180,10 @@ describe('attempt-scoped native approvals', () => {
             }],
         })
         expect(await service.respondAsAssigner(
-            { ...approver, participantId: 'another-agent' },
+            {
+                ...approver,
+                participantId: 'another-agent',
+            },
             routed.approvalId,
             'allow',
         )).toMatchObject(rejected)

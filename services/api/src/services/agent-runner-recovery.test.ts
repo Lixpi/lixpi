@@ -38,7 +38,10 @@ const account = (subject: string): AccountWorkContext => ({
 const preferenceWrite = (userId: string, agentOrchestrationPreferences: AccountAgentOrchestration) => ({
     type: 'put' as const,
     tableName: getDynamoDbTableStageName('USERS', process.env.ORG_NAME!, process.env.STAGE!),
-    item: { userId, agentOrchestrationPreferences },
+    item: {
+        userId,
+        agentOrchestrationPreferences,
+    },
 })
 
 const fixtures = async () => {

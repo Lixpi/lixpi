@@ -445,7 +445,10 @@ export class ConversationProtocol {
         )
             throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
 
-        if (command.kind === 'delegate' && (command.requiredReportTaskIds === undefined) !== (command.originalQuestion === undefined))
+        if (
+            command.kind === 'delegate'
+            && (command.requiredReportTaskIds === undefined) !== (command.originalQuestion === undefined)
+        )
             throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
 
         const declared = sessionCommandFields[command.kind as ConversationSessionCommandKind]
@@ -494,13 +497,20 @@ export class ConversationProtocol {
                 assertConversationId(band.minTierId)
                 assertConversationId(band.maxTierId)
 
-                if (band.complexity !== undefined && !isAgentModelComplexity(band.complexity))
+                if (
+                    band.complexity !== undefined
+                    && !isAgentModelComplexity(band.complexity)
+                )
                     throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
             } else if (name === 'independent') {
                 if (typeof value !== 'boolean')
                     throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
             } else if (name === 'requiredReportTaskIds') {
-                if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length)
+                if (
+                    !Array.isArray(value)
+                    || !value.length
+                    || new Set(value).size !== value.length
+                )
                     throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
 
                 for (const taskId of value)
@@ -620,9 +630,17 @@ export const conversationEventForViewer = (
     userId: string,
 ): ConversationEvent => {
     if (event.type === 'session.participant.changed')
-        return { ...event, payload: conversationParticipantForViewer(event.payload) }
+        return {
+            ...event,
+            payload: conversationParticipantForViewer(event.payload),
+        }
+
     if (event.type === 'run.state')
-        return { ...event, payload: conversationRunForViewer(event.payload, userId) }
+        return {
+            ...event,
+            payload: conversationRunForViewer(event.payload, userId),
+        }
+
     return event
 }
 

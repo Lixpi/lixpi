@@ -41,7 +41,9 @@ import {
     type ConversationMeta,
     type ConversationRepository,
 } from './conversation-repository.ts'
-import { type BoundRunnerParticipant } from '../../services/agent-runner-bindings.ts'
+import {
+    type BoundRunnerParticipant,
+} from '../../services/agent-runner-bindings.ts'
 import {
     ConversationService,
     conversationServiceClock,
@@ -65,7 +67,11 @@ export class ConversationAdapters {
     readonly fileLocks: ConversationFileLocks
 
     constructor(private readonly repository: ConversationRepository) {
-        this.fileLocks = new ConversationFileLocks(repository, undefined, this.publish)
+        this.fileLocks = new ConversationFileLocks(
+            repository,
+            undefined,
+            this.publish,
+        )
     }
 
     service(): ConversationService {
@@ -73,7 +79,10 @@ export class ConversationAdapters {
             ...conversationServiceClock,
             migrate: async access => (await new ConversationMigration(this.repository).migrateWorkspace(access)).complete,
             title: async meta => {
-                if (!meta.activated || meta.nativeSessionWorker)
+                if (
+                    !meta.activated
+                    || meta.nativeSessionWorker
+                )
                     return undefined
 
                 const asset = await getAssetRecord(meta.conversationAssetId)
@@ -88,10 +97,26 @@ export class ConversationAdapters {
             fileLocks: (pk, generation) => this.fileLocks.list(pk, generation),
             verifyHumanAction: verifyCanvasHumanAction,
             modelProfileExists: hasModelProfile,
-            listModelProfiles: async (userId, cursor, limit) => {
-                const page = await listModelProfiles(userId, { cursor, limit })
+            listModelProfiles: async (
+                userId,
+                cursor,
+                limit,
+            ) => {
+                const page = await listModelProfiles(
+                    userId,
+                    {
+                        cursor,
+                        limit,
+                    },
+                )
+
                 return {
-                    profiles: page.profiles.map(({ profile }) => ({ id: profile.id, name: profile.name })),
+                    profiles: page.profiles.map(
+                        ({ profile }) => ({
+                            id: profile.id,
+                            name: profile.name,
+                        }),
+                    ),
                     catalogRevision: page.catalogRevision,
                     cursor: page.cursor,
                 }
@@ -208,6 +233,7 @@ export class ConversationAdapters {
                     ...prepared.operations.filter(operation => operation.tableName !== tableName('WORKSPACES')),
                     ...operations,
                 ])
+
                 if (!meta.nativeSessionWorker)
                     publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
             },
@@ -220,9 +246,15 @@ export class ConversationAdapters {
 
     readonly modelProfile = async (meta: ConversationMeta) => await getConfiguredModelProfile(meta.ownerUserId, meta.sessionModelProfileId)
 
-
-    private readonly clarificationRecipient = async (meta: ConversationMeta, participantId: string) => {
-        const { organizationId, workspaceId, conversationAssetId } = meta
+    private readonly clarificationRecipient = async (
+        meta: ConversationMeta,
+        participantId: string,
+    ) => {
+        const {
+            organizationId,
+            workspaceId,
+            conversationAssetId,
+        } = meta
         const { sessionGeneration } = conversationSessionState(meta)
         const pk = conversationPartition(organizationId, conversationAssetId)
         const [owner, binding] = await Promise.all([
@@ -230,14 +262,20 @@ export class ConversationAdapters {
             this.repository.read<BoundRunnerParticipant>(pk, `PARTICIPANT_BINDING#${sessionGeneration}#${participantId}`),
         ])
 
-        return resolveAccountAgentOrchestration(owner?.preferences?.orchestration, {
-            organizationId,
-            workspaceId,
-            conversationAssetId,
-            sessionGeneration,
-            participantId,
-            ...(binding ? { runnerId: binding.runnerId, profileId: binding.profileId } : {}),
-        }).clarificationRecipient
+        return resolveAccountAgentOrchestration(
+            owner?.preferences?.orchestration,
+            {
+                organizationId,
+                workspaceId,
+                conversationAssetId,
+                sessionGeneration,
+                participantId,
+                ...(binding ? {
+                    runnerId: binding.runnerId,
+                    profileId: binding.profileId,
+                } : {}),
+            },
+        ).clarificationRecipient
     }
 
     readonly authorize = async (

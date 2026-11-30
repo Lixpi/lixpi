@@ -7,11 +7,11 @@ import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     CONVERSATION_RESPONSE_MAX_BYTES,
     conversationModelPreferencesEqual,
+    activeAgentModelProfile,
     type AccountAgentPreferences,
     type AgentOperation,
     type AgentOrchestrationParticipantScope,
     type ConversationActivityPage,
-    activeAgentModelProfile,
     type ConversationDeliveryFailureNotice,
     type ConversationParticipantsPage,
     type ConversationPeerMessage,
@@ -94,9 +94,23 @@ export type ConversationAccess = {
 }
 
 export type ConversationServicePorts = {
-    modelProfileExists?: (userId: string, profileId: string) => Promise<boolean>
+    modelProfileExists?: (
+        userId: string,
+        profileId: string,
+    ) => Promise<boolean>
     modelProfile?: ConversationModelProfileReader
-    listModelProfiles?: (userId: string, cursor?: string, limit?: number) => Promise<{ profiles: { id: string, name: string }[], catalogRevision?: number, cursor?: string }>
+    listModelProfiles?: (
+        userId: string,
+        cursor?: string,
+        limit?: number,
+    ) => Promise<{
+        profiles: {
+            id: string
+            name: string
+        }[]
+        catalogRevision?: number
+        cursor?: string
+    }>
     clarificationRecipient?: (
         meta: ConversationMeta,
         participantId: string,
@@ -328,17 +342,44 @@ export class ConversationService {
         if (!this.ports.modelProfile)
             return undefined
 
-        const active = await this.ports.modelProfile(meta) ?? activeAgentModelProfile()
-        const canSelect = userId === meta.ownerUserId && await this.ports.authorize(meta.workspaceId, userId, true).then(access => (
-            access.userId === userId && access.workspaceId === meta.workspaceId && access.organizationId === meta.organizationId
-        ), () => false)
-        const page = canSelect && this.ports.listModelProfiles
-            ? await this.ports.listModelProfiles(userId, request.cursor, request.limit)
-            : { profiles: [], cursor: undefined, catalogRevision: undefined }
-        const profiles = page.profiles.map(({ id, name }) => ({ id, name }))
+        const active = (await this.ports.modelProfile(meta)) ?? activeAgentModelProfile()
+        const canSelect = userId === meta.ownerUserId && await this.ports.authorize(
+            meta.workspaceId,
+            userId,
+            true,
+        ).then(
+            access => (
+                access.userId === userId && access.workspaceId === meta.workspaceId && access.organizationId === meta.organizationId
+            ),
+            () => false,
+        )
+        const page = canSelect
+            && this.ports.listModelProfiles
+            ? await this.ports.listModelProfiles(
+                userId,
+                request.cursor,
+                request.limit,
+            )
+            : {
+                profiles: [],
+                cursor: undefined,
+                catalogRevision: undefined,
+            }
+        const profiles = page.profiles.map(
+            ({
+                id,
+                name,
+            }) => ({
+                id,
+                name,
+            }),
+        )
 
         if (!profiles.some(profile => profile.id === active.id))
-            profiles.push({ id: active.id, name: active.name })
+            profiles.push({
+                id: active.id,
+                name: active.name,
+            })
 
         return {
             profiles,
@@ -394,7 +435,11 @@ export class ConversationService {
             userId,
         ).catch(() => undefined) : []
         const modelConfiguration = lifecycle === 'active'
-            ? await this.modelConfigurationStatus(meta, userId, request)
+            ? await this.modelConfigurationStatus(
+                meta,
+                userId,
+                request,
+            )
             : undefined
         const outstandingTasks: ConversationSessionStatus['outstandingTasks'] = []
         let cursor: string | undefined
@@ -545,9 +590,11 @@ export class ConversationService {
             clientConversationId: request.clientConversationId,
         }).slice(0, 32)}`
         const pk = conversationPartition(access.organizationId, conversationAssetId)
-        const creationHash = conversationPayloadHash(options.nativeSessionWorker
-            ? [request.clientConversationId, options.nativeSessionWorker]
-            : request)
+        const creationHash = conversationPayloadHash(
+            options.nativeSessionWorker
+                ? [request.clientConversationId, options.nativeSessionWorker]
+                : request,
+        )
         const now = this.ports.now()
         const meta: ConversationMeta = {
             protocolVersion: 1,
@@ -775,7 +822,11 @@ export class ConversationService {
         request: ConversationSubmitRequest,
         userId: string,
     ): Promise<ConversationAcknowledgement> {
-        return this.submit(request, userId, { userSubmission: true })
+        return this.submit(
+            request,
+            userId,
+            { userSubmission: true },
+        )
     }
 
     // `delegation` is set only by the API's own delegation. It travels with
@@ -832,8 +883,7 @@ export class ConversationService {
 
             if (
                 options.sessionDelivery?.expectedRouting
-                && (options.sessionDelivery.expectedRouting.metaRevision !== meta.revision
-                    || options.sessionDelivery.expectedRouting.organizationId !== access.organizationId)
+                && (options.sessionDelivery.expectedRouting.metaRevision !== meta.revision || options.sessionDelivery.expectedRouting.organizationId !== access.organizationId)
             )
                 return this.reject(
                     request,
@@ -868,7 +918,9 @@ export class ConversationService {
 
             // Answers and delegated turns continue the built-in agent's run,
             // so they always go to it whoever leads the session.
-            const internalAddress = options.sessionReportPickup || options.sessionPeerMessage || options.sessionDeliveryFailure
+            const internalAddress = options.sessionReportPickup
+                || options.sessionPeerMessage
+                || options.sessionDeliveryFailure
             const continuesNativeRun = Boolean(
                 request.interruptId || options.delegation || options.prepareDelegation || (options.sessionDelivery && !internalAddress),
             )
@@ -904,7 +956,9 @@ export class ConversationService {
             const nativeRecipient = recipient.recipientParticipantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
             const session = conversationSessionState(meta)
             const ownerPromotion = meta.nativeUserLead
-            const userAdmission = !nativeRecipient && options.userSubmission && (
+            const userAdmission = !nativeRecipient
+                && options.userSubmission
+                && (
                 request.recipientParticipantId === recipient.recipientParticipantId
                 || (ownerPromotion?.participantId === recipient.recipientParticipantId
                     && ownerPromotion.sessionGeneration === session.sessionGeneration
@@ -1261,7 +1315,10 @@ export class ConversationService {
             try {
                 const admission = prepared ? mergeConversationTransactionOperations(operations) : operations
 
-                if (meta.activated || meta.nativeSessionWorker)
+                if (
+                    meta.activated
+                    || meta.nativeSessionWorker
+                )
                     await this.repository.commit(admission)
                 else
                     await this.ports.activate(next, admission)
@@ -1276,6 +1333,7 @@ export class ConversationService {
 
             if (!meta.nativeSessionWorker) {
                 await this.ports.publish(event)
+
                 if (sessionEvent)
                     await this.ports.publish(sessionEvent)
             }

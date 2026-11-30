@@ -208,7 +208,6 @@ export const verifyShelbyLocalEnrollment = async (
         )
     )
         throw new Error('The normal authenticated application endpoint does not expose both runner profiles to this account.')
-
 }
 
 export const createShelbyLocalProofWorkspace = async (request: Request): Promise<WorkspaceMeta> => {

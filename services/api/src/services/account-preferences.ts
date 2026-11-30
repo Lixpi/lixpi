@@ -166,7 +166,10 @@ const parseOrchestrationDefaults = (value: unknown): AgentOrchestrationDefaults 
     const defaults: AgentOrchestrationDefaults = {}
 
     if (record.clarificationRecipient !== undefined) {
-        if (record.clarificationRecipient !== 'assigner' && record.clarificationRecipient !== 'lead')
+        if (
+            record.clarificationRecipient !== 'assigner'
+            && record.clarificationRecipient !== 'lead'
+        )
             throw invalidPreferences()
 
         defaults.clarificationRecipient = record.clarificationRecipient
@@ -205,7 +208,10 @@ const parseOrchestrationDefaults = (value: unknown): AgentOrchestrationDefaults 
         if (intervalMs * missedThreshold > 2_147_483_647)
             throw invalidPreferences()
 
-        defaults.attemptHeartbeat = { intervalMs, missedThreshold }
+        defaults.attemptHeartbeat = {
+            intervalMs,
+            missedThreshold,
+        }
     }
 
     return defaults

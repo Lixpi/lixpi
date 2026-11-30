@@ -45,11 +45,13 @@ import {
     type ConversationRepository,
     type ConversationStoredSessionIntent,
 } from './conversation-repository.ts'
-import { ConversationModelRouting, type ConversationModelProfileReader } from './conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from './conversation-model-routing.ts'
 import { ConversationSessionOutbox } from './conversation-session-outbox.ts'
 import { AgentStateMaintenance } from './agent-state-maintenance.ts'
 import { conversationQuotaProfileKey } from './conversation-participant-execution.ts'
-import { conversationParticipantSubject } from './conversation-participant-nats.ts'
 
 type StopOutcome = {
     status: 'delivered' | 'waiting' | 'unknown'
@@ -76,12 +78,18 @@ export type ConversationNativeLeadCandidate = {
 export type ConversationSessionMaintenancePorts = {
     preferences: (userId: string) => Promise<AccountAgentOrchestration | undefined>
     modelProfile?: ConversationModelProfileReader
-    nativeCandidates?: (meta: ConversationMeta, lost: BoundRunnerParticipant) => Promise<ConversationNativeLeadCandidate[]>
+    nativeCandidates?: (
+        meta: ConversationMeta,
+        lost: BoundRunnerParticipant,
+    ) => Promise<ConversationNativeLeadCandidate[]>
     resolveBinding: (scope: ConversationParticipantBindingScope) => Promise<BoundRunnerParticipant | undefined>
     stopInstance: (
         scope: ConversationParticipantBindingScope,
         clearState: boolean,
-        expected?: { runnerId: string; instanceId: string },
+        expected?: {
+            runnerId: string
+            instanceId: string
+        },
     ) => Promise<StopOutcome>
     launchTakeover?: (
         meta: ConversationMeta,
@@ -172,16 +180,17 @@ const legacyExitPrefix = (
     participantId: string,
 ): string => `LEGACY_ATTEMPT_EXIT#${generation}#${participantId}#`
 
-const legacyExitKey = (exit: Pick<LegacyAttemptExit, 'sessionGeneration' | 'participantId' | 'attemptId'>): string =>
-    `${legacyExitPrefix(exit.sessionGeneration, exit.participantId)}${exit.attemptId}`
+const legacyExitKey = (exit: Pick<LegacyAttemptExit, 'sessionGeneration' | 'participantId' | 'attemptId'>): string => `${legacyExitPrefix(
+    exit.sessionGeneration,
+    exit.participantId,
+)}${exit.attemptId}`
 
 const expiryJobId = (
     generation: number,
     attemptId: string,
 ): string => `expiry-${generation}-${attemptId}`
 
-const retryDelay = (count: number): number =>
-    Math.min(takeoverRetryMs * 2 ** Math.min(count, 5), maxTakeoverRetryMs)
+const retryDelay = (count: number): number => Math.min(takeoverRetryMs * 2 ** Math.min(count, 5), maxTakeoverRetryMs)
 
 const stopKey = (
     generation: number,
@@ -381,10 +390,20 @@ export class ConversationSessionMaintenance {
         if (recovery.dueAt > this.ports.now())
             return 'defer'
 
-        const binding = await this.repository.read<BoundRunnerParticipant>(pk, bindingKey(scope))
+        const binding = await this.repository.read<BoundRunnerParticipant>(
+            pk,
+            bindingKey(scope),
+        )
 
-        if (binding && (binding.instanceId !== recovery.binding.instanceId || binding.runnerId !== recovery.binding.runnerId)) {
-            const legacy = await this.recoverLegacyAttempts(pk, recovery, false)
+        if (
+            binding
+            && (binding.instanceId !== recovery.binding.instanceId || binding.runnerId !== recovery.binding.runnerId)
+        ) {
+            const legacy = await this.recoverLegacyAttempts(
+                pk,
+                recovery,
+                false,
+            )
 
             return legacy.retryAt === undefined ? 'done' : { retryAt: legacy.retryAt }
         }
@@ -406,15 +425,26 @@ export class ConversationSessionMaintenance {
 
         const session = conversationSessionState(meta)
         const isLead = session.leadParticipantId === job.participantId
-        const { policy, revision: preferenceRevision } = await this.policy(meta, recovery.binding)
+        const {
+            policy,
+            revision: preferenceRevision,
+        } = await this.policy(meta, recovery.binding)
 
         // Pause blocks new stops for a missing lead. A stop the runner
         // already confirmed still needs to settle its original attempt.
-        const legacy = await this.recoverLegacyAttempts(pk, recovery, !isLead || policy?.onLeadLoss === 'takeover')
+        const legacy = await this.recoverLegacyAttempts(
+            pk,
+            recovery,
+            !isLead || policy?.onLeadLoss === 'takeover',
+        )
 
         if (!isLead) {
             if (recovery.promotedAt !== undefined) {
-                const wake = await this.wakePromotedWork(pk, meta, recovery)
+                const wake = await this.wakePromotedWork(
+                    pk,
+                    meta,
+                    recovery,
+                )
 
                 if (wake === 'defer')
                     return wake
@@ -598,8 +628,14 @@ export class ConversationSessionMaintenance {
         if (!recovery)
             return 'defer'
 
-        const wake = { ...recovery, jobId: `${recovery.jobId}-promote-${session.leadRevision + 1}` }
-        const due = { ...wake, dueAt: now }
+        const wake = {
+            ...recovery,
+            jobId: `${recovery.jobId}-promote-${session.leadRevision + 1}`,
+        }
+        const due = {
+            ...wake,
+            dueAt: now,
+        }
         const event = this.event(
             meta,
             'session.lead.changed',
@@ -650,8 +686,16 @@ export class ConversationSessionMaintenance {
                         candidate.binding,
                         now,
                     )] : []),
-                    this.repository.put(pk, `DISPATCH#${wake.jobId}`, wake),
-                    this.repository.put(conversationDuePartition(wake.conversationAssetId), conversationDueKey(due), due),
+                    this.repository.put(
+                        pk,
+                        `DISPATCH#${wake.jobId}`,
+                        wake,
+                    ),
+                    this.repository.put(
+                        conversationDuePartition(wake.conversationAssetId),
+                        conversationDueKey(due),
+                        due,
+                    ),
                 ],
             )
         } catch (error) {
@@ -680,25 +724,50 @@ export class ConversationSessionMaintenance {
         const page = await this.repository.query<StoredDispatch>(
             pk,
             `DISPATCH#expiry-${binding.sessionGeneration}-`,
-            { after, limit: promotionWakeLimit },
+            {
+                after,
+                limit: promotionWakeLimit,
+            },
         )
         const wakes = page.items.flatMap(stored => {
-            const { pk: _pk, sk: _sk, ...job } = stored
+            const {
+                pk: _pk,
+                sk: _sk,
+                ...job
+            } = stored
 
-            if (job.purpose !== 'attempt-expiry' || job.participantId !== binding.participantId || job.sessionGeneration !== binding.sessionGeneration)
+            if (
+                job.purpose !== 'attempt-expiry'
+                || job.participantId !== binding.participantId
+                || job.sessionGeneration !== binding.sessionGeneration
+            )
                 return []
 
-            const due = { ...job, dueAt: now }
+            const due = {
+                ...job,
+                dueAt: now,
+            }
 
-            return [this.repository.replace(conversationDuePartition(job.conversationAssetId), conversationDueKey(due), due)]
+            return [this.repository.replace(
+                conversationDuePartition(job.conversationAssetId),
+                conversationDueKey(due),
+                due,
+            )]
         })
-        const { promotionWakeCursor: _cursor, ...record } = recovery
-        const write = this.repository.replace(pk, recoveryKey(binding), {
-            ...record,
-            promotedAt: record.promotedAt ?? now,
-            promotedTo: record.promotedTo ?? conversationSessionState(meta).leadParticipantId,
-            ...(page.cursor ? { promotionWakeCursor: page.cursor } : { promotionWakeCompleted: true }),
-        } satisfies RecoveryRecord)
+        const {
+            promotionWakeCursor: _cursor,
+            ...record
+        } = recovery
+        const write = this.repository.replace(
+            pk,
+            recoveryKey(binding),
+            {
+                ...record,
+                promotedAt: record.promotedAt ?? now,
+                promotedTo: record.promotedTo ?? conversationSessionState(meta).leadParticipantId,
+                ...(page.cursor ? { promotionWakeCursor: page.cursor } : { promotionWakeCompleted: true }),
+            } satisfies RecoveryRecord,
+        )
 
         try {
             await this.repository.commit([
@@ -745,8 +814,13 @@ export class ConversationSessionMaintenance {
         changed: boolean
     }> {
         const exit = await this.legacyExit(pk, recovery)
-        const result = exit && (allowNewStop || exit.stopConfirmedAt !== undefined)
-            ? await this.recoverLegacyAttempt(pk, recovery, exit)
+        const result = exit
+            && (allowNewStop || exit.stopConfirmedAt !== undefined)
+            ? await this.recoverLegacyAttempt(
+                pk,
+                recovery,
+                exit,
+            )
             : undefined
 
         return {
@@ -755,17 +829,26 @@ export class ConversationSessionMaintenance {
         }
     }
 
-    private async legacyExit(pk: string, recovery: RecoveryRecord): Promise<LegacyAttemptExit | undefined> {
-        const { binding, legacyExitAttemptId } = recovery
+    private async legacyExit(
+        pk: string,
+        recovery: RecoveryRecord,
+    ): Promise<LegacyAttemptExit | undefined> {
+        const {
+            binding,
+            legacyExitAttemptId,
+        } = recovery
 
         if (!legacyExitAttemptId)
             return undefined
 
-        return await this.repository.read<LegacyAttemptExit>(pk, legacyExitKey({
-            sessionGeneration: binding.sessionGeneration,
-            participantId: binding.participantId,
-            attemptId: legacyExitAttemptId,
-        }))
+        return await this.repository.read<LegacyAttemptExit>(
+            pk,
+            legacyExitKey({
+                sessionGeneration: binding.sessionGeneration,
+                participantId: binding.participantId,
+                attemptId: legacyExitAttemptId,
+            }),
+        )
     }
 
     // Recovers one legacy attempt after its runner instance confirms it
@@ -780,16 +863,15 @@ export class ConversationSessionMaintenance {
         const now = this.ports.now()
         const nextCheck = Math.max(exit.retryAt ?? 0, exit.claimUntil ?? 0)
 
-        if (exit.stopConfirmedAt === undefined && nextCheck > now)
+        if (
+            exit.stopConfirmedAt === undefined
+            && nextCheck > now
+        )
             return nextCheck
 
         const key = legacyExitKey(exit)
         const attemptKey = conversationSessionKeys.attempt(exit.taskId, exit.attemptId)
-        const [
-            meta,
-            attempt,
-            participant,
-        ] = await Promise.all([
+        const [meta, attempt, participant] = await Promise.all([
             this.repository.read<ConversationMeta>(pk, 'META'),
             this.repository.read<ConversationTaskAttempt>(pk, attemptKey),
             this.repository.read<ConversationParticipant>(
@@ -825,7 +907,12 @@ export class ConversationSessionMaintenance {
             return undefined
         }
 
-        const confirmed = exit.stopConfirmedAt === undefined ? await this.stopLegacyAttempt(pk, meta, recovery, exit) : exit
+        const confirmed = exit.stopConfirmedAt === undefined ? await this.stopLegacyAttempt(
+            pk,
+            meta,
+            recovery,
+            exit,
+        ) : exit
 
         if (typeof confirmed === 'number')
             return confirmed
@@ -837,7 +924,10 @@ export class ConversationSessionMaintenance {
 
         const current = await this.repository.read<ConversationMeta>(pk, 'META')
 
-        if (!current || !isConversationGenerationOpen(current, exit.sessionGeneration))
+        if (
+            !current
+            || !isConversationGenerationOpen(current, exit.sessionGeneration)
+        )
             return undefined
 
         const task = attempt.turnId ? undefined : await this.repository.read<ConversationTask>(
@@ -891,8 +981,14 @@ export class ConversationSessionMaintenance {
                     {
                         ...this.repository.remove(pk, key),
                         conditionExpression: '#created = :created AND #confirmed = :confirmed',
-                        expressionAttributeNames: { '#created': 'createdAt', '#confirmed': 'stopConfirmedAt' },
-                        expressionAttributeValues: { ':created': exit.createdAt, ':confirmed': confirmedAt },
+                        expressionAttributeNames: {
+                            '#created': 'createdAt',
+                            '#confirmed': 'stopConfirmedAt',
+                        },
+                        expressionAttributeValues: {
+                            ':created': exit.createdAt,
+                            ':confirmed': confirmedAt,
+                        },
                     },
                     {
                         ...this.repository.replace(
@@ -959,7 +1055,10 @@ export class ConversationSessionMaintenance {
         const isLead = conversationSessionState(meta).leadParticipantId === exit.participantId
         const decision = isLead ? await this.policy(meta, binding) : undefined
 
-        if (isLead && decision?.policy?.onLeadLoss !== 'takeover')
+        if (
+            isLead
+            && decision?.policy?.onLeadLoss !== 'takeover'
+        )
             return now + takeoverRetryMs
 
         const wake = this.recoveryDispatch(meta, recovery)
@@ -968,7 +1067,11 @@ export class ConversationSessionMaintenance {
             return undefined
 
         const key = legacyExitKey(exit)
-        const { claimToken: _token, claimUntil: _until, ...unclaimed } = exit
+        const {
+            claimToken: _token,
+            claimUntil: _until,
+            ...unclaimed
+        } = exit
         const claimed = {
             ...unclaimed,
             stopRequestedAt: exit.stopRequestedAt ?? now,
@@ -981,7 +1084,11 @@ export class ConversationSessionMaintenance {
                 this.repository.revisionFence(pk, meta.revision),
                 ...(decision ? [this.preferenceRevisionFence(meta.ownerUserId, decision.revision)] : []),
                 {
-                    ...this.repository.replace(pk, key, claimed),
+                    ...this.repository.replace(
+                        pk,
+                        key,
+                        claimed,
+                    ),
                     conditionExpression: '#created = :created AND attribute_not_exists(#confirmed) AND (attribute_not_exists(#until) OR #until <= :now) AND (attribute_not_exists(#retry) OR #retry <= :now)',
                     expressionAttributeNames: {
                         '#created': 'createdAt',
@@ -989,7 +1096,10 @@ export class ConversationSessionMaintenance {
                         '#until': 'claimUntil',
                         '#retry': 'retryAt',
                     },
-                    expressionAttributeValues: { ':created': exit.createdAt, ':now': now },
+                    expressionAttributeValues: {
+                        ':created': exit.createdAt,
+                        ':now': now,
+                    },
                 },
             ])
         } catch (error) {
@@ -1002,7 +1112,10 @@ export class ConversationSessionMaintenance {
         const stopped = await this.ports.stopInstance(
             scopeFor(meta, exit.participantId),
             false,
-            { runnerId: exit.runnerId, instanceId: exit.instanceId },
+            {
+                runnerId: exit.runnerId,
+                instanceId: exit.instanceId,
+            },
         )
 
         if (stopped.status !== 'delivered') {
@@ -1010,12 +1123,16 @@ export class ConversationSessionMaintenance {
 
             try {
                 await this.repository.commit([{
-                    ...this.repository.replace(pk, key, {
-                        ...unclaimed,
-                        stopRequestedAt: claimed.stopRequestedAt,
-                        retryCount: (exit.retryCount ?? 0) + 1,
-                        retryAt,
-                    } satisfies LegacyAttemptExit),
+                    ...this.repository.replace(
+                        pk,
+                        key,
+                        {
+                            ...unclaimed,
+                            stopRequestedAt: claimed.stopRequestedAt,
+                            retryCount: (exit.retryCount ?? 0) + 1,
+                            retryAt,
+                        } satisfies LegacyAttemptExit,
+                    ),
                     conditionExpression: '#token = :token',
                     expressionAttributeNames: { '#token': 'claimToken' },
                     expressionAttributeValues: { ':token': claimed.claimToken },
@@ -1034,15 +1151,24 @@ export class ConversationSessionMaintenance {
         // during the runner call. A distinct job settles that receipt without
         // issuing another stop, including when the first recovery job ended.
         const stopConfirmedAt = this.ports.now()
-        const completion = { ...wake, jobId: `${wake.jobId}-confirm-${exit.attemptId}` }
-        const due = { ...completion, dueAt: stopConfirmedAt }
+        const completion = {
+            ...wake,
+            jobId: `${wake.jobId}-confirm-${exit.attemptId}`,
+        }
+        const due = {
+            ...completion,
+            dueAt: stopConfirmedAt,
+        }
 
         try {
             await this.repository.commit([
                 {
                     type: 'update',
                     tableName: this.repository.tableName,
-                    key: { pk, sk: key },
+                    key: {
+                        pk,
+                        sk: key,
+                    },
                     conditionExpression: '#created = :created AND #instance = :instance AND attribute_not_exists(#confirmed)',
                     updateExpression: 'SET #confirmed = :confirmed REMOVE #token, #until, #retry',
                     expressionAttributeNames: {
@@ -1059,8 +1185,16 @@ export class ConversationSessionMaintenance {
                         ':confirmed': stopConfirmedAt,
                     },
                 },
-                this.repository.put(pk, `DISPATCH#${completion.jobId}`, completion),
-                this.repository.put(conversationDuePartition(completion.conversationAssetId), conversationDueKey(due), due),
+                this.repository.put(
+                    pk,
+                    `DISPATCH#${completion.jobId}`,
+                    completion,
+                ),
+                this.repository.put(
+                    conversationDuePartition(completion.conversationAssetId),
+                    conversationDueKey(due),
+                    due,
+                ),
             ])
         } catch (error) {
             if (!isTransactionConditionalCheckFailure(error))
@@ -1071,7 +1205,11 @@ export class ConversationSessionMaintenance {
 
         this.ports.dispatchScheduled(stopConfirmedAt)
 
-        return { ...unclaimed, stopRequestedAt: claimed.stopRequestedAt, stopConfirmedAt }
+        return {
+            ...unclaimed,
+            stopRequestedAt: claimed.stopRequestedAt,
+            stopConfirmedAt,
+        }
     }
 
     private async claimRecovery(
@@ -1468,18 +1606,21 @@ export class ConversationSessionMaintenance {
                 conversationSessionKeys.participant(participant.participantId),
                 changed,
             ),
-            ...(execution?.activeAttemptId && execution.heartbeatIntervalMs === undefined ? [this.repository.put(
-                pk,
-                executionKey,
-                {
-                    ...execution,
-                    revision: execution.revision + 1,
-                    leaseExpiresAt: now,
-                    recoveryUntil: dueAt ?? null,
-                    updatedAt: now,
-                } satisfies ConversationParticipantExecution,
-                execution.revision,
-            )] : []),
+            ...(execution?.activeAttemptId
+                && execution.heartbeatIntervalMs === undefined
+                ? [this.repository.put(
+                    pk,
+                    executionKey,
+                    {
+                        ...execution,
+                        revision: execution.revision + 1,
+                        leaseExpiresAt: now,
+                        recoveryUntil: dueAt ?? null,
+                        updatedAt: now,
+                    } satisfies ConversationParticipantExecution,
+                    execution.revision,
+                )]
+                : []),
             ...(job ? this.recoveryDispatchRows(pk, job) : []),
         ]
         await this.commitEvent(
@@ -1508,6 +1649,7 @@ export class ConversationSessionMaintenance {
         const execution = await this.repository.read<ConversationParticipantExecution>(pk, key)
         const withinGrace = recovery.dueAt === undefined || recovery.dueAt > now
         const exit = await this.legacyExit(pk, recovery)
+
         // A remote stop could still complete after the request timed out.
         // Keep the instance out of service until that stop is reconciled.
         if (exit?.stopRequestedAt !== undefined)
@@ -1516,7 +1658,10 @@ export class ConversationSessionMaintenance {
         const stopFence: TransactOperation | undefined = exit && {
             type: 'check',
             tableName: this.repository.tableName,
-            key: { pk, sk: legacyExitKey(exit) },
+            key: {
+                pk,
+                sk: legacyExitKey(exit),
+            },
             conditionExpression: 'attribute_not_exists(#stop)',
             expressionAttributeNames: { '#stop': 'stopRequestedAt' },
         }
@@ -1527,9 +1672,14 @@ export class ConversationSessionMaintenance {
             ? (await this.policy(meta, recovery.binding)).policy
             : undefined
         const continueTakeover = policy?.onLeadLoss === 'takeover'
-        const retainHandoff = !withinGrace && recovery.promotedAt !== undefined && !recovery.promotionWakeCompleted
+        const retainHandoff = !withinGrace
+            && recovery.promotedAt !== undefined
+            && !recovery.promotionWakeCompleted
 
-        if (continueTakeover || (participant.state === 'available' && retainHandoff))
+        if (
+            continueTakeover
+            || (participant.state === 'available' && retainHandoff)
+        )
             return
 
         const changed = {
@@ -1636,10 +1786,19 @@ export class ConversationSessionMaintenance {
         const operations: TransactOperation[] = [{
             type: 'check',
             tableName: this.repository.tableName,
-            key: { pk, sk: bindingKey(scope) },
+            key: {
+                pk,
+                sk: bindingKey(scope),
+            },
             conditionExpression: 'attribute_not_exists(#instance) OR (#instance = :instance AND #runner = :runner)',
-            expressionAttributeNames: { '#instance': 'instanceId', '#runner': 'runnerId' },
-            expressionAttributeValues: { ':instance': scope.instanceId, ':runner': scope.runnerId },
+            expressionAttributeNames: {
+                '#instance': 'instanceId',
+                '#runner': 'runnerId',
+            },
+            expressionAttributeValues: {
+                ':instance': scope.instanceId,
+                ':runner': scope.runnerId,
+            },
         }]
         let legacyExitAttemptId: string | undefined
 
@@ -1655,7 +1814,10 @@ export class ConversationSessionMaintenance {
                 ),
             )
 
-        if (execution && !hasHeartbeat) {
+        if (
+            execution
+            && !hasHeartbeat
+        ) {
             const {
                 activeAttemptId: _attempt,
                 activeTaskId: _task,
@@ -1727,9 +1889,15 @@ export class ConversationSessionMaintenance {
             conversationSessionKeys.intent(active.intentSeq),
         )
         const recoveryUserId = turn?.userId ?? original?.actorUserId
-        if (active?.state === 'running' && active.ownerId && active.ownershipEpoch !== undefined
-            && execution?.ownerId === active.ownerId && execution.ownershipEpoch === active.ownershipEpoch
-            && recoveryUserId) {
+
+        if (
+            active?.state === 'running'
+            && active.ownerId
+            && active.ownershipEpoch !== undefined
+            && execution?.ownerId === active.ownerId
+            && execution.ownershipEpoch === active.ownershipEpoch
+            && recoveryUserId
+        ) {
             const exit: LegacyAttemptExit = {
                 participantId: active.participantId,
                 sessionGeneration: active.sessionGeneration,
@@ -1745,15 +1913,27 @@ export class ConversationSessionMaintenance {
                 ...(original?.account && { account: original.account }),
                 createdAt: now,
             }
-            operations.push(this.repository.put(pk, legacyExitKey(exit), exit))
+            operations.push(
+                this.repository.put(
+                    pk,
+                    legacyExitKey(exit),
+                    exit,
+                ),
+            )
             legacyExitAttemptId = exit.attemptId
         }
 
-        operations.push(this.repository.replace(pk, recoveryKey(scope), {
-            ...recovery,
-            state: 'expired',
-            ...(legacyExitAttemptId && { legacyExitAttemptId }),
-        } satisfies RecoveryRecord))
+        operations.push(
+            this.repository.replace(
+                pk,
+                recoveryKey(scope),
+                {
+                    ...recovery,
+                    state: 'expired',
+                    ...(legacyExitAttemptId && { legacyExitAttemptId }),
+                } satisfies RecoveryRecord,
+            ),
+        )
 
         const notify = active
             && task
@@ -1947,13 +2127,23 @@ export class ConversationSessionMaintenance {
         const session = conversationSessionState(meta)
         const participants = await this.roster(pk, session.sessionGeneration)
         const routing = await ConversationModelRouting.load(meta, this.ports.modelProfile)
-        const eligibleCandidates: Array<{ participantId: string; binding?: BoundRunnerParticipant; priority: number; fundingFence?: TransactOperation }> = []
+        const eligibleCandidates: Array<{
+            participantId: string
+            binding?: BoundRunnerParticipant
+            priority: number
+            fundingFence?: TransactOperation
+        }> = []
 
         for (const participant of participants) {
             if (
                 participant.state !== 'available'
                 || participant.participantId === lost.participantId
-                || !(await isConversationParticipantTreeOpen(this.repository, pk, meta, participant.participantId))
+                || !(await isConversationParticipantTreeOpen(
+                    this.repository,
+                    pk,
+                    meta,
+                    participant.participantId,
+                ))
             )
                 continue
 
@@ -1964,11 +2154,18 @@ export class ConversationSessionMaintenance {
             if (
                 !binding
                 || binding.leaseExpiresAt <= this.ports.now()
-                || !runnerSignInAllows(binding, meta.ownerUserId, meta.ownerAccount)
+                || !runnerSignInAllows(
+                    binding,
+                    meta.ownerUserId,
+                    meta.ownerAccount,
+                )
             )
                 continue
 
-            const quota = await this.repository.read<{ retryAt: number }>(pk, conversationQuotaProfileKey(session.sessionGeneration, binding))
+            const quota = await this.repository.read<{ retryAt: number }>(
+                pk,
+                conversationQuotaProfileKey(session.sessionGeneration, binding),
+            )
 
             if ((quota?.retryAt ?? 0) > this.ports.now())
                 continue
@@ -1992,17 +2189,36 @@ export class ConversationSessionMaintenance {
             const candidates = await this.ports.nativeCandidates?.(meta, lost)
 
             for (const candidate of candidates ?? []) {
-                if (eligible('lixpi', routing.native(candidate.modelId), policy))
+                if (eligible(
+                    'lixpi',
+                    routing.native(candidate.modelId),
+                    policy,
+                ))
                     eligibleCandidates.push({
                         ...candidate,
-                        priority: routing.rank({ ...candidate, harness: 'lixpi', authMode: 'lixpi-metered' }),
+                        priority: routing.rank({
+                            ...candidate,
+                            harness: 'lixpi',
+                            authMode: 'lixpi-metered',
+                        }),
                     })
             }
 
-            if (!this.ports.nativeCandidates && lost.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID && eligible('lixpi', undefined, policy))
+            if (
+                !this.ports.nativeCandidates
+                && lost.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
+                && eligible(
+                    'lixpi',
+                    undefined,
+                    policy,
+                )
+            )
                 eligibleCandidates.push({
                     participantId: CONVERSATION_DEFAULT_PARTICIPANT_ID,
-                    priority: routing.rank({ harness: 'lixpi', authMode: 'lixpi-metered' }),
+                    priority: routing.rank({
+                        harness: 'lixpi',
+                        authMode: 'lixpi-metered',
+                    }),
                 })
         }
 
@@ -2012,7 +2228,10 @@ export class ConversationSessionMaintenance {
     private async policy(
         meta: ConversationMeta,
         binding: BoundRunnerParticipant,
-    ): Promise<{ policy?: AgentOrchestrationRecovery; revision?: number }> {
+    ): Promise<{
+        policy?: AgentOrchestrationRecovery
+        revision?: number
+    }> {
         const preferences = await this.ports.preferences(meta.ownerUserId)
 
         return {
@@ -2021,13 +2240,23 @@ export class ConversationSessionMaintenance {
         }
     }
 
-    private preferenceRevisionFence(userId: string, revision?: number): TransactOperation {
+    private preferenceRevisionFence(
+        userId: string,
+        revision?: number,
+    ): TransactOperation {
         return {
             type: 'check',
-            tableName: getDynamoDbTableStageName('USERS', process.env.ORG_NAME!, process.env.STAGE!),
+            tableName: getDynamoDbTableStageName(
+                'USERS',
+                process.env.ORG_NAME!,
+                process.env.STAGE!,
+            ),
             key: { userId },
             conditionExpression: revision === undefined ? 'attribute_not_exists(#prefs.#rev)' : '#prefs.#rev = :rev',
-            expressionAttributeNames: { '#prefs': 'agentOrchestrationPreferences', '#rev': 'revision' },
+            expressionAttributeNames: {
+                '#prefs': 'agentOrchestrationPreferences',
+                '#rev': 'revision',
+            },
             ...(revision !== undefined && { expressionAttributeValues: { ':rev': revision } }),
         }
     }
@@ -2123,16 +2352,33 @@ export class ConversationSessionMaintenance {
     readonly heartbeat = async (
         meta: ConversationMeta,
         participantId: string,
-        profile?: { runnerId: string; profileId: string },
-    ) => resolveAccountAgentOrchestration(await this.ports.preferences(meta.ownerUserId), {
-        ...scopeFor(meta, participantId),
-        ...profile,
-    }).attemptHeartbeat ?? DEFAULT_AGENT_ATTEMPT_HEARTBEAT
+        profile?: {
+            runnerId: string
+            profileId: string
+        },
+    ) =>
+        resolveAccountAgentOrchestration(
+            await this.ports.preferences(meta.ownerUserId),
+            {
+                ...scopeFor(meta, participantId),
+                ...profile,
+            },
+        ).attemptHeartbeat ?? DEFAULT_AGENT_ATTEMPT_HEARTBEAT
 
     readonly stopExpiredAttempt = async (job: ConversationDispatch): Promise<boolean> => {
-        const { participantId, sessionGeneration, runnerId, runnerInstanceId } = job
+        const {
+            participantId,
+            sessionGeneration,
+            runnerId,
+            runnerInstanceId,
+        } = job
 
-        if (!participantId || sessionGeneration === undefined || !runnerId || !runnerInstanceId)
+        if (
+            !participantId
+            || sessionGeneration === undefined
+            || !runnerId
+            || !runnerInstanceId
+        )
             return false
 
         const scope: ConversationParticipantBindingScope = {
@@ -2144,10 +2390,22 @@ export class ConversationSessionMaintenance {
         }
         const binding = await this.ports.resolveBinding(scope)
 
-        if (binding?.runnerId === runnerId && binding.instanceId === runnerInstanceId)
+        if (
+            binding?.runnerId === runnerId
+            && binding.instanceId === runnerInstanceId
+        )
             await this.observe(binding, 'missing')
 
-        return (await this.ports.stopInstance(scope, false, { runnerId, instanceId: runnerInstanceId })).status === 'delivered'
+        return (
+            (await this.ports.stopInstance(
+                scope,
+                false,
+                {
+                    runnerId,
+                    instanceId: runnerInstanceId,
+                },
+            )).status === 'delivered'
+        )
     }
 
     readonly replacementFor = async (
@@ -2167,58 +2425,90 @@ export class ConversationSessionMaintenance {
         const roster = await this.roster(pk, sessionGeneration)
         const routing = await ConversationModelRouting.load(meta, this.ports.modelProfile)
         const oldHarness = roster.find(participant => participant.participantId === attempt.participantId)?.harness
-        if (originalAfterQuotaReset && (attempt.providerQuotaRetryAt === undefined || attempt.providerQuotaRetryAt > this.ports.now()))
+
+        if (
+            originalAfterQuotaReset
+            && (attempt.providerQuotaRetryAt === undefined || attempt.providerQuotaRetryAt > this.ports.now())
+        )
             return
 
-        const candidates = roster.filter(participant =>
-            (participant.participantId === attempt.participantId) === originalAfterQuotaReset && participant.state === 'available')
-        const bindings = await Promise.all(candidates.map(async participant => {
-            const binding = await this.ports.resolveBinding(scopeFor(meta, participant.participantId))
+        const candidates = roster.filter(
+            participant => (participant.participantId === attempt.participantId) === originalAfterQuotaReset && participant.state === 'available',
+        )
+        const bindings = await Promise.all(
+            candidates.map(async participant => {
+                const binding = await this.ports.resolveBinding(
+                    scopeFor(meta, participant.participantId),
+                )
 
-            if (
-                !binding
-                || binding.leaseExpiresAt <= this.ports.now()
-                || !runnerSignInAllows(binding, userId, account)
-                || (tierBand && !routing.accepts(routing.binding(binding, participant.harness), tierBand))
-                || ((attempt.providerQuotaRetryAt ?? 0) > this.ports.now()
-                    && participant.harness === oldHarness
-                    && attempt.runnerBilling
-                    && binding.billing?.billingPrincipalId === attempt.runnerBilling.billingPrincipalId)
-                || (requireMcp && !binding.supportedOperations.includes('mcp'))
-                || (attempt.fileGrants?.some(grant => !binding.fileGrants?.some(candidate =>
-                    candidate.resourceId === grant.resourceId
-                    && candidate.revision === grant.revision
-                    && (candidate.access === grant.access || candidate.access === 'read-write'))))
-                || !(await isConversationParticipantTreeOpen(this.repository, pk, meta, participant.participantId))
-            )
-                return
+                if (
+                    !binding
+                    || binding.leaseExpiresAt <= this.ports.now()
+                    || !runnerSignInAllows(
+                        binding,
+                        userId,
+                        account,
+                    )
+                    || (tierBand && !routing.accepts(
+                        routing.binding(binding, participant.harness),
+                        tierBand,
+                    ))
+                    || ((attempt.providerQuotaRetryAt ?? 0) > this.ports.now()
+                        && participant.harness === oldHarness
+                        && attempt.runnerBilling
+                        && binding.billing?.billingPrincipalId === attempt.runnerBilling.billingPrincipalId)
+                    || (requireMcp && !binding.supportedOperations.includes('mcp'))
+                    || (attempt.fileGrants?.some(
+                        grant => !binding.fileGrants?.some(
+                            candidate =>
+                                candidate.resourceId === grant.resourceId
+                                && candidate.revision === grant.revision
+                                && (candidate.access === grant.access || candidate.access === 'read-write'),
+                        ),
+                    ))
+                    || !(await isConversationParticipantTreeOpen(
+                        this.repository,
+                        pk,
+                        meta,
+                        participant.participantId,
+                    ))
+                )
+                    return
 
-            const [
-                execution,
-                quota,
-            ] = await Promise.all([
-                this.repository.read<ConversationParticipantExecution>(
-                    pk,
-                    conversationSessionKeys.execution(participant.participantId),
-                ),
-                this.repository.read<{ retryAt: number }>(
-                    pk,
-                    conversationQuotaProfileKey(sessionGeneration, binding),
-                ),
-            ])
+                const [
+                    execution,
+                    quota,
+                ] = await Promise.all([
+                    this.repository.read<ConversationParticipantExecution>(
+                        pk,
+                        conversationSessionKeys.execution(participant.participantId),
+                    ),
+                    this.repository.read<{ retryAt: number }>(
+                        pk,
+                        conversationQuotaProfileKey(sessionGeneration, binding),
+                    ),
+                ])
 
-            if (
-                (execution?.sessionGeneration === sessionGeneration && execution.activeAttemptId)
-                || (quota?.retryAt ?? 0) > this.ports.now()
-            )
-                return
+                if (
+                    (execution?.sessionGeneration === sessionGeneration && execution.activeAttemptId)
+                    || (quota?.retryAt ?? 0) > this.ports.now()
+                )
+                    return
 
-            return binding
-        }))
+                return binding
+            }),
+        )
 
-        return bindings.flatMap((binding, index) => binding ? [{ binding, rank: routing.rankBinding(binding, candidates[index].harness) }] : [])
-            .sort((first, second) => first.rank - second.rank
-                || Number(second.binding.participantId === leadParticipantId) - Number(first.binding.participantId === leadParticipantId))[0]?.binding
+        return bindings.flatMap(
+            (binding, index) => binding ? [{
+                binding,
+                rank: routing.rankBinding(binding, candidates[index].harness),
+            }] : [],
+        )
+            .sort(
+                (first, second) => first.rank - second.rank
+                    || Number(second.binding.participantId === leadParticipantId) - Number(first.binding.participantId === leadParticipantId),
+            )[0]?.binding
     }
 
     readonly launchReplacement = async (
@@ -2237,4 +2527,3 @@ export class ConversationSessionMaintenance {
         )
     }
 }
-

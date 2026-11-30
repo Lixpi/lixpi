@@ -58,7 +58,10 @@ export const assertLegacyMutationTargets = (
     targets: readonly string[],
     createdAssetIds: ReadonlySet<string>,
 ): void => {
-    if (legacy && targets.some(assetId => !legacy.targetAssetIds.includes(assetId) && !createdAssetIds.has(assetId)))
+    if (
+        legacy
+        && targets.some(assetId => !legacy.targetAssetIds.includes(assetId) && !createdAssetIds.has(assetId))
+    )
         throw new Error('AGENT_MUTATION_TARGET_NOT_AUTHORIZED')
 }
 
@@ -137,7 +140,11 @@ export class AgentExecutionScope {
             throw new Error('AGENT_OPERATION_FAMILY_NOT_AUTHORIZED')
 
         if (access !== 'inspect')
-            assertLegacyMutationTargets(legacy, targets, execution.createdAssetIds)
+            assertLegacyMutationTargets(
+                legacy,
+                targets,
+                execution.createdAssetIds,
+            )
 
         await this.assertTargets(execution, targets)
 

@@ -108,9 +108,24 @@ export class WorkspaceAgentMonitor {
         return () => this.listeners.delete(listener)
     }
 
-    async listModelProfiles(workspaceId: string, conversationAssetId: string, generation: number, cursor: string) {
-        const status = await this.ports.session?.status({ protocolVersion: 1, workspaceId, conversationAssetId, cursor })
-        if (this.disposed || status?.sessionGeneration !== generation || !status.modelConfiguration?.canSelect)
+    async listModelProfiles(
+        workspaceId: string,
+        conversationAssetId: string,
+        generation: number,
+        cursor: string,
+    ) {
+        const status = await this.ports.session?.status({
+            protocolVersion: 1,
+            workspaceId,
+            conversationAssetId,
+            cursor,
+        })
+
+        if (
+            this.disposed
+            || status?.sessionGeneration !== generation
+            || !status.modelConfiguration?.canSelect
+        )
             throw new Error('Model profiles are unavailable for this session.')
 
         return status.modelConfiguration
@@ -123,7 +138,11 @@ export class WorkspaceAgentMonitor {
         profileId?: string,
     ): Promise<void> {
         const session = this.ports.session
-        if (!session || this.disposed)
+
+        if (
+            !session
+            || this.disposed
+        )
             throw new Error('The conversation is unavailable.')
 
         const result = await session.command({
@@ -132,8 +151,12 @@ export class WorkspaceAgentMonitor {
             conversationAssetId,
             sessionGeneration,
             commandId: crypto.randomUUID(),
-            command: { kind: 'select-model-configuration', ...(profileId && { profileId }) },
+            command: {
+                kind: 'select-model-configuration',
+                ...(profileId && { profileId }),
+            },
         })
+
         if (result.status === 'rejected')
             throw new Error(result.error.message)
 
@@ -775,7 +798,10 @@ export class WorkspaceAgentMonitor {
                 else if (event.payload.offset < 512)
                     events.push({
                         ...event,
-                        payload: { ...event.payload, text: event.payload.text.slice(0, 512 - event.payload.offset) },
+                        payload: {
+                            ...event.payload,
+                            text: event.payload.text.slice(0, 512 - event.payload.offset),
+                        },
                     })
             }
 

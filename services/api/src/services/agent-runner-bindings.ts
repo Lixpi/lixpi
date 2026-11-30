@@ -26,7 +26,9 @@ import {
 } from '../llm/agent/conversation-repository.ts'
 import { allowsLocalClaudeRunner } from './agent-runner-directory.ts'
 import { getAgentRunnerClaudeProfileScope } from './account-orchestration-options.ts'
-import { type TransactOperation } from '@lixpi/dynamodb-service'
+import {
+    type TransactOperation,
+} from '@lixpi/dynamodb-service'
 
 export type BoundRunnerParticipant = ConversationParticipantBinding & {
     customerId: string
@@ -46,16 +48,31 @@ export type BoundRunnerParticipant = ConversationParticipantBinding & {
 }
 
 export const runnerSignInAllows = (
-    binding: { claudeProfileScope?: string; codexProfileScope?: string; userId?: string },
+    binding: {
+        claudeProfileScope?: string
+        codexProfileScope?: string
+        userId?: string
+    },
     userId: string,
     account?: AccountWorkContext,
 ): boolean => {
-    const { claudeProfileScope, codexProfileScope } = binding
+    const {
+        claudeProfileScope,
+        codexProfileScope,
+    } = binding
 
-    if (!claudeProfileScope && !codexProfileScope)
+    if (
+        !claudeProfileScope
+        && !codexProfileScope
+    )
         return true
 
-    if (!process.env.STAGE || process.env.ENVIRONMENT !== 'local' || !account || binding.userId !== userId)
+    if (
+        !process.env.STAGE
+        || process.env.ENVIRONMENT !== 'local'
+        || !account
+        || binding.userId !== userId
+    )
         return false
 
     const expected = getAgentRunnerClaudeProfileScope(process.env.STAGE, account.identityKey)
@@ -80,6 +97,7 @@ export const runnerBindingAdmissionFence = (
 
     for (const key of evidence) {
         names[`#${key}`] = key
+
         if (binding[key] === undefined)
             conditions.push(`attribute_not_exists(#${key})`)
         else {
@@ -91,7 +109,10 @@ export const runnerBindingAdmissionFence = (
     return {
         type: 'check',
         tableName: repository.tableName,
-        key: { pk, sk: `PARTICIPANT_BINDING#${binding.sessionGeneration}#${binding.participantId}` },
+        key: {
+            pk,
+            sk: `PARTICIPANT_BINDING#${binding.sessionGeneration}#${binding.participantId}`,
+        },
         conditionExpression: conditions.join(' AND '),
         expressionAttributeNames: names,
         expressionAttributeValues: values,
@@ -335,7 +356,10 @@ export class AgentRunnerBindings {
         return Boolean(
             enrolled && enrolled.profileIds.includes(binding.profileId)
                 && isCustomerRunnerBillingAttribution(binding.billing)
-                && (!binding.codexProfileScope || (binding.billing.authMode === 'customer-sign-in' && enrolled.customerId === binding.customerId && allowsLocalClaudeRunner(enrolled, 'codex-customer-sign-in')))
+                && (!binding.codexProfileScope || (binding.billing.authMode === 'customer-sign-in' && enrolled.customerId === binding.customerId && allowsLocalClaudeRunner(
+                    enrolled,
+                    'codex-customer-sign-in',
+                )))
                 && (!binding.claudeProfileScope || (binding.billing.authMode === 'customer-sign-in'
                     && enrolled.customerId === binding.customerId
                     && allowsLocalClaudeRunner(enrolled, 'claude-customer-sign-in')))

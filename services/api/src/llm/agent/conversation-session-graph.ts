@@ -125,10 +125,20 @@ const entry = (
         nativeTurnId: _turn,
         ...record
     } = row
-    if (kind === 'events' && record.type === 'session.participant.changed' && record.payload && typeof record.payload === 'object') {
-        const { nativeWorkerFunding: _funding, ...participant } = record.payload as Record<string, unknown>
+
+    if (
+        kind === 'events'
+        && record.type === 'session.participant.changed'
+        && record.payload
+        && typeof record.payload === 'object'
+    ) {
+        const {
+            nativeWorkerFunding: _funding,
+            ...participant
+        } = record.payload as Record<string, unknown>
         record.payload = participant
     }
+
     const selected = kind === 'turns'
         ? turnFields
         : kind === 'operations'

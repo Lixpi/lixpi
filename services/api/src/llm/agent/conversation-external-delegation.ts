@@ -17,9 +17,15 @@ import {
     AgentExecutionScope,
     type AgentExecution,
 } from './agent-execution-scope.ts'
-import { AgentToolsPending, type AgentPendingTools } from './agent-pending-tools.ts'
+import {
+    AgentToolsPending,
+    type AgentPendingTools,
+} from './agent-pending-tools.ts'
 import { AgentToolInvocation } from './agent-tool-invocation.ts'
-import { conversationAttemptFence, conversationAttemptOwned } from './conversation-participant-execution.ts'
+import {
+    conversationAttemptFence,
+    conversationAttemptOwned,
+} from './conversation-participant-execution.ts'
 import { conversationPayloadHash } from './conversation-protocol.ts'
 import {
     ConversationNativeWorkerFundingLineage,
@@ -85,7 +91,10 @@ type FundedRun = {
 const destinations = ['workspace', 'expert'] as const
 const runPrefix = (runId: string) => `EXTERNAL_DELEGATION_RUN#${runId}#`
 const terminal = (row: Invocation): boolean => row.state === 'completed' || row.state === 'failed'
-const rejected = (code: string) => ({ status: 'rejected', error: { code } })
+const rejected = (code: string) => ({
+    status: 'rejected',
+    error: { code },
+})
 const budgetUnavailable = () => rejected('CONVERSATION_EXTERNAL_DELEGATION_BUDGET_UNAVAILABLE')
 
 export class ConversationExternalDelegation {
@@ -127,9 +136,7 @@ export class ConversationExternalDelegation {
                 || !parentRun
                 || !payerRun
                 || task.sourceTurnId !== parent.turn.turnId
-                || (parent.parentParticipantId !== undefined
-                    ? parent.parentParticipantId !== task.delegatorParticipantId
-                    : task.delegatorParticipantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID)
+                || (parent.parentParticipantId !== undefined ? parent.parentParticipantId !== task.delegatorParticipantId : task.delegatorParticipantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID)
                 || (parent.pk === payer.pk && parentRun.runId !== payerRun.runId)
             )
                 return undefined
@@ -174,12 +181,18 @@ export class ConversationExternalDelegation {
         callId: string,
         input: Readonly<Record<string, unknown>>,
     ): Promise<Record<string, unknown>> {
-        if (Buffer.byteLength(JSON.stringify(input)) > 32 * 1024)
+        if (Buffer.byteLength(
+            JSON.stringify(input),
+        ) > 32 * 1024)
             return rejected('CONVERSATION_DELEGATION_INPUT_TOO_LARGE')
 
         const resolved = resolveUnifiedDelegation(input, [...destinations])
         const fingerprint = conversationPayloadHash([resolved.destination, resolved.parameters])
-        const { identity: attempt, partition: pk, turn } = scope
+        const {
+            identity: attempt,
+            partition: pk,
+            turn,
+        } = scope
         const invocationId = createHash('sha256').update(
             JSON.stringify([attempt.sessionGeneration, attempt.participantId, attempt.attemptId, callId]),
         ).digest('hex')
@@ -195,7 +208,12 @@ export class ConversationExternalDelegation {
         }
 
         const meta = await this.repository.read<ConversationMeta>(pk, 'META')
-        const source = meta ? await this.fundedRun(pk, meta, scope.task, scope.userId) : undefined
+        const source = meta ? await this.fundedRun(
+            pk,
+            meta,
+            scope.task,
+            scope.userId,
+        ) : undefined
         const run = source?.parentRun
         const payerRun = source?.payerRun
 
@@ -217,18 +235,15 @@ export class ConversationExternalDelegation {
             || run.budget.modelCalls >= run.budget.maxModelCalls
             || run.budget.toolCalls >= run.budget.maxToolCalls
             || payerRun.budget.toolCalls >= payerRun.budget.maxToolCalls
-            || (resolved.destination === 'workspace'
-                ? run.budget.delegationCalls >= run.budget.maxDelegationCalls
-                : run.budget.specialistCalls >= run.budget.maxSpecialistCalls)
+            || (resolved.destination === 'workspace' ? run.budget.delegationCalls >= run.budget.maxDelegationCalls : run.budget.specialistCalls >= run.budget.maxSpecialistCalls)
         )
             return budgetUnavailable()
 
         if (
             resolved.destination === 'expert'
-            && (
-                !Array.isArray(resolved.parameters.sourceAssetIds)
-                || !(resolved.parameters.sourceAssetIds as unknown[]).every(id => turn.references.some(source => source.assetId === id))
-            )
+            && (!Array.isArray(resolved.parameters.sourceAssetIds) || !(resolved.parameters.sourceAssetIds as unknown[]).every(
+                id => turn.references.some(source => source.assetId === id),
+            ))
         )
             return rejected('CONVERSATION_DELEGATION_SOURCE_UNAVAILABLE')
 
@@ -269,41 +284,64 @@ export class ConversationExternalDelegation {
             updatedAt: now,
             run: parentRunNext,
         }
+
         try {
-            await this.repository.commit(mergeConversationTransactionOperations([
-                ...fences,
-                ...source.parent.activity,
-                ...source.payer.activity,
-                ...(source.funding && source.payer.pk !== source.parent.pk
-                    ? [this.fundingLineage.fence(source.payer, source.funding)]
-                    : []),
-                ...(updatedPartitions.has(pk) ? [] : [this.repository.revisionFence(pk, meta.revision)]),
-                this.repository.put(
-                    source.parent.pk,
-                    'META',
-                    parentMetaNext,
-                    source.parent.meta.revision,
-                ),
-                this.repository.replace(
-                    source.parent.pk,
-                    `RUN#${parentRunNext.runId}`,
-                    parentRunNext,
-                ),
-                this.taskFence(pk, turn.turnId, row),
-                this.repository.put(pk, referenceKey, { key }),
-                this.repository.put(pk, key, row),
-            ]))
+            await this.repository.commit(
+                mergeConversationTransactionOperations([
+                    ...fences,
+                    ...source.parent.activity,
+                    ...source.payer.activity,
+                    ...(source.funding
+                        && source.payer.pk !== source.parent.pk
+                        ? [this.fundingLineage.fence(source.payer, source.funding)]
+                        : []),
+                    ...(updatedPartitions.has(pk) ? [] : [this.repository.revisionFence(pk, meta.revision)]),
+                    this.repository.put(
+                        source.parent.pk,
+                        'META',
+                        parentMetaNext,
+                        source.parent.meta.revision,
+                    ),
+                    this.repository.replace(
+                        source.parent.pk,
+                        `RUN#${parentRunNext.runId}`,
+                        parentRunNext,
+                    ),
+                    this.taskFence(
+                        pk,
+                        turn.turnId,
+                        row,
+                    ),
+                    this.repository.put(
+                        pk,
+                        referenceKey,
+                        { key },
+                    ),
+                    this.repository.put(
+                        pk,
+                        key,
+                        row,
+                    ),
+                ]),
+            )
         } catch (error) {
             if (!isTransactionConditionalCheckFailure(error))
                 throw error
 
             if (await this.repository.read(pk, referenceKey))
-                return await this.submit(scope, callId, input)
+                return await this.submit(
+                    scope,
+                    callId,
+                    input,
+                )
 
             return rejected('CONVERSATION_BUSY')
         }
 
-        return { status: 'pending', delegationRef: invocationId }
+        return {
+            status: 'pending',
+            delegationRef: invocationId,
+        }
     }
 
     async status(
@@ -324,13 +362,24 @@ export class ConversationExternalDelegation {
             return rejected('CONVERSATION_DELEGATION_UNAVAILABLE')
 
         const meta = await this.repository.read<ConversationMeta>(pk, 'META')
-        const source = meta ? await this.fundedRun(pk, meta, scope.task, scope.userId) : undefined
+        const source = meta ? await this.fundedRun(
+            pk,
+            meta,
+            scope.task,
+            scope.userId,
+        ) : undefined
         const fences = await scope.fences()
 
         if (terminal(row)) {
-            await this.repository.commit(mergeConversationTransactionOperations(fences))
+            await this.repository.commit(
+                mergeConversationTransactionOperations(fences),
+            )
 
-            return { status: row.state, ...row.result, delegationRef: invocationId }
+            return {
+                status: row.state,
+                ...row.result,
+                delegationRef: invocationId,
+            }
         }
 
         if (
@@ -338,14 +387,17 @@ export class ConversationExternalDelegation {
             || source.parentRun.runId !== row.runId
             || source.parentRun.continuationEpoch !== row.continuationEpoch
         ) {
-            await this.repository.commit(mergeConversationTransactionOperations(fences))
+            await this.repository.commit(
+                mergeConversationTransactionOperations(fences),
+            )
 
-            return { status: 'pending', delegationRef: invocationId }
+            return {
+                status: 'pending',
+                delegationRef: invocationId,
+            }
         }
 
-        if (
-            source.parentRun.budgetBlockedOn
-        ) {
+        if (source.parentRun.budgetBlockedOn) {
             const result = budgetUnavailable()
             const now = Date.now()
             const next = {
@@ -361,7 +413,9 @@ export class ConversationExternalDelegation {
                 operations.push(...source.parent.activity, ...source.payer.activity)
 
                 if (source.payer.pk !== source.parent.pk)
-                    operations.push(this.fundingLineage.fence(source.payer, source.funding))
+                    operations.push(
+                        this.fundingLineage.fence(source.payer, source.funding),
+                    )
             }
 
             if (source.parent.meta.run?.runId === row.runId) {
@@ -376,28 +430,33 @@ export class ConversationExternalDelegation {
                         updatedAt: now,
                     },
                 }
-                operations.push(this.repository.put(
-                    source.parent.pk,
-                    'META',
-                    parentMeta,
-                    source.parent.meta.revision,
-                ), this.repository.replace(
-                    source.parent.pk,
-                    `RUN#${parentMeta.run!.runId}`,
-                    parentMeta.run!,
-                ))
+                operations.push(
+                    this.repository.put(
+                        source.parent.pk,
+                        'META',
+                        parentMeta,
+                        source.parent.meta.revision,
+                    ),
+                    this.repository.replace(
+                        source.parent.pk,
+                        `RUN#${parentMeta.run!.runId}`,
+                        parentMeta.run!,
+                    ),
+                )
             }
 
             try {
-                await this.repository.commit(mergeConversationTransactionOperations([
-                    ...operations,
-                    this.repository.put(
-                        pk,
-                        reference!.key,
-                        next,
-                        row.revision,
-                    ),
-                ]))
+                await this.repository.commit(
+                    mergeConversationTransactionOperations([
+                        ...operations,
+                        this.repository.put(
+                            pk,
+                            reference!.key,
+                            next,
+                            row.revision,
+                        ),
+                    ]),
+                )
             } catch (error) {
                 if (isTransactionConditionalCheckFailure(error))
                     return rejected('CONVERSATION_BUSY')
@@ -405,12 +464,20 @@ export class ConversationExternalDelegation {
                 throw error
             }
 
-            return { ...result, delegationRef: invocationId }
+            return {
+                ...result,
+                delegationRef: invocationId,
+            }
         }
 
-        await this.repository.commit(mergeConversationTransactionOperations(fences))
+        await this.repository.commit(
+            mergeConversationTransactionOperations(fences),
+        )
 
-        return { status: 'pending', delegationRef: invocationId }
+        return {
+            status: 'pending',
+            delegationRef: invocationId,
+        }
     }
 
     async advance(
@@ -424,21 +491,36 @@ export class ConversationExternalDelegation {
         if (!run?.externalDelegationsPending)
             return
 
-        const partitions = [...new Set([owner.partition, owner.sessionPartition])]
+        const partitions = [...new Set([
+            owner.partition,
+            owner.sessionPartition,
+        ])]
 
         for (const partition of partitions) {
             let after: string | undefined
 
             do {
-                const page = await this.repository.query<Invocation>(partition, runPrefix(run.runId), { limit: 30, after })
+                const page = await this.repository.query<Invocation>(
+                    partition,
+                    runPrefix(run.runId),
+                    {
+                        limit: 30,
+                        after,
+                    },
+                )
 
                 for (const row of page.items) {
                     if (!terminal(row))
-                        await this.process(execution, delegate, pendingTools, {
-                            ...row,
-                            storagePartition: row.storagePartition ?? partition,
-                            sessionPartition: row.sessionPartition ?? owner.sessionPartition,
-                        })
+                        await this.process(
+                            execution,
+                            delegate,
+                            pendingTools,
+                            {
+                                ...row,
+                                storagePartition: row.storagePartition ?? partition,
+                                sessionPartition: row.sessionPartition ?? owner.sessionPartition,
+                            },
+                        )
                 }
 
                 after = page.cursor
@@ -461,7 +543,12 @@ export class ConversationExternalDelegation {
             row.continuationEpoch !== execution.continuationEpoch
             || row.userId !== owner.job.userId
         ) {
-            await this.save(execution, row, 'failed', budgetUnavailable())
+            await this.save(
+                execution,
+                row,
+                'failed',
+                budgetUnavailable(),
+            )
 
             return
         }
@@ -475,7 +562,12 @@ export class ConversationExternalDelegation {
             conversationSessionKeys.task(row.taskId),
         )
         const source = task
-            ? await this.fundedRun(sessionPartition, sessionMeta, task, row.userId)
+            ? await this.fundedRun(
+                sessionPartition,
+                sessionMeta,
+                task,
+                row.userId,
+            )
             : undefined
         const requester = await this.repository.read<ConversationParticipantExecution>(
             sessionPartition,
@@ -489,7 +581,11 @@ export class ConversationExternalDelegation {
             || source.parent.pk !== owner.partition
             || source.parentRun.runId !== row.runId
             || source.parentRun.continuationEpoch !== row.continuationEpoch
-            || !conversationAttemptOwned(requester, row.identity, now)
+            || !conversationAttemptOwned(
+                requester,
+                row.identity,
+                now,
+            )
             || requester?.recoveryUntil !== undefined
             || !task
             || task?.currentAttemptId !== row.identity.attemptId
@@ -504,30 +600,57 @@ export class ConversationExternalDelegation {
             || task.state !== 'running'
             || task.correction
         ) {
-            await this.save(execution, row, 'failed', rejected('CONVERSATION_ATTEMPT_OWNER_LOST'))
+            await this.save(
+                execution,
+                row,
+                'failed',
+                rejected('CONVERSATION_ATTEMPT_OWNER_LOST'),
+            )
 
             return
         }
 
         if (row.state === 'queued') {
-            const claimed: Invocation = { ...row, state: 'running', revision: row.revision + 1, updatedAt: now }
+            const claimed: Invocation = {
+                ...row,
+                state: 'running',
+                revision: row.revision + 1,
+                updatedAt: now,
+            }
 
             try {
                 await owner.consumeBudget(
                     'toolCalls',
                     execution.continuationEpoch,
                     async () => mergeConversationTransactionOperations([
-                        ...this.requesterFences(execution, row, Date.now()),
+                        ...this.requesterFences(
+                            execution,
+                            row,
+                            Date.now(),
+                        ),
                         ...this.lineageFences(source, owner),
-                        this.repository.put(storagePartition, key, claimed, row.revision),
+                        this.repository.put(
+                            storagePartition,
+                            key,
+                            claimed,
+                            row.revision,
+                        ),
                     ]),
                 )
             } catch (error) {
                 if (isTransactionConditionalCheckFailure(error))
                     throw new AgentToolsPending()
 
-                if (error instanceof Error && error.message.startsWith('AGENT_BUDGET_EXHAUSTED:toolCalls')) {
-                    await this.save(execution, row, 'failed', budgetUnavailable())
+                if (
+                    error instanceof Error
+                    && error.message.startsWith('AGENT_BUDGET_EXHAUSTED:toolCalls')
+                ) {
+                    await this.save(
+                        execution,
+                        row,
+                        'failed',
+                        budgetUnavailable(),
+                    )
 
                     return
                 }
@@ -541,33 +664,47 @@ export class ConversationExternalDelegation {
         let result: Record<string, unknown>
 
         try {
-            if (row.state === 'pending' && row.operationId) {
+            if (
+                row.state === 'pending'
+                && row.operationId
+            ) {
                 const messages = await pendingTools.beforeModel([new ToolMessage({
                     tool_call_id: row.invocationId,
-                    content: JSON.stringify({ status: 'pending', operationId: row.operationId }),
+                    content: JSON.stringify({
+                        status: 'pending',
+                        operationId: row.operationId,
+                    }),
                 })])
                 result = delegationResult(messages[0]?.content)
             } else
-                result = delegationResult(await AgentExecutionScope.run(
-                    {
-                        ...execution,
-                        delegationAdmissionFences: async () => {
-                            const meta = await owner.session()
+                result = delegationResult(
+                    await AgentExecutionScope.run(
+                        {
+                            ...execution,
+                            delegationAdmissionFences: async () => {
+                                const meta = await owner.session()
 
-                            if (!(await isConversationParticipantTreeOpen(this.repository, sessionPartition, meta, row.identity.participantId)))
-                                throw new Error('CONVERSATION_ATTEMPT_OWNER_LOST')
+                                if (!(await isConversationParticipantTreeOpen(
+                                    this.repository,
+                                    sessionPartition,
+                                    meta,
+                                    row.identity.participantId,
+                                )))
+                                    throw new Error('CONVERSATION_ATTEMPT_OWNER_LOST')
 
-                            return mergeConversationTransactionOperations([
-                                ...this.requesterFences(execution, row, Date.now()),
-                                ...this.lineageFences(source!, owner),
-                            ])
+                                return mergeConversationTransactionOperations([
+                                    ...this.requesterFences(
+                                        execution,
+                                        row,
+                                        Date.now(),
+                                    ),
+                                    ...this.lineageFences(source!, owner),
+                                ])
+                            },
                         },
-                    },
-                    async () => await AgentToolInvocation.run(
-                        row.invocationId,
-                        async () => await delegate.invoke(row.input, row.identity),
+                        async () => await AgentToolInvocation.run(row.invocationId, async () => await delegate.invoke(row.input, row.identity)),
                     ),
-                ))
+                )
         } catch (error) {
             if (
                 error instanceof AgentToolsPending
@@ -577,20 +714,40 @@ export class ConversationExternalDelegation {
                 throw error
 
             const code = error instanceof Error ? error.message.split(':')[0] : ''
-            await this.save(execution, row, 'failed', rejected(/^[A-Z_]{1,96}$/u.test(code) ? code : 'CONVERSATION_DELEGATION_FAILED'))
+            await this.save(
+                execution,
+                row,
+                'failed',
+                rejected(/^[A-Z_]{1,96}$/u.test(code) ? code : 'CONVERSATION_DELEGATION_FAILED'),
+            )
 
             return
         }
 
         const operationId = typeof result.operationId === 'string' ? result.operationId : undefined
 
-        if (result.status === 'pending' && operationId) {
-            await this.save(execution, row, 'pending', undefined, operationId)
+        if (
+            result.status === 'pending'
+            && operationId
+        ) {
+            await this.save(
+                execution,
+                row,
+                'pending',
+                undefined,
+                operationId,
+            )
 
             throw new AgentToolsPending()
         }
 
-        await this.save(execution, row, this.resultState(result), result, operationId)
+        await this.save(
+            execution,
+            row,
+            this.resultState(result),
+            result,
+            operationId,
+        )
     }
 
     private requesterFences(
@@ -599,7 +756,12 @@ export class ConversationExternalDelegation {
         now: number,
     ): TransactOperation[] {
         const pk = row.sessionPartition ?? execution.owner.sessionPartition
-        const requester = conversationAttemptFence(this.repository, pk, row.identity, now)
+        const requester = conversationAttemptFence(
+            this.repository,
+            pk,
+            row.identity,
+            now,
+        )
 
         return [{
             ...requester,
@@ -613,7 +775,11 @@ export class ConversationExternalDelegation {
                 ...requester.expressionAttributeValues,
                 ':task': row.taskId,
             },
-        }, this.taskFence(pk, row.sourceTurnId ?? execution.turn.turnId, row)]
+        }, this.taskFence(
+            pk,
+            row.sourceTurnId ?? execution.turn.turnId,
+            row,
+        )]
     }
 
     private lineageFences(
@@ -630,7 +796,9 @@ export class ConversationExternalDelegation {
             && source.payer.pk !== owner.partition
             && source.payer.pk !== owner.sessionPartition
         )
-            operations.push(this.fundingLineage.fence(source.payer, source.funding))
+            operations.push(
+                this.fundingLineage.fence(source.payer, source.funding),
+            )
 
         return operations
     }
@@ -643,7 +811,10 @@ export class ConversationExternalDelegation {
         return {
             type: 'check',
             tableName: this.repository.tableName,
-            key: { pk, sk: conversationSessionKeys.task(row.taskId) },
+            key: {
+                pk,
+                sk: conversationSessionKeys.task(row.taskId),
+            },
             conditionExpression: '#generation = :generation AND #attempt = :attempt AND #assignee = :assignee AND #source = :source AND #state = :running AND attribute_not_exists(#correction)',
             expressionAttributeNames: {
                 '#generation': 'sessionGeneration',
@@ -664,7 +835,9 @@ export class ConversationExternalDelegation {
     }
 
     private resultState(result: Record<string, unknown>): 'completed' | 'failed' {
-        return ['succeeded', 'completed'].includes(String(result.status)) ? 'completed' : 'failed'
+        return ['succeeded', 'completed'].includes(
+            String(result.status),
+        ) ? 'completed' : 'failed'
     }
 
     private async save(
@@ -678,7 +851,9 @@ export class ConversationExternalDelegation {
         const storagePartition = row.storagePartition ?? owner.partition
         const sessionPartition = row.sessionPartition ?? owner.sessionPartition
         const key = `${runPrefix(row.runId)}${row.invocationId}`
-        const tooLarge = result !== undefined && Buffer.byteLength(JSON.stringify(result)) > 64 * 1024
+        const tooLarge = result !== undefined && Buffer.byteLength(
+            JSON.stringify(result),
+        ) > 64 * 1024
         const next: Invocation = {
             ...row,
             revision: row.revision + 1,
@@ -699,7 +874,9 @@ export class ConversationExternalDelegation {
                     ...meta,
                     run: {
                         ...run,
-                        externalDelegationsPending: Math.max(0, (run.externalDelegationsPending ?? 0) - Number(terminal(next))),
+                        externalDelegationsPending: Math.max(0, (run.externalDelegationsPending ?? 0) - Number(
+                            terminal(next),
+                        )),
                     },
                 }
             }, async meta => {
@@ -711,7 +888,12 @@ export class ConversationExternalDelegation {
                     conversationSessionKeys.task(row.taskId),
                 )
                 const source = task
-                    ? await this.fundedRun(sessionPartition, sessionMeta, task, row.userId)
+                    ? await this.fundedRun(
+                        sessionPartition,
+                        sessionMeta,
+                        task,
+                        row.userId,
+                    )
                     : undefined
                 const requester = await this.repository.read<ConversationParticipantExecution>(
                     sessionPartition,
@@ -741,25 +923,51 @@ export class ConversationExternalDelegation {
                         result: rejected('CONVERSATION_ATTEMPT_OWNER_LOST'),
                     }
 
-                    return [this.repository.put(storagePartition, key, cancelled, row.revision)]
+                    return [this.repository.put(
+                        storagePartition,
+                        key,
+                        cancelled,
+                        row.revision,
+                    )]
                 }
 
-                if (!conversationAttemptOwned(requester, row.identity, Date.now()) || requester?.recoveryUntil !== undefined) {
+                if (
+                    !conversationAttemptOwned(
+                        requester,
+                        row.identity,
+                        Date.now(),
+                    )
+                    || requester?.recoveryUntil !== undefined
+                ) {
                     if (!terminal(next))
                         throw new Error('CONVERSATION_ATTEMPT_OWNER_LOST')
 
-                    return [this.repository.put(storagePartition, key, {
-                        ...next,
-                        state: 'failed',
-                        operationId: undefined,
-                        result: rejected('CONVERSATION_ATTEMPT_OWNER_LOST'),
-                    }, row.revision)]
+                    return [this.repository.put(
+                        storagePartition,
+                        key,
+                        {
+                            ...next,
+                            state: 'failed',
+                            operationId: undefined,
+                            result: rejected('CONVERSATION_ATTEMPT_OWNER_LOST'),
+                        },
+                        row.revision,
+                    )]
                 }
 
                 return mergeConversationTransactionOperations([
-                    ...this.requesterFences(execution, row, Date.now()),
+                    ...this.requesterFences(
+                        execution,
+                        row,
+                        Date.now(),
+                    ),
                     ...this.lineageFences(source, owner),
-                    this.repository.put(storagePartition, key, next, row.revision),
+                    this.repository.put(
+                        storagePartition,
+                        key,
+                        next,
+                        row.revision,
+                    ),
                 ])
             })
         } catch (error) {
@@ -779,4 +987,3 @@ export class ConversationExternalDelegation {
         }
     }
 }
-

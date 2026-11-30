@@ -92,7 +92,11 @@ class AccountPreferencesPage {
             requestClient: config.nats,
             store: this.store,
         })
-        this.modelConfiguration = new AgentModelConfigurationPreferences(document, this.user, this.store)
+        this.modelConfiguration = new AgentModelConfigurationPreferences(
+            document,
+            this.user,
+            this.store,
+        )
         this.orchestration = new AgentOrchestrationPreferences(
             document,
             this.user,

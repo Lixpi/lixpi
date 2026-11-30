@@ -285,7 +285,10 @@ beforeEach(() => {
         submit: vi.fn(async (
             request: { clientMessageId: string },
             _userId: string,
-            options?: { prepareDelegation?: () => Promise<{ delegation: ConversationTurnDelegation; operations: (acknowledgement: never) => TransactOperation[] }> },
+            options?: { prepareDelegation?: () => Promise<{
+                delegation: ConversationTurnDelegation
+                operations: (acknowledgement: never) => TransactOperation[]
+            }> },
         ) => {
             const prior = acceptedSubmissions.get(request.clientMessageId)
 

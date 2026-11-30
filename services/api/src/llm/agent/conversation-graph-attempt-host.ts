@@ -80,7 +80,10 @@ export class ConversationGraphAttemptHost {
                         },
                     }),
                     async meta => {
-                        if (turn.sessionTask || worker)
+                        if (
+                            turn.sessionTask
+                            || worker
+                        )
                             return []
 
                         const key = conversationSessionKeys.attempt(identity.taskId, identity.attemptId)
@@ -181,7 +184,6 @@ export class ConversationGraphAttemptHost {
             exitedAt,
             true,
         )
-
     }
 
     private async request(
@@ -191,11 +193,16 @@ export class ConversationGraphAttemptHost {
         const host = meta.graphInvocation!
         const now = this.now()
         const shared = meta.nativeSessionWorker
-            ? await nativeWorkerSession(this.repository, meta.organizationId, meta.nativeSessionWorker)
+            ? await nativeWorkerSession(
+                this.repository,
+                meta.organizationId,
+                meta.nativeSessionWorker,
+            )
             : undefined
         const workPartition = shared?.pk ?? pk
         const attemptKey = conversationSessionKeys.attempt(host.taskId, host.attemptId)
-        const attempt = !meta.nativeSessionWorker || shared
+        const attempt = !meta.nativeSessionWorker
+            || shared
             ? await this.repository.read<ConversationTaskAttempt>(workPartition, attemptKey)
             : undefined
         const pending: ConversationTaskAttempt | undefined = attempt?.state === 'running' ? {
@@ -211,7 +218,10 @@ export class ConversationGraphAttemptHost {
                 ...host,
                 terminationRequestedAt: now,
             },
-            eventSeq: meta.eventSeq + (!shared && pending ? 1 : 0),
+            eventSeq: meta.eventSeq + (!shared
+                && pending
+                ? 1
+                : 0),
             revision: meta.revision + 1,
         }
         const events = pending ? [this.event(
@@ -258,7 +268,11 @@ export class ConversationGraphAttemptHost {
         const events: ConversationEvent[] = []
         const now = this.now()
         const worker = meta.nativeSessionWorker
-        const shared = worker ? await nativeWorkerSession(this.repository, meta.organizationId, worker) : undefined
+        const shared = worker ? await nativeWorkerSession(
+            this.repository,
+            meta.organizationId,
+            worker,
+        ) : undefined
         const workPartition = shared?.pk ?? pk
         const sessionMeta = shared?.meta ?? meta
 
@@ -378,9 +392,7 @@ export class ConversationGraphAttemptHost {
                     && !turn.sessionTask
                     && meta.run?.turnId === turn.turnId
                     && isConversationGenerationOpen(sessionMeta, attempt.sessionGeneration)
-                    && (worker?.sourceTurnId
-                        ? (worker.attemptId ?? conversationAttemptId(worker.intentSeq)) === attempt.attemptId
-                        : builtInTurnAttempt(turn).attemptId === attempt.attemptId)
+                    && (worker?.sourceTurnId ? (worker.attemptId ?? conversationAttemptId(worker.intentSeq)) === attempt.attemptId : builtInTurnAttempt(turn).attemptId === attempt.attemptId)
                 ) {
                     const recovery = {
                         attemptId: `recovery-${host.nonce}`,
@@ -402,7 +414,10 @@ export class ConversationGraphAttemptHost {
                     }
 
                     if (worker)
-                        next.nativeSessionWorker = { ...worker, attemptId: recovery.attemptId }
+                        next.nativeSessionWorker = {
+                            ...worker,
+                            attemptId: recovery.attemptId,
+                        }
 
                     operations.push(
                         this.repository.put(
@@ -413,10 +428,19 @@ export class ConversationGraphAttemptHost {
                         this.repository.replace(
                             pk,
                             turnKey,
-                            { ...turn, sessionRecoveryAttempt: recovery } satisfies ConversationTurn,
+                            {
+                                ...turn,
+                                sessionRecoveryAttempt: recovery,
+                            } satisfies ConversationTurn,
                         ),
                     )
-                    events.push(this.event(sessionMeta, successor, events.length + 1))
+                    events.push(
+                        this.event(
+                            sessionMeta,
+                            successor,
+                            events.length + 1,
+                        ),
+                    )
                 }
             }
         }
@@ -443,26 +467,54 @@ export class ConversationGraphAttemptHost {
         pk: string,
         meta: ConversationMeta,
         next: ConversationMeta,
-        shared: { pk: string; meta: ConversationMeta } | undefined,
+        shared: {
+            pk: string
+            meta: ConversationMeta
+        } | undefined,
         events: ConversationEvent[],
         operations: TransactOperation[],
     ): Promise<boolean> {
-        if (!shared || !events.length)
-            return this.commit(pk, meta, next, events, operations)
+        if (
+            !shared
+            || !events.length
+        )
+            return this.commit(
+                pk,
+                meta,
+                next,
+                events,
+                operations,
+            )
 
-        const committed = await this.commit(pk, meta, next, [], [
-            this.repository.put(shared.pk, 'META', {
-                ...shared.meta,
-                revision: shared.meta.revision + 1,
-                eventSeq: events.at(-1)!.eventSeq,
-            }, shared.meta.revision),
-            ...events.map(event => this.repository.put(shared.pk, `EVENT#${conversationSequenceKey(event.eventSeq)}`, event)),
-            ...operations,
-        ])
+        const committed = await this.commit(
+            pk,
+            meta,
+            next,
+            [],
+            [
+                this.repository.put(
+                    shared.pk,
+                    'META',
+                    {
+                        ...shared.meta,
+                        revision: shared.meta.revision + 1,
+                        eventSeq: events.at(-1)!.eventSeq,
+                    },
+                    shared.meta.revision,
+                ),
+                ...events.map(
+                    event => this.repository.put(
+                        shared.pk,
+                        `EVENT#${conversationSequenceKey(event.eventSeq)}`,
+                        event,
+                    ),
+                ),
+                ...operations,
+            ],
+        )
 
-        if (committed)
-            for (const event of events)
-                await this.publish(event)
+        if (committed) for (const event of events)
+            await this.publish(event)
 
         return committed
     }

@@ -455,13 +455,26 @@ const projectSession = (
         if (message.role !== 'assistant')
             return
 
-        const output = add('output', key('message', message.messageId), {
-            label: 'Agent response',
-            state: message.failure ? 'failed' : message.complete ? 'completed' : 'streaming',
-            detail: message.failure?.message ?? message.text.slice(0, 512),
-            updatedAt: message.createdAt,
-        })
-        graph.link(turn(message.turnId), output, 'Produced output', true)
+        const output = add(
+            'output',
+            key('message', message.messageId),
+            {
+                label: 'Agent response',
+                state: message.failure
+                    ? 'failed'
+                    : message.complete
+                        ? 'completed'
+                        : 'streaming',
+                detail: message.failure?.message ?? message.text.slice(0, 512),
+                updatedAt: message.createdAt,
+            },
+        )
+        graph.link(
+            turn(message.turnId),
+            output,
+            'Produced output',
+            true,
+        )
     }
 
     const committedOutput = (
@@ -470,16 +483,32 @@ const projectSession = (
         assetId: string,
         updatedAt: number,
     ): void => {
-        if (!graph.has(id('tool', operationId)))
-            add('tool', operationId, { label: 'Operation' })
-        const outputId = add('output', key(operationId, slot), {
-            label: slot,
-            detail: assetId,
-            outputAssetId: assetId,
-            state: 'committed',
-            updatedAt,
-        })
-        graph.link(id('tool', operationId), outputId, 'Produced output', true)
+        if (!graph.has(
+            id('tool', operationId),
+        ))
+            add(
+                'tool',
+                operationId,
+                { label: 'Operation' },
+            )
+
+        const outputId = add(
+            'output',
+            key(operationId, slot),
+            {
+                label: slot,
+                detail: assetId,
+                outputAssetId: assetId,
+                state: 'committed',
+                updatedAt,
+            },
+        )
+        graph.link(
+            id('tool', operationId),
+            outputId,
+            'Produced output',
+            true,
+        )
     }
 
     const operation = (
@@ -512,8 +541,14 @@ const projectSession = (
             'Operation for turn',
             true,
         )
+
         for (const [slot, assetId] of Object.entries(entry.outputAssetIds ?? {}))
-            committedOutput(entry.operationId, slot, assetId, entry.updatedAt)
+            committedOutput(
+                entry.operationId,
+                slot,
+                assetId,
+                entry.updatedAt,
+            )
     }
 
     const task = (
@@ -576,9 +611,12 @@ const projectSession = (
             entry.summary,
         )
 
-    const reportedTasks = new Set(session.reports.map(report => report.taskId))
+    const reportedTasks = new Set(
+        session.reports.map(report => report.taskId),
+    )
     const waitingForReports = new Map<string, string[]>()
     const assignedWorkers = new Map<string, string>()
+
     for (const event of session.events)
         if (event.type === 'session.task.parallel-assignment')
             assignedWorkers.set(event.payload.taskId, event.payload.assigneeParticipantId)
@@ -597,17 +635,23 @@ const projectSession = (
 
         if (value.kind === 'delegate') {
             const missing = value.requiredReportTaskIds?.filter(taskId => !reportedTasks.has(taskId)) ?? []
+
             if (missing.length)
                 waitingForReports.set(value.taskId, missing)
+
             const nodeId = task(
                 value.taskId,
                 missing.length ? 'waiting-reports' : 'accepted',
-                missing.length ? 'Waiting for ' + missing.join(', ') : value.instruction,
+                missing.length ? `Waiting for ${  missing.join(', ')}` : value.instruction,
                 acceptedAt,
             )
 
             for (const prerequisite of value.requiredReportTaskIds ?? [])
-                graph.link(id('task', prerequisite), nodeId, 'Required report from task')
+                graph.link(
+                    id('task', prerequisite),
+                    nodeId,
+                    'Required report from task',
+                )
 
             if (value.parentTaskId)
                 graph.link(
@@ -657,6 +701,7 @@ const projectSession = (
     ])]
 
     const responsePreviews = new Map<string, string>()
+
     for (const event of [...session.events].sort((left, right) => left.eventSeq - right.eventSeq)) {
         const updatedAt = event.createdAt
 
@@ -681,17 +726,38 @@ const projectSession = (
             case 'message.delta': {
                 if (!event.turnId)
                     break
-                const { messageId, offset, text } = event.payload
+
+                const {
+                    messageId,
+                    offset,
+                    text,
+                } = event.payload
                 const prefix = responsePreviews.get(messageId) ?? ''
-                if (prefix.length === offset && offset < 512) {
+
+                if (
+                    prefix.length === offset
+                    && offset < 512
+                ) {
                     const preview = prefix + text.slice(0, 512 - offset)
                     responsePreviews.set(messageId, preview)
-                    messageOutput({ messageId, turnId: event.turnId, role: 'assistant', text: preview, complete: false, createdAt: updatedAt })
+                    messageOutput({
+                        messageId,
+                        turnId: event.turnId,
+                        role: 'assistant',
+                        text: preview,
+                        complete: false,
+                        createdAt: updatedAt,
+                    })
                 }
+
                 break
             }
             case 'message.completed':
-                messageOutput({ ...event.payload, createdAt: updatedAt })
+                messageOutput({
+                    ...event.payload,
+                    createdAt: updatedAt,
+                })
+
                 if (event.payload.role === 'assistant') {
                     const turnId = turn(
                         event.payload.turnId,
@@ -710,10 +776,24 @@ const projectSession = (
                 break
             case 'session.workflow.inputs-ready':
                 for (const reportSeq of event.payload.reportSeqs ?? event.payload.reports?.map(input => input.reportSeq) ?? [])
-                    graph.link(id('report', String(reportSeq)), id('task', event.payload.taskId), 'Required synthesis input')
+                    graph.link(
+                        id(
+                            'report',
+                            String(reportSeq),
+                        ),
+                        id('task', event.payload.taskId),
+                        'Required synthesis input',
+                    )
+
                 break
             case 'output.committed':
-                committedOutput(event.payload.operationId, event.payload.outputSlot, event.payload.assetId, updatedAt)
+                committedOutput(
+                    event.payload.operationId,
+                    event.payload.outputSlot,
+                    event.payload.assetId,
+                    updatedAt,
+                )
+
                 break
             case 'session.participant.changed':
                 agent(event.payload)
@@ -920,33 +1000,72 @@ const projectSession = (
             case 'session.delivery.processing-failed':
             case 'session.delivery-failure.pickup': {
                 const failure = event.type === 'session.delivery-failure.pickup' ? event.payload.failure : event.payload
-                const notice = add('message', key('failure', failure.delivery, String(failure.failedIntentSeq ?? failure.turnId)), {
-                    label: 'Delivery failure',
-                    state: 'failed',
-                    detail: failure.reason,
-                    updatedAt,
-                })
+                const notice = add(
+                    'message',
+                    key(
+                        'failure',
+                        failure.delivery,
+                        String(failure.failedIntentSeq ?? failure.turnId),
+                    ),
+                    {
+                        label: 'Delivery failure',
+                        state: 'failed',
+                        detail: failure.reason,
+                        updatedAt,
+                    },
+                )
+
                 if (failure.peerMessageId)
-                    graph.link(id('message', failure.peerMessageId), notice, 'Delivery failed')
+                    graph.link(
+                        id('message', failure.peerMessageId),
+                        notice,
+                        'Delivery failed',
+                    )
+
                 if (failure.taskId)
-                    graph.link(id('task', failure.taskId), notice, 'Delivery failed')
+                    graph.link(
+                        id('task', failure.taskId),
+                        notice,
+                        'Delivery failed',
+                    )
+
                 if (failure.turnId)
-                    graph.link(turn(failure.turnId), notice, 'Delivery failed')
+                    graph.link(
+                        turn(failure.turnId),
+                        notice,
+                        'Delivery failed',
+                    )
+
                 for (const reportSeq of pickedUpReports([failure.wakeIntentSeq], failure.reportSeqs))
-                    graph.link(id('report', String(reportSeq)), notice, 'Delivery failed')
+                    graph.link(
+                        id(
+                            'report',
+                            String(reportSeq),
+                        ),
+                        notice,
+                        'Delivery failed',
+                    )
+
                 if (event.type === 'session.delivery-failure.pickup') {
-                    graph.link(notice, id('agent', event.payload.participantId), 'Failure woke participant')
+                    graph.link(
+                        notice,
+                        id('agent', event.payload.participantId),
+                        'Failure woke participant',
+                    )
+
                     if (event.turnId)
-                        graph.link(notice, turn(event.turnId), 'Failure pickup turn')
+                        graph.link(
+                            notice,
+                            turn(event.turnId),
+                            'Failure pickup turn',
+                        )
                 }
+
                 break
             }
             case 'session.report.delivery-failed':
             case 'session.report.pickup-failed':
-                for (const reportSeq of pickedUpReports(
-                    [event.payload.wakeIntentSeq],
-                    event.payload.reportSeqs,
-                )) {
+                for (const reportSeq of pickedUpReports([event.payload.wakeIntentSeq], event.payload.reportSeqs)) {
                     const nodeId = add(
                         'report',
                         String(reportSeq),
@@ -1044,7 +1163,10 @@ const projectSession = (
     for (const entry of status?.outstandingTasks ?? []) {
         const nodeId = task(
             entry.taskId,
-            entry.state === 'accepted' && waitingForReports.has(entry.taskId) ? 'waiting-reports' : entry.state,
+            entry.state === 'accepted'
+                && waitingForReports.has(entry.taskId)
+                ? 'waiting-reports'
+                : entry.state,
             undefined,
             conversation.updatedAt,
         )
@@ -1070,6 +1192,7 @@ const projectSession = (
 
     for (const message of conversation.messages ?? []) {
         messageOutput(message)
+
         if (message.role === 'assistant')
             turn(
                 message.turnId,

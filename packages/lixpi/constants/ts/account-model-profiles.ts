@@ -82,5 +82,6 @@ export const ACCOUNT_MODEL_PROFILE_ERRORS = [
 
 export type AccountModelProfileError = typeof ACCOUNT_MODEL_PROFILE_ERRORS[number]
 
-export const isAccountModelProfileError = (value: unknown): value is AccountModelProfileError =>
-    ACCOUNT_MODEL_PROFILE_ERRORS.some(code => code === value)
+export const isAccountModelProfileError = (value: unknown): value is AccountModelProfileError => ACCOUNT_MODEL_PROFILE_ERRORS.some(
+    code => code === value,
+)

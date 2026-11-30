@@ -487,11 +487,18 @@ const toolDefinitions: Record<string, ToolDefinition> = {
             {
                 nodeId: identifier,
                 role,
-                passage: object({
-                    start: version,
-                    count: { type: 'integer', minimum: 1, maximum: 128 },
-                    expectedVersion: version,
-                }, ['start', 'count']),
+                passage: object(
+                    {
+                        start: version,
+                        count: {
+                            type: 'integer',
+                            minimum: 1,
+                            maximum: 128,
+                        },
+                        expectedVersion: version,
+                    },
+                    ['start', 'count'],
+                ),
             },
             ['nodeId', 'role'],
         ),
@@ -499,7 +506,11 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.readDocument(
             input.nodeId as string,
             input.role as CanvasAgentDocumentRole,
-            input.passage as { start: number, count: number, expectedVersion?: number } | undefined,
+            input.passage as {
+                start: number
+                count: number
+                expectedVersion?: number
+            } | undefined,
         ),
     },
     edit_canvas_document: {

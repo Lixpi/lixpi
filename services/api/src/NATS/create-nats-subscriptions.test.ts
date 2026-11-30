@@ -9,17 +9,21 @@ import { activeContractGroups } from '@lixpi/nats-subject-registry'
 
 const userReadId = getNatsSubjectPath(subjects => subjects.USER_SUBJECTS.GET_USER)
 const preferenceUpdateId = getNatsSubjectPath(subjects => subjects.USER_SUBJECTS.UPDATE_PREFERENCES)
+const userHandlers = Object.fromEntries(activeContractGroups.user.map(contract => [contract.id, async () => null]))
 
 describe('contract handler bindings', () => {
     it('binds behavior without accepting permission overrides', async () => {
-        const [subscription, preferenceUpdate] = createNatsSubscriptions(
+        const subscriptions = createNatsSubscriptions(
             'user',
             {
+                ...userHandlers,
                 [userReadId]: async () => 'result',
                 [preferenceUpdateId]: async () => ({}),
             },
         )
-        expect(preferenceUpdate.queue).toBe('userPreferenceWrites')
+        const subscription = subscriptions.find(entry => entry.subject === 'user.get')!
+        const preferenceSubject = activeContractGroups.user.find(contract => contract.id === preferenceUpdateId)!.subject
+        expect(subscriptions.find(entry => entry.subject === preferenceSubject)?.queue).toBe('userPreferenceWrites')
         expect(subscription.subject).toBe('user.get')
         expect(subscription.permissions?.pub?.allow).toEqual([subscription.subject])
         expect(await subscription.handler({}, {} as never)).toBe('result')
@@ -39,8 +43,8 @@ describe('contract handler bindings', () => {
         expect(() => createNatsSubscriptions(
             'user',
             {
+                ...userHandlers,
                 [userReadId]: undefined,
-                [preferenceUpdateId]: () => null,
             } as never,
         )).toThrow('Missing')
     })
@@ -57,7 +61,7 @@ describe('contract handler bindings', () => {
         })).toThrow('Incomplete')
         expect(() => composeApiSubscriptions({
             ...groups,
-            user: [groups.user[0]!, ...groups['organization-membership']],
+            user: [groups['organization-membership'][0]!, ...groups.user.slice(1)],
         })).toThrow('Mismatched')
     })
 })

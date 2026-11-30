@@ -3,7 +3,6 @@ import {
     AGENT_OWNER_LEASE_MS,
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     allowsAgentFileGrant,
-    authorizesAgentHelperProfile,
     exceedsAgentHelperDepth,
     exhaustsAgentHelperLaunches,
     isAgentFileGrantSelectionList,
@@ -245,10 +244,12 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
 
         const selection = command?.command.kind === 'request-child'
             ? command.command
-            : command?.command.kind === 'delegate' && command.command.independent
+            : command?.command.kind === 'delegate'
+                && command.command.independent
                 && command.command.delegatorParticipantId === intent.parallelLaunch?.parentParticipantId
                 ? intent.parallelLaunch
                 : undefined
+
         if (
             !command
             || !selection
@@ -335,7 +336,8 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         // Agent-initiated helpers share the person's team limits. A takeover
         // replaces the lead under its own grant and does not count as a helper.
         const helperLaunch = delegated && !intent.takeoverLaunch
-        const ownerPreferences = helperLaunch && meta.ownerUserId !== intent.actorUserId
+        const ownerPreferences = helperLaunch
+            && meta.ownerUserId !== intent.actorUserId
             ? (await User.get(meta.ownerUserId))?.preferences?.orchestration
             : preferences
         const maxDepth = ownerPreferences?.helperLaunch?.maxDepth
@@ -344,14 +346,11 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             helperLaunch
             && !saved
             && maxDepth !== undefined
-            && exceedsAgentHelperDepth(
-                ownerPreferences?.helperLaunch,
-                await this.spawnLevel(
-                    pk,
-                    scope.participantId,
-                    maxDepth + 1,
-                ),
-            )
+            && exceedsAgentHelperDepth(ownerPreferences?.helperLaunch, await this.spawnLevel(
+                pk,
+                scope.participantId,
+                maxDepth + 1,
+            ))
         )
             return waiting('CONVERSATION_HELPER_DEPTH_EXCEEDED')
 
@@ -438,7 +437,11 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
                 preferences.revision,
                 access.fences,
                 choice.grant,
-                helperLaunch ? { policy: ownerPreferences?.helperLaunch, ownerId: meta.ownerUserId, ownerRevision: ownerPreferences?.revision } : undefined,
+                helperLaunch ? {
+                    policy: ownerPreferences?.helperLaunch,
+                    ownerId: meta.ownerUserId,
+                    ownerRevision: ownerPreferences?.revision,
+                } : undefined,
             )
 
             if (reserved)
@@ -501,13 +504,20 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         if (!(await current()))
             return this.compensate(pk, ticket)
 
-        const inspect = async () => await this.control(ticket.runnerId, {
-            kind: 'inspect',
-            target: target(ticket),
-        })
+        const inspect = async () =>
+            await this.control(
+                ticket.runnerId,
+                {
+                    kind: 'inspect',
+                    target: target(ticket),
+                },
+            )
         const launched = acknowledged.responseLost ? await inspect() : acknowledged
 
-        if (acknowledged.responseLost && !(await current()))
+        if (
+            acknowledged.responseLost
+            && !(await current())
+        )
             return this.compensate(pk, ticket)
 
         if (
@@ -524,10 +534,20 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             )
                 return this.stopForMissingClaudeSignIn(ticket)
 
-            if (launched.code === 'codex-sign-in-required' && selection.harness === 'codex' && ticket.profileScope) {
-                const stopped = await this.stopTicket(ticket,false,'CONVERSATION_CODEX_SIGN_IN_REQUIRED')
+            if (
+                launched.code === 'codex-sign-in-required'
+                && selection.harness === 'codex'
+                && ticket.profileScope
+            ) {
+                const stopped = await this.stopTicket(
+                    ticket,
+                    false,
+                    'CONVERSATION_CODEX_SIGN_IN_REQUIRED',
+                )
+
                 return stopped.status === 'delivered' ? waiting('CONVERSATION_CODEX_SIGN_IN_REQUIRED') : stopped
             }
+
             if (launched.code === 'capacity-exhausted')
                 return waiting(
                     this.directory.enrollment(ticket.runnerId)?.location === 'lixpi-hosted'
@@ -618,7 +638,9 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         const routing = await ConversationModelRouting.load(meta, this.adapters.modelProfile)
         const tier = selection.harness === 'custom'
             ? routing.custom(ticket.runnerId, ticket.profileId)
-            : binding.modelId ? routing.native(binding.modelId, selection.harness) : undefined
+            : binding.modelId
+                ? routing.native(binding.modelId, selection.harness)
+                : undefined
 
         // A takeover carries the owner's recovery filter; a helper carries its
         // task's tier band. Either way the verified native model must match
@@ -638,16 +660,24 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         }
 
         if (instance.leaseExpiresAt <= Date.now() + controlTimeoutMs) {
-            const renewed = await this.control(ticket.runnerId, {
-                kind: 'renew',
-                target: target(ticket),
-                leaseExpiresAt: leaseExpiresAt(),
-            })
+            const renewed = await this.control(
+                ticket.runnerId,
+                {
+                    kind: 'renew',
+                    target: target(ticket),
+                    leaseExpiresAt: leaseExpiresAt(),
+                },
+            )
 
             if (!(await current()))
                 return this.compensate(pk, ticket)
 
-            if (!renewed.ok || !renewed.instance || !belongs(ticket, renewed.instance) || renewed.instance.leaseExpiresAt <= Date.now())
+            if (
+                !renewed.ok
+                || !renewed.instance
+                || !belongs(ticket, renewed.instance)
+                || renewed.instance.leaseExpiresAt <= Date.now()
+            )
                 return unknown('CONVERSATION_NATIVE_BINDING_PENDING')
 
             if (!sameBilling(ticket, renewed.instance))
@@ -686,7 +716,7 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             customerId,
             userId: ticket.userId,
             account: access.account,
-            ...(ticket.profileScope && (selection.harness === 'codex' ? { codexProfileScope:ticket.profileScope } : { claudeProfileScope: ticket.profileScope })), 
+            ...(ticket.profileScope && (selection.harness === 'codex' ? { codexProfileScope:ticket.profileScope } : { claudeProfileScope: ticket.profileScope })),
             billing: {
                 source: 'customer',
                 authMode: ticket.authMode,
@@ -897,14 +927,18 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         const needsAuthority = delegated
             || !!takeover
             || !!grantId
-        const named = selection.runnerId && selection.profileId
+        const named = selection.runnerId
+            && selection.profileId
             ? {
                 runnerId: selection.runnerId,
                 profileId: selection.profileId,
             }
             : undefined
 
-        if (!named && (selection.runnerId || selection.profileId))
+        if (
+            !named
+            && (selection.runnerId || selection.profileId)
+        )
             return 'CONVERSATION_RUNNER_PROFILE_UNAVAILABLE'
 
         // A saved reservation keeps the profile and authority it was reserved
@@ -944,9 +978,11 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
                         team: true as const,
                     }),
                 ),
-                ...grants.filter(grant => !team.has(
-                    profileKey(grant),
-                )).map(
+                ...grants.filter(
+                    grant => !team.has(
+                        profileKey(grant),
+                    ),
+                ).map(
                     grant => ({
                         runnerId: grant.runnerId,
                         profileId: grant.profileId,
@@ -1081,7 +1117,11 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             const {
                 freeSlots: _freeSlots,
                 ...choice
-            } = preferredOption(await this.prioritizedProfiles(meta, selection.harness, approved))
+            } = preferredOption(await this.prioritizedProfiles(
+                meta,
+                selection.harness,
+                approved,
+            ))
 
             return choice
         }
@@ -1100,7 +1140,15 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         profiles: T[],
     ): Promise<T[]> {
         const routing = await ConversationModelRouting.load(meta, this.adapters.modelProfile)
-        const ranked = profiles.map(profile => ({ profile, rank: routing.rank({ ...profile, harness }) }))
+        const ranked = profiles.map(
+            profile => ({
+                profile,
+                rank: routing.rank({
+                    ...profile,
+                    harness,
+                }),
+            }),
+        )
         const earliest = Math.min(...ranked.map(entry => entry.rank))
 
         return ranked.filter(entry => entry.rank === earliest).map(entry => entry.profile)
@@ -1164,19 +1212,24 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             if (team.ownerId !== ticket.userId)
                 operations.push({
                     type: 'check',
-                    tableName: getDynamoDbTableStageName('USERS', process.env.ORG_NAME!, process.env.STAGE!),
+                    tableName: getDynamoDbTableStageName(
+                        'USERS',
+                        process.env.ORG_NAME!,
+                        process.env.STAGE!,
+                    ),
                     key: { userId: team.ownerId },
                     conditionExpression: team.ownerRevision === undefined ? 'attribute_not_exists(#prefs.#rev)' : '#prefs.#rev = :rev',
-                    expressionAttributeNames: { '#prefs': 'agentOrchestrationPreferences', '#rev': 'revision' },
+                    expressionAttributeNames: {
+                        '#prefs': 'agentOrchestrationPreferences',
+                        '#rev': 'revision',
+                    },
                     ...(team.ownerRevision !== undefined && { expressionAttributeValues: { ':rev': team.ownerRevision } }),
                 })
+
             const key = helperLaunchesKey(ticket)
             const used = await this.repository.read<{ revision: number }>(pk, key)
 
-            if (exhaustsAgentHelperLaunches(
-                team.policy,
-                used?.revision ?? 0,
-            ))
+            if (exhaustsAgentHelperLaunches(team.policy, used?.revision ?? 0))
                 return waiting('CONVERSATION_HELPER_LAUNCH_LIMIT_REACHED')
 
             operations.push(
@@ -1204,7 +1257,10 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
     async stopInstance(
         scope: ConversationParticipantBindingScope,
         clearState: boolean,
-        expected?: { runnerId: string; instanceId: string },
+        expected?: {
+            runnerId: string
+            instanceId: string
+        },
     ): Promise<Outcome> {
         const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
         const ticket = await this.repository.read<Ticket>(
@@ -1212,7 +1268,10 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             agentRunnerLaunchKey(scope),
         )
 
-        if (expected && (!ticket || ticket.runnerId !== expected.runnerId || target(ticket).instanceId !== expected.instanceId))
+        if (
+            expected
+            && (!ticket || ticket.runnerId !== expected.runnerId || target(ticket).instanceId !== expected.instanceId)
+        )
             return unknown('CONVERSATION_STOP_BINDING_CHANGED')
 
         if (!ticket)
@@ -1220,8 +1279,18 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
 
         const stopped = await this.stopTicket(ticket, clearState)
 
-        if (stopped.status === 'delivered' && !clearState && ticket.fileGrants?.length)
-            await this.adapters.fileLocks?.observeRunner(pk, { runnerId: ticket.runnerId, target: target(ticket) }).catch(() => undefined)
+        if (
+            stopped.status === 'delivered'
+            && !clearState
+            && ticket.fileGrants?.length
+        )
+            await this.adapters.fileLocks?.observeRunner(
+                pk,
+                {
+                    runnerId: ticket.runnerId,
+                    target: target(ticket),
+                },
+            ).catch(() => undefined)
 
         return stopped
     }
@@ -1368,6 +1437,9 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             // A lost reply does not prove that the runner rejected the request.
         }
 
-        return { ok: false, responseLost: true }
+        return {
+            ok: false,
+            responseLost: true,
+        }
     }
 }

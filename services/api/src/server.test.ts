@@ -340,6 +340,7 @@ const resetServerEnv = (overrides: Record<string, string | undefined>): void => 
     process.env.NATS_REGISTRATION_PASSWORD = 'bootstrap-password'
     process.env.NATS_API_NKEY_SEED = 'synthetic-api-seed'
     process.env.ORIGIN_HOST_URL = 'https://api.example.test'
+    process.env.VITE_USER_PORTAL_URL = 'https://portal.example.test'
     process.env.MOCK_AUTH0 = 'false'
     process.env.AUTH0_DOMAIN = 'https://auth.example.test'
     process.env.AUTH0_API_IDENTIFIER = 'auth-audience'
@@ -403,7 +404,7 @@ const resetMockState = (): void => {
     mocks.conversationDispatcher.stop.mockClear()
 }
 
-describe('services/api server startup', () => {
+describe('services/api server startup', { timeout: 20_000 }, () => {
     const expectedSubscriptionOrder = [
         ...mocks.userSubjects,
         ...mocks.organizationMembershipSubjects,

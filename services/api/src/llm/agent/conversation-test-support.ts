@@ -31,7 +31,10 @@ export class AtomicConversationTestDatabase {
     beforeCommit?: (operations: TransactOperation[]) => void
 
     private key(item: Record<string, unknown>): string {
-        return typeof item.userId === 'string' && item.pk === undefined ? `USER|${item.userId}` : `${item.pk}|${item.sk}`
+        return typeof item.userId === 'string'
+            && item.pk === undefined
+            ? `USER|${item.userId}`
+            : `${item.pk}|${item.sk}`
     }
 
     readonly getItem = async ({ key }: { key: Record<string, unknown> }) => structuredClone(
@@ -146,29 +149,50 @@ export class AtomicConversationTestDatabase {
         const matches = (condition: string): boolean => {
             for (const operator of [' OR ', ' AND ']) {
                 let depth = 0
+
                 for (let index = 0; index < condition.length; index++) {
                     if (condition[index] === '(')
                         depth++
                     else if (condition[index] === ')')
                         depth--
-                    else if (depth === 0 && condition.startsWith(operator, index)) {
-                        const left = matches(condition.slice(0, index))
-                        const right = () => matches(condition.slice(index + operator.length))
+                    else if (
+                        depth === 0
+                        && condition.startsWith(operator, index)
+                    ) {
+                        const left = matches(
+                            condition.slice(0, index),
+                        )
+                        const right = () => matches(
+                            condition.slice(index + operator.length),
+                        )
+
                         return operator === ' OR ' ? left || right() : left && right()
                     }
                 }
             }
 
-            if (condition.startsWith('(') && condition.endsWith(')'))
-                return matches(condition.slice(1, -1))
+            if (
+                condition.startsWith('(')
+                && condition.endsWith(')')
+            )
+                return matches(
+                    condition.slice(1, -1),
+                )
 
             const exists = /^attribute_exists\(([^)]+)\)$/u.exec(condition)
+
             if (exists)
                 return path(exists[1]) !== undefined
 
             const any = /^(\S+) IN \(([^)]+)\)$/u.exec(condition)
+
             if (any)
-                return any[2].split(',').some(value => isDeepStrictEqual(path(any[1]), operation.expressionAttributeValues?.[value.trim()]))
+                return any[2].split(',').some(
+                    value => isDeepStrictEqual(
+                        path(any[1]),
+                        operation.expressionAttributeValues?.[value.trim()],
+                    ),
+                )
 
             const missing = /^attribute_not_exists\(([^)]+)\)$/u.exec(condition)
 

@@ -104,11 +104,26 @@ const terminal = new Set([
 type BudgetLimits = Pick<AgentTurnBudget, 'maxModelCalls' | 'maxToolCalls' | 'maxSpecialistCalls' | 'maxDelegationCalls'>
 
 // What the calling run has left of each kind, which caps the child run.
-const remaining = (budget: AgentTurnBudget, payer = budget): BudgetLimits => ({
-    maxModelCalls: Math.max(0, Math.min(budget.maxModelCalls - budget.modelCalls, payer.maxModelCalls - payer.modelCalls)),
-    maxToolCalls: Math.max(0, Math.min(budget.maxToolCalls - budget.toolCalls, payer.maxToolCalls - payer.toolCalls)),
-    maxSpecialistCalls: Math.max(0, Math.min(budget.maxSpecialistCalls - budget.specialistCalls, payer.maxSpecialistCalls - payer.specialistCalls)),
-    maxDelegationCalls: Math.max(0, Math.min(budget.maxDelegationCalls - budget.delegationCalls, payer.maxDelegationCalls - payer.delegationCalls)),
+const remaining = (
+    budget: AgentTurnBudget,
+    payer = budget,
+): BudgetLimits => ({
+    maxModelCalls: Math.max(
+        0,
+        Math.min(budget.maxModelCalls - budget.modelCalls, payer.maxModelCalls - payer.modelCalls),
+    ),
+    maxToolCalls: Math.max(
+        0,
+        Math.min(budget.maxToolCalls - budget.toolCalls, payer.maxToolCalls - payer.toolCalls),
+    ),
+    maxSpecialistCalls: Math.max(
+        0,
+        Math.min(budget.maxSpecialistCalls - budget.specialistCalls, payer.maxSpecialistCalls - payer.specialistCalls),
+    ),
+    maxDelegationCalls: Math.max(
+        0,
+        Math.min(budget.maxDelegationCalls - budget.delegationCalls, payer.maxDelegationCalls - payer.delegationCalls),
+    ),
 })
 
 const summary = (operation: DelegationOperation): ConversationOperationSummary => ({
@@ -299,7 +314,10 @@ export class AgentDelegation {
                     },
                 )
             } catch (error) {
-                if (error instanceof Error && error.message === 'AGENT_BUDGET_EXHAUSTED:delegationCalls')
+                if (
+                    error instanceof Error
+                    && error.message === 'AGENT_BUDGET_EXHAUSTED:delegationCalls'
+                )
                     return toolError('AGENT_BUDGET_EXHAUSTED:delegationCalls', 'This turn has no delegations left.')
 
                 throw error
@@ -386,7 +404,10 @@ export class AgentDelegation {
                 prepareDelegation: async () => {
                     const charge = await owner.prepareDelegationCharge(execution.continuationEpoch)
 
-                    if (charge.run.runId !== meta.run?.runId || charge.run.turnId !== execution.turn.turnId)
+                    if (
+                        charge.run.runId !== meta.run?.runId
+                        || charge.run.turnId !== execution.turn.turnId
+                    )
                         throw new Error('CONVERSATION_CONTINUATION_STOPPED')
 
                     const { permissions } = execution
@@ -552,7 +573,10 @@ export class AgentDelegation {
             liveBudgetAccounting: true as const,
         }
         const admissionFences = execution.delegationAdmissionFences
-        const operationFor = (childTurnId: string, liveBudgetAllocationId?: string): DelegationOperation => {
+        const operationFor = (
+            childTurnId: string,
+            liveBudgetAllocationId?: string,
+        ): DelegationOperation => {
             const now = Date.now()
 
             return {
@@ -604,7 +628,10 @@ export class AgentDelegation {
                 prepareDelegation: async () => {
                     const charge = await owner.prepareDelegationCharge(execution.continuationEpoch)
 
-                    if (charge.run.runId !== run.runId || charge.run.turnId !== execution.turn.turnId)
+                    if (
+                        charge.run.runId !== run.runId
+                        || charge.run.turnId !== execution.turn.turnId
+                    )
                         throw new Error('CONVERSATION_CONTINUATION_STOPPED')
 
                     const requester = await admissionFences?.() ?? []
@@ -641,7 +668,11 @@ export class AgentDelegation {
             operation = operationFor(acknowledgement.turnId)
             await this.repository.commit([
                 ...await owner.fences(execution.continuationEpoch),
-                this.repository.put(owner.partition, `OPERATION#${operation.operationId}`, operation),
+                this.repository.put(
+                    owner.partition,
+                    `OPERATION#${operation.operationId}`,
+                    operation,
+                ),
             ])
         }
 
@@ -719,16 +750,32 @@ export class AgentDelegation {
                     }
                 },
                 () => [{
-                    ...this.repository.replace(owner.partition, `OPERATION#${operation.operationId}`, finished),
+                    ...this.repository.replace(
+                        owner.partition,
+                        `OPERATION#${operation.operationId}`,
+                        finished,
+                    ),
                     conditionExpression: '#state = :running AND #run = :run AND #turn = :turn',
-                    expressionAttributeNames: { '#state': 'state', '#run': 'runId', '#turn': 'childTurnId' },
-                    expressionAttributeValues: { ':running': 'running', ':run': operation.runId, ':turn': operation.childTurnId },
+                    expressionAttributeNames: {
+                        '#state': 'state',
+                        '#run': 'runId',
+                        '#turn': 'childTurnId',
+                    },
+                    expressionAttributeValues: {
+                        ':running': 'running',
+                        ':run': operation.runId,
+                        ':turn': operation.childTurnId,
+                    },
                 }],
             )
         } catch (error) {
             const saved = await this.read(owner, operation.operationId)
 
-            if (saved?.runId === operation.runId && saved.childTurnId === operation.childTurnId && saved.state !== 'running')
+            if (
+                saved?.runId === operation.runId
+                && saved.childTurnId === operation.childTurnId
+                && saved.state !== 'running'
+            )
                 return saved
 
             throw error

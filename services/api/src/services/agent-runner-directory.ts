@@ -115,9 +115,12 @@ export const eligibleRunnerAdvertisement = (
                     accessModes,
                 }),
             ) }),
-            ...(profile.codexSettingsSignIn === true && profile.harness === 'codex' && profile.owner === 'customer' && allowsLocalClaudeRunner(enrollment, 'codex-customer-sign-in') && { codexSettingsSignIn:true as const }),
+            ...(profile.codexSettingsSignIn === true && profile.harness === 'codex' && profile.owner === 'customer' && allowsLocalClaudeRunner(
+                enrollment,
+                'codex-customer-sign-in',
+            ) && { codexSettingsSignIn:true as const }),
             ...(authModes ? { authModes: authModes.filter(
-                mode => !(mode === 'customer-sign-in' && profile.codexSettingsSignIn && !allowsLocalClaudeRunner(enrollment,'codex-customer-sign-in')) && supportsAgentRunnerAuthMode(
+                mode => !(mode === 'customer-sign-in' && profile.codexSettingsSignIn && !allowsLocalClaudeRunner(enrollment, 'codex-customer-sign-in')) && supportsAgentRunnerAuthMode(
                     profile.harness,
                     mode,
                     allowsLocalClaudeRunner(enrollment, 'claude-customer-sign-in') && profile.owner === 'customer',

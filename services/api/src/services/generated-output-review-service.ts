@@ -171,7 +171,9 @@ export class GeneratedOutputReviewService {
             }
         }
 
-        await assertMutationTargets?.(prepared.affectedNodes.map(node => node.assetId))
+        await assertMutationTargets?.(
+            prepared.affectedNodes.map(node => node.assetId),
+        )
 
         const assets: Asset[] = []
         const unfinishedGenerationRequestIds = new Set<string>()

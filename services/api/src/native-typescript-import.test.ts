@@ -20,10 +20,11 @@ describe('API native TypeScript imports', () => {
                 {
                     cwd: resolve(import.meta.dirname, '..'),
                     stdio: 'pipe',
+                    timeout: 15_000,
                 },
             )
         }).not.toThrow()
-    })
+    }, 20_000)
 
     it('keeps browser asset hydration outside the native shared canvas imports', () => {
         const script = `

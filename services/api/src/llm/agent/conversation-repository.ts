@@ -173,14 +173,17 @@ export const nativeWorkerSession = async (
     repository: ConversationRepository,
     organizationId: string,
     worker: NativeSessionWorker,
-): Promise<{ pk: string; meta: ConversationMeta } | undefined> => {
+): Promise<{
+    pk: string
+    meta: ConversationMeta
+} | undefined> => {
     const pk = conversationPartition(organizationId, worker.conversationAssetId)
-    const [
-        meta,
-        participant,
-    ] = await Promise.all([
+    const [meta, participant] = await Promise.all([
         repository.read<ConversationMeta>(pk, 'META'),
-        repository.read<ConversationParticipant>(pk, conversationSessionKeys.participant(worker.participantId)),
+        repository.read<ConversationParticipant>(
+            pk,
+            conversationSessionKeys.participant(worker.participantId),
+        ),
     ])
 
     if (
@@ -189,11 +192,19 @@ export const nativeWorkerSession = async (
         || participant?.state !== 'available'
         || participant.harness !== 'lixpi'
         || participant.sessionGeneration !== worker.sessionGeneration
-        || !(await isConversationParticipantTreeOpen(repository, pk, meta, worker.participantId))
+        || !(await isConversationParticipantTreeOpen(
+            repository,
+            pk,
+            meta,
+            worker.participantId,
+        ))
     )
         return undefined
 
-    return { pk, meta }
+    return {
+        pk,
+        meta,
+    }
 }
 
 const departedParticipantStates = new Set([
@@ -316,10 +327,7 @@ export const conversationSessionKeys = {
     // One row per report a wake covers, ordered by report sequence, so a
     // pickup reads its references in pages instead of from one growing row.
     reportPickups: (wakeIntentSeq: number): string => `REPORT_PICKUP#${conversationSequenceKey(wakeIntentSeq)}#`,
-    reportPickup: (
-        wakeIntentSeq: number,
-        reportSeq: number,
-    ): string =>
+    reportPickup: (wakeIntentSeq: number, reportSeq: number): string =>
         `REPORT_PICKUP#${conversationSequenceKey(wakeIntentSeq)}#${conversationSequenceKey(reportSeq)}`,
     effect: (effectKey: string): string => `EFFECT#${createHash('sha256').update(effectKey).digest('hex')}`,
     intent: (sequence: number): string => `SESSION_INTENT#${conversationSequenceKey(sequence)}`,
@@ -486,7 +494,10 @@ export class ConversationRepository {
         return {
             type: 'check',
             tableName: this.tableName,
-            key: { pk, sk: 'META' },
+            key: {
+                pk,
+                sk: 'META',
+            },
             conditionExpression: '#sharedRevision = :sharedRevision',
             expressionAttributeNames: { '#sharedRevision': 'revision' },
             expressionAttributeValues: { ':sharedRevision': revision },

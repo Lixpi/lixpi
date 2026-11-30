@@ -87,7 +87,10 @@ export const resolveUnifiedDelegation = (
 
     if (
         !destination
-        || !validateJsonSchemaValue(unifiedDelegationSchema(destinations), input).valid
+        || !validateJsonSchemaValue(
+            unifiedDelegationSchema(destinations),
+            input,
+        ).valid
     )
         throw new Error('CONVERSATION_DELEGATION_UNAVAILABLE')
 
@@ -167,10 +170,13 @@ export class ConversationUnifiedDelegation {
             destinationId,
             attemptId: origin?.attemptId ?? this.attemptId,
         }
-        await this.record({
-            ...call,
-            state: 'assigned',
-        }, conversationPayloadHash([destination, parameters]))
+        await this.record(
+            {
+                ...call,
+                state: 'assigned',
+            },
+            conversationPayloadHash([destination, parameters]),
+        )
 
         try {
             const result = await entry.execute(parameters, await AgentExecutionScope.actionContext(route))
@@ -238,10 +244,7 @@ export class ConversationUnifiedDelegation {
             .digest('hex')
         const key = `DELEGATION_INTERACTION#${id}`
 
-        const existing = await this.repository.read<DelegationEvent & { fingerprint?: string }>(
-            this.owner.partition,
-            key,
-        )
+        const existing = await this.repository.read<DelegationEvent & { fingerprint?: string }>(this.owner.partition, key)
 
         if (existing) {
             if (

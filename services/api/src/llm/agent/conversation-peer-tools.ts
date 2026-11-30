@@ -68,11 +68,17 @@ type PeerToolsPorts = {
     command: PeerCommandPort
     approvals?: {
         inspect: (approvalId?: string) => Promise<Record<string, unknown>>
-        respond: (approvalId: string, decision: 'allow' | 'deny') => Promise<Record<string, unknown>>
+        respond: (
+            approvalId: string,
+            decision: 'allow' | 'deny',
+        ) => Promise<Record<string, unknown>>
     }
     fileLocks?: {
         list: (scope: PeerScope) => Promise<ConversationFileLocksPage>
-        mutate?: (scope: PeerScope, mutation: ConversationFileLockMutation) => Promise<Record<string, unknown>>
+        mutate?: (
+            scope: PeerScope,
+            mutation: ConversationFileLockMutation,
+        ) => Promise<Record<string, unknown>>
     }
 }
 
@@ -121,10 +127,16 @@ const instruction = {
     minLength: 1,
     maxLength: 8000,
 }
-const lockRequestId = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$' }
+const lockRequestId = {
+    type: 'string',
+    pattern: '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$',
+}
 const lockFields = {
     resourceId: lockRequestId,
-    path: { type: 'string', maxLength: 4095 },
+    path: {
+        type: 'string',
+        maxLength: 4095,
+    },
     requestId: lockRequestId,
 }
 const schema = (
@@ -137,12 +149,22 @@ const schema = (
     additionalProperties: false,
 })
 
-const tierId = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }
-const tierBandSchema = schema({
-    minTierId: tierId,
-    maxTierId: tierId,
-    complexity: { type: 'number', minimum: -AGENT_MODEL_COMPLEXITY_LIMIT, maximum: AGENT_MODEL_COMPLEXITY_LIMIT },
-}, ['complexity'])
+const tierId = {
+    type: 'string',
+    pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',
+}
+const tierBandSchema = schema(
+    {
+        minTierId: tierId,
+        maxTierId: tierId,
+        complexity: {
+            type: 'number',
+            minimum: -AGENT_MODEL_COMPLEXITY_LIMIT,
+            maximum: AGENT_MODEL_COMPLEXITY_LIMIT,
+        },
+    },
+    ['complexity'],
+)
 const isConfiguredTierBand = (value: unknown): value is AgentTierBand => {
     if (!validateJsonSchemaValue(tierBandSchema, value).valid)
         return false
@@ -160,8 +182,7 @@ const stableId = (
         JSON.stringify([scope.partition, scope.sessionGeneration, scope.participantId, scope.origin, callId]),
     ).digest('hex').slice(0, 32)
 
-const preview = (text: string): string =>
-    text.length > INSTRUCTION_PREVIEW ? `${text.slice(0, INSTRUCTION_PREVIEW)}...` : text
+const preview = (text: string): string => (text.length > INSTRUCTION_PREVIEW ? `${text.slice(0, INSTRUCTION_PREVIEW)}...` : text)
 
 const matches = (
     task: ConversationTask,
@@ -194,7 +215,10 @@ const matches = (
         || task.instruction.toLowerCase().includes(query)
 }
 
-const sessionParticipants = async (repository: ConversationRepository, scope: PeerScope) => {
+const sessionParticipants = async (
+    repository: ConversationRepository,
+    scope: PeerScope,
+) => {
     const items: ConversationParticipant[] = []
     let after: string | undefined
 
@@ -202,13 +226,24 @@ const sessionParticipants = async (repository: ConversationRepository, scope: Pe
         const page = await repository.query<ConversationParticipant>(
             scope.partition,
             'PARTICIPANT#',
-            { after, limit: PARTICIPANT_LIMIT - items.length },
+            {
+                after,
+                limit: PARTICIPANT_LIMIT - items.length,
+            },
         )
-        items.push(...page.items.filter(row => row.sessionGeneration === scope.sessionGeneration && !['terminating', 'terminated'].includes(row.state)))
+        items.push(
+            ...page.items.filter(row => row.sessionGeneration === scope.sessionGeneration && !['terminating', 'terminated'].includes(row.state)),
+        )
         after = page.cursor
-    } while (after && items.length < PARTICIPANT_LIMIT)
+    } while (
+        after
+        && items.length < PARTICIPANT_LIMIT
+    )
 
-    return { items, cursor: after }
+    return {
+        items,
+        cursor: after,
+    }
 }
 
 export const createConversationPeerTools = (
@@ -303,10 +338,7 @@ export const createConversationPeerTools = (
                 scope.partition,
                 TASK_PREFIX,
                 {
-                    limit: Math.min(
-                        TASK_SCAN_PAGE,
-                        TASK_SCAN_LIMIT - scanned,
-                    ),
+                    limit: Math.min(TASK_SCAN_PAGE, TASK_SCAN_LIMIT - scanned),
                     ...(after ? { after } : {}),
                 },
             )
@@ -330,7 +362,17 @@ export const createConversationPeerTools = (
                     ...(row.currentAttemptId ? { attemptRef: row.currentAttemptId } : {}),
                     instruction: preview(row.instruction),
                     ...(row.tierReview && { tierReview: row.tierReview }),
-                    ...(row.minTierId && row.maxTierId && { tierBand: { minTierId: row.minTierId, maxTierId: row.maxTierId, ...(row.allowedComplexityRange && row.complexityRange ? { complexity: row.complexityRange.min } : {}) }, classificationReason: row.classificationReason }),
+                    ...(row.minTierId && row.maxTierId && {
+                        tierBand: {
+                            minTierId: row.minTierId,
+                            maxTierId: row.maxTierId,
+                            ...(row.allowedComplexityRange
+                                && row.complexityRange
+                                ? { complexity: row.complexityRange.min }
+                                : {}),
+                        },
+                        classificationReason: row.classificationReason,
+                    }),
                     reportAvailable: row.reportSeq !== undefined,
                     delegatedByYou: row.delegatorParticipantId === scope.participantId,
                     assignedToYou: row.assigneeParticipantId === scope.participantId,
@@ -363,13 +405,24 @@ export const createConversationPeerTools = (
             description: 'Ask an independent session evaluator to review the proposed range for a queued or failed task. Explain the new evidence about complexity. An idle model is not evidence.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({ taskRef: reference, evaluatorId: reference, reason: { type: 'string', minLength: 1, maxLength: 1024 } }),
-            execute: async input => await taskCommand(input, task => ({
-                kind: 'request-tier-review',
-                taskId: task.taskId,
-                evaluatorId: String(input.evaluatorId),
-                reason: String(input.reason),
-            })),
+            schema: schema({
+                taskRef: reference,
+                evaluatorId: reference,
+                reason: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024,
+                },
+            }),
+            execute: async input => await taskCommand(
+                input,
+                task => ({
+                    kind: 'request-tier-review',
+                    taskId: task.taskId,
+                    evaluatorId: String(input.evaluatorId),
+                    reason: String(input.reason),
+                }),
+            ),
         },
         {
             kind: 'tool',
@@ -377,18 +430,32 @@ export const createConversationPeerTools = (
             description: 'As the named independent evaluator, set the inclusive range supported by the task evidence. Use the review reference from your message or from list_session_work.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({ taskRef: reference, reviewCommandId: reference, tierBand: tierBandSchema, reason: { type: 'string', minLength: 1, maxLength: 1024 } }),
+            schema: schema({
+                taskRef: reference,
+                reviewCommandId: reference,
+                tierBand: tierBandSchema,
+                reason: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024,
+                },
+            }),
             execute: async input => {
                 const band = input.tierBand
+
                 if (!isConfiguredTierBand(band))
                     throw new Error('CONVERSATION_TASK_CLASSIFICATION_INVALID')
-                return await taskCommand(input, task => ({
-                    kind: 'resolve-tier-review',
-                    taskId: task.taskId,
-                    tierBand: band,
-                    reviewCommandId: String(input.reviewCommandId),
-                    reason: String(input.reason),
-                }))
+
+                return await taskCommand(
+                    input,
+                    task => ({
+                        kind: 'resolve-tier-review',
+                        taskId: task.taskId,
+                        tierBand: band,
+                        reviewCommandId: String(input.reviewCommandId),
+                        reason: String(input.reason),
+                    }),
+                )
             },
         },
     ]
@@ -404,8 +471,19 @@ export const createConversationPeerTools = (
             schema: schema({ taskRef: reference }),
             execute: async input => {
                 const scope = await ports.current()
-                const id = stableId(scope, ports.callId())
-                return await ports.command('peer_' + id, { kind: 'claim-task', taskId: String(input.taskRef) }, scope.sessionGeneration)
+                const id = stableId(
+                    scope,
+                    ports.callId(),
+                )
+
+                return await ports.command(
+                    `peer_${  id}`,
+                    {
+                        kind: 'claim-task',
+                        taskId: String(input.taskRef),
+                    },
+                    scope.sessionGeneration,
+                )
             },
         },
         {
@@ -414,27 +492,48 @@ export const createConversationPeerTools = (
             description: 'Send a message to any other participant in this session. Use replyTo to link a substantive reply to an earlier exchange. For a receipt that should not wake the recipient, use messageType acknowledgement. Skip unnecessary acknowledgements.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({
-                participantRef: reference,
-                text: { type: 'string', minLength: 1, maxLength: 4096 },
-                replyTo: reference,
-                messageType: { type: 'string', enum: ['message', 'question', 'answer', 'acknowledgement'] },
-            }, ['replyTo', 'messageType']),
+            schema: schema(
+                {
+                    participantRef: reference,
+                    text: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 4096,
+                    },
+                    replyTo: reference,
+                    messageType: {
+                        type: 'string',
+                        enum: ['message', 'question', 'answer', 'acknowledgement'],
+                    },
+                },
+                ['replyTo', 'messageType'],
+            ),
             execute: async input => {
                 const scope = await ports.current()
-                const commandId = `peer_${stableId(scope, ports.callId())}`
+                const commandId = `peer_${stableId(
+                    scope,
+                    ports.callId(),
+                )}`
                 const messageType = (input.messageType ?? 'message') as 'message' | 'question' | 'answer' | 'acknowledgement'
-                const result = await ports.command(commandId, {
-                    kind: 'peer-message',
-                    participantId: String(input.participantRef),
-                    messageType,
-                    text: String(input.text).trim(),
-                    ...(typeof input.replyTo === 'string' ? { replyTo: input.replyTo } : {}),
-                }, scope.sessionGeneration)
+                const result = await ports.command(
+                    commandId,
+                    {
+                        kind: 'peer-message',
+                        participantId: String(input.participantRef),
+                        messageType,
+                        text: String(input.text).trim(),
+                        ...(typeof input.replyTo === 'string' ? { replyTo: input.replyTo } : {}),
+                    },
+                    scope.sessionGeneration,
+                )
 
                 return result.status === 'rejected' ? result : {
                     status: 'accepted',
-                    messageRef: conversationPeerMessageId(scope.sessionGeneration, scope.participantId, commandId),
+                    messageRef: conversationPeerMessageId(
+                        scope.sessionGeneration,
+                        scope.participantId,
+                        commandId,
+                    ),
                 }
             },
         },
@@ -445,18 +544,36 @@ export const createConversationPeerTools = (
             intent: 'inspect',
             operationFamilies: [],
             retainResults: true,
-            schema: schema({
-                kind: { type: 'string', enum: sessionGraphKinds },
-                reference,
-                cursor: { type: 'string', minLength: 1, maxLength: 512 },
-                limit: { type: 'integer', minimum: 1, maximum: 25 },
-            }, ['reference', 'cursor', 'limit']),
-            execute: async input => await inspectConversationSessionGraph(repository, await ports.current(), {
-                kind: input.kind as SessionGraphKind,
-                ...(typeof input.reference === 'string' ? { reference: input.reference } : {}),
-                ...(typeof input.cursor === 'string' ? { cursor: input.cursor } : {}),
-                limit: typeof input.limit === 'number' ? input.limit : 10,
-            }),
+            schema: schema(
+                {
+                    kind: {
+                        type: 'string',
+                        enum: sessionGraphKinds,
+                    },
+                    reference,
+                    cursor: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 512,
+                    },
+                    limit: {
+                        type: 'integer',
+                        minimum: 1,
+                        maximum: 25,
+                    },
+                },
+                ['reference', 'cursor', 'limit'],
+            ),
+            execute: async input => await inspectConversationSessionGraph(
+                repository,
+                await ports.current(),
+                {
+                    kind: input.kind as SessionGraphKind,
+                    ...(typeof input.reference === 'string' ? { reference: input.reference } : {}),
+                    ...(typeof input.cursor === 'string' ? { cursor: input.cursor } : {}),
+                    limit: typeof input.limit === 'number' ? input.limit : 10,
+                },
+            ),
         },
         {
             kind: 'tool',
@@ -464,15 +581,34 @@ export const createConversationPeerTools = (
             description: 'Ask for clarification about your task. The session routes the question to your assigner or the lead according to the owner’s preference. Check the linked peer exchange for an answer.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({ text: { type: 'string', minLength: 1, maxLength: 4096 } }),
+            schema: schema({ text: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 4096,
+            } }),
             execute: async input => {
                 const scope = await ports.current()
-                const commandId = `peer_${stableId(scope, ports.callId())}`
-                const result = await ports.command(commandId, { kind: 'peer-message', messageType: 'question', text: String(input.text).trim() }, scope.sessionGeneration)
+                const commandId = `peer_${stableId(
+                    scope,
+                    ports.callId(),
+                )}`
+                const result = await ports.command(
+                    commandId,
+                    {
+                        kind: 'peer-message',
+                        messageType: 'question',
+                        text: String(input.text).trim(),
+                    },
+                    scope.sessionGeneration,
+                )
 
                 return result.status === 'rejected' ? result : {
                     status: 'accepted',
-                    messageRef: conversationPeerMessageId(scope.sessionGeneration, scope.participantId, commandId),
+                    messageRef: conversationPeerMessageId(
+                        scope.sessionGeneration,
+                        scope.participantId,
+                        commandId,
+                    ),
                 }
             },
         },
@@ -482,20 +618,23 @@ export const createConversationPeerTools = (
             description: 'Request a child participant in this conversation using an existing approved launch allowance. Returns a participant reference. A request does not confirm startup.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({
-                harness: {
-                    type: 'string',
-                    enum: ['lixpi', 'codex', 'claude-code', 'custom'],
+            schema: schema(
+                {
+                    harness: {
+                        type: 'string',
+                        enum: ['lixpi', 'codex', 'claude-code', 'custom'],
+                    },
+                    displayName: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 80,
+                    },
+                    profileId: reference,
+                    runnerId: reference,
+                    tierBand: tierBandSchema,
                 },
-                displayName: {
-                    type: 'string',
-                    minLength: 1,
-                    maxLength: 80,
-                },
-                profileId: reference,
-                runnerId: reference,
-                tierBand: tierBandSchema,
-            }, ['profileId', 'runnerId', 'tierBand']),
+                ['profileId', 'runnerId', 'tierBand'],
+            ),
             execute: async input => {
                 const scope = await ports.current()
                 const {
@@ -538,16 +677,35 @@ export const createConversationPeerTools = (
             description: 'Assign a specific task to a participant reference returned by request_session_child or list_session_work. Propose the lowest sufficient and highest appropriate tiers and explain the range. Luna handles prescribed steps, Terra handles bounded changes, Sol handles substantive implementation and diagnosis, and Astra handles architecture and consequential uncertainty. If classification is uncertain, name a separate evaluatorId to review the task before execution.',
             intent: 'execute',
             operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
-            schema: schema({
-                participantRef: reference,
-                originalQuestion: { ...instruction, description: 'The original user question to give the writer together with the required reports. Supply with requiredReportTaskIds.' },
-                independent: { type: 'boolean', description: 'Set true for independent parallel assignments. If the named worker is busy, request another authorized instance of its harness for this task.' },
-                requiredReportTaskIds: { type: 'array', items: reference, minItems: 1, uniqueItems: true, description: 'For work that must wait, name every prerequisite taskRef and include the original question in the instruction.' },
-                tierBand: tierBandSchema,
-                evaluatorId: reference,
-                classificationReason: { type: 'string', minLength: 1, maxLength: 1024 },
-                instruction,
-            }, ['evaluatorId', 'requiredReportTaskIds', 'originalQuestion', 'independent']),
+            schema: schema(
+                {
+                    participantRef: reference,
+                    originalQuestion: {
+                        ...instruction,
+                        description: 'The original user question to give the writer together with the required reports. Supply with requiredReportTaskIds.',
+                    },
+                    independent: {
+                        type: 'boolean',
+                        description: 'Set true for independent parallel assignments. If the named worker is busy, request another authorized instance of its harness for this task.',
+                    },
+                    requiredReportTaskIds: {
+                        type: 'array',
+                        items: reference,
+                        minItems: 1,
+                        uniqueItems: true,
+                        description: 'For work that must wait, name every prerequisite taskRef and include the original question in the instruction.',
+                    },
+                    tierBand: tierBandSchema,
+                    evaluatorId: reference,
+                    classificationReason: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 1024,
+                    },
+                    instruction,
+                },
+                ['evaluatorId', 'requiredReportTaskIds', 'originalQuestion', 'independent'],
+            ),
             execute: async input => {
                 const scope = await ports.current()
                 const id = stableId(
@@ -623,7 +781,10 @@ export const createConversationPeerTools = (
                 const scope = await ports.current()
                 const cursor = typeof input.cursor === 'string' ? input.cursor : undefined
                 const filter: TaskFilter = {
-                    ...(typeof input.query === 'string' && input.query.trim() ? { query: input.query.trim() } : {}),
+                    ...(typeof input.query === 'string'
+                        && input.query.trim()
+                        ? { query: input.query.trim() }
+                        : {}),
                     ...(typeof input.state === 'string' ? { state: input.state as ConversationTaskState } : {}),
                     ...(typeof input.participantRef === 'string' ? { participantRef: input.participantRef } : {}),
                     ...(typeof input.delegatorRef === 'string' ? { delegatorRef: input.delegatorRef } : {}),
@@ -637,22 +798,47 @@ export const createConversationPeerTools = (
                         limit,
                         cursor,
                     ),
-                    cursor ? undefined : repository.query<ConversationReportDeliveryFailure & { pk?: string; sk?: string; sessionGeneration: number; createdAt: number }>(
+                    cursor ? undefined : repository.query<ConversationReportDeliveryFailure & {
+                        pk?: string
+                        sk?: string
+                        sessionGeneration: number
+                        createdAt: number
+                    }>(
                         scope.partition,
                         conversationSessionKeys.reportFailures(scope.participantId),
-                        { limit: 10, descending: true },
+                        {
+                            limit: 10,
+                            descending: true,
+                        },
                     ),
-                    cursor ? undefined : repository.query<Omit<ConversationPeerMessage, 'text'> & { pk?: string; sk?: string }>(
-                        scope.partition, conversationSessionKeys.peerFailures(scope.participantId), { limit: 10, descending: true },
+                    cursor ? undefined : repository.query<Omit<ConversationPeerMessage, 'text'> & {
+                        pk?: string
+                        sk?: string
+                    }>(
+                        scope.partition,
+                        conversationSessionKeys.peerFailures(scope.participantId),
+                        {
+                            limit: 10,
+                            descending: true,
+                        },
                     ),
                     cursor ? undefined : ports.modelClasses?.(),
                 ])
-                const reportDeliveryFailures = failures?.items.filter(row => row.sessionGeneration === scope.sessionGeneration).map(({
-                    pk: _pk, sk: _sk, sessionGeneration: _generation, ...failure
-                }) => failure) ?? []
-                const peerDeliveryFailures = peerFailures?.items.filter(row => row.sessionGeneration === scope.sessionGeneration).map(({
-                    pk: _pk, sk: _sk, ...failure
-                }) => failure) ?? []
+                const reportDeliveryFailures = failures?.items.filter(row => row.sessionGeneration === scope.sessionGeneration).map(
+                    ({
+                        pk: _pk,
+                        sk: _sk,
+                        sessionGeneration: _generation,
+                        ...failure
+                    }) => failure,
+                ) ?? []
+                const peerDeliveryFailures = peerFailures?.items.filter(row => row.sessionGeneration === scope.sessionGeneration).map(
+                    ({
+                        pk: _pk,
+                        sk: _sk,
+                        ...failure
+                    }) => failure,
+                ) ?? []
 
                 return {
                     ...(participants ? {
@@ -680,18 +866,37 @@ export const createConversationPeerTools = (
             description: 'Page the immutable reports supplied to your current synthesis task. Read each remaining report with read_session_report, using its taskRef and reportSeq.',
             intent: 'inspect',
             operationFamilies: [],
-            schema: schema({ offset: { type: 'integer', minimum: 0 } }, ['offset']),
+            schema: schema(
+                { offset: {
+                    type: 'integer',
+                    minimum: 0,
+                } },
+                ['offset'],
+            ),
             execute: async input => {
                 const scope = await ports.current()
                 const inputs = scope.parentTaskId
-                    ? await readWorkflowInputs(repository, scope.partition, scope.sessionGeneration, scope.parentTaskId)
+                    ? await readWorkflowInputs(
+                        repository,
+                        scope.partition,
+                        scope.sessionGeneration,
+                        scope.parentTaskId,
+                    )
                     : undefined
+
                 if (!inputs)
                     return { status: 'unavailable' }
+
                 const offset = typeof input.offset === 'number' ? input.offset : 0
                 const page = inputs.reports.slice(offset, offset + REPORT_PAGE_DEFAULT)
+
                 return {
-                    reports: page.map(entry => ({ taskRef: entry.taskId, reportSeq: entry.reportSeq })),
+                    reports: page.map(
+                        entry => ({
+                            taskRef: entry.taskId,
+                            reportSeq: entry.reportSeq,
+                        }),
+                    ),
                     ...(offset + page.length < inputs.reports.length && { nextOffset: offset + page.length }),
                 }
             },
@@ -723,10 +928,7 @@ export const createConversationPeerTools = (
             ),
             execute: async input => {
                 const scope = await ports.current()
-                const wake = await reportPickup(
-                    scope,
-                    input.pickupRef,
-                )
+                const wake = await reportPickup(scope, input.pickupRef)
 
                 if (!wake)
                     return { status: 'unavailable' }
@@ -743,13 +945,15 @@ export const createConversationPeerTools = (
                 return {
                     pickupRef: wake.intentSeq,
                     ...(wake.inheritedFromParticipantId ? { inheritedFromParticipantRef: wake.inheritedFromParticipantId } : {}),
-                    reports: page.references.map(entry => ({
-                        taskRef: entry.taskId,
-                        reportSeq: entry.reportSeq,
-                        attemptRef: entry.attemptId,
-                        reporterParticipantRef: entry.reporterParticipantId,
-                        delegatorParticipantRef: entry.delegatorParticipantId,
-                    })),
+                    reports: page.references.map(
+                        entry => ({
+                            taskRef: entry.taskId,
+                            reportSeq: entry.reportSeq,
+                            attemptRef: entry.attemptId,
+                            reporterParticipantRef: entry.reporterParticipantId,
+                            delegatorParticipantRef: entry.delegatorParticipantId,
+                        }),
+                    ),
                     ...(page.cursor ? { cursor: page.cursor } : {}),
                 }
             },
@@ -761,22 +965,31 @@ export const createConversationPeerTools = (
             intent: 'inspect',
             operationFamilies: [],
             retainResults: true,
-            schema: schema({
-                taskRef: reference,
-                reportSeq: sequenceReference,
-                pickupRef: sequenceReference,
-            }, [
-                'reportSeq',
-                'pickupRef',
-            ]),
+            schema: schema(
+                {
+                    taskRef: reference,
+                    reportSeq: sequenceReference,
+                    pickupRef: sequenceReference,
+                },
+                [
+                    'reportSeq',
+                    'pickupRef',
+                ],
+            ),
             execute: async input => {
                 const scope = await ports.current()
                 const task = await sessionTask(
                     scope,
                     String(input.taskRef),
                 )
-                const workflow = scope.parentTaskId && task
-                    ? await readWorkflowInputs(repository, scope.partition, scope.sessionGeneration, scope.parentTaskId)
+                const workflow = scope.parentTaskId
+                    && task
+                    ? await readWorkflowInputs(
+                        repository,
+                        scope.partition,
+                        scope.sessionGeneration,
+                        scope.parentTaskId,
+                    )
                     : undefined
                 const prerequisite = workflow?.reports.find(entry => entry.taskId === input.taskRef)
                 const selectedReport = (input.reportSeq as number | undefined) ?? prerequisite?.reportSeq
@@ -784,11 +997,9 @@ export const createConversationPeerTools = (
                 const wake = input.pickupRef === undefined
                     || selectedReport === undefined
                     ? undefined
-                    : await reportPickup(
-                        scope,
-                        input.pickupRef,
-                    )
-                const delivered = wake && selectedReport !== undefined
+                    : await reportPickup(scope, input.pickupRef)
+                const delivered = wake
+                    && selectedReport !== undefined
                     ? await reportReferences.includes(
                         scope.partition,
                         wake,
@@ -890,9 +1101,7 @@ export const createConversationPeerTools = (
                 intent: 'inspect',
                 operationFamilies: [],
                 schema: schema({ approvalRef: reference }, ['approvalRef']),
-                execute: async input => await approvals.inspect(
-                    typeof input.approvalRef === 'string' ? input.approvalRef : undefined,
-                ),
+                execute: async input => await approvals.inspect(typeof input.approvalRef === 'string' ? input.approvalRef : undefined),
             },
             {
                 kind: 'tool',
@@ -902,7 +1111,10 @@ export const createConversationPeerTools = (
                 operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
                 schema: schema({
                     approvalRef: reference,
-                    decision: { type: 'string', enum: ['allow', 'deny'] },
+                    decision: {
+                        type: 'string',
+                        enum: ['allow', 'deny'],
+                    },
                 }),
                 execute: async input => await approvals.respond(
                     String(input.approvalRef),
@@ -912,7 +1124,10 @@ export const createConversationPeerTools = (
         )
 
     if (ports.fileLocks) {
-        const { list, mutate } = ports.fileLocks
+        const {
+            list,
+            mutate,
+        } = ports.fileLocks
         definitions.push({
             kind: 'tool',
             name: 'list_session_file_locks',
@@ -923,38 +1138,48 @@ export const createConversationPeerTools = (
             execute: async () => await list(await ports.current()),
         })
 
-        if (mutate)
+        if (mutate) {
             for (const action of ['acquire', 'release'] as const)
                 definitions.push({
                     kind: 'tool',
                     name: `${action}_session_file_lock`,
                     description: action === 'acquire'
-                        ? 'Request the file lock for a selected writable resource in your sandbox. Use a relative file path or an empty path for a single-file grant. Choose a requestId and reuse it when retrying or checking a waiting request. Write only after it is held.'
-                        : 'Release your held file lock or cancel your waiting request, using the same resourceId, path and requestId from acquisition. Complete all writes before releasing.',
+                                        ? 'Request the file lock for a selected writable resource in your sandbox. Use a relative file path or an empty path for a single-file grant. Choose a requestId and reuse it when retrying or checking a waiting request. Write only after it is held.'
+                                        : 'Release your held file lock or cancel your waiting request, using the same resourceId, path and requestId from acquisition. Complete all writes before releasing.',
                     intent: 'execute',
                     operationFamilies: [SESSION_ORCHESTRATION_FAMILY],
                     schema: schema(lockFields),
                     execute: async input => {
                         const scope = await ports.current()
 
-                        return await mutate(scope, {
-                            action,
-                            resourceId: String(input.resourceId),
-                            path: String(input.path),
-                            requestId: String(input.requestId),
-                        })
+                        return await mutate(
+                            scope,
+                            {
+                                action,
+                                resourceId: String(input.resourceId),
+                                path: String(input.path),
+                                requestId: String(input.requestId),
+                            },
+                        )
                     },
                 })
+        }
     }
 
     return definitions.map(
         tool => ({
             ...tool,
             execute: async input => {
-                if (tool.name === 'request_session_child' && (input.runnerId === undefined) !== (input.profileId === undefined))
+                if (
+                    tool.name === 'request_session_child'
+                    && (input.runnerId === undefined) !== (input.profileId === undefined)
+                )
                     throw new Error('CONVERSATION_PEER_TOOL_ARGUMENTS_INVALID')
 
-                if (!validateJsonSchemaValue(tool.schema, input).valid || (input.tierBand !== undefined && !isConfiguredTierBand(input.tierBand)))
+                if (
+                    !validateJsonSchemaValue(tool.schema, input).valid
+                    || (input.tierBand !== undefined && !isConfiguredTierBand(input.tierBand))
+                )
                     throw new Error('CONVERSATION_PEER_TOOL_ARGUMENTS_INVALID')
 
                 return await tool.execute(input)

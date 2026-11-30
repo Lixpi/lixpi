@@ -44,7 +44,10 @@ import {
     type ConversationRepository,
     type ConversationStoredSessionIntent,
 } from './conversation-repository.ts'
-import { ConversationModelRouting, type ConversationModelProfileReader } from './conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from './conversation-model-routing.ts'
 import {
     runnerBindingAdmissionFence,
     runnerSignInAllows,
@@ -143,11 +146,7 @@ const failure = (
     message,
 })
 
-const providerQuotaPaused = (): Rejection =>
-    failure(
-        'CONVERSATION_PROVIDER_QUOTA_PAUSED',
-        'This participant is waiting for provider quota.',
-    )
+const providerQuotaPaused = (): Rejection => failure('CONVERSATION_PROVIDER_QUOTA_PAUSED', 'This participant is waiting for provider quota.')
 
 export const isConversationExecutionRejection = (value: object): value is Rejection => 'code' in value && 'message' in value
 
@@ -167,25 +166,27 @@ export const conversationResumeInstruction = (
     work: string,
     intent: Pick<ConversationSessionIntent, 'recoveryOrigin' | 'predecessorAttemptId'>,
     instructions: string,
-): string => intent.recoveryOrigin
-    ? `Resume ${work} after attempt ${intent.predecessorAttemptId} ${recoveryEnding(intent)}. Its entire result is provisional. Inspect the session history, durable effect receipts and resources you can access. Verify which actions took effect, preserve verified work and continue the remainder. Leave effects you cannot verify unresolved.\n\n${instructions}`
-    : instructions
+): string =>
+    intent.recoveryOrigin
+        ? `Resume ${work} after attempt ${intent.predecessorAttemptId} ${recoveryEnding(intent)}. Its entire result is provisional. Inspect the session history, durable effect receipts and resources you can access. Verify which actions took effect, preserve verified work and continue the remainder. Leave effects you cannot verify unresolved.\n\n${instructions}`
+        : instructions
 
 export const conversationTaskInstruction = (
     task: ConversationTask,
     intent: ConversationSessionIntent,
-): string => conversationResumeInstruction(
-    `task ${task.taskId}`,
-    intent,
-    [
-        task.instruction,
-        ...(task.originalQuestion ? ['Original question: ' + task.originalQuestion] : []),
-        ...(task.requiredReportTaskIds?.length ? [
-            'Use the supplied report data to answer the original question. If hasMore is true, page list_workflow_inputs and use read_session_report for the remaining reports.',
-        ] : []),
-        ...(task.correction ? ['Apply these corrections to the original assignment:\n' + task.correction.instruction] : []),
-    ].join('\n\n'),
-)
+): string =>
+    conversationResumeInstruction(
+        `task ${task.taskId}`,
+        intent,
+        [
+            task.instruction,
+            ...(task.originalQuestion ? [`Original question: ${  task.originalQuestion}`] : []),
+            ...(task.requiredReportTaskIds?.length ? [
+                'Use the supplied report data to answer the original question. If hasMore is true, page list_workflow_inputs and use read_session_report for the remaining reports.',
+            ] : []),
+            ...(task.correction ? [`Apply these corrections to the original assignment:\n${  task.correction.instruction}`] : []),
+        ].join('\n\n'),
+    )
 
 // The durable job that moves quota-stopped work to an eligible worker. It
 // keeps retrying across restarts until a successor is admitted.
@@ -204,10 +205,19 @@ export const recoveryGrantsAvailable = (
     previous: ConversationTaskAttempt,
     userId: string,
     account?: AccountWorkContext,
-): boolean => runnerSignInAllows(binding, userId, account)
-    && (previous.fileGrants ?? []).every(required => binding.fileGrants?.some(grant =>
-        grant.resourceId === required.resourceId && grant.revision === required.revision
-        && (grant.access === required.access || grant.access === 'read-write')))
+): boolean =>
+    runnerSignInAllows(
+        binding,
+        userId,
+        account,
+    )
+        && (previous.fileGrants ?? []).every(
+            required => binding.fileGrants?.some(
+                grant =>
+                    grant.resourceId === required.resourceId && grant.revision === required.revision
+                    && (grant.access === required.access || grant.access === 'read-write'),
+            ),
+        )
 
 const runnerQuotaAdmissionFence = (
     repository: ConversationRepository,
@@ -217,7 +227,10 @@ const runnerQuotaAdmissionFence = (
 ): TransactOperation => ({
     type: 'check',
     tableName: repository.tableName,
-    key: { pk, sk: quotaKey },
+    key: {
+        pk,
+        sk: quotaKey,
+    },
     conditionExpression: 'attribute_not_exists(#retry) OR #retry <= :now',
     expressionAttributeNames: { '#retry': 'retryAt' },
     expressionAttributeValues: { ':now': now },
@@ -229,7 +242,12 @@ export const runnerAdmissionFences = (
     binding: BoundRunnerParticipant,
     now: number,
 ): TransactOperation[] => [
-    runnerBindingAdmissionFence(repository, pk, binding, now),
+    runnerBindingAdmissionFence(
+        repository,
+        pk,
+        binding,
+        now,
+    ),
     runnerQuotaAdmissionFence(
         repository,
         pk,
@@ -241,7 +259,8 @@ export const runnerAdmissionFences = (
 // Written once with the delivery that continues an ended turn-backed
 // attempt, so a repeated recovery finds its successor instead of
 // delivering the turn twice.
-const turnSuccessorKey = (attempt: Pick<ConversationTaskAttempt, 'taskId' | 'attemptId'>): string => `RECOVERY_SUCCESSOR#${attempt.taskId}#${attempt.attemptId}`
+const turnSuccessorKey = (attempt: Pick<ConversationTaskAttempt, 'taskId' | 'attemptId'>): string =>
+    `RECOVERY_SUCCESSOR#${attempt.taskId}#${attempt.attemptId}`
 
 export type ConversationTurnRedelivery = 'redelivered' | 'superseded' | 'unavailable'
 
@@ -494,7 +513,10 @@ export class ConversationParticipantExecutionLedger {
 
             const currentExecution = execution?.sessionGeneration === session.sessionGeneration ? execution : undefined
 
-            if (isLive(currentExecution, now) || (currentExecution?.activeAttemptId && currentExecution.recoveryUntil !== undefined))
+            if (
+                isLive(currentExecution, now)
+                || (currentExecution?.activeAttemptId && currentExecution.recoveryUntil !== undefined)
+            )
                 return failure('CONVERSATION_PARTICIPANT_BUSY', 'This participant is already working on another delivery.')
 
             if (request.profile) {
@@ -536,10 +558,7 @@ export class ConversationParticipantExecutionLedger {
                 )
 
             const key = `PARTICIPANT_BINDING#${session.sessionGeneration}#${participantId}`
-            const observed = await this.read<BoundRunnerParticipant>(
-                pk,
-                key,
-            )
+            const observed = await this.read<BoundRunnerParticipant>(pk, key)
             const binding = observed
                 && request.profile
                 && observed.leaseExpiresAt > now
@@ -547,33 +566,74 @@ export class ConversationParticipantExecutionLedger {
                 && observed.runnerId === request.profile.runnerId
                 && observed.profileId === request.profile.profileId
                 && isDeepStrictEqual(observed.billing, request.runnerBilling)
-                && runnerSignInAllows(observed, scope.userId, access.account)
+                && runnerSignInAllows(
+                    observed,
+                    scope.userId,
+                    access.account,
+                )
                 ? observed
                 : undefined
 
-            if ((observed || request.profile) && !binding)
+            if (
+                (observed || request.profile)
+                && !binding
+            )
                 return this.deliveryUnavailable()
 
-            const tierBand = intent.recoveryTierBand ?? (task?.minTierId && task.maxTierId
-                ? { minTierId: task.minTierId, maxTierId: task.maxTierId, complexityRange: task.complexityRange, allowedComplexityRange: task.allowedComplexityRange }
+            const tierBand = intent.recoveryTierBand ?? (task?.minTierId
+                && task.maxTierId
+                ? {
+                    minTierId: task.minTierId,
+                    maxTierId: task.maxTierId,
+                    complexityRange: task.complexityRange,
+                    allowedComplexityRange: task.allowedComplexityRange,
+                }
                 : undefined)
 
             const routing = await ConversationModelRouting.load(meta, this.ports.modelProfile)
-            const profileParticipant = binding && !binding.harness && routing.profile ? await this.read<ConversationParticipant>(
-                pk,
-                conversationSessionKeys.participant(participantId),
-            ) : undefined
+            const profileParticipant = binding
+                && !binding.harness
+                && routing.profile
+                ? await this.read<ConversationParticipant>(
+                    pk,
+                    conversationSessionKeys.participant(participantId),
+                )
+                : undefined
             const modelClass = routing.binding(binding, profileParticipant?.harness)
 
-            if (tierBand && !routing.accepts(modelClass, tierBand))
+            if (
+                tierBand
+                && !routing.accepts(modelClass, tierBand)
+            )
                 return failure('CONVERSATION_TASK_TIER_INELIGIBLE', 'The executing model must be within this work’s verified tier range.')
 
             if (binding)
-                tierFences.push(...runnerAdmissionFences(this.repository, pk, binding, now))
+                tierFences.push(...runnerAdmissionFences(
+                    this.repository,
+                    pk,
+                    binding,
+                    now,
+                ))
 
-            if ((intent.recoveryOrigin === 'provider-quota' || intent.recoveryOrigin === 'heartbeat-recovery') && intent.predecessorAttemptId) {
-                const previous = await this.read<ConversationTaskAttempt>(pk, conversationSessionKeys.attempt(taskId, intent.predecessorAttemptId))
-                if (!binding || !previous || !recoveryGrantsAvailable(binding, previous, scope.userId, access.account))
+            if (
+                (intent.recoveryOrigin === 'provider-quota' || intent.recoveryOrigin === 'heartbeat-recovery')
+                && intent.predecessorAttemptId
+            ) {
+                const previous = await this.read<ConversationTaskAttempt>(
+                    pk,
+                    conversationSessionKeys.attempt(taskId, intent.predecessorAttemptId),
+                )
+
+                if (
+                    !binding
+                    || !previous
+                    || !recoveryGrantsAvailable(
+                        binding,
+                        previous,
+                        scope.userId,
+                        access.account,
+                    )
+                )
                     return this.deliveryUnavailable()
             }
 
@@ -617,7 +677,10 @@ export class ConversationParticipantExecutionLedger {
                 ...(request.runnerBilling && { runnerBilling: request.runnerBilling }),
                 ...(modelClass && {
                     modelClass,
-                    modelComplexity: routing.range({ minTierId: modelClass, maxTierId: modelClass }),
+                    modelComplexity: routing.range({
+                        minTierId: modelClass,
+                        maxTierId: modelClass,
+                    }),
                 }),
                 ...(binding?.fileGrants?.length && { fileGrants: binding.fileGrants }),
                 ...(request.profile && { runnerProfile: {
@@ -874,7 +937,8 @@ export class ConversationParticipantExecutionLedger {
         )
             return failure('CONVERSATION_NATIVE_RECEIPT_MISMATCH', 'This native turn does not match the original attempt.')
 
-        const quotaKey = progress?.nativeStart && attempt?.runnerProfile
+        const quotaKey = progress?.nativeStart
+            && attempt?.runnerProfile
             ? conversationQuotaProfileKey(identity.sessionGeneration, attempt.runnerProfile)
             : undefined
 
@@ -894,36 +958,41 @@ export class ConversationParticipantExecutionLedger {
 
         try {
             await this.repository.commit([...access.fences, this.metaRevisionCheck(pk, meta), ...(quotaKey
-                ? [runnerQuotaAdmissionFence(this.repository, pk, quotaKey, now)]
-                : []), owned(
-                this.repository.replace(
+                ? [runnerQuotaAdmissionFence(
+                    this.repository,
                     pk,
-                    conversationSessionKeys.execution(identity.participantId),
-                    {
-                        ...execution,
-                        revision: execution.revision + 1,
-                        leaseExpiresAt: Math.max(leaseExpiresAt, execution.leaseExpiresAt ?? 0),
-                        ...(thread ? { nativeThreadId: thread } : {}),
-                        updatedAt: now,
-                    } satisfies ConversationParticipantExecution,
-                ),
-                identity,
-                now,
-                execution.revision,
-            ), ...(updateAttempt
-                && attempt
-                ? [this.repository.replace(
-                    pk,
-                    conversationSessionKeys.attempt(attempt.taskId, attempt.attemptId),
-                    {
-                        ...attempt,
-                        ...(thread ? { nativeThreadId: thread } : {}),
-                        ...(progress?.nativeStart && { nativeStartGrantedAt: attempt.nativeStartGrantedAt ?? now }),
-                        ...(progress?.nativeTurnId && { nativeTurnId: progress.nativeTurnId }),
-                        updatedAt: now,
-                    } satisfies ConversationTaskAttempt,
+                    quotaKey,
+                    now,
                 )]
-                : [])])
+                : []), owned(
+                    this.repository.replace(
+                        pk,
+                        conversationSessionKeys.execution(identity.participantId),
+                        {
+                            ...execution,
+                            revision: execution.revision + 1,
+                            leaseExpiresAt: Math.max(leaseExpiresAt, execution.leaseExpiresAt ?? 0),
+                            ...(thread ? { nativeThreadId: thread } : {}),
+                            updatedAt: now,
+                        } satisfies ConversationParticipantExecution,
+                    ),
+                    identity,
+                    now,
+                    execution.revision,
+                ), ...(updateAttempt
+                    && attempt
+                    ? [this.repository.replace(
+                        pk,
+                        conversationSessionKeys.attempt(attempt.taskId, attempt.attemptId),
+                        {
+                            ...attempt,
+                            ...(thread ? { nativeThreadId: thread } : {}),
+                            ...(progress?.nativeStart && { nativeStartGrantedAt: attempt.nativeStartGrantedAt ?? now }),
+                            ...(progress?.nativeTurnId && { nativeTurnId: progress.nativeTurnId }),
+                            updatedAt: now,
+                        } satisfies ConversationTaskAttempt,
+                    )]
+                    : [])])
         } catch (error) {
             if (!isTransactionConditionalCheckFailure(error))
                 throw error
@@ -1038,13 +1107,7 @@ export class ConversationParticipantExecutionLedger {
 
             if (
                 providerQuota
-                && (
-                    outcome !== 'failed'
-                    || !quotaWorkOpen
-                    || assistantText !== undefined
-                    || current.nativeStartGrantedAt === undefined
-                    || current.nativeTurnId !== providerQuota.nativeTurnId
-                )
+                && (outcome !== 'failed' || !quotaWorkOpen || assistantText !== undefined || current.nativeStartGrantedAt === undefined || current.nativeTurnId !== providerQuota.nativeTurnId)
             )
                 return failure('CONVERSATION_NATIVE_QUOTA_UNCONFIRMED', 'The quota signal did not match the confirmed native turn.')
 
@@ -1055,7 +1118,8 @@ export class ConversationParticipantExecutionLedger {
             const quotaRetryAt = providerQuota
                 ? Math.max(providerQuota.resetsAt ?? 0, now + Math.min(60_000 * 2 ** Math.min(deferrals, 4), 15 * 60_000))
                 : undefined
-            const quotaProfileKey = quotaRetryAt !== undefined && current.runnerProfile
+            const quotaProfileKey = quotaRetryAt !== undefined
+                && current.runnerProfile
                 ? conversationQuotaProfileKey(current.sessionGeneration, current.runnerProfile)
                 : undefined
             const previousQuota = quotaProfileKey ? await this.read<{ retryAt: number }>(pk, quotaProfileKey) : undefined
@@ -1071,7 +1135,10 @@ export class ConversationParticipantExecutionLedger {
                 updatedAt: now,
             }
             const correction = isCorrectedAttempt(task, ended.attemptId) ? task : undefined
-            const resumed = correction && quotaRetryAt === undefined ? correctedTaskDelivery(correction, ended.attemptId) : undefined
+            const resumed = correction
+                && quotaRetryAt === undefined
+                ? correctedTaskDelivery(correction, ended.attemptId)
+                : undefined
             const quotaRecovery: ConversationDispatch | undefined = quotaRetryAt !== undefined
                 ? {
                     purpose: 'attempt-expiry',
@@ -1120,7 +1187,9 @@ export class ConversationParticipantExecutionLedger {
             )
                 return this.deliveryUnavailable()
 
-            const processingFailure = outcome === 'failed' && turn && !quotaRecovery
+            const processingFailure = outcome === 'failed'
+                && turn
+                && !quotaRecovery
                 ? await new ConversationDeliveryFailures(this.repository).prepareProcessingFailure(
                     pk,
                     meta,
@@ -1139,11 +1208,14 @@ export class ConversationParticipantExecutionLedger {
                 ...(quotaRecovery ? { expiry: quotaRecovery } : {}),
                 operations: [
                     ...access.fences,
-                    ...(quotaProfileKey && quotaRetryAt !== undefined ? [this.repository.replace(
-                        pk,
-                        quotaProfileKey,
-                        { retryAt: Math.max(quotaRetryAt, previousQuota?.retryAt ?? 0) },
-                    )] : []),
+                    ...(quotaProfileKey
+                        && quotaRetryAt !== undefined
+                        ? [this.repository.replace(
+                            pk,
+                            quotaProfileKey,
+                            { retryAt: Math.max(quotaRetryAt, previousQuota?.retryAt ?? 0) },
+                        )]
+                        : []),
                     ...(response ? [this.repository.put(
                         pk,
                         `MESSAGE#${response.messageId}`,
@@ -1184,10 +1256,13 @@ export class ConversationParticipantExecutionLedger {
                         )]
                         : []),
                 ],
-                events: [attemptEvent(ended), ...(correction && resumed ? [correctionEvent(correction, 'continuation-queued')] : []), ...(response ? [{
-                    type: 'message.completed' as const,
-                    payload: response,
-                }] : [])],
+                events: [attemptEvent(ended), ...(correction
+                    && resumed
+                    ? [correctionEvent(correction, 'continuation-queued')]
+                    : []), ...(response ? [{
+                        type: 'message.completed' as const,
+                        payload: response,
+                    }] : [])],
                 // Quota-stopped work continues through its recovery job, so the
                 // delegator is told only when the work has really ended.
                 intents: resumed
@@ -1683,7 +1758,10 @@ export class ConversationParticipantExecutionLedger {
         for (let retry = 0; retry < ATTEMPTS; retry++) {
             const now = this.ports.now()
             const meta = await this.repository.read<ConversationMeta>(pk, 'META')
-            const successor = await this.read(pk, turnSuccessorKey(ended))
+            const successor = await this.read(
+                pk,
+                turnSuccessorKey(ended),
+            )
 
             if (successor)
                 return 'redelivered'
@@ -1703,8 +1781,7 @@ export class ConversationParticipantExecutionLedger {
                 || !isConversationGenerationOpen(meta, ended.sessionGeneration)
                 || attempt.sessionGeneration !== ended.sessionGeneration
                 || attempt.turnId !== turn.turnId
-                || !(attempt.state === 'unexpectedly-terminated' && attempt.terminationConfirmedAt !== undefined
-                    || attempt.state === 'failed' && attempt.providerQuotaRetryAt !== undefined && attempt.nativeTurnEndedAt !== undefined)
+                || !((attempt.state === 'unexpectedly-terminated' && attempt.terminationConfirmedAt !== undefined) || (attempt.state === 'failed' && attempt.providerQuotaRetryAt !== undefined && attempt.nativeTurnEndedAt !== undefined))
                 || turn.state !== 'failed'
                 || turn.recipientParticipantId !== attempt.participantId
                 || turn.userId !== scope.userId
@@ -1717,18 +1794,32 @@ export class ConversationParticipantExecutionLedger {
                 return 'unavailable'
 
             if (
-                !(await this.isActive(pk, participantId, ended.sessionGeneration))
-                || !(await isConversationParticipantTreeOpen(this.repository, pk, meta, participantId))
+                !(await this.isActive(
+                    pk,
+                    participantId,
+                    ended.sessionGeneration,
+                ))
+                || !(await isConversationParticipantTreeOpen(
+                    this.repository,
+                    pk,
+                    meta,
+                    participantId,
+                ))
             )
                 return 'unavailable'
 
-            const recipient = builtIn ? undefined : await this.read<ConversationParticipant>(pk, conversationSessionKeys.participant(participantId))
+            const recipient = builtIn ? undefined : await this.read<ConversationParticipant>(
+                pk,
+                conversationSessionKeys.participant(participantId),
+            )
             const nativeRecipient = builtIn || recipient?.harness === 'lixpi'
+
             if (
                 (recipient?.nativeWorkerFunding && recipient.nativeWorkerFunding.userId !== scope.userId)
-                || (funding && (!nativeRecipient || funding.userId !== scope.userId || (funding.conversationAssetId
-                    ? !fundingFence
-                    : !nativeWorkerFundingCurrent(meta, funding))))
+                || (funding && (!nativeRecipient || funding.userId !== scope.userId || (funding.conversationAssetId ? !fundingFence : !nativeWorkerFundingCurrent(
+                    meta,
+                    funding,
+                ))))
             )
                 return 'unavailable'
 
@@ -1738,11 +1829,16 @@ export class ConversationParticipantExecutionLedger {
 
             if (
                 (nativeRecipient && (meta.nativeParticipantRevoked || !builtInTier || (tierBand && !routing.accepts(builtInTier, tierBand))))
-                || (!nativeRecipient && (!binding
-                    || binding.leaseExpiresAt <= now
-                    || !recoveryGrantsAvailable(binding, attempt, scope.userId, access.account)
-                    || (tierBand && !routing.accepts(routing.binding(binding, recipient?.harness), tierBand))
-                    || (turn.sessionReportPickup && !binding.supportedOperations.includes('mcp'))))
+                || (!nativeRecipient &&
+                    (!binding || binding.leaseExpiresAt <= now || !recoveryGrantsAvailable(
+                        binding,
+                        attempt,
+                        scope.userId,
+                        access.account,
+                    ) || (tierBand && !routing.accepts(
+                        routing.binding(binding, recipient?.harness),
+                        tierBand,
+                    )) || (turn.sessionReportPickup && !binding.supportedOperations.includes('mcp'))))
             )
                 return 'unavailable'
 
@@ -1778,12 +1874,20 @@ export class ConversationParticipantExecutionLedger {
                 operations: [
                     ...access.fences,
                     ...(fundingFence ? [fundingFence] : []),
-                    ...(binding ? runnerAdmissionFences(this.repository, pk, binding, now) : []),
+                    ...(binding ? runnerAdmissionFences(
+                        this.repository,
+                        pk,
+                        binding,
+                        now,
+                    ) : []),
                     ...(resumedAttempt ? [
                         this.repository.put(
                             pk,
                             `QUEUED#${conversationSequenceKey(turn.commandSeq)}`,
-                            { turnId: turn.turnId, commandSeq: turn.commandSeq },
+                            {
+                                turnId: turn.turnId,
+                                commandSeq: turn.commandSeq,
+                            },
                         ),
                         this.repository.put(
                             pk,
@@ -2141,7 +2245,11 @@ export class ConversationParticipantExecutionLedger {
             throw error
         }
 
-        if (changes.projection || changes.processingFailure || changes.resumedTurn)
+        if (
+            changes.projection
+            || changes.processingFailure
+            || changes.resumedTurn
+        )
             this.ports.dispatchScheduled(now)
 
         for (const intent of changes.intents)

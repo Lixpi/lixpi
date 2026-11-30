@@ -13,7 +13,10 @@ import {
     type ConversationSessionIntent,
     type ConversationTaskAttempt,
 } from '@lixpi/constants'
-import { ConversationModelRouting, type ConversationModelProfileReader } from '../llm/agent/conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from '../llm/agent/conversation-model-routing.ts'
 import {
     conversationPartition,
     conversationSessionKeys,
@@ -127,18 +130,36 @@ export class AgentRunnerTakeover {
                 if (!grants.length)
                     return waiting('CONVERSATION_TAKEOVER_LAUNCH_GRANT_REQUIRED')
 
-                const inventory = this.inventoryFor(getAgentRunnerCustomerId(account.identityKey))
+                const inventory = this.inventoryFor(
+                    getAgentRunnerCustomerId(account.identityKey),
+                )
                 let reason = 'CONVERSATION_TAKEOVER_RUNNER_UNAVAILABLE'
                 let ready: string | undefined
 
-                const ordered = await this.prioritizedTargets(current, preferences, inventory, grants, async grant => {
-                    const participantId = `takeover-${this.takeoverRequestId(current, recovery.missingAt, grant.grantId).slice(0, 32)}`
-                    const marker = await this.repository.read<{ intentSeq: number }>(pk, conversationSessionKeys.takeover(participantId))
-                    const intent = marker ? await this.repository.read<ConversationSessionIntent>(pk, conversationSessionKeys.intent(marker.intentSeq)) : undefined
+                const ordered = await this.prioritizedTargets(
+                    current,
+                    preferences,
+                    inventory,
+                    grants,
+                    async grant => {
+                        const participantId = `takeover-${this.takeoverRequestId(
+                            current,
+                            recovery.missingAt,
+                            grant.grantId,
+                        ).slice(0, 32)}`
+                        const marker = await this.repository.read<{ intentSeq: number }>(
+                            pk,
+                            conversationSessionKeys.takeover(participantId),
+                        )
+                        const intent = marker ? await this.repository.read<ConversationSessionIntent>(
+                            pk,
+                            conversationSessionKeys.intent(marker.intentSeq),
+                        ) : undefined
 
-                    return intent?.state === 'pending' || intent?.state === 'offered'
-                        || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
-                })
+                        return intent?.state === 'pending' || intent?.state === 'offered'
+                            || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                    },
+                )
 
                 for (const grant of ordered) {
                     const result = await this.offer(
@@ -192,7 +213,9 @@ export class AgentRunnerTakeover {
 
         await AccountRequestContext.resumeWork(account, async () => {
             const preferences = await this.preferences(job.userId)
-            const inventory = this.inventoryFor(getAgentRunnerCustomerId(account.identityKey))
+            const inventory = this.inventoryFor(
+                getAgentRunnerCustomerId(account.identityKey),
+            )
             const pk = conversationPartition(job.organizationId, job.conversationAssetId)
             const scope = {
                 organizationId: job.organizationId,
@@ -200,10 +223,11 @@ export class AgentRunnerTakeover {
                 conversationAssetId: job.conversationAssetId,
                 sessionGeneration: attempt.sessionGeneration,
             }
-            const grants = preferences?.launchGrants.filter(grant =>
-                grant.purpose === 'delegate'
-                && grant.parentParticipantId === parentParticipantId
-                && sameAgentOrchestrationSession(grant, scope),
+            const grants = preferences?.launchGrants.filter(
+                grant =>
+                    grant.purpose === 'delegate'
+                    && grant.parentParticipantId === parentParticipantId
+                    && sameAgentOrchestrationSession(grant, scope),
             ) ?? []
             const profiles = [
                 ...(preferences?.helperLaunch?.authorizedProfiles ?? []),
@@ -220,15 +244,28 @@ export class AgentRunnerTakeover {
             const candidates = (attempt.providerQuotaRetryAt ?? 0) > Date.now()
                 ? profiles.filter(target => !exhaustedProfile(target))
                 : profiles
-            const ordered = await this.prioritizedTargets(meta, preferences, inventory, candidates, async target => {
-                const participantId = `replacement-${requestFor(target).slice(0, 32)}`
-                const participant = await this.repository.read<ConversationParticipant>(pk, conversationSessionKeys.participant(participantId))
-                const sequence = participant?.spawnedBy?.launchIntentSeq
-                const intent = sequence === undefined ? undefined : await this.repository.read<ConversationSessionIntent>(pk, conversationSessionKeys.intent(sequence))
+            const ordered = await this.prioritizedTargets(
+                meta,
+                preferences,
+                inventory,
+                candidates,
+                async target => {
+                    const participantId = `replacement-${requestFor(target).slice(0, 32)}`
+                    const participant = await this.repository.read<ConversationParticipant>(
+                        pk,
+                        conversationSessionKeys.participant(participantId),
+                    )
+                    const sequence = participant?.spawnedBy?.launchIntentSeq
+                    const intent = sequence === undefined ? undefined : await this.repository.read<ConversationSessionIntent>(
+                        pk,
+                        conversationSessionKeys.intent(sequence),
+                    )
 
-                return intent?.state === 'pending' || intent?.state === 'offered'
-                    || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
-            }, exhaustedProfile)
+                    return intent?.state === 'pending' || intent?.state === 'offered'
+                        || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                },
+                exhaustedProfile,
+            )
 
             for (const target of ordered) {
                 const requestId = requestFor(target)
@@ -289,7 +326,10 @@ export class AgentRunnerTakeover {
                             ...(attempt.fileGrants?.length && { fileGrants: attempt.fileGrants }),
                         },
                     },
-                    { kind: 'user', userId: job.userId },
+                    {
+                        kind: 'user',
+                        userId: job.userId,
+                    },
                     undefined,
                     undefined,
                     undefined,
@@ -307,7 +347,6 @@ export class AgentRunnerTakeover {
             }
         })
     }
-
 
     // Ranking and admission use the same inventory observation in one pass.
     // Later recovery passes and the launch consumer check availability again.
@@ -327,7 +366,10 @@ export class AgentRunnerTakeover {
         }
     }
 
-    private async prioritizedTargets<T extends { runnerId: string; profileId: string }>(
+    private async prioritizedTargets<T extends {
+        runnerId: string
+        profileId: string
+    }>(
         meta: ConversationMeta,
         preferences: AccountAgentOrchestration | undefined,
         inventory: InventoryLookup,
@@ -336,46 +378,62 @@ export class AgentRunnerTakeover {
         fallback?: (target: T) => boolean,
     ): Promise<T[]> {
         const routing = await ConversationModelRouting.load(meta, this.modelProfile)
-        const ranked = await Promise.all(targets.map(async target => {
-            if (await pending?.(target))
-                return { target, priority: -1, fallback: false }
+        const ranked = await Promise.all(
+            targets.map(async target => {
+                if (await pending?.(target))
+                    return {
+                        target,
+                        priority: -1,
+                        fallback: false,
+                    }
 
-            const advertised = await inventory(target.runnerId)
-            const profile = advertised?.profiles.find(profile => profile.profileId === target.profileId)
+                const advertised = await inventory(target.runnerId)
+                const profile = advertised?.profiles.find(profile => profile.profileId === target.profileId)
 
-            return {
-                target,
-                fallback: fallback?.(target) ?? false,
-                priority: profile ? routing.rank({
-                    ...target,
-                    harness: profile.harness,
-                    authMode: resolveAccountAgentOrchestration(preferences, {
+                return {
+                    target,
+                    fallback: fallback?.(target) ?? false,
+                    priority: profile ? routing.rank({
                         ...target,
-                        organizationId: meta.organizationId,
-                        workspaceId: meta.workspaceId,
-                        conversationAssetId: meta.conversationAssetId,
-                        sessionGeneration: conversationSessionState(meta).sessionGeneration,
-                    }).authMode,
-                }) : Number.POSITIVE_INFINITY,
-            }
-        }))
+                        harness: profile.harness,
+                        authMode: resolveAccountAgentOrchestration(
+                            preferences,
+                            {
+                                ...target,
+                                organizationId: meta.organizationId,
+                                workspaceId: meta.workspaceId,
+                                conversationAssetId: meta.conversationAssetId,
+                                sessionGeneration: conversationSessionState(meta).sessionGeneration,
+                            },
+                        ).authMode,
+                    }) : Number.POSITIVE_INFINITY,
+                }
+            }),
+        )
 
-        return ranked.sort((first, second) =>
-            Number(first.fallback) - Number(second.fallback) || first.priority - second.priority,
-        ).map(entry => entry.target)
+        return ranked.sort((first, second) => Number(first.fallback) - Number(second.fallback) || first.priority - second.priority).map(
+            entry => entry.target,
+        )
     }
 
-    private takeoverRequestId(meta: ConversationMeta, missingAt: number, grantId: string): string {
+    private takeoverRequestId(
+        meta: ConversationMeta,
+        missingAt: number,
+        grantId: string,
+    ): string {
         const session = conversationSessionState(meta)
-        return createHash('sha256').update(JSON.stringify([
-            meta.organizationId,
-            meta.workspaceId,
-            meta.conversationAssetId,
-            session.sessionGeneration,
-            session.leadRevision,
-            missingAt,
-            grantId,
-        ])).digest('hex')
+
+        return createHash('sha256').update(
+            JSON.stringify([
+                meta.organizationId,
+                meta.workspaceId,
+                meta.conversationAssetId,
+                session.sessionGeneration,
+                session.leadRevision,
+                missingAt,
+                grantId,
+            ]),
+        ).digest('hex')
     }
 
     // A delivered launch says nothing about the participant afterwards. One
@@ -420,7 +478,11 @@ export class AgentRunnerTakeover {
         claimFence: ((now: number) => TransactOperation) | undefined,
     ): Promise<TakeoverLaunchOutcome> {
         const session = conversationSessionState(meta)
-        const requestId = this.takeoverRequestId(meta, missingAt, grant.grantId)
+        const requestId = this.takeoverRequestId(
+            meta,
+            missingAt,
+            grant.grantId,
+        )
         const participantId = `takeover-${requestId.slice(0, 32)}`
         const marker = await this.repository.read<{ intentSeq: number }>(
             pk,
@@ -483,11 +545,17 @@ export class AgentRunnerTakeover {
         )
             return waiting('CONVERSATION_TAKEOVER_HARNESS_INELIGIBLE')
 
-        if (harness === 'custom' && policy.eligibleTierIds?.length) {
+        if (
+            harness === 'custom'
+            && policy.eligibleTierIds?.length
+        ) {
             const routing = await ConversationModelRouting.load(meta, this.modelProfile)
             const tier = routing.custom(grant.runnerId, grant.profileId)
 
-            if (!tier || !policy.eligibleTierIds.includes(tier))
+            if (
+                !tier
+                || !policy.eligibleTierIds.includes(tier)
+            )
                 return waiting('CONVERSATION_TAKEOVER_TIER_INELIGIBLE')
         }
 

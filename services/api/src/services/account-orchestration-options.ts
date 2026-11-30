@@ -130,18 +130,14 @@ export const assertEnrolledCustomerRunnerProfiles = async (profiles: Array<Omit<
     const available = await configuredPorts.listProfiles(customerId)
     AccountRequestContext.assertActive()
     const enrolled = new Set(
-        available
-            .filter(profile => profile.location === 'customer')
-            .map(profile => runnerProfileKey(
-                profile.runnerId,
-                profile.profileId,
-            )),
+        available.filter(profile => profile.location === 'customer').map(profile => runnerProfileKey(profile.runnerId, profile.profileId)),
     )
 
-    if (profiles.some(profile => !enrolled.has(runnerProfileKey(
-        profile.runnerId,
-        profile.profileId,
-    ))))
+    if (profiles.some(
+        profile => !enrolled.has(
+            runnerProfileKey(profile.runnerId, profile.profileId),
+        ),
+    ))
         throw new Error('ACCOUNT_RUNNER_PROFILE_UNAVAILABLE')
 }
 

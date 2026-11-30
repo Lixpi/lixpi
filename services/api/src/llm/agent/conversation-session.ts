@@ -57,7 +57,10 @@ import {
     type ConversationRepository,
     type ConversationSessionState,
 } from './conversation-repository.ts'
-import { ConversationModelRouting, type ConversationModelProfileReader } from './conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from './conversation-model-routing.ts'
 import { ConversationSessionOutbox } from './conversation-session-outbox.ts'
 import { mergeConversationTransactionOperations } from './conversation-transaction-operations.ts'
 import {
@@ -90,7 +93,10 @@ export type ConversationSessionLoad = {
 }
 
 export type ConversationSessionPorts = {
-    modelProfileExists?: (userId: string, profileId: string) => Promise<boolean>
+    modelProfileExists?: (
+        userId: string,
+        profileId: string,
+    ) => Promise<boolean>
     modelProfile?: ConversationModelProfileReader
     clarificationRecipient?: (
         meta: ConversationMeta,
@@ -191,7 +197,13 @@ export type ConversationRecipient = {
 }
 
 const ATTEMPTS = 5
-const modelRoutingCommands = new Set(['request-child', 'delegate', 'claim-task', 'resolve-tier-review', 'retry'])
+const modelRoutingCommands = new Set([
+    'request-child',
+    'delegate',
+    'claim-task',
+    'resolve-tier-review',
+    'retry',
+])
 
 // Each re-offered intent writes three rows, and DynamoDB caps a transaction
 // at 100 operations.
@@ -261,24 +273,32 @@ const fundingUnavailable = (): Rejection => rejection(
     'This Lixpi worker’s parent allocation is no longer active for this requester.',
 )
 
-const sameWorkerFunding = (left: ConversationNativeWorkerFunding, right: ConversationNativeWorkerFunding): boolean =>
+const sameWorkerFunding = (
+    left: ConversationNativeWorkerFunding,
+    right: ConversationNativeWorkerFunding,
+): boolean =>
     left.conversationAssetId === right.conversationAssetId
-    && left.userId === right.userId
-    && left.turnId === right.turnId
-    && left.runId === right.runId
-    && left.budgetAllocationId === right.budgetAllocationId
-    && left.continuationEpoch === right.continuationEpoch
+        && left.userId === right.userId
+        && left.turnId === right.turnId
+        && left.runId === right.runId
+        && left.budgetAllocationId === right.budgetAllocationId
+        && left.continuationEpoch === right.continuationEpoch
 
 // Partitions whose metadata row one of these operations writes or checks. A
 // transaction may touch each row only once.
 const metaPartitions = (
     tableName: string,
     operations: TransactOperation[],
-): string[] => operations.flatMap(operation => {
-    const key = 'key' in operation ? operation.key : operation.item
+): string[] =>
+    operations.flatMap(operation => {
+        const key = 'key' in operation ? operation.key : operation.item
 
-    return operation.tableName === tableName && key.sk === 'META' && typeof key.pk === 'string' ? [key.pk] : []
-})
+        return operation.tableName === tableName
+            && key.sk === 'META'
+            && typeof key.pk === 'string'
+            ? [key.pk]
+            : []
+    })
 
 export type ConversationNativeWorkerFundingSource = {
     pk: string
@@ -333,7 +353,12 @@ export class ConversationNativeWorkerFundingLineage {
 
             return turn?.userId === userId
                 && (turn.recipientParticipantId ?? CONVERSATION_DEFAULT_PARTICIPANT_ID) === CONVERSATION_DEFAULT_PARTICIPANT_ID
-                ? { pk, meta, turn, activity: [] }
+                ? {
+                    pk,
+                    meta,
+                    turn,
+                    activity: [],
+                }
                 : undefined
         }
 
@@ -359,10 +384,7 @@ export class ConversationNativeWorkerFundingLineage {
         )
             return undefined
 
-        const [
-            turn,
-            shared,
-        ] = await Promise.all([
+        const [turn, shared] = await Promise.all([
             this.repository.read<ConversationTurn>(sourcePk, `TURN#${funding.turnId}`),
             nativeWorkerSession(
                 this.repository,
@@ -371,7 +393,9 @@ export class ConversationNativeWorkerFundingLineage {
             ),
         ])
         const workId = turn?.sessionTask?.taskId ?? (worker.sourceTurnId ? `turn-${worker.sourceTurnId}` : undefined)
-        const attemptId = turn?.sessionTask?.attemptId ?? worker.attemptId ?? conversationAttemptId(worker.intentSeq)
+        const attemptId = turn?.sessionTask?.attemptId
+            ?? worker.attemptId
+            ?? conversationAttemptId(worker.intentSeq)
 
         if (
             turn?.userId !== userId
@@ -380,24 +404,22 @@ export class ConversationNativeWorkerFundingLineage {
         )
             return undefined
 
-        const [
-            attempt,
-            task,
-        ] = await Promise.all([
-            this.repository.read<ConversationTaskAttempt>(pk, conversationSessionKeys.attempt(workId, attemptId)),
-            turn.sessionTask ? this.repository.read<ConversationTask>(pk, conversationSessionKeys.task(workId)) : undefined,
+        const [attempt, task] = await Promise.all([
+            this.repository.read<ConversationTaskAttempt>(
+                pk,
+                conversationSessionKeys.attempt(workId, attemptId),
+            ),
+            turn.sessionTask ? this.repository.read<ConversationTask>(
+                pk,
+                conversationSessionKeys.task(workId),
+            ) : undefined,
         ])
 
         if (
             attempt?.participantId !== worker.participantId
             || attempt.sessionGeneration !== worker.sessionGeneration
             || !openAttemptStates.has(attempt.state)
-            || (turn.sessionTask && (
-                task?.assigneeParticipantId !== worker.participantId
-                || task.sessionGeneration !== worker.sessionGeneration
-                || task.currentAttemptId !== attemptId
-                || !openTaskStates.has(task.state)
-            ))
+            || (turn.sessionTask && (task?.assigneeParticipantId !== worker.participantId || task.sessionGeneration !== worker.sessionGeneration || task.currentAttemptId !== attemptId || !openTaskStates.has(task.state)))
         )
             return undefined
 
@@ -406,7 +428,11 @@ export class ConversationNativeWorkerFundingLineage {
             meta: parent,
             turn,
             parentParticipantId: worker.participantId,
-            activity: this.activity(pk, attempt, task),
+            activity: this.activity(
+                pk,
+                attempt,
+                task,
+            ),
         }
     }
 
@@ -430,21 +456,30 @@ export class ConversationNativeWorkerFundingLineage {
         return [{
             type: 'check',
             tableName: this.repository.tableName,
-            key: { pk, sk: conversationSessionKeys.attempt(attempt.taskId, attempt.attemptId) },
+            key: {
+                pk,
+                sk: conversationSessionKeys.attempt(attempt.taskId, attempt.attemptId),
+            },
             conditionExpression: '#generation = :generation AND #participant = :participant AND #state IN (:accepted, :running)',
             expressionAttributeNames: identityNames,
             expressionAttributeValues: openValues,
         }, ...(task ? [{
             type: 'check' as const,
             tableName: this.repository.tableName,
-            key: { pk, sk: conversationSessionKeys.task(task.taskId) },
+            key: {
+                pk,
+                sk: conversationSessionKeys.task(task.taskId),
+            },
             conditionExpression: '#generation = :generation AND #participant = :participant AND #attempt = :attempt AND #state IN (:accepted, :running)',
             expressionAttributeNames: {
                 ...identityNames,
                 '#participant': 'assigneeParticipantId',
                 '#attempt': 'currentAttemptId',
             },
-            expressionAttributeValues: { ...openValues, ':attempt': attempt.attemptId },
+            expressionAttributeValues: {
+                ...openValues,
+                ':attempt': attempt.attemptId,
+            },
         }] : [])]
     }
 
@@ -497,10 +532,16 @@ export class ConversationNativeWorkerFundingLineage {
         pk: string,
         taskId: string,
     ): Promise<StoredNativeWorkerDelegation | undefined> {
-        const row = await this.repository.read<StoredNativeWorkerDelegation | ConversationNativeWorkerFunding>(pk, this.key(taskId))
+        const row = await this.repository.read<StoredNativeWorkerDelegation | ConversationNativeWorkerFunding>(
+            pk,
+            this.key(taskId),
+        )
 
         if (row)
-            return 'funding' in row ? withoutKeys(row) : { funding: withoutKeys(row), privateParent: withoutKeys(row) }
+            return 'funding' in row ? withoutKeys(row) : {
+                funding: withoutKeys(row),
+                privateParent: withoutKeys(row),
+            }
     }
 
     record(
@@ -508,7 +549,11 @@ export class ConversationNativeWorkerFundingLineage {
         taskId: string,
         funding: StoredNativeWorkerDelegation,
     ): TransactOperation {
-        return this.repository.put(pk, this.key(taskId), funding)
+        return this.repository.put(
+            pk,
+            this.key(taskId),
+            funding,
+        )
     }
 
     request(
@@ -527,7 +572,15 @@ export class ConversationNativeWorkerFundingLineage {
     ): TransactOperation {
         const key = `NATIVE_WORKER_REQUEST#${kind}#${id}`
 
-        return request.retryCommandId ? this.repository.replace(pk, key, request) : this.repository.put(pk, key, request)
+        return request.retryCommandId ? this.repository.replace(
+            pk,
+            key,
+            request,
+        ) : this.repository.put(
+            pk,
+            key,
+            request,
+        )
     }
 
     async requestFences(
@@ -537,12 +590,30 @@ export class ConversationNativeWorkerFundingLineage {
         userId: string,
         now: number,
     ): Promise<TransactOperation[] | undefined> {
-        const { owner, taskId, privateParent } = origin
+        const {
+            owner,
+            taskId,
+            privateParent,
+        } = origin
         const [attempt, task, execution, parent] = await Promise.all([
-            this.repository.read<ConversationTaskAttempt>(pk, conversationSessionKeys.attempt(taskId, owner.attemptId)),
-            this.repository.read<ConversationTask>(pk, conversationSessionKeys.task(taskId)),
-            this.repository.read<ConversationParticipantExecution>(pk, conversationSessionKeys.execution(owner.participantId)),
-            privateParent ? this.source(pk, meta, privateParent, userId) : undefined,
+            this.repository.read<ConversationTaskAttempt>(
+                pk,
+                conversationSessionKeys.attempt(taskId, owner.attemptId),
+            ),
+            this.repository.read<ConversationTask>(
+                pk,
+                conversationSessionKeys.task(taskId),
+            ),
+            this.repository.read<ConversationParticipantExecution>(
+                pk,
+                conversationSessionKeys.execution(owner.participantId),
+            ),
+            privateParent ? this.source(
+                pk,
+                meta,
+                privateParent,
+                userId,
+            ) : undefined,
         ])
 
         if (
@@ -567,9 +638,21 @@ export class ConversationNativeWorkerFundingLineage {
             return undefined
 
         return [
-            conversationAttemptFence(this.repository, pk, owner, now),
-            ...this.activity(pk, attempt, task),
-            ...(parent && privateParent ? [this.fence(parent, privateParent), ...parent.activity] : []),
+            conversationAttemptFence(
+                this.repository,
+                pk,
+                owner,
+                now,
+            ),
+            ...this.activity(
+                pk,
+                attempt,
+                task,
+            ),
+            ...(parent
+                && privateParent
+                ? [this.fence(parent, privateParent), ...parent.activity]
+                : []),
         ]
     }
 
@@ -670,7 +753,8 @@ export class ConversationSessionService {
         const payloadHash = conversationPayloadHash(request)
         const receiptActor = takeover
             ? `takeover:${actorKey(actor)}`
-            : recovery || recoveryLaunch
+            : recovery
+                || recoveryLaunch
                 ? `recovery:${actorKey(actor)}`
                 : actorKey(actor)
         const receiptKey = conversationSessionKeys.receipt(receiptActor, request.commandId)
@@ -857,7 +941,10 @@ export class ConversationSessionService {
                     session,
                     actor,
                     commandId: request.commandId,
-                    routing: await ConversationModelRouting.load(meta, modelRoutingCommands.has(request.command.kind) ? this.ports.modelProfile : undefined),
+                    routing: await ConversationModelRouting.load(
+                        meta,
+                        modelRoutingCommands.has(request.command.kind) ? this.ports.modelProfile : undefined,
+                    ),
                     takeover,
                     recovery,
                     recoveryLaunch,
@@ -908,7 +995,10 @@ export class ConversationSessionService {
                     this.unavailable(),
                 )
 
-            if (nativeMeta && first.type === 'put')
+            if (
+                nativeMeta
+                && first.type === 'put'
+            )
                 operations[0] = mergeConversationTransactionOperations([first, nativeMeta])[0]
 
             try {
@@ -993,7 +1083,15 @@ export class ConversationSessionService {
             pk,
             `PARTICIPANT_BINDING#${session.sessionGeneration}#${recipientParticipantId}`,
         )
-        if (binding && !runnerSignInAllows(binding, userId, account))
+
+        if (
+            binding
+            && !runnerSignInAllows(
+                binding,
+                userId,
+                account,
+            )
+        )
             return this.unavailable()
 
         return {
@@ -1352,12 +1450,21 @@ export class ConversationSessionService {
                     ),
                 ),
                 ...intents.flatMap(
-                    ({ deliveryAccount, ...intent }, index) => this.outbox.write(
+                    (
+                        {
+                            deliveryAccount,
+                            ...intent
+                        },
+                        index,
+                    ) => this.outbox.write(
                         {
                             organizationId: meta.organizationId,
                             workspaceId: meta.workspaceId,
                             conversationAssetId: meta.conversationAssetId,
-                            account: deliveryAccount ?? (intent.actorUserId && intent.actorUserId !== actor.userId ? undefined : account),
+                            account: deliveryAccount ?? (intent.actorUserId
+                                && intent.actorUserId !== actor.userId
+                                ? undefined
+                                : account),
                         },
                         {
                             ...intent,
@@ -1444,7 +1551,10 @@ export class ConversationSessionService {
         profileId: string | undefined,
         context: AdmissionContext,
     ): Promise<Admission | Rejection> {
-        if (context.actor.kind !== 'user' || context.actor.userId !== context.meta.ownerUserId)
+        if (
+            context.actor.kind !== 'user'
+            || context.actor.userId !== context.meta.ownerUserId
+        )
             return this.actorMismatch()
 
         if (profileId !== undefined) {
@@ -1627,48 +1737,103 @@ export class ConversationSessionService {
         const builtIn = assignee.harness === 'lixpi'
         const binding = builtIn ? undefined : await this.repository.read<BoundRunnerParticipant>(context.pk, bindingKey)
 
-        if (binding && !runnerSignInAllows(binding, context.actor.userId, context.account))
+        if (
+            binding
+            && !runnerSignInAllows(
+                binding,
+                context.actor.userId,
+                context.account,
+            )
+        )
             return this.unavailable()
 
-        if (binding && context.recovery) {
-            const previous = await this.repository.read<ConversationTaskAttempt>(context.pk, conversationSessionKeys.attempt(task.taskId, context.recovery.predecessorAttemptId))
-            if (!previous || !recoveryGrantsAvailable(binding, previous, context.actor.userId, context.account))
+        if (
+            binding
+            && context.recovery
+        ) {
+            const previous = await this.repository.read<ConversationTaskAttempt>(
+                context.pk,
+                conversationSessionKeys.attempt(task.taskId, context.recovery.predecessorAttemptId),
+            )
+
+            if (
+                !previous
+                || !recoveryGrantsAvailable(
+                    binding,
+                    previous,
+                    context.actor.userId,
+                    context.account,
+                )
+            )
                 return this.unavailable()
         }
+
         const modelClass = builtIn ? context.recovery?.builtInTier : context.routing.binding(binding, assignee.harness)
         let funding = builtIn ? context.recovery?.funding : undefined
         let requestOrigin: NativeWorkerRequestOrigin | undefined
 
-        if (builtIn && context.actor.kind === 'participant' && !context.nativeTurn) {
-            const requester = await this.participant(context.pk, context.meta, context.actor.participantId)
+        if (
+            builtIn
+            && context.actor.kind === 'participant'
+            && !context.nativeTurn
+        ) {
+            const requester = await this.participant(
+                context.pk,
+                context.meta,
+                context.actor.participantId,
+            )
             const existing = task.nativeWorkerFunding ?? assignee.nativeWorkerFunding
 
-            if (!requester || !existing || assignee.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID)
+            if (
+                !requester
+                || !existing
+                || assignee.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
+            )
                 return fundingUnavailable()
 
             const allocation = await this.nativeWorkerFunding(context, requester)
 
-            if (!allocation || 'code' in allocation || !sameWorkerFunding(existing, allocation))
+            if (
+                !allocation
+                || 'code' in allocation
+                || !sameWorkerFunding(existing, allocation)
+            )
                 return fundingUnavailable()
 
             funding = allocation
-            requestOrigin = await this.workerRequestOrigin(context, requester, funding)
+            requestOrigin = await this.workerRequestOrigin(
+                context,
+                requester,
+                funding,
+            )
         }
 
-        const fundingChecks = funding ? await this.fundingFences(context, funding, requestOrigin?.privateParent) : []
+        const fundingChecks = funding ? await this.fundingFences(
+            context,
+            funding,
+            requestOrigin?.privateParent,
+        ) : []
 
         if (!Array.isArray(fundingChecks))
             return fundingChecks
 
         if (
             context.recovery
-            && ((!builtIn && (!binding || binding.leaseExpiresAt <= context.now))
-                || (builtIn && (context.meta.nativeParticipantRevoked || (assignee.nativeWorkerFunding && assignee.nativeWorkerFunding.userId !== context.actor.userId)))
-                || !task.minTierId
-                || !task.maxTierId
-                || !context.routing.accepts(modelClass, { minTierId: task.minTierId, maxTierId: task.maxTierId, complexityRange: task.complexityRange, allowedComplexityRange: task.allowedComplexityRange })
-                || !context.routing.accepts(modelClass, context.recovery.tierBand)
-                || !(await isConversationParticipantTreeOpen(
+            && ((!builtIn && (!binding || binding.leaseExpiresAt <= context.now)) ||
+                (builtIn && (context.meta.nativeParticipantRevoked || (assignee.nativeWorkerFunding && assignee.nativeWorkerFunding.userId !== context.actor.userId))) ||
+                !task.minTierId ||
+                !task.maxTierId ||
+                !context.routing.accepts(
+                    modelClass,
+                    {
+                        minTierId: task.minTierId,
+                        maxTierId: task.maxTierId,
+                        complexityRange: task.complexityRange,
+                        allowedComplexityRange: task.allowedComplexityRange,
+                    },
+                ) ||
+                !context.routing.accepts(modelClass, context.recovery.tierBand) ||
+                !(await isConversationParticipantTreeOpen(
                     this.repository,
                     context.pk,
                     context.meta,
@@ -1688,7 +1853,11 @@ export class ConversationSessionService {
             ...rest
         } = task
         const taskKey = conversationSessionKeys.task(task.taskId)
-        const priorRequest = requestOrigin ? await this.fundingLineage.request(context.pk, 'task', task.taskId) : undefined
+        const priorRequest = requestOrigin ? await this.fundingLineage.request(
+            context.pk,
+            'task',
+            task.taskId,
+        ) : undefined
 
         return {
             ...(context.recovery && { systemOrigin: context.recovery.origin }),
@@ -1720,13 +1889,26 @@ export class ConversationSessionService {
                     ':updated': task.updatedAt,
                     ...(task.currentAttemptId ? { ':attempt': task.currentAttemptId } : {}),
                 },
-            }, ...ended.map(fence => fence(pk)), ...fundingChecks, ...(requestOrigin ? [this.fundingLineage.recordRequest(pk, 'task', task.taskId, {
-                userId: context.actor.userId,
-                account: context.account,
-                origin: requestOrigin,
-                sourceConversationAssetId: priorRequest?.sourceConversationAssetId,
-                retryCommandId: context.commandId,
-            })] : []), ...(binding && context.recovery ? runnerAdmissionFences(this.repository, pk, binding, context.now) : [])],
+            }, ...ended.map(fence => fence(pk)), ...fundingChecks, ...(requestOrigin ? [this.fundingLineage.recordRequest(
+                pk,
+                'task',
+                task.taskId,
+                {
+                    userId: context.actor.userId,
+                    account: context.account,
+                    origin: requestOrigin,
+                    sourceConversationAssetId: priorRequest?.sourceConversationAssetId,
+                    retryCommandId: context.commandId,
+                },
+            )] : []), ...(binding
+                && context.recovery
+                ? runnerAdmissionFences(
+                    this.repository,
+                    pk,
+                    binding,
+                    context.now,
+                )
+                : [])],
             intents: [{
                 kind: 'deliver-task',
                 participantId: assignee.participantId,
@@ -1761,9 +1943,14 @@ export class ConversationSessionService {
 
         const primary = participant.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
         const nativeSibling = !primary && participant.harness === 'lixpi'
-        const ownerPromotion = nativeSibling && context.actor.kind === 'user' && context.actor.userId === context.meta.ownerUserId
+        const ownerPromotion = nativeSibling
+            && context.actor.kind === 'user'
+            && context.actor.userId === context.meta.ownerUserId
 
-        if (primary && context.meta.nativeParticipantRevoked)
+        if (
+            primary
+            && context.meta.nativeParticipantRevoked
+        )
             return this.unavailable()
 
         if (nativeSibling) {
@@ -1779,18 +1966,37 @@ export class ConversationSessionService {
                 || launch.state !== 'delivered'
                 || launch.participantId !== participant.participantId
                 || launch.sessionGeneration !== context.session.sessionGeneration
-                || !(await isConversationParticipantTreeOpen(this.repository, context.pk, context.meta, participant.participantId))
+                || !(await isConversationParticipantTreeOpen(
+                    this.repository,
+                    context.pk,
+                    context.meta,
+                    participant.participantId,
+                ))
             )
                 return this.unavailable()
         }
 
         const key = `PARTICIPANT_BINDING#${context.session.sessionGeneration}#${participant.participantId}`
-        const binding = primary || nativeSibling ? undefined : await this.repository.read<BoundRunnerParticipant>(context.pk, key)
+        const binding = primary
+            || nativeSibling
+            ? undefined
+            : await this.repository.read<BoundRunnerParticipant>(context.pk, key)
 
-        if (!primary && !nativeSibling && (!binding || !binding.modelId || binding.leaseExpiresAt <= context.now))
+        if (
+            !primary
+            && !nativeSibling
+            && (!binding || !binding.modelId || binding.leaseExpiresAt <= context.now)
+        )
             return rejection('CONVERSATION_PARTICIPANT_UNAVAILABLE', 'The participant needs a current, verified runner binding before promotion.')
 
-        if (binding && !runnerSignInAllows(binding, context.actor.userId, context.account))
+        if (
+            binding
+            && !runnerSignInAllows(
+                binding,
+                context.actor.userId,
+                context.account,
+            )
+        )
             return this.unavailable()
 
         const sameLead = command.participantId === context.session.leadParticipantId
@@ -1805,19 +2011,25 @@ export class ConversationSessionService {
             return nativeUserLead ? { meta: { nativeUserLead } } : {}
 
         const prior = context.meta.sessionRecovery
-        const wake: ConversationDispatch | undefined = prior?.participantId === context.session.leadParticipantId && prior.dueAt !== undefined ? {
-            purpose: 'session-recovery',
-            jobId: `recovery-${context.session.sessionGeneration}-${prior.participantId}-${prior.missingAt}-promote-${leadRevision}`,
-            organizationId: context.meta.organizationId,
-            workspaceId: context.meta.workspaceId,
-            conversationAssetId: context.meta.conversationAssetId,
-            userId: context.meta.ownerUserId,
-            participantId: prior.participantId,
-            sessionGeneration: context.session.sessionGeneration,
-            turnId: '',
-            dueAt: prior.dueAt,
-        } : undefined
-        const due = wake && { ...wake, dueAt: Math.max(wake.dueAt, context.now) }
+        const wake: ConversationDispatch | undefined = prior?.participantId === context.session.leadParticipantId
+            && prior.dueAt !== undefined
+            ? {
+                purpose: 'session-recovery',
+                jobId: `recovery-${context.session.sessionGeneration}-${prior.participantId}-${prior.missingAt}-promote-${leadRevision}`,
+                organizationId: context.meta.organizationId,
+                workspaceId: context.meta.workspaceId,
+                conversationAssetId: context.meta.conversationAssetId,
+                userId: context.meta.ownerUserId,
+                participantId: prior.participantId,
+                sessionGeneration: context.session.sessionGeneration,
+                turnId: '',
+                dueAt: prior.dueAt,
+            }
+            : undefined
+        const due = wake && {
+            ...wake,
+            dueAt: Math.max(wake.dueAt, context.now),
+        }
 
         return {
             meta: {
@@ -1828,32 +2040,52 @@ export class ConversationSessionService {
             },
             republished: Boolean(wake),
             operations: pk => [
-                ...(prior && wake && due ? [
-                    {
-                        type: 'update' as const,
-                        tableName: this.repository.tableName,
-                        key: { pk, sk: `RECOVERY#${context.session.sessionGeneration}#${wake.participantId}` },
-                        conditionExpression: '#missing = :missing AND #due = :due',
-                        updateExpression: 'SET #promotedAt = :now, #promotedTo = :promotedTo REMOVE #token, #until',
-                        expressionAttributeNames: {
-                            '#missing': 'missingAt',
-                            '#due': 'dueAt',
-                            '#promotedAt': 'promotedAt',
-                            '#promotedTo': 'promotedTo',
-                            '#token': 'claimToken',
-                            '#until': 'claimUntil',
+                ...(prior
+                    && wake
+                    && due
+                    ? [
+                        {
+                            type: 'update' as const,
+                            tableName: this.repository.tableName,
+                            key: {
+                                pk,
+                                sk: `RECOVERY#${context.session.sessionGeneration}#${wake.participantId}`,
+                            },
+                            conditionExpression: '#missing = :missing AND #due = :due',
+                            updateExpression: 'SET #promotedAt = :now, #promotedTo = :promotedTo REMOVE #token, #until',
+                            expressionAttributeNames: {
+                                '#missing': 'missingAt',
+                                '#due': 'dueAt',
+                                '#promotedAt': 'promotedAt',
+                                '#promotedTo': 'promotedTo',
+                                '#token': 'claimToken',
+                                '#until': 'claimUntil',
+                            },
+                            expressionAttributeValues: {
+                                ':missing': prior.missingAt,
+                                ':due': wake.dueAt,
+                                ':now': context.now,
+                                ':promotedTo': command.participantId,
+                            },
                         },
-                        expressionAttributeValues: {
-                            ':missing': prior.missingAt,
-                            ':due': wake.dueAt,
-                            ':now': context.now,
-                            ':promotedTo': command.participantId,
-                        },
-                    },
-                    this.repository.put(pk, `DISPATCH#${wake.jobId}`, wake),
-                    this.repository.put(conversationDuePartition(wake.conversationAssetId), conversationDueKey(due), due),
-                ] : []),
-                ...(binding ? [runnerBindingAdmissionFence(this.repository, pk, binding, context.now)] : []),
+                        this.repository.put(
+                            pk,
+                            `DISPATCH#${wake.jobId}`,
+                            wake,
+                        ),
+                        this.repository.put(
+                            conversationDuePartition(wake.conversationAssetId),
+                            conversationDueKey(due),
+                            due,
+                        ),
+                    ]
+                    : []),
+                ...(binding ? [runnerBindingAdmissionFence(
+                    this.repository,
+                    pk,
+                    binding,
+                    context.now,
+                )] : []),
             ],
             events: [{
                 type: 'session.lead.changed',
@@ -1962,10 +2194,7 @@ export class ConversationSessionService {
         if (!origin)
             return failure
 
-        const [
-            task,
-            lineage,
-        ] = await Promise.all([
+        const [task, lineage] = await Promise.all([
             this.task(context, origin.taskId),
             this.fundingLineage.delegatedSource(context.pk, origin.taskId),
         ])
@@ -1988,7 +2217,10 @@ export class ConversationSessionService {
                 context.actor.userId,
             )
 
-            return source?.parentParticipantId !== undefined && source.parentParticipantId === task.delegatorParticipantId ? lineage.funding : failure
+            return source?.parentParticipantId !== undefined
+                && source.parentParticipantId === task.delegatorParticipantId
+                ? lineage.funding
+                : failure
         }
 
         const run = context.meta.run
@@ -2024,20 +2256,36 @@ export class ConversationSessionService {
         funding: ConversationNativeWorkerFunding,
         privateParent?: ConversationNativeWorkerFunding,
     ): Promise<TransactOperation[] | Rejection> {
-        const sources = privateParent && !sameWorkerFunding(funding, privateParent) ? [funding, privateParent] : [funding]
-        const proved = await Promise.all(sources.map(allocation => this.fundingLineage.source(
-            context.pk,
-            context.meta,
-            allocation,
-            context.actor.userId,
-        )))
+        const sources = privateParent
+            && !sameWorkerFunding(funding, privateParent)
+            ? [funding, privateParent]
+            : [funding]
+        const proved = await Promise.all(
+            sources.map(
+                allocation => this.fundingLineage.source(
+                    context.pk,
+                    context.meta,
+                    allocation,
+                    context.actor.userId,
+                ),
+            ),
+        )
 
-        if (proved.some(source => !source) || new Set(proved.map(source => source?.pk)).size !== proved.length)
+        if (
+            proved.some(source => !source)
+            || new Set(
+                proved.map(source => source?.pk),
+            ).size !== proved.length
+        )
             return fundingUnavailable()
 
-        return proved.flatMap((source, index) => source && source.pk !== context.pk && !context.fencedMetaPartitions?.has(source.pk)
-            ? [this.fundingLineage.fence(source, sources[index])]
-            : [])
+        return proved.flatMap(
+            (source, index) => source
+                && source.pk !== context.pk
+                && !context.fencedMetaPartitions?.has(source.pk)
+                ? [this.fundingLineage.fence(source, sources[index])]
+                : [],
+        )
     }
 
     private async workerRequestOrigin(
@@ -2045,12 +2293,19 @@ export class ConversationSessionService {
         requester: ConversationParticipant,
         funding?: ConversationNativeWorkerFunding,
     ): Promise<NativeWorkerRequestOrigin | undefined> {
-        if (requester.harness === 'lixpi' || !context.origin || !funding)
+        if (
+            requester.harness === 'lixpi'
+            || !context.origin
+            || !funding
+        )
             return undefined
 
         const lineage = await this.fundingLineage.delegatedSource(context.pk, context.origin.taskId)
 
-        return { ...context.origin, ...(lineage && { privateParent: lineage.privateParent }) }
+        return {
+            ...context.origin,
+            ...(lineage && { privateParent: lineage.privateParent }),
+        }
     }
 
     // A private built-in parent that delegates to an external participant
@@ -2094,7 +2349,10 @@ export class ConversationSessionService {
         )
 
         return proven?.pk === source.pk
-            ? { funding: context.nativeWorkerFunding ?? lineage, privateParent: lineage }
+            ? {
+                funding: context.nativeWorkerFunding ?? lineage,
+                privateParent: lineage,
+            }
             : undefined
     }
 
@@ -2125,21 +2383,36 @@ export class ConversationSessionService {
 
         const funding = command.harness === 'lixpi' ? await this.nativeWorkerFunding(context, parent) : undefined
 
-        if (funding && 'code' in funding)
+        if (
+            funding
+            && 'code' in funding
+        )
             return funding
 
-        const requestOrigin = await this.workerRequestOrigin(context, parent, funding)
-        const fundingChecks = funding ? await this.fundingFences(context, funding, requestOrigin?.privateParent) : []
+        const requestOrigin = await this.workerRequestOrigin(
+            context,
+            parent,
+            funding,
+        )
+        const fundingChecks = funding ? await this.fundingFences(
+            context,
+            funding,
+            requestOrigin?.privateParent,
+        ) : []
 
         if (!Array.isArray(fundingChecks))
             return fundingChecks
 
         const recovery = context.recoveryLaunch
-        const launchTierBand = command.tierBand && (recovery && command.tierBand.complexityRange
+        const launchTierBand = command.tierBand && (recovery
+            && command.tierBand.complexityRange
             ? command.tierBand
             : context.routing.normalize(command.tierBand))
 
-        if (command.tierBand && !launchTierBand)
+        if (
+            command.tierBand
+            && !launchTierBand
+        )
             return rejection('CONVERSATION_TASK_CLASSIFICATION_INVALID', 'Provide an ordered model tier range.')
 
         if (recovery) {
@@ -2160,9 +2433,7 @@ export class ConversationSessionService {
                 || attempt?.sessionGeneration !== context.session.sessionGeneration
                 || attempt.turnId !== recovery.turnId
                 || (attempt.terminationConfirmedAt === undefined && attempt.nativeTurnEndedAt === undefined)
-                || (recovery.turnId
-                    ? turn?.state !== 'failed' || turn.recipientParticipantId !== attempt.participantId
-                    : task?.state !== 'failed' || task.currentAttemptId !== attempt.attemptId)
+                || (recovery.turnId ? turn?.state !== 'failed' || turn.recipientParticipantId !== attempt.participantId : task?.state !== 'failed' || task.currentAttemptId !== attempt.attemptId)
             )
                 return this.unavailable()
         }
@@ -2212,11 +2483,16 @@ export class ConversationSessionService {
                     intentSeq: context.session.sessionIntentSeq + 1,
                 },
             )] : []), ...fundingChecks, ...(requestOrigin ? [
-                this.fundingLineage.recordRequest(pk, 'participant', child.participantId, {
-                    userId: context.actor.userId,
-                    account: context.account,
-                    origin: requestOrigin,
-                }),
+                this.fundingLineage.recordRequest(
+                    pk,
+                    'participant',
+                    child.participantId,
+                    {
+                        userId: context.actor.userId,
+                        account: context.account,
+                        origin: requestOrigin,
+                    },
+                ),
             ] : [])],
             events: [{
                 type: 'session.participant.changed',
@@ -2237,30 +2513,51 @@ export class ConversationSessionService {
         command: Extract<ConversationSessionCommand, { kind: 'delegate' }>,
         context: AdmissionContext,
     ): Promise<Admission | Rejection> {
-        const target = await this.participant(context.pk, context.meta, command.assigneeParticipantId)
+        const target = await this.participant(
+            context.pk,
+            context.meta,
+            command.assigneeParticipantId,
+        )
+
         if (!this.isActive(target, context.session))
             return this.assignTask(command, context)
 
         // An external participant uses its current parent's allocation. It
         // cannot create a new metered turn on the primary conversation.
         const externalPrimary = target.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
-            && context.actor.kind === 'participant' && !context.nativeTurn
+            && context.actor.kind === 'participant'
+            && !context.nativeTurn
 
-        if (!command.independent && !externalPrimary)
+        if (
+            !command.independent
+            && !externalPrimary
+        )
             return this.assignTask(command, context)
 
         const [queue, execution] = await Promise.all([
-            this.repository.query(context.pk, 'PARTICIPANT_QUEUE#' + target.participantId + '#', { limit: 1 }),
-            this.repository.read<ConversationParticipantExecution>(context.pk, conversationSessionKeys.execution(target.participantId)),
+            this.repository.query(
+                context.pk,
+                `PARTICIPANT_QUEUE#${  target.participantId  }#`,
+                { limit: 1 },
+            ),
+            this.repository.read<ConversationParticipantExecution>(
+                context.pk,
+                conversationSessionKeys.execution(target.participantId),
+            ),
         ])
-        const busy = queue.items.length > 0 || Boolean(execution?.activeAttemptId)
+        const busy = queue.items.length > 0
+            || Boolean(execution?.activeAttemptId)
             || (target.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
                 && context.meta.run !== undefined
                 && !['completed', 'failed', 'stopped'].includes(context.meta.run.state))
-        if (!busy && !externalPrimary)
+
+        if (
+            !busy
+            && !externalPrimary
+        )
             return this.assignTask(command, context)
 
-        const childId = 'parallel_' + context.session.sessionGeneration + '_' + (context.session.sessionIntentSeq + 1)
+        const childId = `parallel_${context.session.sessionGeneration}_${context.session.sessionIntentSeq + 1}`
         const selection: Extract<ConversationSessionCommand, { kind: 'request-child' }> = {
             kind: 'request-child',
             childParticipantId: childId,
@@ -2270,30 +2567,42 @@ export class ConversationSessionService {
             ...(command.parentTaskId && { taskId: command.parentTaskId }),
             ...(command.tierBand && { tierBand: command.tierBand }),
         }
+
         if (target.harness === 'custom') {
             const binding = await this.repository.read<BoundRunnerParticipant>(
-                context.pk, `PARTICIPANT_BINDING#${context.session.sessionGeneration}#${target.participantId}`,
+                context.pk,
+                `PARTICIPANT_BINDING#${context.session.sessionGeneration}#${target.participantId}`,
             )
-            if (!binding || binding.leaseExpiresAt <= context.now)
+
+            if (
+                !binding
+                || binding.leaseExpiresAt <= context.now
+            )
                 return this.unavailable()
+
             selection.profileId = binding.profileId
             selection.runnerId = binding.runnerId
         }
+
         const launch = await this.requestChild(selection, context)
+
         if ('code' in launch)
             return launch
 
         const assignment = await this.assignTask(
-            { ...command, assigneeParticipantId: childId },
+            {
+                ...command,
+                assigneeParticipantId: childId,
+            },
             {
                 ...context,
-                session: { ...context.session, sessionIntentSeq: context.session.sessionIntentSeq + 1 },
+                session: {
+                    ...context.session,
+                    sessionIntentSeq: context.session.sessionIntentSeq + 1,
+                },
                 fencedMetaPartitions: new Set([
                     ...(context.fencedMetaPartitions ?? []),
-                    ...metaPartitions(
-                        this.repository.tableName,
-                        launch.operations?.(context.pk) ?? [],
-                    ),
+                    ...metaPartitions(this.repository.tableName, launch.operations?.(context.pk) ?? []),
                 ]),
             },
             {
@@ -2306,6 +2615,7 @@ export class ConversationSessionService {
                 updatedAt: context.now,
             },
         )
+
         if ('code' in assignment)
             return assignment
 
@@ -2314,10 +2624,19 @@ export class ConversationSessionService {
             operations: pk => [...launch.operations?.(pk) ?? [], ...assignment.operations?.(pk) ?? []],
             events: [...launch.events ?? [], ...assignment.events ?? [], {
                 type: 'session.task.parallel-assignment',
-                payload: { taskId: command.taskId, requestedParticipantId: target.participantId, assigneeParticipantId: childId },
+                payload: {
+                    taskId: command.taskId,
+                    requestedParticipantId: target.participantId,
+                    assigneeParticipantId: childId,
+                },
             }],
             intents: [
-                ...(launch.intents ?? []).map(intent => ({ ...intent, parallelLaunch: selection })),
+                ...(launch.intents ?? []).map(
+                    intent => ({
+                        ...intent,
+                        parallelLaunch: selection,
+                    }),
+                ),
                 ...assignment.intents ?? [],
             ],
         }
@@ -2354,25 +2673,44 @@ export class ConversationSessionService {
         )
             return this.unavailable()
 
-        if (assignee.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
-            && context.actor.kind === 'participant' && !context.nativeTurn)
+        if (
+            assignee.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
+            && context.actor.kind === 'participant'
+            && !context.nativeTurn
+        )
             return fundingUnavailable()
 
-        const derivedFunding = assignee.harness === 'lixpi' && assignee.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
+        const derivedFunding = assignee.harness === 'lixpi'
+            && assignee.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
             ? await this.nativeWorkerFunding(context, delegator)
             : undefined
 
-        if (derivedFunding && 'code' in derivedFunding)
+        if (
+            derivedFunding
+            && 'code' in derivedFunding
+        )
             return derivedFunding
 
         const existingFunding = assignee.nativeWorkerFunding
 
-        if (existingFunding && derivedFunding && !sameWorkerFunding(existingFunding, derivedFunding))
+        if (
+            existingFunding
+            && derivedFunding
+            && !sameWorkerFunding(existingFunding, derivedFunding)
+        )
             return fundingUnavailable()
 
         const funding = existingFunding ?? derivedFunding
-        const requestOrigin = await this.workerRequestOrigin(context, delegator, derivedFunding)
-        const fundingChecks = funding ? await this.fundingFences(context, funding, requestOrigin?.privateParent) : []
+        const requestOrigin = await this.workerRequestOrigin(
+            context,
+            delegator,
+            derivedFunding,
+        )
+        const fundingChecks = funding ? await this.fundingFences(
+            context,
+            funding,
+            requestOrigin?.privateParent,
+        ) : []
 
         if (!Array.isArray(fundingChecks))
             return fundingChecks
@@ -2398,12 +2736,22 @@ export class ConversationSessionService {
             `PARTICIPANT_BINDING#${context.session.sessionGeneration}#${assignee.participantId}`,
         )
 
-        if (assigneeBinding && !runnerSignInAllows(assigneeBinding, context.actor.userId, context.account))
+        if (
+            assigneeBinding
+            && !runnerSignInAllows(
+                assigneeBinding,
+                context.actor.userId,
+                context.account,
+            )
+        )
             return this.unavailable()
 
         const band = command.tierBand ? context.routing.normalize(command.tierBand) : undefined
 
-        if (command.tierBand && !band)
+        if (
+            command.tierBand
+            && !band
+        )
             return rejection('CONVERSATION_TASK_CLASSIFICATION_INVALID', 'Provide an ordered model tier range and its reason.')
 
         if (band !== undefined) {
@@ -2419,7 +2767,10 @@ export class ConversationSessionService {
             ) {
                 if (
                     assigneeBinding
-                    && (assigneeBinding.leaseExpiresAt <= context.now || !context.routing.accepts(context.routing.binding(assigneeBinding, assignee.harness), band))
+                    && (assigneeBinding.leaseExpiresAt <= context.now || !context.routing.accepts(
+                        context.routing.binding(assigneeBinding, assignee.harness),
+                        band,
+                    ))
                 )
                     return rejection(
                         'CONVERSATION_TASK_TIER_INELIGIBLE',
@@ -2435,14 +2786,20 @@ export class ConversationSessionService {
         for (const inputId of command.requiredReportTaskIds ?? []) {
             const input = await this.task(context, inputId)
 
-            if (!input || input.delegatorParticipantId !== command.delegatorParticipantId)
+            if (
+                !input
+                || input.delegatorParticipantId !== command.delegatorParticipantId
+            )
                 return rejection('CONVERSATION_TASK_INPUT_UNAVAILABLE', 'A required report must belong to a task assigned by this delegator.')
         }
 
         const sourceTurnId = await this.delegationSourceTurn(context, command.parentTaskId)
         const task: ConversationTask = {
             ...(funding && { nativeWorkerFunding: funding }),
-            ...(command.requiredReportTaskIds && { requiredReportTaskIds: command.requiredReportTaskIds, originalQuestion: command.originalQuestion }),
+            ...(command.requiredReportTaskIds && {
+                requiredReportTaskIds: command.requiredReportTaskIds,
+                originalQuestion: command.originalQuestion,
+            }),
             taskId: command.taskId,
             sessionGeneration: context.session.sessionGeneration,
             ...(band && {
@@ -2469,20 +2826,33 @@ export class ConversationSessionService {
             assignee,
             sourceTurnId,
         )
-        const sourceConversationAssetId = sourceTurnId && context.nativeSource?.meta.run?.turnId === sourceTurnId
+        const sourceConversationAssetId = sourceTurnId
+            && context.nativeSource?.meta.run?.turnId === sourceTurnId
             ? context.nativeSource.meta.conversationAssetId
             : requestOrigin?.privateParent?.conversationAssetId
         const assigned = (pk: string): TransactOperation[] => [
             ...fundingChecks,
-            ...(lineage ? [this.fundingLineage.record(pk, task.taskId, lineage)] : []),
-            ...(assignee.harness === 'lixpi' && (funding || sourceConversationAssetId) ? [
-                this.fundingLineage.recordRequest(pk, 'task', task.taskId, {
-                    userId: context.actor.userId,
-                    account: context.account,
-                    origin: requestOrigin,
-                    sourceConversationAssetId,
-                }),
-            ] : []),
+            ...(lineage ? [this.fundingLineage.record(
+                pk,
+                task.taskId,
+                lineage,
+            )] : []),
+            ...(assignee.harness === 'lixpi'
+                && (funding || sourceConversationAssetId)
+                ? [
+                    this.fundingLineage.recordRequest(
+                        pk,
+                        'task',
+                        task.taskId,
+                        {
+                            userId: context.actor.userId,
+                            account: context.account,
+                            origin: requestOrigin,
+                            sourceConversationAssetId,
+                        },
+                    ),
+                ]
+                : []),
         ]
 
         if (
@@ -2548,7 +2918,15 @@ export class ConversationSessionService {
         if (
             !task.minTierId
             || !task.maxTierId
-            || !context.routing.accepts(verified.tierId, { minTierId: task.minTierId, maxTierId: task.maxTierId, complexityRange: task.complexityRange, allowedComplexityRange: task.allowedComplexityRange })
+            || !context.routing.accepts(
+                verified.tierId,
+                {
+                    minTierId: task.minTierId,
+                    maxTierId: task.maxTierId,
+                    complexityRange: task.complexityRange,
+                    allowedComplexityRange: task.allowedComplexityRange,
+                },
+            )
         )
             return rejection('CONVERSATION_TASK_TIER_INELIGIBLE', 'Direct pickup requires a verified model in the task’s inclusive tier range.')
 
@@ -2606,7 +2984,11 @@ export class ConversationSessionService {
         const sk = `PARTICIPANT_BINDING#${context.session.sessionGeneration}#${participantId}`
         const binding = await this.repository.read<BoundRunnerParticipant>(context.pk, sk)
 
-        const participant = await this.participant(context.pk, context.meta, participantId)
+        const participant = await this.participant(
+            context.pk,
+            context.meta,
+            participantId,
+        )
         const tierId = context.routing.binding(binding, participant?.harness)
 
         if (
@@ -2615,11 +2997,23 @@ export class ConversationSessionService {
             || binding.leaseExpiresAt <= context.now
             || context.actor.kind !== 'participant'
             || binding.userId !== context.actor.userId
-            || !runnerSignInAllows(binding, context.actor.userId, context.account)
+            || !runnerSignInAllows(
+                binding,
+                context.actor.userId,
+                context.account,
+            )
         )
             return {}
 
-        return { tierId, fence: runnerBindingAdmissionFence(this.repository, context.pk, binding, context.now) }
+        return {
+            tierId,
+            fence: runnerBindingAdmissionFence(
+                this.repository,
+                context.pk,
+                binding,
+                context.now,
+            ),
+        }
     }
 
     private async requestTierReview(
@@ -2751,11 +3145,14 @@ export class ConversationSessionService {
                         conversationSessionKeys.task(task.taskId),
                         reviewed,
                     ),
-                ...(newTask && task.nativeWorkerFunding ? [this.repository.put(
-                    pk,
-                    `${fundedNativeWorkerTasks(task.nativeWorkerFunding.runId)}${task.taskId}`,
-                    { taskId: task.taskId },
-                )] : []),
+                ...(newTask
+                    && task.nativeWorkerFunding
+                    ? [this.repository.put(
+                        pk,
+                        `${fundedNativeWorkerTasks(task.nativeWorkerFunding.runId)}${task.taskId}`,
+                        { taskId: task.taskId },
+                    )]
+                    : []),
                 ...(queuedTurn ? [
                     this.repository.replace(
                         pk,
@@ -2845,15 +3242,29 @@ export class ConversationSessionService {
         const queued = tierReview.priorState === 'accepted'
         const evaluatorId = context.actor.participantId
         const verified = await this.verifiedTaskTier(context, evaluatorId)
-        const previouslyEligible = !!task.minTierId && !!task.maxTierId
-            && context.routing.accepts(verified.tierId, { minTierId: task.minTierId, maxTierId: task.maxTierId, complexityRange: task.complexityRange, allowedComplexityRange: task.allowedComplexityRange })
+        const previouslyEligible = !!task.minTierId
+            && !!task.maxTierId
+            && context.routing.accepts(
+                verified.tierId,
+                {
+                    minTierId: task.minTierId,
+                    maxTierId: task.maxTierId,
+                    complexityRange: task.complexityRange,
+                    allowedComplexityRange: task.allowedComplexityRange,
+                },
+            )
         const exclusionKey = conversationSessionKeys.tierReviewClaimExclusion(
             task.sessionGeneration,
             task.taskId,
             evaluatorId,
         )
-        const fundedRequest = queued && task.nativeWorkerFunding
-            ? await this.fundingLineage.request(context.pk, 'task', task.taskId)
+        const fundedRequest = queued
+            && task.nativeWorkerFunding
+            ? await this.fundingLineage.request(
+                context.pk,
+                'task',
+                task.taskId,
+            )
             : undefined
         const revised: ConversationTask = {
             ...rest,

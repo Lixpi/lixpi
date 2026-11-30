@@ -20,7 +20,10 @@ import {
     runnerSignInAllows,
     type BoundRunnerParticipant,
 } from '../services/agent-runner-bindings.ts'
-import { ConversationModelRouting, type ConversationModelProfileReader } from '../llm/agent/conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from '../llm/agent/conversation-model-routing.ts'
 import { ConversationNativeWorkerFundingLineage } from '../llm/agent/conversation-session.ts'
 import { ConversationExternalDelegation } from '../llm/agent/conversation-external-delegation.ts'
 import { ConversationApprovals } from '../llm/agent/conversation-approvals.ts'
@@ -157,7 +160,10 @@ export class ParticipantMcp {
         const userId = intent.actorUserId!
         let sourcePartition = pk
         let sourceConversationAssetId = binding.conversationAssetId
-        let privateSource: { participantId: string; turnId: string } | undefined
+        let privateSource: {
+            participantId: string
+            turnId: string
+        } | undefined
         let boundTask: ConversationTask | undefined
         let expectedContextMode: ConversationTurn['settings']['contextMode'] | undefined
         const fences = async ():Promise<TransactOperation[]> => {
@@ -172,7 +178,11 @@ export class ParticipantMcp {
                 access.userId !== userId
                 || access.organizationId !== binding.organizationId
                 || access.workspaceId !== binding.workspaceId
-                || !runnerSignInAllows(binding, userId, access.account)
+                || !runnerSignInAllows(
+                    binding,
+                    userId,
+                    access.account,
+                )
                 || !meta
                 || (!privateSource && expectedContextMode !== undefined && expectedContextMode !== meta.settings.contextMode)
                 || !isConversationGenerationOpen(meta, binding.sessionGeneration)
@@ -186,30 +196,60 @@ export class ParticipantMcp {
                 throw new Error('PARTICIPANT_UNAVAILABLE')
 
             const sourceChecks: TransactOperation[] = []
+
             if (privateSource) {
                 const parent = await this.repository.read<ConversationMeta>(sourcePartition, 'META')
                 const worker = parent?.nativeSessionWorker
-                if (!parent || !worker || parent.ownerUserId !== userId
-                    || parent.workspaceId !== binding.workspaceId || parent.organizationId !== binding.organizationId
+
+                if (
+                    !parent
+                    || !worker
+                    || parent.ownerUserId !== userId
+                    || parent.workspaceId !== binding.workspaceId
+                    || parent.organizationId !== binding.organizationId
                     || parent.conversationAssetId !== sourceConversationAssetId
                     || (expectedContextMode !== undefined && expectedContextMode !== parent.settings.contextMode)
                     || worker.conversationAssetId !== binding.conversationAssetId
                     || worker.participantId !== privateSource.participantId
-                    || worker.sessionGeneration !== binding.sessionGeneration)
+                    || worker.sessionGeneration !== binding.sessionGeneration
+                )
                     throw new Error('PARTICIPANT_SOURCE_UNAVAILABLE')
 
                 sourceChecks.push({
-                    type: 'check', tableName: this.repository.tableName, key: { pk: sourcePartition, sk: 'META' },
-                    conditionExpression: '#revision = :revision', expressionAttributeNames: { '#revision': 'revision' },
+                    type: 'check',
+                    tableName: this.repository.tableName,
+                    key: {
+                        pk: sourcePartition,
+                        sk: 'META',
+                    },
+                    conditionExpression: '#revision = :revision',
+                    expressionAttributeNames: { '#revision': 'revision' },
                     expressionAttributeValues: { ':revision': parent.revision },
                 })
             }
+
             if (boundTask)
                 sourceChecks.push({
-                    type: 'check', tableName: this.repository.tableName, key: { pk, sk: conversationSessionKeys.task(boundTask.taskId) },
+                    type: 'check',
+                    tableName: this.repository.tableName,
+                    key: {
+                        pk,
+                        sk: conversationSessionKeys.task(boundTask.taskId),
+                    },
                     conditionExpression: '#attempt = :attempt AND #assignee = :assignee AND #generation = :generation AND #state = :running AND attribute_not_exists(#correction)',
-                    expressionAttributeNames: { '#attempt': 'currentAttemptId', '#assignee': 'assigneeParticipantId', '#generation': 'sessionGeneration', '#state': 'state', '#correction': 'correction' },
-                    expressionAttributeValues: { ':attempt': identity.attemptId, ':assignee': binding.participantId, ':generation': binding.sessionGeneration, ':running': 'running' },
+                    expressionAttributeNames: {
+                        '#attempt': 'currentAttemptId',
+                        '#assignee': 'assigneeParticipantId',
+                        '#generation': 'sessionGeneration',
+                        '#state': 'state',
+                        '#correction': 'correction',
+                    },
+                    expressionAttributeValues: {
+                        ':attempt': identity.attemptId,
+                        ':assignee': binding.participantId,
+                        ':generation': binding.sessionGeneration,
+                        ':running': 'running',
+                    },
                 })
 
             const profileEvidence = ['userId', 'claudeProfileScope', 'codexProfileScope', 'billing'] as const
@@ -294,23 +334,44 @@ export class ParticipantMcp {
                 ? task.sourceTurnId
                 : undefined
             const turnId = intent.kind === 'deliver-message' ? intent.turnId : sourceTurnId
-            if (task && sourceTurnId) {
+
+            if (
+                task
+                && sourceTurnId
+            ) {
                 const lineage = await new ConversationNativeWorkerFundingLineage(this.repository).delegatedSource(pk, task.taskId)
                 const parent = lineage?.privateParent
-                if (parent && (parent.userId !== userId || parent.turnId !== sourceTurnId))
+
+                if (
+                    parent
+                    && (parent.userId !== userId || parent.turnId !== sourceTurnId)
+                )
                     throw new Error('PARTICIPANT_SOURCE_UNAVAILABLE')
 
                 if (parent?.conversationAssetId) {
                     sourceConversationAssetId = parent.conversationAssetId
                     sourcePartition = conversationPartition(binding.organizationId, sourceConversationAssetId)
-                    privateSource = { participantId: task.delegatorParticipantId, turnId: sourceTurnId }
+                    privateSource = {
+                        participantId: task.delegatorParticipantId,
+                        turnId: sourceTurnId,
+                    }
                 }
             }
+
             const turn = turnId ? await this.repository.read<ConversationTurn>(sourcePartition, `TURN#${turnId}`) : undefined
-            if (privateSource && (!turn || turn.userId !== userId || turn.turnId !== privateSource.turnId))
+
+            if (
+                privateSource
+                && (!turn || turn.userId !== userId || turn.turnId !== privateSource.turnId)
+            )
                 throw new Error('PARTICIPANT_SOURCE_UNAVAILABLE')
-            if (task?.currentAttemptId === identity.attemptId && task.assigneeParticipantId === binding.participantId)
+
+            if (
+                task?.currentAttemptId === identity.attemptId
+                && task.assigneeParticipantId === binding.participantId
+            )
                 boundTask = task
+
             expectedContextMode = turn?.contextModeSource === 'account' ? undefined : turn?.settings.contextMode
             await assertCurrent()
             const legacy = turn ? await this.repository.read<LegacyAgentIntent>(sourcePartition, `INTENT#${turn.turnId}`) : undefined
@@ -332,10 +393,13 @@ export class ParticipantMcp {
             const selectedSourceAvailable = Boolean(addressedTurn?.references.length)
             const canOrchestrate = (!legacy || (agentIntentAllows(legacy.intent, 'execute') && legacy.operationFamilies.includes(SESSION_ORCHESTRATION_FAMILY)))
                 && (!turn?.delegation || (turn.delegation.access === 'act' && turn.delegation.allowedOperationFamilies.includes(SESSION_ORCHESTRATION_FAMILY)))
-            const approvals = new ConversationApprovals(this.repository, {
-                authorize: this.authorize,
-                now: Date.now,
-            })
+            const approvals = new ConversationApprovals(
+                this.repository,
+                {
+                    authorize: this.authorize,
+                    now: Date.now,
+                },
+            )
             const approver = {
                 ...binding,
                 userId,
@@ -365,13 +429,20 @@ export class ParticipantMcp {
                         callId: () => String(id),
                         ...(this.modelProfile ? { modelClasses: async () => {
                             const meta = await this.repository.read<ConversationMeta>(pk, 'META')
+
                             return (meta ? (await ConversationModelRouting.load(meta, this.modelProfile)).profile?.classes : undefined) ?? activeAgentModelProfile().classes
                         } } : {}),
                         command: peerCommand,
                         approvals: approvals.toolsForAssigner(async () => approver),
                         ...(this.fileLocks ? { fileLocks: {
                             list: async scope => await this.fileLocks!.list(scope.partition, scope.sessionGeneration),
-                            mutate: async (scope, mutation) => await this.fileLocks!.mutate(scope.partition, binding, identity.attemptId, mutation, assertCurrent),
+                            mutate: async (scope, mutation) => await this.fileLocks!.mutate(
+                                scope.partition,
+                                binding,
+                                identity.attemptId,
+                                mutation,
+                                assertCurrent,
+                            ),
                         } } : {}),
                     },
                 ).filter(tool => tool.intent === 'inspect' || canOrchestrate)
@@ -379,11 +450,22 @@ export class ParticipantMcp {
 
             const sessionDelegation = peerTools.find(tool => tool.name === 'delegate_session_task')
 
-            const externalDelegation = taskBound && task && turn ? {
-                bridge: new ConversationExternalDelegation(this.repository),
-                scope: { partition: pk, identity, task, turn, userId, fences },
-            } : undefined
-            const destinations = externalDelegation ? ['session', 'workspace', 'expert'] as const : ['session'] as const
+            const externalDelegation = taskBound
+                && task
+                && turn
+                ? {
+                    bridge: new ConversationExternalDelegation(this.repository),
+                    scope: {
+                        partition: pk,
+                        identity,
+                        task,
+                        turn,
+                        userId,
+                        fences,
+                    },
+                }
+                : undefined
+            const destinations = externalDelegation ? (['session', 'workspace', 'expert'] as const) : (['session'] as const)
 
             if (sessionDelegation)
                 peerTools.push({
@@ -394,10 +476,20 @@ export class ParticipantMcp {
                         : 'Delegate to a session participant. Supply the participant reference and propose a tier band and its classification reason.',
                     schema: unifiedDelegationSchema([...destinations]),
                     execute: async input => {
-                        const { destination, parameters } = resolveUnifiedDelegation(input, [...destinations])
+                        const {
+                            destination,
+                            parameters,
+                        } = resolveUnifiedDelegation(input, [...destinations])
 
-                        if (destination !== 'session' && externalDelegation)
-                            return await externalDelegation.bridge.submit(externalDelegation.scope, String(id), input)
+                        if (
+                            destination !== 'session'
+                            && externalDelegation
+                        )
+                            return await externalDelegation.bridge.submit(
+                                externalDelegation.scope,
+                                String(id),
+                                input,
+                            )
 
                         if (!validateJsonSchemaValue(sessionDelegation.schema, parameters).valid)
                             throw new Error('CONVERSATION_DELEGATION_UNAVAILABLE')
@@ -406,7 +498,10 @@ export class ParticipantMcp {
                     },
                 })
 
-            if (sessionDelegation && externalDelegation)
+            if (
+                sessionDelegation
+                && externalDelegation
+            )
                 peerTools.push({
                     ...sessionDelegation,
                     name: 'get_session_delegation',
@@ -417,9 +512,15 @@ export class ParticipantMcp {
                         type: 'object',
                         required: ['delegationRef'],
                         additionalProperties: false,
-                        properties: { delegationRef: { type: 'string', pattern: '^[a-f0-9]{64}$' } },
+                        properties: { delegationRef: {
+                            type: 'string',
+                            pattern: '^[a-f0-9]{64}$',
+                        } },
                     },
-                    execute: async input => await externalDelegation.bridge.status(externalDelegation.scope, String(input.delegationRef)),
+                    execute: async input => await externalDelegation.bridge.status(
+                        externalDelegation.scope,
+                        String(input.delegationRef),
+                    ),
                 })
 
             const eligible = this.catalog
@@ -669,13 +770,20 @@ export class ParticipantMcp {
                 const unlisted = ids.filter(assetId => !legacy.targetAssetIds.includes(assetId) && !created.has(assetId))
 
                 for (const assetId of new Set(unlisted)) {
-                    const receipt = await this.repository.read<{ assetId: string }>(pk, assetKey(assetId))
+                    const receipt = await this.repository.read<{ assetId: string }>(
+                        pk,
+                        assetKey(assetId),
+                    )
 
                     if (receipt?.assetId === assetId)
                         created.add(assetId)
                 }
 
-                assertLegacyMutationTargets(legacy, ids, created)
+                assertLegacyMutationTargets(
+                    legacy,
+                    ids,
+                    created,
+                )
             }
             const assertReadTargets = async (ids:readonly string[]) => {
                 await assertCurrent()

@@ -295,14 +295,20 @@ describe('conversation peer tools', () => {
                 minTierId: 'terra',
                 maxTierId: 'sol',
             })],
-            [key, { ...binding, modelClass: 'astra' }],
+            [key, {
+                ...binding,
+                modelClass: 'astra',
+            }],
         ])
         const invoke = toolsFor(BYSTANDER)
         expect(await invoke('claim_session_task', { taskRef: taskId })).toMatchObject({
             status: 'rejected',
             error: { code: 'CONVERSATION_TASK_TIER_INELIGIBLE' },
         })
-        await seed([[key, { ...binding, modelClass: 'sol' }]])
+        await seed([[key, {
+            ...binding,
+            modelClass: 'sol',
+        }]])
         expect(await invoke('claim_session_task', { taskRef: taskId })).toMatchObject({ status: 'accepted' })
         expect(await repository.read<ConversationTask>(PK, conversationSessionKeys.task(taskId))).toMatchObject({
             assigneeParticipantId: BYSTANDER,

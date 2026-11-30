@@ -1,4 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
+import {
+    createHash,
+    randomUUID,
+} from 'node:crypto'
 import {
     DEFAULT_AGENT_ATTEMPT_HEARTBEAT,
     type AgentAttemptHeartbeat,
@@ -43,7 +46,9 @@ import {
 import { AgentToolsPending } from './agent-pending-tools.ts'
 import { ConversationDeliveryFailures } from './conversation-delivery-failures.ts'
 import { mergeConversationTransactionOperations } from './conversation-transaction-operations.ts'
-import { type DelegationOperation } from './agent-delegation.ts'
+import {
+    type DelegationOperation,
+} from './agent-delegation.ts'
 import {
     ConversationNativeWorkerFundingLineage,
     type ConversationNativeWorkerFundingSource,
@@ -78,10 +83,22 @@ type AdmissionLease = {
 }
 
 const budgetDimensions = [
-    { count: 'modelCalls', maximum: 'maxModelCalls' },
-    { count: 'toolCalls', maximum: 'maxToolCalls' },
-    { count: 'specialistCalls', maximum: 'maxSpecialistCalls' },
-    { count: 'delegationCalls', maximum: 'maxDelegationCalls' },
+    {
+        count: 'modelCalls',
+        maximum: 'maxModelCalls',
+    },
+    {
+        count: 'toolCalls',
+        maximum: 'maxToolCalls',
+    },
+    {
+        count: 'specialistCalls',
+        maximum: 'maxSpecialistCalls',
+    },
+    {
+        count: 'delegationCalls',
+        maximum: 'maxDelegationCalls',
+    },
 ] as const
 
 const admissionPartition = (job: ConversationDispatch): string =>
@@ -169,7 +186,10 @@ export class ConversationOwner {
             meta.nativeSessionWorker,
         ) : undefined
 
-        if (meta.nativeSessionWorker && !shared)
+        if (
+            meta.nativeSessionWorker
+            && !shared
+        )
             throw new Error('CONVERSATION_SESSION_CLOSED')
 
         const ownerId = randomUUID()
@@ -200,21 +220,21 @@ export class ConversationOwner {
                     ...access.fences,
                     ...(shared ? [repository.revisionFence(shared.pk, shared.meta.revision)] : []),
                     repository.put(
-                    partition,
-                    'META',
-                    next,
-                    meta.revision,
-                ), repository.put(
-                    admissionPartition(job),
-                    slotKey,
-                    {
-                        revision: (admission?.revision ?? 0) + 1,
-                        ownerId,
-                        leaseExpiresAt: next.leaseExpiresAt,
-                        expiresAt: Math.ceil(next.leaseExpiresAt / 1000),
-                    },
-                    admission?.revision,
-                )])
+                        partition,
+                        'META',
+                        next,
+                        meta.revision,
+                    ), repository.put(
+                        admissionPartition(job),
+                        slotKey,
+                        {
+                            revision: (admission?.revision ?? 0) + 1,
+                            ownerId,
+                            leaseExpiresAt: next.leaseExpiresAt,
+                            expiresAt: Math.ceil(next.leaseExpiresAt / 1000),
+                        },
+                        admission?.revision,
+                    )])
 
                 return new ConversationOwner(
                     job,
@@ -247,7 +267,11 @@ export class ConversationOwner {
         if (!this.nativeSessionWorker)
             return await this.read()
 
-        const shared = await nativeWorkerSession(this.repository, this.job.organizationId, this.nativeSessionWorker)
+        const shared = await nativeWorkerSession(
+            this.repository,
+            this.job.organizationId,
+            this.nativeSessionWorker,
+        )
 
         if (!shared)
             throw new Error('CONVERSATION_SESSION_CLOSED')
@@ -323,20 +347,21 @@ export class ConversationOwner {
             fence,
             this.admissionFence(),
             ...(shared ? [this.repository.revisionFence(this.sessionPartition, shared.revision)] : []),
-            ...sources.flatMap(source => [
-                this.repository.revisionFence(source.pk, source.meta.revision),
-                ...source.activity,
-                ...source.fences,
-            ]),
+            ...sources.flatMap(
+                source => [
+                    this.repository.revisionFence(source.pk, source.meta.revision),
+                    ...source.activity,
+                    ...source.fences,
+                ],
+            ),
         ])
     }
 
     private assertNativeWorkerAccess(access: ConversationAccess): void {
-        if (this.nativeSessionWorker && (
-            access.organizationId !== this.job.organizationId
-            || access.workspaceId !== this.job.workspaceId
-            || access.userId !== this.job.userId
-        ))
+        if (
+            this.nativeSessionWorker
+            && (access.organizationId !== this.job.organizationId || access.workspaceId !== this.job.workspaceId || access.userId !== this.job.userId)
+        )
             throw new Error('CONVERSATION_WORKSPACE_ACCESS_DENIED')
     }
 
@@ -499,12 +524,28 @@ export class ConversationOwner {
                 const tasks = new ConversationNativeTask(this.repository)
                 const now = this.ports.now()
                 const started = worker?.sourceTurnId
-                    ? await tasks.startWorkerMessage(this.sessionPartition, worker, this.ownerId, this.epoch, now)
-                    : await tasks.start(this.sessionPartition, session, turn, this.ownerId, this.epoch, now)
+                    ? await tasks.startWorkerMessage(
+                        this.sessionPartition,
+                        worker,
+                        this.ownerId,
+                        this.epoch,
+                        now,
+                    )
+                    : await tasks.start(
+                        this.sessionPartition,
+                        session,
+                        turn,
+                        this.ownerId,
+                        this.epoch,
+                        now,
+                    )
 
                 sessionStart = undefined
 
-                if (worker && started[0]?.type === 'put') {
+                if (
+                    worker
+                    && started[0]?.type === 'put'
+                ) {
                     const attempt = started[0].item as unknown as ConversationTaskAttempt
                     sessionStart = {
                         protocolVersion: 1,
@@ -529,17 +570,33 @@ export class ConversationOwner {
                 }
 
                 return [
-                    this.repository.replace(this.partition, `TURN#${turn.turnId}`, { ...turn, state: 'running' }),
+                    this.repository.replace(
+                        this.partition,
+                        `TURN#${turn.turnId}`,
+                        {
+                            ...turn,
+                            state: 'running',
+                        },
+                    ),
                     this.repository.remove(this.partition, `QUEUED#${conversationSequenceKey(turn.commandSeq)}`),
                     ...started,
                     ...(sessionStart ? [
-                        this.repository.put(this.sessionPartition, 'META', {
-                            ...session,
-                            revision: session.revision + 1,
-                            eventSeq: sessionStart.eventSeq,
-                            updatedAt: now,
-                        }, session.revision),
-                        this.repository.put(this.sessionPartition, `EVENT#${conversationSequenceKey(sessionStart.eventSeq)}`, sessionStart),
+                        this.repository.put(
+                            this.sessionPartition,
+                            'META',
+                            {
+                                ...session,
+                                revision: session.revision + 1,
+                                eventSeq: sessionStart.eventSeq,
+                                updatedAt: now,
+                            },
+                            session.revision,
+                        ),
+                        this.repository.put(
+                            this.sessionPartition,
+                            `EVENT#${conversationSequenceKey(sessionStart.eventSeq)}`,
+                            sessionStart,
+                        ),
                     ] : []),
                 ]
             },
@@ -800,13 +857,20 @@ export class ConversationOwner {
     ): Promise<void> {
         await this.mutate(
             meta => {
-                if (expectedRun && (
+                if (
+                    expectedRun
+                    && (
                     meta.run?.runId !== expectedRun.runId
                     || meta.run.instructionRevision !== expectedRun.instructionRevision
-                ))
+                )
+                )
                     throw new Error('CONVERSATION_CONTINUATION_STOPPED')
 
-                return this.chargeBudget(meta, kind, continuation)
+                return this.chargeBudget(
+                    meta,
+                    kind,
+                    continuation,
+                )
             },
             typeof operations === 'function' ? operations : () => operations,
         )
@@ -820,7 +884,11 @@ export class ConversationOwner {
     ): Promise<void> {
         const run = (await this.read()).run
 
-        if (!run || !callId || run.continuationEpoch !== continuation)
+        if (
+            !run
+            || !callId
+            || run.continuationEpoch !== continuation
+        )
             throw new Error('CONVERSATION_CONTINUATION_STOPPED')
 
         const key = `TOOL_BUDGET#${createHash('sha256').update(
@@ -838,9 +906,18 @@ export class ConversationOwner {
         }
 
         try {
-            await this.consumeBudget('toolCalls', continuation, [
-                this.repository.put(this.partition, key, { name }),
-            ], run)
+            await this.consumeBudget(
+                'toolCalls',
+                continuation,
+                [
+                    this.repository.put(
+                        this.partition,
+                        key,
+                        { name },
+                    ),
+                ],
+                run,
+            )
         } catch (error) {
             const committed = await this.repository.read<{ name: string }>(this.partition, key)
 
@@ -878,8 +955,17 @@ export class ConversationOwner {
             payerBudget: funded?.budget,
             operations: [
                 ...fences,
-                this.repository.put(this.partition, 'META', next, meta.revision),
-                this.repository.replace(this.partition, `RUN#${run.runId}`, run),
+                this.repository.put(
+                    this.partition,
+                    'META',
+                    next,
+                    meta.revision,
+                ),
+                this.repository.replace(
+                    this.partition,
+                    `RUN#${run.runId}`,
+                    run,
+                ),
                 ...(funded?.operations ?? []),
             ],
         }
@@ -901,10 +987,13 @@ export class ConversationOwner {
                 if (!meta.run)
                     throw new Error('CONVERSATION_RUN_REQUIRED')
 
-                if (state === 'completed' && (
+                if (
+                    state === 'completed'
+                    && (
                     meta.run.externalDelegationsPending
                     || await this.hasFundedNativeWork(meta.run.runId)
-                ))
+                )
+                )
                     throw new AgentToolsPending()
 
                 finishing = await this.repository.read<ConversationTurn>(this.partition, `TURN#${meta.run.turnId}`)
@@ -920,7 +1009,8 @@ export class ConversationOwner {
                 }
                 const now = this.ports.now()
                 sessionTask = finishing
-                    ? sharedSession && this.nativeSessionWorker?.sourceTurnId
+                    ? sharedSession
+                        && this.nativeSessionWorker?.sourceTurnId
                         ? await tasks.prepareWorkerMessage(
                             this.nativeSessionWorker,
                             this.sessionPartition,
@@ -958,14 +1048,21 @@ export class ConversationOwner {
                 endedTurnAttempt = undefined
                 endedTurnEvent = undefined
 
-                if (finishing && !finishing.sessionTask && !sharedSession) {
+                if (
+                    finishing
+                    && !finishing.sessionTask
+                    && !sharedSession
+                ) {
                     const identity = builtInTurnAttempt(finishing)
                     const attempt = await this.repository.read<ConversationTaskAttempt>(
                         this.partition,
                         conversationSessionKeys.attempt(identity.taskId, identity.attemptId),
                     )
 
-                    if (attempt?.state === 'running' && attempt.ownerId === this.ownerId) {
+                    if (
+                        attempt?.state === 'running'
+                        && attempt.ownerId === this.ownerId
+                    ) {
                         endedTurnAttempt = {
                             ...attempt,
                             state: state === 'stopped' ? 'abandoned' : state,
@@ -1020,29 +1117,35 @@ export class ConversationOwner {
                     },
                 )] : []),
                 ...sessionTask?.operations(sharedSession ?? meta) ?? [],
-                ...(sharedSession && sessionTask ? [this.repository.put(
-                    this.sessionPartition,
-                    'META',
-                    {
-                        ...sharedSession,
-                        ...sessionTask.patch(sharedSession),
-                        revision: sharedSession.revision + 1,
-                        updatedAt: this.ports.now(),
-                    },
-                    sharedSession.revision,
-                )] : []),
-                ...(endedTurnAttempt && endedTurnEvent ? [
-                    this.repository.replace(
-                        this.partition,
-                        conversationSessionKeys.attempt(endedTurnAttempt.taskId, endedTurnAttempt.attemptId),
-                        endedTurnAttempt,
-                    ),
-                    this.repository.put(
-                        this.partition,
-                        `EVENT#${conversationSequenceKey(endedTurnEvent.eventSeq)}`,
-                        endedTurnEvent,
-                    ),
-                ] : []),
+                ...(sharedSession
+                    && sessionTask
+                    ? [this.repository.put(
+                        this.sessionPartition,
+                        'META',
+                        {
+                            ...sharedSession,
+                            ...sessionTask.patch(sharedSession),
+                            revision: sharedSession.revision + 1,
+                            updatedAt: this.ports.now(),
+                        },
+                        sharedSession.revision,
+                    )]
+                    : []),
+                ...(endedTurnAttempt
+                    && endedTurnEvent
+                    ? [
+                        this.repository.replace(
+                            this.partition,
+                            conversationSessionKeys.attempt(endedTurnAttempt.taskId, endedTurnAttempt.attemptId),
+                            endedTurnAttempt,
+                        ),
+                        this.repository.put(
+                            this.partition,
+                            `EVENT#${conversationSequenceKey(endedTurnEvent.eventSeq)}`,
+                            endedTurnEvent,
+                        ),
+                    ]
+                    : []),
                 ...(processingFailure ? [
                     this.repository.put(
                         this.partition,
@@ -1072,13 +1175,22 @@ export class ConversationOwner {
             const page = await this.repository.query<{ taskId: string }>(
                 this.sessionPartition,
                 fundedNativeWorkerTasks(runId),
-                { after, limit: 40 },
+                {
+                    after,
+                    limit: 40,
+                },
             )
 
             for (const { taskId } of page.items) {
-                const task = await this.repository.read<{ state: string }>(this.sessionPartition, conversationSessionKeys.task(taskId))
+                const task = await this.repository.read<{ state: string }>(
+                    this.sessionPartition,
+                    conversationSessionKeys.task(taskId),
+                )
 
-                if (task && ['accepted', 'running', 'awaiting-review'].includes(task.state))
+                if (
+                    task
+                    && ['accepted', 'running', 'awaiting-review'].includes(task.state)
+                )
                     return true
             }
 
@@ -1130,7 +1242,12 @@ export class ConversationOwner {
         if (run.budget[dimension] >= allowed)
             return false
 
-        if (!(await this.resumeBudgetSources(meta, dimension, cap, configuration)))
+        if (!(await this.resumeBudgetSources(
+            meta,
+            dimension,
+            cap,
+            configuration,
+        )))
             return false
 
         const saved = await this.mutate(meta => {
@@ -1184,34 +1301,58 @@ export class ConversationOwner {
                 if (run.budget[dimension] >= authorized)
                     return false
 
-                checks.push(...source.activity, ...source.fences, this.repository.revisionFence(source.pk, source.meta.revision))
+                checks.push(
+                    ...source.activity,
+                    ...source.fences,
+                    this.repository.revisionFence(source.pk, source.meta.revision),
+                )
 
                 if (run.budget[dimension] < run.budget[cap])
                     continue
 
-                const renewed = { ...run, budget: { ...run.budget, [cap]: authorized }, updatedAt: this.ports.now() }
+                const renewed = {
+                    ...run,
+                    budget: {
+                        ...run.budget,
+                        [cap]: authorized,
+                    },
+                    updatedAt: this.ports.now(),
+                }
                 updates.push(
-                    this.repository.put(source.pk, 'META', {
-                        ...source.meta,
-                        run: renewed,
-                        revision: source.meta.revision + 1,
-                        updatedAt: renewed.updatedAt,
-                    }, source.meta.revision),
-                    this.repository.replace(source.pk, `RUN#${renewed.runId}`, renewed),
+                    this.repository.put(
+                        source.pk,
+                        'META',
+                        {
+                            ...source.meta,
+                            run: renewed,
+                            revision: source.meta.revision + 1,
+                            updatedAt: renewed.updatedAt,
+                        },
+                        source.meta.revision,
+                    ),
+                    this.repository.replace(
+                        source.pk,
+                        `RUN#${renewed.runId}`,
+                        renewed,
+                    ),
                 )
             }
 
             if (updates.length)
-                await this.repository.commit(mergeConversationTransactionOperations([
-                    ...await this.fences(),
-                    ...checks,
-                    ...updates,
-                ]))
+                await this.repository.commit(
+                    mergeConversationTransactionOperations([
+                        ...await this.fences(),
+                        ...checks,
+                        ...updates,
+                    ]),
+                )
 
             return true
         } catch (error) {
-            if (isTransactionConditionalCheckFailure(error)
-                || (error instanceof Error && ['CONVERSATION_NATIVE_WORKER_FUNDING_UNAVAILABLE', 'CONVERSATION_DELEGATION_BUDGET_UNAVAILABLE'].includes(error.message)))
+            if (
+                isTransactionConditionalCheckFailure(error)
+                || (error instanceof Error && ['CONVERSATION_NATIVE_WORKER_FUNDING_UNAVAILABLE', 'CONVERSATION_DELEGATION_BUDGET_UNAVAILABLE'].includes(error.message))
+            )
                 return false
 
             throw error
@@ -1481,7 +1622,10 @@ export class ConversationOwner {
     }
 
     private async publish(event: ConversationEvent): Promise<void> {
-        if (!this.nativeSessionWorker || event.conversationAssetId === this.nativeSessionWorker.conversationAssetId)
+        if (
+            !this.nativeSessionWorker
+            || event.conversationAssetId === this.nativeSessionWorker.conversationAssetId
+        )
             await this.ports.publish(event)
     }
 
@@ -1518,14 +1662,17 @@ export class ConversationOwner {
     }
 
     private async budgetSources(meta: ConversationMeta): Promise<BudgetSource[]> {
-        const turn = meta.run && await this.repository.read<ConversationTurn>(this.partition, `TURN#${meta.run.turnId}`)
+        const turn = meta.run && (await this.repository.read<ConversationTurn>(this.partition, `TURN#${meta.run.turnId}`))
 
-        if (meta.run && !turn)
+        if (
+            meta.run
+            && !turn
+        )
             throw new Error('CONVERSATION_TURN_NOT_FOUND')
 
         const sources: BudgetSource[] = []
         const visited = new Set([this.partition])
-        let current = turn && await this.nextBudgetSource(meta, turn)
+        let current = turn && (await this.nextBudgetSource(meta, turn))
 
         while (current) {
             if (visited.has(current.pk))
@@ -1550,10 +1697,22 @@ export class ConversationOwner {
             if (!worker.funding)
                 return undefined
 
-            const session = await nativeWorkerSession(this.repository, meta.organizationId, worker)
-            const source = session && await lineage.source(session.pk, session.meta, worker.funding, this.job.userId)
+            const session = await nativeWorkerSession(
+                this.repository,
+                meta.organizationId,
+                worker,
+            )
+            const source = session && (await lineage.source(
+                session.pk,
+                session.meta,
+                worker.funding,
+                this.job.userId,
+            ))
 
-            if (!session || !source)
+            if (
+                !session
+                || !source
+            )
                 throw new Error('CONVERSATION_NATIVE_WORKER_FUNDING_UNAVAILABLE')
 
             return {
@@ -1594,9 +1753,17 @@ export class ConversationOwner {
         )
             throw new Error('CONVERSATION_DELEGATION_BUDGET_UNAVAILABLE')
 
-        const access = await this.ports.authorize(parent.workspaceId, this.job.userId, true)
+        const access = await this.ports.authorize(
+            parent.workspaceId,
+            this.job.userId,
+            true,
+        )
         const parentWorker = parent.nativeSessionWorker
-        const session = parentWorker && await nativeWorkerSession(this.repository, parent.organizationId, parentWorker)
+        const session = parentWorker && (await nativeWorkerSession(
+            this.repository,
+            parent.organizationId,
+            parentWorker,
+        ))
         const funding = {
             ...(parentWorker && { conversationAssetId: parent.conversationAssetId }),
             userId: this.job.userId,
@@ -1606,8 +1773,18 @@ export class ConversationOwner {
             continuationEpoch: operation.continuationEpoch,
         }
         const source = parentWorker
-            ? session && await lineage.source(session.pk, session.meta, funding, this.job.userId)
-            : await lineage.source(pk, parent, funding, this.job.userId)
+            ? session && await lineage.source(
+                session.pk,
+                session.meta,
+                funding,
+                this.job.userId,
+            )
+            : await lineage.source(
+                pk,
+                parent,
+                funding,
+                this.job.userId,
+            )
 
         if (
             source?.pk !== pk
@@ -1625,7 +1802,10 @@ export class ConversationOwner {
                 {
                     type: 'check',
                     tableName: this.repository.tableName,
-                    key: { pk, sk: operationKey },
+                    key: {
+                        pk,
+                        sk: operationKey,
+                    },
                     conditionExpression: '#state = :running AND #run = :run AND #allocation = :allocation AND #continuation = :continuation AND #child = :child AND #turn = :childTurn',
                     expressionAttributeNames: {
                         '#state': 'state',
@@ -1651,17 +1831,22 @@ export class ConversationOwner {
     private async chargeBudgetSources(
         previous: ConversationMeta,
         next: ConversationMeta,
-    ): Promise<{ budget: AgentTurnBudget; operations: TransactOperation[] } | undefined> {
+    ): Promise<{
+        budget: AgentTurnBudget
+        operations: TransactOperation[]
+    } | undefined> {
         const run = next.run
 
         if (!run)
             return undefined
 
         const previousBudget = previous.run?.runId === run.runId ? previous.run.budget : undefined
-        const deltas = budgetDimensions.map(dimension => ({
-            ...dimension,
-            countDelta: run.budget[dimension.count] - (previousBudget?.[dimension.count] ?? 0),
-        })).filter(dimension => dimension.countDelta > 0)
+        const deltas = budgetDimensions.map(
+            dimension => ({
+                ...dimension,
+                countDelta: run.budget[dimension.count] - (previousBudget?.[dimension.count] ?? 0),
+            }),
+        ).filter(dimension => dimension.countDelta > 0)
 
         if (!deltas.length)
             return undefined
@@ -1678,33 +1863,56 @@ export class ConversationOwner {
             const payer = source.meta.run!
             const debited = { ...payer.budget }
 
-            for (const { count, maximum, countDelta } of deltas) {
+            for (const {
+                count,
+                maximum,
+                countDelta,
+            } of deltas) {
                 if (debited[count] + countDelta > debited[maximum])
                     throw new Error(`AGENT_BUDGET_EXHAUSTED:${count}`)
 
                 debited[count] += countDelta
             }
 
-            for (const { count, maximum } of budgetDimensions) {
+            for (const {
+                count,
+                maximum,
+            } of budgetDimensions) {
                 budget[maximum] = Math.min(budget[maximum] - budget[count], debited[maximum] - debited[count])
                 budget[count] = 0
             }
 
-            const charged = { ...payer, budget: debited, updatedAt: this.ports.now() }
+            const charged = {
+                ...payer,
+                budget: debited,
+                updatedAt: this.ports.now(),
+            }
             operations.push(
                 ...source.activity,
                 ...source.fences,
-                this.repository.put(source.pk, 'META', {
-                    ...source.meta,
-                    run: charged,
-                    revision: source.meta.revision + 1,
-                    updatedAt: charged.updatedAt,
-                }, source.meta.revision),
-                this.repository.replace(source.pk, `RUN#${charged.runId}`, charged),
+                this.repository.put(
+                    source.pk,
+                    'META',
+                    {
+                        ...source.meta,
+                        run: charged,
+                        revision: source.meta.revision + 1,
+                        updatedAt: charged.updatedAt,
+                    },
+                    source.meta.revision,
+                ),
+                this.repository.replace(
+                    source.pk,
+                    `RUN#${charged.runId}`,
+                    charged,
+                ),
             )
         }
 
-        return { budget, operations }
+        return {
+            budget,
+            operations,
+        }
     }
 
     async mutate(
@@ -1745,25 +1953,31 @@ export class ConversationOwner {
             }
 
             const operations = await extra(meta)
-            const sharedWritten = this.nativeSessionWorker && operations.some(item =>
-                item.type === 'put' && item.item.pk === this.sessionPartition && item.item.sk === 'META')
-            const shared = this.nativeSessionWorker && !sharedWritten ? await this.session() : undefined
+            const sharedWritten = this.nativeSessionWorker && operations.some(
+                item => item.type === 'put' && item.item.pk === this.sessionPartition && item.item.sk === 'META',
+            )
+            const shared = this.nativeSessionWorker
+                && !sharedWritten
+                ? await this.session()
+                : undefined
             const funded = await this.chargeBudgetSources(meta, next)
 
             try {
-                await this.repository.commit(mergeConversationTransactionOperations([
-                    ...access.fences,
-                    operation,
-                    ...(shared ? [this.repository.revisionFence(this.sessionPartition, shared.revision)] : []),
-                    ...(funded?.operations ?? []),
-                    await this.admissionMutation(next.leaseExpiresAt),
-                    ...(next.run ? [this.repository.replace(
-                        this.partition,
-                        `RUN#${next.run.runId}`,
-                        next.run,
-                    )] : []),
-                    ...operations,
-                ]))
+                await this.repository.commit(
+                    mergeConversationTransactionOperations([
+                        ...access.fences,
+                        operation,
+                        ...(shared ? [this.repository.revisionFence(this.sessionPartition, shared.revision)] : []),
+                        ...(funded?.operations ?? []),
+                        await this.admissionMutation(next.leaseExpiresAt),
+                        ...(next.run ? [this.repository.replace(
+                            this.partition,
+                            `RUN#${next.run.runId}`,
+                            next.run,
+                        )] : []),
+                        ...operations,
+                    ]),
+                )
 
                 return next
             } catch (error) {

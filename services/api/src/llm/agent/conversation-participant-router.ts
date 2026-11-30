@@ -14,7 +14,10 @@ import {
     type ConversationTaskAttempt,
     type ConversationTurn,
 } from '@lixpi/constants'
-import { isTransactionConditionalCheckFailure, type TransactOperation } from '@lixpi/dynamodb-service'
+import {
+    isTransactionConditionalCheckFailure,
+    type TransactOperation,
+} from '@lixpi/dynamodb-service'
 import {
     runnerSignInAllows,
     type BoundRunnerParticipant,
@@ -46,7 +49,10 @@ import {
     ConversationSessionOutbox,
     workflowMcpRequiredReason,
 } from './conversation-session-outbox.ts'
-import { ConversationModelRouting, type ConversationModelProfileReader } from './conversation-model-routing.ts'
+import {
+    ConversationModelRouting,
+    type ConversationModelProfileReader,
+} from './conversation-model-routing.ts'
 import { ConversationNativeTask } from './conversation-native-task.ts'
 import { ConversationNativeWorkerFundingLineage } from './conversation-session.ts'
 import {
@@ -201,7 +207,12 @@ export class ConversationParticipantRouter {
                 intent,
             )
 
-        const abandonedWake = await departedFailureWakeTurn(this.repository, pk, meta, intent)
+        const abandonedWake = await departedFailureWakeTurn(
+            this.repository,
+            pk,
+            meta,
+            intent,
+        )
 
         if (abandonedWake)
             return await this.failures.cancelDispatchedWake(
@@ -360,7 +371,18 @@ export class ConversationParticipantRouter {
                 conversationSessionKeys.task(intent.taskId),
             )
 
-            if (task && !(await workflowInputsReady(this.repository, pk, task, { now: this.ports.now(), publish: this.ports.publish })))
+            if (
+                task
+                && !(await workflowInputsReady(
+                    this.repository,
+                    pk,
+                    task,
+                    {
+                        now: this.ports.now(),
+                        publish: this.ports.publish,
+                    },
+                ))
+            )
                 return 'defer'
 
             if (
@@ -396,13 +418,22 @@ export class ConversationParticipantRouter {
                 return 'done'
             }
 
-            if (task?.requiredReportTaskIds?.length && task.minTierId && task.maxTierId) {
+            if (
+                task?.requiredReportTaskIds?.length
+                && task.minTierId
+                && task.maxTierId
+            ) {
                 const routing = await this.routeWorkflowTask(
                     pk,
                     meta,
                     intent,
                     task,
-                    intent.recoveryTierBand ?? { minTierId: task.minTierId, maxTierId: task.maxTierId, complexityRange: task.complexityRange, allowedComplexityRange: task.allowedComplexityRange },
+                    intent.recoveryTierBand ?? {
+                        minTierId: task.minTierId,
+                        maxTierId: task.maxTierId,
+                        complexityRange: task.complexityRange,
+                        allowedComplexityRange: task.allowedComplexityRange,
+                    },
                     intent.actorUserId,
                 )
 
@@ -441,9 +472,17 @@ export class ConversationParticipantRouter {
 
             if (participant?.harness === 'lixpi') {
                 if (intent.kind === 'interrupt')
-                    return await this.ports.nativeWorker.interrupt(pk, meta, intent)
+                    return await this.ports.nativeWorker.interrupt(
+                        pk,
+                        meta,
+                        intent,
+                    )
 
-                return participant.state === 'available' ? await this.ports.nativeWorker.deliver(pk, meta, intent) : 'defer'
+                return participant.state === 'available' ? await this.ports.nativeWorker.deliver(
+                    pk,
+                    meta,
+                    intent,
+                ) : 'defer'
             }
         }
 
@@ -468,26 +507,53 @@ export class ConversationParticipantRouter {
             return
 
         const bindingKey = (id: string) => `PARTICIPANT_BINDING#${intent.sessionGeneration}#${id}`
-        const source = await this.read<BoundRunnerParticipant>(pk, bindingKey(participantId))
+        const source = await this.read<BoundRunnerParticipant>(
+            pk,
+            bindingKey(participantId),
+        )
 
-        if (!source || source.supportedOperations?.includes('mcp'))
+        if (
+            !source
+            || source.supportedOperations?.includes('mcp')
+        )
             return
 
-        const inputs = await workflowReportContents(this.repository, pk, intent.sessionGeneration, task.taskId)
+        const inputs = await workflowReportContents(
+            this.repository,
+            pk,
+            intent.sessionGeneration,
+            task.taskId,
+        )
 
         if (!inputs.hasMore)
             return
 
-        const candidate = await this.ports.workflowReplacement?.(pk, meta, source, tierBand, userId, task.taskId, task.nativeWorkerFunding)
+        const candidate = await this.ports.workflowReplacement?.(
+            pk,
+            meta,
+            source,
+            tierBand,
+            userId,
+            task.taskId,
+            task.nativeWorkerFunding,
+        )
 
         if (!candidate) {
-            await this.settle(pk, intent, 'waiting', workflowMcpRequiredReason)
+            await this.settle(
+                pk,
+                intent,
+                'waiting',
+                workflowMcpRequiredReason,
+            )
 
             return 'defer'
         }
 
         const current = await this.read<ConversationMeta>(pk, 'META')
-        const storedTask = await this.read<ConversationTask>(pk, conversationSessionKeys.task(task.taskId))
+        const storedTask = await this.read<ConversationTask>(
+            pk,
+            conversationSessionKeys.task(task.taskId),
+        )
 
         if (
             !current
@@ -499,37 +565,50 @@ export class ConversationParticipantRouter {
         )
             return 'defer'
 
-        const access = await this.ports.authorize(current.workspaceId, userId, true)
+        const access = await this.ports.authorize(
+            current.workspaceId,
+            userId,
+            true,
+        )
 
-        if (access.organizationId !== current.organizationId || access.workspaceId !== current.workspaceId || access.userId !== userId)
+        if (
+            access.organizationId !== current.organizationId
+            || access.workspaceId !== current.workspaceId
+            || access.userId !== userId
+        )
             return 'defer'
 
         const native = candidate.native || candidate.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
-        const [
-            binding,
-            participant,
-        ] = await Promise.all([
-            native ? undefined : this.read<BoundRunnerParticipant>(pk, bindingKey(candidate.participantId)),
-            candidate.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID ? undefined : this.read<ConversationParticipant>(pk, conversationSessionKeys.participant(candidate.participantId)),
+        const [binding, participant] = await Promise.all([
+            native ? undefined : this.read<BoundRunnerParticipant>(
+                pk,
+                bindingKey(candidate.participantId),
+            ),
+            candidate.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID ? undefined : this.read<ConversationParticipant>(
+                pk,
+                conversationSessionKeys.participant(candidate.participantId),
+            ),
         ])
         const now = this.ports.now()
         const routing = await ConversationModelRouting.load(current, this.ports.modelProfile)
 
         if (
-            !(await isConversationParticipantTreeOpen(this.repository, pk, current, candidate.participantId))
+            !(await isConversationParticipantTreeOpen(
+                this.repository,
+                pk,
+                current,
+                candidate.participantId,
+            ))
             || !routing.accepts(native ? candidate.modelClass : routing.binding(binding, participant?.harness), tierBand)
             || (native && current.settingsRevision !== meta.settingsRevision)
             || (candidate.funding && !candidate.funding.conversationAssetId && !nativeWorkerFundingCurrent(current, candidate.funding))
             || (candidate.participantId === CONVERSATION_DEFAULT_PARTICIPANT_ID && (current.nativeParticipantRevoked || current.queuePaused))
-            || (native && candidate.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
-                && (participant?.harness !== 'lixpi' || participant.state !== 'available' || participant.sessionGeneration !== intent.sessionGeneration))
-            || (!native && (!binding
-                || participant?.state !== 'available'
-                || participant.sessionGeneration !== intent.sessionGeneration
-                || binding.instanceId !== candidate.instanceId
-                || binding.leaseExpiresAt <= now
-                || !runnerSignInAllows(binding, userId, access.account)
-                || !binding.supportedOperations.includes('mcp')))
+            || (native && candidate.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID && (participant?.harness !== 'lixpi' || participant.state !== 'available' || participant.sessionGeneration !== intent.sessionGeneration))
+            || (!native && (!binding || participant?.state !== 'available' || participant.sessionGeneration !== intent.sessionGeneration || binding.instanceId !== candidate.instanceId || binding.leaseExpiresAt <= now || !runnerSignInAllows(
+                binding,
+                userId,
+                access.account,
+            ) || !binding.supportedOperations.includes('mcp')))
         )
             return 'defer'
 
@@ -558,30 +637,53 @@ export class ConversationParticipantRouter {
             await this.repository.commit([
                 ...access.fences,
                 ...(candidate.fundingFence ? [candidate.fundingFence] : []),
-                this.repository.put(pk, 'META', {
-                    ...current,
-                    sessionIntentSeq,
-                    revision: current.revision + 1,
-                    updatedAt: now,
-                } satisfies ConversationMeta, current.revision),
-                ...(binding ? runnerAdmissionFences(this.repository, pk, binding, now) : []),
-                this.repository.replace(pk, conversationSessionKeys.task(task.taskId), {
-                    ...keptTask,
-                    assigneeParticipantId: candidate.participantId,
-                    eligibleFromIntentSeq: sessionIntentSeq,
-                    updatedAt: now,
-                } satisfies ConversationTask),
-                this.outbox.transition(pk, intent, {
-                    state: 'cancelled',
-                    reason: 'CONVERSATION_WORKFLOW_REASSIGNED',
-                }, now).operation,
+                this.repository.put(
+                    pk,
+                    'META',
+                    {
+                        ...current,
+                        sessionIntentSeq,
+                        revision: current.revision + 1,
+                        updatedAt: now,
+                    } satisfies ConversationMeta,
+                    current.revision,
+                ),
+                ...(binding ? runnerAdmissionFences(
+                    this.repository,
+                    pk,
+                    binding,
+                    now,
+                ) : []),
+                this.repository.replace(
+                    pk,
+                    conversationSessionKeys.task(task.taskId),
+                    {
+                        ...keptTask,
+                        assigneeParticipantId: candidate.participantId,
+                        eligibleFromIntentSeq: sessionIntentSeq,
+                        updatedAt: now,
+                    } satisfies ConversationTask,
+                ),
+                this.outbox.transition(
+                    pk,
+                    intent,
+                    {
+                        state: 'cancelled',
+                        reason: 'CONVERSATION_WORKFLOW_REASSIGNED',
+                    },
+                    now,
+                ).operation,
                 ...this.outbox.dequeue(pk, intent),
-                ...this.outbox.write({
-                    organizationId: current.organizationId,
-                    workspaceId: current.workspaceId,
-                    conversationAssetId: current.conversationAssetId,
-                    account: access.account ?? intent.account,
-                }, nextIntent, now),
+                ...this.outbox.write(
+                    {
+                        organizationId: current.organizationId,
+                        workspaceId: current.workspaceId,
+                        conversationAssetId: current.conversationAssetId,
+                        account: access.account ?? intent.account,
+                    },
+                    nextIntent,
+                    now,
+                ),
             ])
         } catch (error) {
             if (!isTransactionConditionalCheckFailure(error))
@@ -723,8 +825,15 @@ export class ConversationParticipantRouter {
                     return 'CONVERSATION_COMMAND_MISSING'
 
                 const [task, fundedRequest] = await Promise.all([
-                    this.read<ConversationTask>(pk, conversationSessionKeys.task(intent.taskId)),
-                    new ConversationNativeWorkerFundingLineage(this.repository).request(pk, 'task', intent.taskId),
+                    this.read<ConversationTask>(
+                        pk,
+                        conversationSessionKeys.task(intent.taskId),
+                    ),
+                    new ConversationNativeWorkerFundingLineage(this.repository).request(
+                        pk,
+                        'task',
+                        intent.taskId,
+                    ),
                 ])
 
                 if (
@@ -1163,11 +1272,21 @@ export class ConversationParticipantRouter {
         meta: ConversationMeta,
         intent: ConversationStoredSessionIntent,
     ): Promise<'done' | 'defer'> {
-        const participant = intent.kind === 'launch-child' && intent.participantId
-            ? await this.read<ConversationParticipant>(pk, conversationSessionKeys.participant(intent.participantId))
+        const participant = intent.kind === 'launch-child'
+            && intent.participantId
+            ? await this.read<ConversationParticipant>(
+                pk,
+                conversationSessionKeys.participant(intent.participantId),
+            )
             : undefined
-        const result = participant?.harness === 'lixpi' && this.ports.nativeWorker
-            ? await this.ports.nativeWorker.launch(pk, meta, intent, participant)
+        const result = participant?.harness === 'lixpi'
+            && this.ports.nativeWorker
+            ? await this.ports.nativeWorker.launch(
+                pk,
+                meta,
+                intent,
+                participant,
+            )
             : await this.ports.lifecycle?.apply(meta, intent) ?? {
                 status: 'waiting',
                 reason: 'CONVERSATION_RUNNER_CONTROL_UNAVAILABLE',
@@ -1186,14 +1305,7 @@ export class ConversationParticipantRouter {
             if (result.reason === 'CONVERSATION_HOSTED_RUNNER_CAPACITY_UNAVAILABLE')
                 hostedLaunchQueueMetrics.observe(intent.createdAt)
 
-            if ([
-                'CONVERSATION_HOSTED_RUNNER_CAPACITY_UNAVAILABLE',
-                'CONVERSATION_RUNNER_CAPACITY_UNAVAILABLE',
-                'CONVERSATION_RUNNER_PROFILE_UNAVAILABLE',
-                'CONVERSATION_LAUNCH_ALLOWANCE_EXHAUSTED',
-                'CONVERSATION_HELPER_LAUNCH_LIMIT_REACHED',
-                'CONVERSATION_HELPER_DEPTH_EXCEEDED',
-            ].includes(
+            if (['CONVERSATION_HOSTED_RUNNER_CAPACITY_UNAVAILABLE', 'CONVERSATION_RUNNER_CAPACITY_UNAVAILABLE', 'CONVERSATION_RUNNER_PROFILE_UNAVAILABLE', 'CONVERSATION_LAUNCH_ALLOWANCE_EXHAUSTED', 'CONVERSATION_HELPER_LAUNCH_LIMIT_REACHED', 'CONVERSATION_HELPER_DEPTH_EXCEEDED'].includes(
                 result.reason ?? '',
             ))
                 return 'defer'

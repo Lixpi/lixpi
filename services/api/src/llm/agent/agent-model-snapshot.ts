@@ -29,15 +29,23 @@ export class AgentModelSnapshot {
         private readonly resolve: (modelVersion: string) => Promise<string>,
     ) {}
 
-    async read(partition: string, turnId: string): Promise<ModelSnapshot | undefined> {
+    async read(
+        partition: string,
+        turnId: string,
+    ): Promise<ModelSnapshot | undefined> {
         return await this.readKey(partition, `MODEL_PROFILE#${turnId}`)
     }
 
-    private async readKey(partition: string, key: string): Promise<ModelSnapshot | undefined> {
+    private async readKey(
+        partition: string,
+        key: string,
+    ): Promise<ModelSnapshot | undefined> {
         const saved = await this.repository.read<{ payload: AgentPayload }>(partition, key)
 
         if (saved)
-            return JSON.parse(Buffer.from(await this.payloads.read(saved.payload)).toString('utf8')) as ModelSnapshot
+            return JSON.parse(
+                Buffer.from(await this.payloads.read(saved.payload)).toString('utf8'),
+            ) as ModelSnapshot
 
         return undefined
     }

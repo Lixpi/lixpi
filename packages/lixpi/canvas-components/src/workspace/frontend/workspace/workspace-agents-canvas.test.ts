@@ -139,18 +139,48 @@ describe(projectWorkspaceAgentsGraph, () => {
     it('projects streaming text and a committed Asset output without requiring a completed transcript', () => {
         const source = session()
         source.events = [
-            { ...event('message.delta', { messageId: 'reply', offset: 6, text: 'answer' }, 3), turnId: 'writer' },
-            { ...event('message.delta', { messageId: 'reply', offset: 0, text: 'Draft ' }, 2), turnId: 'writer' },
-            event('output.committed', { operationId: 'render', outputSlot: 'image', assetId: 'generated-image' }, 4),
+            {
+                ...event('message.delta', {
+                    messageId: 'reply',
+                    offset: 6,
+                    text: 'answer',
+                }, 3),
+                turnId: 'writer',
+            },
+            {
+                ...event('message.delta', {
+                    messageId: 'reply',
+                    offset: 0,
+                    text: 'Draft ',
+                }, 2),
+                turnId: 'writer',
+            },
+            event('output.committed', {
+                operationId: 'render',
+                outputSlot: 'image',
+                assetId: 'generated-image',
+            }, 4),
         ]
         const graph = projectWorkspaceAgentsGraph(monitorState(source))
         const preview = graph.nodes.find(node => node.label === 'Agent response')
         const image = graph.nodes.find(node => node.outputAssetId === 'generated-image')
-        expect(preview).toMatchObject({ state: 'streaming', detail: 'Draft answer' })
-        expect(image).toMatchObject({ kind: 'output', state: 'committed' })
+        expect(preview).toMatchObject({
+            state: 'streaming',
+            detail: 'Draft answer',
+        })
+        expect(image).toMatchObject({
+            kind: 'output',
+            state: 'committed',
+        })
         expect(graph.edges).toEqual(expect.arrayContaining([
-            expect.objectContaining({ to: preview!.id, label: 'Produced output' }),
-            expect.objectContaining({ to: image!.id, label: 'Produced output' }),
+            expect.objectContaining({
+                to: preview!.id,
+                label: 'Produced output',
+            }),
+            expect.objectContaining({
+                to: image!.id,
+                label: 'Produced output',
+            }),
         ]))
     })
 

@@ -26,11 +26,19 @@ import {
     ConversationSessionOutbox,
     type ConversationOutboxScope,
 } from './conversation-session-outbox.ts'
-import { correctedTaskDelivery, correctionEvent, isCorrectedAttempt, resumeCorrectedTask } from './conversation-task-correction.ts'
+import {
+    correctedTaskDelivery,
+    correctionEvent,
+    isCorrectedAttempt,
+    resumeCorrectedTask,
+} from './conversation-task-correction.ts'
 import { ConversationDeliveryFailures } from './conversation-delivery-failures.ts'
 import { conversationAttemptId } from './conversation-participant-execution.ts'
 
-export const builtInTurnAttempt = (turn: ConversationTurn): { taskId: string; attemptId: string } => ({
+export const builtInTurnAttempt = (turn: ConversationTurn): {
+    taskId: string
+    attemptId: string
+} => ({
     taskId: `turn-${turn.turnId}`,
     attemptId: turn.sessionRecoveryAttempt?.attemptId ?? `native-${turn.turnId}`,
 })
@@ -158,14 +166,21 @@ export class ConversationNativeTask {
         const outcome = outcomes[state]
         const correction = isCorrectedAttempt(task, attempt.attemptId) ? task : undefined
         const result = state === 'completed' ? await this.summary(transcriptPartition, turn) : undefined
-        const delivery = transcriptPartition !== pk && attempt.intentSeq !== undefined
-            ? await this.repository.read<ConversationStoredSessionIntent>(pk, conversationSessionKeys.intent(attempt.intentSeq))
+        const delivery = transcriptPartition !== pk
+            && attempt.intentSeq !== undefined
+            ? await this.repository.read<ConversationStoredSessionIntent>(
+                pk,
+                conversationSessionKeys.intent(attempt.intentSeq),
+            )
             : undefined
         const summary = correction ? undefined : result
         const ended: ConversationTaskAttempt = {
             ...attempt,
             state: outcome.attempt,
-            ...(correction && result !== undefined ? { provisionalSummary: result } : {}),
+            ...(correction
+                && result !== undefined
+                ? { provisionalSummary: result }
+                : {}),
             updatedAt: now,
         }
 
@@ -193,7 +208,11 @@ export class ConversationNativeTask {
             }
 
             if (correction)
-                return [changed, { ...base, ...correctionEvent(correction, 'continuation-queued'), eventSeq: meta.eventSeq + 2 }]
+                return [changed, {
+                    ...base,
+                    ...correctionEvent(correction, 'continuation-queued'),
+                    eventSeq: meta.eventSeq + 2,
+                }]
 
             if (summary === undefined)
                 return [changed]
@@ -315,16 +334,23 @@ export class ConversationNativeTask {
         )
             throw new Error('CONVERSATION_SESSION_TASK_UNAVAILABLE')
 
-        if (attempt.ownerId === ownerId && attempt.state === 'running')
+        if (
+            attempt.ownerId === ownerId
+            && attempt.state === 'running'
+        )
             return []
 
-        return [this.repository.replace(pk, key, {
-            ...attempt,
-            state: 'running',
-            ownerId,
-            ownershipEpoch,
-            updatedAt: now,
-        } satisfies ConversationTaskAttempt)]
+        return [this.repository.replace(
+            pk,
+            key,
+            {
+                ...attempt,
+                state: 'running',
+                ownerId,
+                ownershipEpoch,
+                updatedAt: now,
+            } satisfies ConversationTaskAttempt,
+        )]
     }
 
     async prepareWorkerMessage(
@@ -343,16 +369,17 @@ export class ConversationNativeTask {
 
         const attemptId = worker.attemptId ?? conversationAttemptId(worker.intentSeq)
         const attemptKey = conversationSessionKeys.attempt(`turn-${worker.sourceTurnId}`, attemptId)
-        const [
-            source,
-            attempt,
-            delivery,
-            participant,
-        ] = await Promise.all([
+        const [source, attempt, delivery, participant] = await Promise.all([
             this.repository.read<ConversationTurn>(pk, `TURN#${worker.sourceTurnId}`),
             this.repository.read<ConversationTaskAttempt>(pk, attemptKey),
-            this.repository.read<ConversationStoredSessionIntent>(pk, conversationSessionKeys.intent(worker.intentSeq)),
-            this.repository.read<ConversationParticipant>(pk, conversationSessionKeys.participant(worker.participantId)),
+            this.repository.read<ConversationStoredSessionIntent>(
+                pk,
+                conversationSessionKeys.intent(worker.intentSeq),
+            ),
+            this.repository.read<ConversationParticipant>(
+                pk,
+                conversationSessionKeys.participant(worker.participantId),
+            ),
         ])
 
         if (
@@ -372,7 +399,10 @@ export class ConversationNativeTask {
             source,
             reason ?? 'CONVERSATION_NATIVE_TURN_FAILED',
             now,
-            { intentSeq: worker.intentSeq, attemptId },
+            {
+                intentSeq: worker.intentSeq,
+                attemptId,
+            },
         ) : undefined
         const response: ConversationMessage | undefined = state === 'completed' ? {
             messageId: `${conversationSequenceKey(source.commandSeq)}-1-response-00000`,
@@ -384,7 +414,11 @@ export class ConversationNativeTask {
             complete: true,
             createdAt: now,
         } : undefined
-        const next = { ...attempt, state: outcomes[state].attempt, updatedAt: now } satisfies ConversationTaskAttempt
+        const next = {
+            ...attempt,
+            state: outcomes[state].attempt,
+            updatedAt: now,
+        } satisfies ConversationTaskAttempt
         const base = {
             protocolVersion: 1 as const,
             workspaceId: meta.workspaceId,
@@ -400,7 +434,13 @@ export class ConversationNativeTask {
                 ...base,
                 type: 'session.attempt.changed',
                 eventSeq: (failure?.event.eventSeq ?? meta.eventSeq) + 1,
-                payload: { taskId: next.taskId, attemptId, participantId: worker.participantId, turnId: source.turnId, state: next.state },
+                payload: {
+                    taskId: next.taskId,
+                    attemptId,
+                    participantId: worker.participantId,
+                    turnId: source.turnId,
+                    state: next.state,
+                },
             },
         ]
 
@@ -432,14 +472,43 @@ export class ConversationNativeTask {
             }),
             operations: () => [
                 ...failure?.operations ?? [],
-                ...events.map(event => this.repository.put(pk, `EVENT#${conversationSequenceKey(event.eventSeq)}`, event)),
-                this.repository.replace(pk, attemptKey, next),
-                this.repository.replace(pk, `TURN#${source.turnId}`, { ...source, state }),
+                ...events.map(
+                    event => this.repository.put(
+                        pk,
+                        `EVENT#${conversationSequenceKey(event.eventSeq)}`,
+                        event,
+                    ),
+                ),
+                this.repository.replace(
+                    pk,
+                    attemptKey,
+                    next,
+                ),
+                this.repository.replace(
+                    pk,
+                    `TURN#${source.turnId}`,
+                    {
+                        ...source,
+                        state,
+                    },
+                ),
                 ...this.outbox.dequeue(pk, delivery),
                 ...(response ? [
-                    this.repository.put(pk, `MESSAGE#${response.messageId}`, response),
-                    this.repository.put(pk, `DISPATCH#${projection.jobId}`, projection),
-                    this.repository.put(conversationDuePartition(meta.conversationAssetId), conversationDueKey(projection), projection),
+                    this.repository.put(
+                        pk,
+                        `MESSAGE#${response.messageId}`,
+                        response,
+                    ),
+                    this.repository.put(
+                        pk,
+                        `DISPATCH#${projection.jobId}`,
+                        projection,
+                    ),
+                    this.repository.put(
+                        conversationDuePartition(meta.conversationAssetId),
+                        conversationDueKey(projection),
+                        projection,
+                    ),
                 ] : []),
             ],
         }

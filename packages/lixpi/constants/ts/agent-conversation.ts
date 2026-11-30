@@ -488,7 +488,10 @@ export type ConversationEventPayloads = {
         state: ConversationSessionLifecycle
         sessionGeneration: number
     }
-    'session.model-configuration.changed': { profileId?: string; sessionGeneration: number }
+    'session.model-configuration.changed': {
+        profileId?: string
+        sessionGeneration: number
+    }
     'session.recovery.changed': {
         recovery: ConversationSessionRecovery | null
         sessionGeneration: number
@@ -505,7 +508,10 @@ export type ConversationEventPayloads = {
     }
     'session.workflow.inputs-ready': {
         taskId: string
-        reports?: { taskId: string, reportSeq: number }[]
+        reports?: {
+            taskId: string
+            reportSeq: number
+        }[]
         reportSeqs?: number[]
     }
     'session.report.delivered': ConversationEventPayloads['session.report.completed'] & {

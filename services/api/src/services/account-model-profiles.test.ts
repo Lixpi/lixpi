@@ -13,7 +13,10 @@ it('resumes after the last returned profile when the response byte limit cuts a 
     const items = ['a', 'b', 'c'].map(id => ({
         userId,
         recordKey: `PROFILE#${id}`,
-        profile: { id, name: 'x'.repeat(230_000) },
+        profile: {
+            id,
+            name: 'x'.repeat(230_000),
+        },
         revision: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -22,7 +25,10 @@ it('resumes after the last returned profile when the response byte limit cuts a 
         .mockResolvedValueOnce({ items })
         .mockResolvedValueOnce({ items: items.slice(2) })
     vi.stubGlobal('dynamoDBService', {
-        transactRead: vi.fn().mockResolvedValue([{ profileId: 'a', revision: 1 }]),
+        transactRead: vi.fn().mockResolvedValue([{
+            profileId: 'a',
+            revision: 1,
+        }]),
         queryItems,
     })
     const profiles = new AccountModelProfiles()
@@ -33,7 +39,10 @@ it('resumes after the last returned profile when the response byte limit cuts a 
 
     const second = await profiles.list(userId, { cursor: first.cursor })
     expect(queryItems).toHaveBeenLastCalledWith(expect.objectContaining({
-        exclusiveStartKey: { userId, recordKey: 'PROFILE#b' },
+        exclusiveStartKey: {
+            userId,
+            recordKey: 'PROFILE#b',
+        },
     }))
     expect(second.profiles.map(entry => entry.profile.id)).toEqual(['c'])
     expect(second.cursor).toBeUndefined()
@@ -44,13 +53,19 @@ it('continues a cursor from its last key when profiles change between pages', as
     const items = new Map(['a', 'b', 'c', 'd'].map(id => [`PROFILE#${id}`, {
         userId,
         recordKey: `PROFILE#${id}`,
-        profile: { id, name: `Profile ${id}` },
+        profile: {
+            id,
+            name: `Profile ${id}`,
+        },
         revision: 1,
         createdAt: 1,
         updatedAt: 1,
     }]))
     let catalogRevision = 1
-    const queryItems = vi.fn(async ({ exclusiveStartKey, limit }: {
+    const queryItems = vi.fn(async ({
+        exclusiveStartKey,
+        limit,
+    }: {
         exclusiveStartKey?: { recordKey: string }
         limit: number
     }) => {
@@ -59,10 +74,13 @@ it('continues a cursor from its last key when profiles change between pages', as
 
         return {
             items: page,
-            ...(remaining.length > page.length && page.length ? { lastEvaluatedKey: {
-                userId,
-                recordKey: page.at(-1)!.recordKey,
-            } } : {}),
+            ...(remaining.length > page.length
+                && page.length
+                ? { lastEvaluatedKey: {
+                    userId,
+                    recordKey: page.at(-1)!.recordKey,
+                } }
+                : {}),
         }
     })
     vi.stubGlobal('dynamoDBService', {
@@ -82,23 +100,35 @@ it('continues a cursor from its last key when profiles change between pages', as
 
     items.set('PROFILE#c', {
         ...items.get('PROFILE#c')!,
-        profile: { id: 'c', name: 'Edited profile C' },
+        profile: {
+            id: 'c',
+            name: 'Edited profile C',
+        },
         revision: 2,
     })
     items.delete('PROFILE#d')
     items.set('PROFILE#e', {
         userId,
         recordKey: 'PROFILE#e',
-        profile: { id: 'e', name: 'New profile E' },
+        profile: {
+            id: 'e',
+            name: 'New profile E',
+        },
         revision: 1,
         createdAt: 2,
         updatedAt: 2,
     })
     catalogRevision = 4
 
-    const second = await profiles.list(userId, { limit: 2, cursor: first.cursor })
+    const second = await profiles.list(userId, {
+        limit: 2,
+        cursor: first.cursor,
+    })
     expect(queryItems).toHaveBeenLastCalledWith(expect.objectContaining({
-        exclusiveStartKey: { userId, recordKey: 'PROFILE#b' },
+        exclusiveStartKey: {
+            userId,
+            recordKey: 'PROFILE#b',
+        },
     }))
     expect(second.catalogRevision).toBe(4)
     expect(second.profiles.map(entry => [entry.profile.id, entry.profile.name])).toEqual([

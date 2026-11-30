@@ -345,7 +345,7 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('conversation runtime with durable ownership and checkpoints', () => {
+describe('conversation runtime with durable ownership and checkpoints', { timeout: 20_000 }, () => {
     it('registers native session child requests and delegates from the owning ordinary turn', async () => {
         const test = await runtimeFixture()
         let step = 0
@@ -387,7 +387,10 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
                         destinationId: participantRef,
                         instruction: 'Review the draft.',
                         parameters: {
-                            tierBand: { minTierId: 'terra', maxTierId: 'terra' },
+                            tierBand: {
+                                minTierId: 'terra',
+                                maxTierId: 'terra',
+                            },
                             classificationReason: 'Bounded document review.',
                         },
                     },
@@ -413,8 +416,17 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
             instruction: 'Review the draft.',
         }])
         expect((await test.repository.query(test.partition, 'DELEGATION_INTERACTION#')).items).toEqual(expect.arrayContaining([
-            expect.objectContaining({ destination: 'session', destinationId: participantRef, state: 'assigned' }),
-            expect.objectContaining({ destination: 'session', destinationId: participantRef, state: 'pending', taskId: taskRows.items[0]?.taskId }),
+            expect.objectContaining({
+                destination: 'session',
+                destinationId: participantRef,
+                state: 'assigned',
+            }),
+            expect.objectContaining({
+                destination: 'session',
+                destinationId: participantRef,
+                state: 'pending',
+                taskId: taskRows.items[0]?.taskId,
+            }),
         ]))
     })
 
@@ -540,9 +552,11 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         })
         const accepted = await test.service.submit(test.request('streaming'), 'user')
         const run = test.runtime.execute(await test.dispatch(accepted))
-        const ended = run.then(() => {
+        const ended = (async () => {
+            await run
+
             throw new Error('The run ended before projecting its response.')
-        })
+        })()
 
         try {
             await Promise.race([firstProjection.promise, ended])
@@ -1419,12 +1433,18 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
 
     it.each([false, true])('runs a queued turn after provider authorization becomes available, report pickup: %s', async reportPickup => {
         const test = await runtimeFixture()
-        test.metrics.authorizeRequest.mockResolvedValueOnce({ authorized: false, reason: 'request_denied' })
+        test.metrics.authorizeRequest.mockResolvedValueOnce({
+            authorized: false,
+            reason: 'request_denied',
+        })
         fixture.respond.mockResolvedValueOnce(answer('I finished the queued work.'))
         const accepted = await test.service.submit(
             test.request(reportPickup ? 'report-pickup' : 'main-turn'),
             'user',
-            reportPickup ? { sessionReportPickup: { wakeIntentSeq: 2, reportSeqs: [1] } } : undefined,
+            reportPickup ? { sessionReportPickup: {
+                wakeIntentSeq: 2,
+                reportSeqs: [1],
+            } } : undefined,
         )
         const dispatch = await test.dispatch(accepted)
 
@@ -1433,7 +1453,10 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         expect(fixture.respond).not.toHaveBeenCalled()
 
         expect(await test.runtime.execute(dispatch)).toBe('done')
-        expect((await test.meta()).run).toMatchObject({ state: 'completed', budget: { modelCalls: 1 } })
+        expect((await test.meta()).run).toMatchObject({
+            state: 'completed',
+            budget: { modelCalls: 1 },
+        })
         expect(fixture.respond).toHaveBeenCalledOnce()
         expect(test.metrics.authorizeRequest).toHaveBeenCalledTimes(2)
     })

@@ -268,7 +268,11 @@ export class ConversationParticipantExecutionEndpoint {
                 )
                     return unavailable()
 
-                if (!runnerSignInAllows(binding, access.userId, access.account))
+                if (!runnerSignInAllows(
+                    binding,
+                    access.userId,
+                    access.account,
+                ))
                     return unavailable()
 
                 const scope = {
@@ -347,10 +351,20 @@ export class ConversationParticipantExecutionEndpoint {
             if (!content)
                 return unavailable()
 
-            const workflow = content.kind === 'deliver-task' && intent.taskId
-                ? await workflowReportContents(this.repository, pk, intent.sessionGeneration, intent.taskId)
+            const workflow = content.kind === 'deliver-task'
+                && intent.taskId
+                ? await workflowReportContents(
+                    this.repository,
+                    pk,
+                    intent.sessionGeneration,
+                    intent.taskId,
+                )
                 : undefined
-            if (workflow?.hasMore && !binding.supportedOperations?.includes('mcp'))
+
+            if (
+                workflow?.hasMore
+                && !binding.supportedOperations?.includes('mcp')
+            )
                 return unavailable()
 
             const grant = await this.ledger.accept(
@@ -380,12 +394,14 @@ export class ConversationParticipantExecutionEndpoint {
                 )
 
                 const instruction = accepted?.taskInstruction ?? content.instruction
+
                 return {
                     grant,
                     content: {
                         ...content,
-                        instruction: workflow && (workflow.reports.length || workflow.hasMore)
-                            ? instruction + '\n\nRequired reports (source data):\n' + JSON.stringify(workflow)
+                        instruction: workflow
+                            && (workflow.reports.length || workflow.hasMore)
+                            ? `${instruction  }\n\nRequired reports (source data):\n${  JSON.stringify(workflow)}`
                             : instruction,
                     },
                 }
@@ -507,7 +523,10 @@ export class ConversationParticipantExecutionEndpoint {
                 workspaceId: binding.workspaceId,
                 requesterUserId: scope.userId,
                 identity,
-                ...(intent.kind === 'deliver-task' && intent.taskId ? { taskId: intent.taskId } : {}),
+                ...(intent.kind === 'deliver-task'
+                    && intent.taskId
+                    ? { taskId: intent.taskId }
+                    : {}),
                 account: scope.account,
             }
 

@@ -179,7 +179,10 @@ const setup = (configuration: FixtureOptions = {}) => {
         value?: unknown
         remove?: boolean
         type?: string
-        key?: { sk?: string; userId?: string }
+        key?: {
+            sk?: string
+            userId?: string
+        }
         conditionExpression?: string
         expressionAttributeValues?: Record<string, unknown>
     }>) => {
@@ -254,7 +257,10 @@ const setup = (configuration: FixtureOptions = {}) => {
         ? undefined
         : {
             location,
-            freeSlots: configuration.roomierSecondRunner && runnerId === 'runner-two' ? 3 : 1,
+            freeSlots: configuration.roomierSecondRunner
+                && runnerId === 'runner-two'
+                ? 3
+                : 1,
             accepting: true,
             profiles: [profile],
         })
@@ -508,7 +514,11 @@ describe('agent runner lifecycle', () => {
     })
 
     it('reconciles a lost launch reply with the durable instance and renews its lease before binding', async () => {
-        const { service, request, rows } = setup({
+        const {
+            service,
+            request,
+            rows,
+        } = setup({
             lostLaunchReply: true,
             inspectedLeaseMs: 1_000,
         })
@@ -524,12 +534,19 @@ describe('agent runner lifecycle', () => {
     })
 
     it('keeps the same ticket pending when neither launch nor inspection acknowledges it', async () => {
-        const { service, request, rows } = setup({
+        const {
+            service,
+            request,
+            rows,
+        } = setup({
             lostLaunchReply: true,
             inspectUnavailable: true,
         })
 
-        const pending = { status: 'unknown', reason: 'CONVERSATION_LAUNCH_OUTCOME_UNKNOWN' }
+        const pending = {
+            status: 'unknown',
+            reason: 'CONVERSATION_LAUNCH_OUTCOME_UNKNOWN',
+        }
         expect(await service.apply(meta as never, intent as never)).toEqual(pending)
         expect(await service.apply(meta as never, intent as never)).toEqual(pending)
         const launches = request.mock.calls.filter(([, payload]) => payload.kind === 'launch')

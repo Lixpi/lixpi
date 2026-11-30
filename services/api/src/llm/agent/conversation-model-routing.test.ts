@@ -13,33 +13,80 @@ const profile: AgentModelConfigurationProfile = {
     id: 'scope',
     name: 'Scope',
     classes: [
-        { id: 'early', label: 'Early', minComplexity: 1, maxComplexity: 3 },
-        { id: 'middle', label: 'Middle', minComplexity: 2, maxComplexity: 4 },
-        { id: 'wider', label: 'Wider', minComplexity: 1, maxComplexity: 8 },
+        {
+            id: 'early',
+            label: 'Early',
+            minComplexity: 1,
+            maxComplexity: 3,
+        },
+        {
+            id: 'middle',
+            label: 'Middle',
+            minComplexity: 2,
+            maxComplexity: 4,
+        },
+        {
+            id: 'wider',
+            label: 'Wider',
+            minComplexity: 1,
+            maxComplexity: 8,
+        },
     ],
     models: [
-        { modelId: 'shared', modelClassId: 'early', provider: 'verified' },
-        { modelId: 'shared', modelClassId: 'middle', harness: 'codex' },
+        {
+            modelId: 'shared',
+            modelClassId: 'early',
+            provider: 'verified',
+        },
+        {
+            modelId: 'shared',
+            modelClassId: 'middle',
+            harness: 'codex',
+        },
     ],
-    customHarnesses: [{ runnerId: 'runner', profileId: 'fixed', modelId: 'shared' }],
+    customHarnesses: [{
+        runnerId: 'runner',
+        profileId: 'fixed',
+        modelId: 'shared',
+    }],
     priority: [
-        { kind: 'provider', provider: 'verified' },
-        { kind: 'harness', harness: 'codex' },
-        { kind: 'model', modelId: 'third' },
+        {
+            kind: 'provider',
+            provider: 'verified',
+        },
+        {
+            kind: 'harness',
+            harness: 'codex',
+        },
+        {
+            kind: 'model',
+            modelId: 'third',
+        },
     ],
 }
 
 describe(ConversationModelRouting, () => {
     it('admits every class that covers a scalar inside explicit assignment bounds', () => {
         const routing = new ConversationModelRouting(profile)
-        const band = routing.normalize({ minTierId: 'early', maxTierId: 'middle', complexity: 2 })!
+        const band = routing.normalize({
+            minTierId: 'early',
+            maxTierId: 'middle',
+            complexity: 2,
+        })!
 
         expect(routing.accepts('early', band)).toBe(true)
         expect(routing.accepts('middle', band)).toBe(true)
         expect(routing.accepts('wider', band)).toBe(true)
-        expect(routing.normalize({ minTierId: 'early', maxTierId: 'middle', complexity: 5 })).toBeUndefined()
+        expect(routing.normalize({
+            minTierId: 'early',
+            maxTierId: 'middle',
+            complexity: 5,
+        })).toBeUndefined()
 
-        const namedBand = routing.normalize({ minTierId: 'early', maxTierId: 'middle' })!
+        const namedBand = routing.normalize({
+            minTierId: 'early',
+            maxTierId: 'middle',
+        })!
         expect(routing.accepts('wider', namedBand)).toBe(false)
     })
 
@@ -62,22 +109,40 @@ describe(ConversationModelRouting, () => {
         expect(routing.native('shared', 'claude-code')).toBe('early')
         expect(routing.custom('runner', 'fixed')).toBe('early')
         expect(routing.custom('runner', 'other')).toBeUndefined()
-        expect(routing.rank({ harness: 'custom', runnerId: 'runner', profileId: 'fixed', modelId: 'reported-id' })).toBe(0)
+        expect(routing.rank({
+            harness: 'custom',
+            runnerId: 'runner',
+            profileId: 'fixed',
+            modelId: 'reported-id',
+        })).toBe(0)
         expect(routing.rank({ harness: 'codex' })).toBe(1)
-        expect(routing.rank({ harness: 'lixpi', modelId: 'third', provider: 'another' })).toBe(2)
+        expect(routing.rank({
+            harness: 'lixpi',
+            modelId: 'third',
+            provider: 'another',
+        })).toBe(2)
         expect(routing.rank({ harness: 'lixpi' })).toBe(3)
     })
 
     it('preserves the shipped named bounds and prefers an already authorized Claude subscription', () => {
         const routing = new ConversationModelRouting(activeAgentModelProfile())
-        const band = routing.normalize({ minTierId: 'terra', maxTierId: 'sol' })!
+        const band = routing.normalize({
+            minTierId: 'terra',
+            maxTierId: 'sol',
+        })!
 
         expect(routing.accepts('luna', band)).toBe(false)
         expect(routing.accepts('terra', band)).toBe(true)
         expect(routing.accepts('sol', band)).toBe(true)
         expect(routing.accepts('astra', band)).toBe(false)
-        expect(routing.rank({ harness: 'claude-code', authMode: 'customer-sign-in' })).toBeLessThan(
-            routing.rank({ harness: 'claude-code', authMode: 'customer-api-key' }),
+        expect(routing.rank({
+            harness: 'claude-code',
+            authMode: 'customer-sign-in',
+        })).toBeLessThan(
+            routing.rank({
+                harness: 'claude-code',
+                authMode: 'customer-api-key',
+            }),
         )
     })
 })

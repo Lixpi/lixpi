@@ -76,9 +76,15 @@ class WorkspaceAgentOutputPreview {
             }],
             getThreads: () => [],
         })
-        this.lifetime.own(workspaceStore.subscribe(this.refresh))
-        this.lifetime.own(assetsStore.subscribe(this.refresh))
-        this.lifetime.own(assetDocumentsStore.subscribe(this.refresh))
+        this.lifetime.own(
+            workspaceStore.subscribe(this.refresh),
+        )
+        this.lifetime.own(
+            assetsStore.subscribe(this.refresh),
+        )
+        this.lifetime.own(
+            assetDocumentsStore.subscribe(this.refresh),
+        )
         this.refresh()
     }
 
@@ -86,28 +92,48 @@ class WorkspaceAgentOutputPreview {
         const asset = assetsStore.get(this.assetId)
         const currentWorkspace = workspaceStore.getData('workspaceId') === this.workspaceId
         const visible = currentWorkspace && asset?.states.lifecycle === 'active'
-        const placement = visible && asset
+        const placement = visible
+            && asset
             ? workspaceStore.getData('canvasState')?.nodes.find(candidate => 'assetId' in candidate && candidate.assetId === this.assetId)
             : undefined
         const mediaKind = asset?.media?.kind
-        const kind = mediaKind === 'document' ? 'mediaDocument' : mediaKind ?? (asset?.documents.content ? 'document' : undefined)
+        const kind = mediaKind === 'document' ? 'mediaDocument' : (mediaKind ?? (asset?.documents.content ? 'document' : undefined))
         const content = asset?.artifact
-            ? { type: 'capabilityArtifact' as const, artifactTypeId: asset.artifact.artifactTypeId }
-            : kind ? { type: kind } : undefined
-        const node = placement ?? (visible && asset?.originWorkspaceId === this.workspaceId && content ? {
-            ...content,
-            nodeId: this.assetId,
-            assetId: this.assetId,
-            position: { x: 0, y: 0 },
-            dimensions: { width: 120, height: 80 },
-        } : undefined)
+            ? {
+                type: 'capabilityArtifact' as const,
+                artifactTypeId: asset.artifact.artifactTypeId,
+            }
+            : kind
+                ? { type: kind } as const
+                : undefined
+        const node = placement ?? (visible
+            && asset?.originWorkspaceId === this.workspaceId
+            && content
+            ? {
+                ...content,
+                nodeId: this.assetId,
+                assetId: this.assetId,
+                position: {
+                    x: 0,
+                    y: 0,
+                },
+                dimensions: {
+                    width: 120,
+                    height: 80,
+                },
+            }
+            : undefined)
         const next = node ? JSON.stringify([node.nodeId, asset?.revision, assetDocumentsStore.get(this.assetId, 'content')?.version]) : undefined
+
         if (next === this.revision)
             return
 
         this.revision = next
         this.tile?.destroy()
-        this.tile = node ? createContextPreviewTile({ node, environment: this.environment }) : undefined
+        this.tile = node ? createContextPreviewTile({
+            node,
+            environment: this.environment,
+        }) : undefined
         this.target.replaceChildren(...(this.tile ? [this.tile.dom] : []))
     }
 

@@ -44,7 +44,7 @@ func TestLiveScaleInPreservesSingleReplicaAndConcurrentWrites(t *testing.T) {
 		config := fmt.Sprintf(`server_name: node-%d
 port: -1
 server_tags: ["server:node-%d", "az:%d"]
-jetstream { store_dir: '%s', unique_tag: 'az:' }
+jetstream { store_dir: '%s', max_file_store: 16MB, unique_tag: 'az:' }
 accounts { SYS { users: [{user: sys, password: test}] }, AUTH { jetstream: enabled, users: [{user: app, password: test}] } }
 system_account: SYS
 cluster { name: scaling, host: '127.0.0.1', port: %d, routes: [%s] }
@@ -246,9 +246,28 @@ cluster { name: scaling, host: '127.0.0.1', port: %d, routes: [%s] }
 			return true
 		}
 
-		info, err := instances[3].Jsz(nil)
+		// The removal may commit after the system request has timed out.
+		// Read the surviving meta leader to confirm the peer was removed.
+		for _, instance := range instances[:3] {
+			if !instance.JetStreamIsLeader() {
+				continue
+			}
 
-		return err == nil && info.Disabled
+			info, err := instance.Jsz(nil)
+			if err != nil || info.Meta == nil || info.Meta.Size != 3 || len(info.Meta.Replicas) != 2 {
+				return false
+			}
+
+			for _, peer := range info.Meta.Replicas {
+				if peer.Name == "node-3" {
+					return false
+				}
+			}
+
+			return true
+		}
+
+		return false
 	}, 15*time.Second)
 
 	message, err := js.GetMsg("SINGLE", 1)

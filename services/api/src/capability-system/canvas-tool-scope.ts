@@ -45,7 +45,11 @@ export class CanvasToolScope {
         return {
             ...execution,
             assertReadTargets: ids => AgentExecutionScope.assertReadTargets(ids),
-            assertMutationTargets: ids => assertLegacyMutationTargets(execution.permissions.legacyIntent, ids, execution.createdAssetIds),
+            assertMutationTargets: ids => assertLegacyMutationTargets(
+                execution.permissions.legacyIntent,
+                ids,
+                execution.createdAssetIds,
+            ),
         }
     }
 }

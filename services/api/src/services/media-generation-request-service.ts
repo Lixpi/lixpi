@@ -761,7 +761,14 @@ export class MediaGenerationRequestService {
                 !['completed', 'failed', 'cancelled'].includes(run.status)
             ),
         )
-        await assertMutationTargets?.(cancelledRuns.flatMap(run => run.outputAssetId && run.mediaRunId ? [run.outputAssetId] : []))
+        await assertMutationTargets?.(
+            cancelledRuns.flatMap(
+                run => run.outputAssetId
+                    && run.mediaRunId
+                    ? [run.outputAssetId]
+                    : [],
+            ),
+        )
 
         const streamedProgressByRun = new Map(
             await Promise.all(

@@ -246,7 +246,12 @@ export class ConversationDispatcher {
 
         const meta = await this.repository.read<ConversationMeta>(pk, 'META')
 
-        return !!meta && !!(await departedFailureWakeTurn(this.repository, pk, meta, intent))
+        return !!meta && !!(await departedFailureWakeTurn(
+            this.repository,
+            pk,
+            meta,
+            intent,
+        ))
     }
 
     private async removeDispatched(

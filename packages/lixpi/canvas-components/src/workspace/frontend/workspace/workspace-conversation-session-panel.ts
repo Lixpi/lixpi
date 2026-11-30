@@ -76,6 +76,7 @@ const commandLabels: Record<ConversationSessionCommand['kind'], string> = {
     'peer-message': 'Send a peer message',
     'request-tier-review': 'Request capability tier review',
     'resolve-tier-review': 'Complete capability tier review',
+    'select-model-configuration': 'Select model configuration',
     delegate: 'Assign work',
     interrupt: 'Interrupt work',
     complete: 'Report completion',

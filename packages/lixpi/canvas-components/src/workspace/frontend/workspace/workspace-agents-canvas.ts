@@ -74,10 +74,23 @@ type LocalGeometry = {
 }
 
 type WorkspaceAgentsCanvasOptions = {
-    listModelProfiles?: (workspaceId: string, conversationAssetId: string, generation: number, cursor: string) => Promise<NonNullable<AgentTraceNode['modelConfiguration']>>
-    selectModelConfiguration?: (workspaceId: string, conversationAssetId: string, generation: number, profileId?: string) => Promise<void>
+    listModelProfiles?: (
+        workspaceId: string,
+        conversationAssetId: string,
+        generation: number,
+        cursor: string,
+    ) => Promise<NonNullable<AgentTraceNode['modelConfiguration']>>
+    selectModelConfiguration?: (
+        workspaceId: string,
+        conversationAssetId: string,
+        generation: number,
+        profileId?: string,
+    ) => Promise<void>
     expandWorkflow?: boolean
-    mountOutputPreview?: (assetId: string, target: HTMLElement) => () => void
+    mountOutputPreview?: (
+        assetId: string,
+        target: HTMLElement,
+    ) => () => void
     appearance?: LixpiCanvasSettings
     theme?: CanvasThemeSource
     createCanvas?: (options: CanvasOptions) => AgentCanvas
@@ -111,7 +124,10 @@ const nodeMetrics = {
 const metrics = (node: AgentsGraphNode) => nodeMetrics[node.kind === 'harness'
     || node.kind === 'agent'
     ? node.kind
-    : node.outputAssetId || node.modelConfiguration ? 'output' : 'trace']
+    : node.outputAssetId
+        || node.modelConfiguration
+        ? 'output'
+        : 'trace']
 
 const harnessGlyphs = {
     lixpi: lixpiLogo,
@@ -172,7 +188,10 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
         firstCursor: string
         catalogRevision?: number
         next?: string
-        profiles: { id: string; name: string }[]
+        profiles: {
+            id: string
+            name: string
+        }[]
     }
     private changingProfile = false
     private data?: AgentTraceNode
@@ -222,23 +241,36 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
 
     private renderProfile(data: AgentTraceNode): void {
         const config = data.modelConfiguration
-        if (!config || !this.options.selectModelConfiguration) {
+
+        if (
+            !config
+            || !this.options.selectModelConfiguration
+        ) {
             this.profileSelect?.remove()
             this.profileFeedback?.remove()
             this.profileSelect = undefined
             this.profileFeedback = undefined
             this.profileOptions = ''
             this.profilePage = undefined
+
             return
         }
 
         const document = this.element.ownerDocument
+
         if (!this.profileSelect) {
             const html = createDocumentHtml(document)
-            this.profileSelect = html`<select class="workspace-agents-model-profile" aria-label="Model configuration profile"></select>` as HTMLSelectElement
+            this.profileSelect = html`
+                <select
+                    class="workspace-agents-model-profile"
+                    aria-label="Model configuration profile"
+                ></select>
+            ` as HTMLSelectElement
             this.profileFeedback = html`<span role="status"></span>` as HTMLElement
+
             for (const name of ['pointerdown', 'click', 'keydown'])
                 this.profileSelect.addEventListener(name, event => event.stopPropagation())
+
             this.profileSelect.addEventListener('change', this.changeProfile)
             this.element.append(this.profileSelect, this.profileFeedback)
         }
@@ -249,28 +281,53 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
             || this.profilePage?.catalogRevision !== config.catalogRevision
         )
             this.profilePage = undefined
-        const profiles = new Map(config.profiles.map(profile => [profile.id, profile]))
+
+        const profiles = new Map(
+            config.profiles.map(profile => [profile.id, profile]),
+        )
+
         for (const profile of this.profilePage?.profiles ?? [])
             if (!profiles.has(profile.id))
                 profiles.set(profile.id, profile)
+
         const next = this.profilePage ? this.profilePage.next : config.cursor
         const options = JSON.stringify([[...profiles.values()], config.activeProfileId, config.selectedProfileId, next])
+
         if (options !== this.profileOptions) {
             this.profileOptions = options
             const active = config.profiles.find(profile => profile.id === config.activeProfileId)
-            const defaultName = !config.selectedProfileId && active ? 'Account default (' + active.name + ')' : 'Account default'
-            const choices = [{ id: '', name: defaultName }, ...profiles.values()]
-            if (next && this.options.listModelProfiles)
-                choices.push({ id: '/more', name: 'Load more profiles…' })
-            this.profileSelect.replaceChildren(...choices.map(profile => {
-                const option = document.createElement('option')
-                option.value = profile.id
-                option.textContent = profile.name
-                return option
-            }))
+            const defaultName = !config.selectedProfileId
+                && active
+                ? `Account default (${  active.name  })`
+                : 'Account default'
+            const choices = [{
+                id: '',
+                name: defaultName,
+            }, ...profiles.values()]
+
+            if (
+                next
+                && this.options.listModelProfiles
+            )
+                choices.push({
+                    id: '/more',
+                    name: 'Load more profiles…',
+                })
+
+            this.profileSelect.replaceChildren(
+                ...choices.map(profile => {
+                    const option = document.createElement('option')
+                    option.value = profile.id
+                    option.textContent = profile.name
+
+                    return option
+                }),
+            )
         }
+
         if (!this.changingProfile)
             this.profileSelect.value = config.selectedProfileId ?? ''
+
         this.profileSelect.disabled = this.changingProfile || !config.canSelect
     }
 
@@ -278,24 +335,47 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
         const data = this.data
         const select = this.profileSelect
         const feedback = this.profileFeedback
-        if (!data?.workspaceId || !data.conversationAssetId || data.sessionGeneration === undefined
-            || !data.modelConfiguration?.canSelect || !select || !feedback || this.changingProfile || !this.options.selectModelConfiguration)
+
+        if (
+            !data?.workspaceId
+            || !data.conversationAssetId
+            || data.sessionGeneration === undefined
+            || !data.modelConfiguration?.canSelect
+            || !select
+            || !feedback
+            || this.changingProfile
+            || !this.options.selectModelConfiguration
+        )
             return
 
         this.changingProfile = true
         select.disabled = true
         feedback.textContent = ''
+
         try {
             if (select.value === '/more') {
                 const firstCursor = data.modelConfiguration.cursor
                 const cursor = this.profilePage ? this.profilePage.next : firstCursor
-                if (firstCursor && cursor && this.options.listModelProfiles) {
-                    const page = await this.options.listModelProfiles(data.workspaceId, data.conversationAssetId, data.sessionGeneration, cursor)
-                    if (this.data?.workspaceId === data.workspaceId
+
+                if (
+                    firstCursor
+                    && cursor
+                    && this.options.listModelProfiles
+                ) {
+                    const page = await this.options.listModelProfiles(
+                        data.workspaceId,
+                        data.conversationAssetId,
+                        data.sessionGeneration,
+                        cursor,
+                    )
+
+                    if (
+                        this.data?.workspaceId === data.workspaceId
                         && this.data.conversationAssetId === data.conversationAssetId
                         && this.data.sessionGeneration === data.sessionGeneration
                         && this.data.modelConfiguration?.canSelect
-                        && this.data.modelConfiguration.cursor === firstCursor) {
+                        && this.data.modelConfiguration.cursor === firstCursor
+                    ) {
                         const currentRevision = this.data.modelConfiguration.catalogRevision
                         this.profilePage = page.catalogRevision === currentRevision
                             ? {
@@ -308,11 +388,17 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
                     }
                 }
             } else
-                await this.options.selectModelConfiguration(data.workspaceId, data.conversationAssetId, data.sessionGeneration, select.value || undefined)
+                await this.options.selectModelConfiguration(
+                    data.workspaceId,
+                    data.conversationAssetId,
+                    data.sessionGeneration,
+                    select.value || undefined,
+                )
         } catch (error) {
             feedback.textContent = error instanceof Error ? error.message : 'The model profile could not be changed.'
         } finally {
             this.changingProfile = false
+
             if (this.data)
                 this.renderProfile(this.data)
         }
@@ -321,11 +407,13 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
     update = ({ data }: EngineNode<AgentTraceNode>): void => {
         this.data = data
         this.renderProfile(data)
+
         if (this.previewAssetId !== data.outputAssetId) {
             this.releasePreview?.()
             this.previewAssetId = data.outputAssetId
             this.releasePreview = data.outputAssetId ? this.options.mountOutputPreview?.(data.outputAssetId, this.preview) : undefined
         }
+
         const artwork = glyphFor(data)
 
         if (artwork !== this.artwork) {
@@ -377,7 +465,10 @@ class AgentsCanvasNode implements NodeView<AgentTraceNode> {
     }
 }
 
-const registry = (selectNode: (id: string) => void, options: WorkspaceAgentsCanvasOptions) =>
+const registry = (
+    selectNode: (id: string) => void,
+    options: WorkspaceAgentsCanvasOptions,
+) =>
     new NodeRegistry().register<AgentTraceNode>({
         type: nodeType,
         geometry: {
@@ -573,18 +664,28 @@ export class WorkspaceAgentsCanvas {
             return
 
         this.graph = projectWorkspaceAgentsGraph(state)
+
         if (this.options.expandWorkflow) {
-            const present = new Set(this.graph.nodes.map(node => node.id))
+            const present = new Set(
+                this.graph.nodes.map(node => node.id),
+            )
+
             for (const id of this.knownNodes)
                 if (!present.has(id)) {
                     this.expandedAgents.delete(id)
                     this.expandedWork.delete(id)
                 }
+
             for (const node of this.graph.nodes)
-                if (!this.knownNodes.has(node.id) && (node.kind === 'agent' || workspaceAgentGraphCanExpand(node)))
+                if (
+                    !this.knownNodes.has(node.id)
+                    && (node.kind === 'agent' || workspaceAgentGraphCanExpand(node))
+                )
                     this.expansions(node).add(node.id)
+
             this.knownNodes = present
         }
+
         this.present()
 
         if (

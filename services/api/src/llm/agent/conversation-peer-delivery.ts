@@ -79,7 +79,11 @@ export class ConversationPeerDelivery {
 
         if (
             message.approvalNotification
-            && !(await new ConversationApprovals(this.repository, this.ports).shouldNotifyAssigner(pk, meta, message))
+            && !(await new ConversationApprovals(this.repository, this.ports).shouldNotifyAssigner(
+                pk,
+                meta,
+                message,
+            ))
         )
             return await this.settle(
                 pk,
@@ -241,22 +245,26 @@ export class ConversationPeerDelivery {
             payload,
         }
 
-        const wake = state === 'failed' && reason && !message.approvalNotification ? new ConversationDeliveryFailures(this.repository).wake(
-            meta,
-            message.assignerParticipantId ?? message.senderParticipantId,
-            {
-                delivery: 'peer-message',
-                failedIntentSeq: intent.intentSeq,
-                recipientParticipantId: message.participantId,
-                peerMessageId: message.messageId,
-                senderParticipantId: message.senderParticipantId,
-                ...(message.taskId ? { taskId: message.taskId } : {}),
-                ...(message.attemptId ? { attemptId: message.attemptId } : {}),
-                ...(turn ? { turnId: turn.turnId } : {}),
-                reason,
-            },
-            now,
-        ) : undefined
+        const wake = state === 'failed'
+            && reason
+            && !message.approvalNotification
+            ? new ConversationDeliveryFailures(this.repository).wake(
+                meta,
+                message.assignerParticipantId ?? message.senderParticipantId,
+                {
+                    delivery: 'peer-message',
+                    failedIntentSeq: intent.intentSeq,
+                    recipientParticipantId: message.participantId,
+                    peerMessageId: message.messageId,
+                    senderParticipantId: message.senderParticipantId,
+                    ...(message.taskId ? { taskId: message.taskId } : {}),
+                    ...(message.attemptId ? { attemptId: message.attemptId } : {}),
+                    ...(turn ? { turnId: turn.turnId } : {}),
+                    reason,
+                },
+                now,
+            )
+            : undefined
 
         try {
             await this.repository.commit([

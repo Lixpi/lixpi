@@ -24,7 +24,11 @@ type MountAgents = (
 
 export type WorkspaceAgentsPagePorts = {
     conversations: WorkspaceConversationPorts
-    mountOutputPreview?: (workspaceId: string, assetId: string, target: HTMLElement) => () => void
+    mountOutputPreview?: (
+        workspaceId: string,
+        assetId: string,
+        target: HTMLElement,
+    ) => () => void
     appearance: LixpiCanvasSettings
     theme?: CanvasThemeSource
 }
@@ -54,7 +58,11 @@ async (
             expandWorkflow: true,
             selectModelConfiguration: monitor.selectModelConfiguration.bind(monitor),
             listModelProfiles: monitor.listModelProfiles.bind(monitor),
-            mountOutputPreview: mountOutputPreview && ((assetId, target) => mountOutputPreview(workspaceId, assetId, target)),
+            mountOutputPreview: mountOutputPreview && ((assetId, target) => mountOutputPreview(
+                workspaceId,
+                assetId,
+                target,
+            )),
         },
     )
     container.append(view.element)

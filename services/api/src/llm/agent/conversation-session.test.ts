@@ -1178,7 +1178,10 @@ describe(ConversationSessionService, () => {
             expect(await router.deliver((await dispatches()).at(-1)!)).toBe('done')
             const backing = (await repository.query<{ conversationAssetId: string }>(
                 pk(),
-                nativeWorkerRuns({ participantId, sessionGeneration: 1 }),
+                nativeWorkerRuns({
+                    participantId,
+                    sessionGeneration: 1,
+                }),
             )).items[0]!
             const partition = conversationPartition('org-1', backing.conversationAssetId)
             const dispatch = (await repository.query<ConversationDispatch>(partition, 'DISPATCH#')).items[0]!
@@ -1191,7 +1194,11 @@ describe(ConversationSessionService, () => {
             const turn = (await repository.read<ConversationTurn>(partition, `TURN#${dispatch.turnId}`))!
             await owner!.start(turn, new AgentConfiguration({}))
 
-            return { owner: owner!, turn, taskId: `task-${participantId}` }
+            return {
+                owner: owner!,
+                turn,
+                taskId: `task-${participantId}`,
+            }
         }
 
         const first = await setup('native-first')
@@ -1200,10 +1207,12 @@ describe(ConversationSessionService, () => {
         try {
             expect(first.owner.partition).not.toBe(second.owner.partition)
             expect((await first.owner.read()).run?.runId).not.toBe((await second.owner.read()).run?.runId)
+
             for (const work of [first, second])
                 expect(await repository.read(pk(), conversationSessionKeys.task(work.taskId))).toMatchObject({ state: 'running' })
 
             await Promise.all([first.owner.finish('completed'), second.owner.finish('completed')])
+
             for (const work of [first, second])
                 expect(await repository.read(pk(), conversationSessionKeys.task(work.taskId))).toMatchObject({
                     state: 'completed',
@@ -1237,6 +1246,7 @@ describe(ConversationSessionService, () => {
         const grants: unknown[] = []
         const offer = async (delivery: ConversationParticipantDelivery) => {
             grants.push(await endpoint.execute(writer, executionRequest(delivery, 'accept')))
+
             return 'offered' as const
         }
         expect(await createRouter(offer).deliver(synthesis)).toBe('defer')
@@ -1339,8 +1349,16 @@ describe(ConversationSessionService, () => {
         expect(task?.assigneeParticipantId).not.toBe('busy')
         const intents = rows(database, 'SESSION_INTENT#').filter(row => row.commandId === 'second-assignment')
         expect(intents).toMatchObject([
-            { kind: 'launch-child', participantId: task!.assigneeParticipantId, parallelLaunch: { harness: 'codex' } },
-            { kind: 'deliver-task', participantId: task!.assigneeParticipantId, intentSeq: task!.assignmentIntentSeq },
+            {
+                kind: 'launch-child',
+                participantId: task!.assigneeParticipantId,
+                parallelLaunch: { harness: 'codex' },
+            },
+            {
+                kind: 'deliver-task',
+                participantId: task!.assigneeParticipantId,
+                intentSeq: task!.assignmentIntentSeq,
+            },
         ])
     })
 
@@ -1480,7 +1498,11 @@ describe(ConversationSessionService, () => {
     })
 
     it('folds several pending legacy wakes into one pickup without dropping newer report references', async () => {
-        const { router, delegate, complete } = await reportingChild('legacy-batches-child')
+        const {
+            router,
+            delegate,
+            complete,
+        } = await reportingChild('legacy-batches-child')
         const completeTask = async (taskId: string) => await router.deliver(await complete(await delegate(taskId)))
         const storeLegacy = async (wake: ConversationDispatch, reportSeq: number) => {
             const key = conversationSessionKeys.intent(wake.intentSeq!)
@@ -1488,7 +1510,10 @@ describe(ConversationSessionService, () => {
 
             await repository.commit([
                 repository.remove(pk(), conversationSessionKeys.reportPickup(wake.intentSeq!, reportSeq)),
-                repository.replace(pk(), key, { ...row, reportSeqs: [reportSeq] }),
+                repository.replace(pk(), key, {
+                    ...row,
+                    reportSeqs: [reportSeq],
+                }),
             ])
         }
 
@@ -1515,8 +1540,14 @@ describe(ConversationSessionService, () => {
         const wake = (await repository.read<ConversationStoredSessionIntent>(pk(), conversationSessionKeys.intent(last.intentSeq!)))!
         const references = new ConversationReportReferences(repository)
         const one = await references.page(pk(), wake, { limit: 1 })
-        const two = await references.page(pk(), wake, { limit: 1, cursor: one.cursor })
-        const three = await references.page(pk(), wake, { limit: 1, cursor: two.cursor })
+        const two = await references.page(pk(), wake, {
+            limit: 1,
+            cursor: one.cursor,
+        })
+        const three = await references.page(pk(), wake, {
+            limit: 1,
+            cursor: two.cursor,
+        })
         expect([one.references, two.references, three.references].map(page => page.map(report => report.reportSeq))).toEqual([[2], [1], [3]])
         expect(three.cursor).toBeUndefined()
     })
@@ -2239,17 +2270,21 @@ describe(ConversationSessionService, () => {
             nativeReceiptVersion: 1,
         }))
 
-        repository.beforeNextCommit = async () => {
-            await repository.commit([repository.put(pk(), quotaKey, { retryAt: now + 1_000 })])
-        }
+        repository.beforeNextCommit = async () => void (await repository.commit([repository.put(pk(), quotaKey, { retryAt: now + 1_000 })]))
         expect(await accept()).toMatchObject({ code: 'CONVERSATION_PROVIDER_QUOTA_PAUSED' })
         expect(await repository.read(pk(), conversationSessionKeys.execution(binding.participantId))).toBeUndefined()
         expect(await repository.read(pk(), conversationSessionKeys.attempt('quota-race-task', delivery!.attemptId))).toBeUndefined()
         expect(await repository.read(pk(), conversationSessionKeys.task('quota-race-task'))).toMatchObject({ state: 'accepted' })
 
         now += 1_000
-        expect(await accept()).toMatchObject({ grant: { ownershipEpoch: 1, duplicate: false } })
-        expect(await accept()).toMatchObject({ grant: { ownershipEpoch: 1, duplicate: true } })
+        expect(await accept()).toMatchObject({ grant: {
+            ownershipEpoch: 1,
+            duplicate: false,
+        } })
+        expect(await accept()).toMatchObject({ grant: {
+            ownershipEpoch: 1,
+            duplicate: true,
+        } })
         expect(rows(database, 'EVENT#').filter(row => row.type === 'session.attempt.changed')).toHaveLength(1)
         expect(rows(database, 'BUDGET_ALLOCATION#')).toHaveLength(0)
     })
@@ -2279,9 +2314,7 @@ describe(ConversationSessionService, () => {
         const executionKey = conversationSessionKeys.execution(binding.participantId)
         const admitted = await repository.read(pk(), attemptKey)
         const ownership = await repository.read(pk(), executionKey)
-        repository.beforeNextCommit = async () => {
-            await repository.commit([repository.put(pk(), quotaKey, { retryAt: now + 1_000 })])
-        }
+        repository.beforeNextCommit = async () => void (await repository.commit([repository.put(pk(), quotaKey, { retryAt: now + 1_000 })]))
         expect(await permit()).not.toHaveProperty('nativeStartGranted')
         expect(await permit()).toMatchObject({ code: 'CONVERSATION_PROVIDER_QUOTA_PAUSED' })
         expect(await repository.read(pk(), attemptKey)).toEqual(admitted)
@@ -2351,7 +2384,10 @@ describe(ConversationSessionService, () => {
         const resetsAt = now + 61_000
         const terminal = {
             outcome: 'failed',
-            providerQuota: { nativeTurnId: 'provider-turn', resetsAt },
+            providerQuota: {
+                nativeTurnId: 'provider-turn',
+                resetsAt,
+            },
         }
         expect(await request('finish', {
             ...terminal,
@@ -2367,14 +2403,23 @@ describe(ConversationSessionService, () => {
         })
         const recoveryJob = (await dispatches()).find(job => job.purpose === 'attempt-expiry')!
         const stop = vi.fn()
-        const tierBand = { minTierId: 'sol', maxTierId: 'sol' }
+        const tierBand = {
+            minTierId: 'sol',
+            maxTierId: 'sol',
+        }
 
         expect(recoveryJob.dueAt).toBe(now)
         expect(await ledger.executeExpiry(recoveryJob, stop, async (job, attempt) => {
             if (work === 'task')
                 accepted(await service.sessions.command(
-                    command('recover-quota-task', { kind: 'retry', taskId: attempt.taskId }),
-                    { kind: 'user', userId: USER_ID },
+                    command('recover-quota-task', {
+                        kind: 'retry',
+                        taskId: attempt.taskId,
+                    }),
+                    {
+                        kind: 'user',
+                        userId: USER_ID,
+                    },
                     undefined,
                     undefined,
                     undefined,
@@ -2626,12 +2671,18 @@ describe(ConversationSessionService, () => {
         await repository.commit([{
             type: 'put',
             tableName: repository.tableName,
-            item: { userId: USER_ID, agentOrchestrationPreferences: await preferences() },
+            item: {
+                userId: USER_ID,
+                agentOrchestrationPreferences: await preferences(),
+            },
         }])
         const maintenance = new ConversationSessionMaintenance(repository, {
             preferences,
             resolveBinding: async scope => await repository.read(pk(), `PARTICIPANT_BINDING#1#${scope.participantId}`),
-            stopInstance: vi.fn(async () => ({ status: 'unknown' as const, reason: 'RUNNER_UNREACHABLE' })),
+            stopInstance: vi.fn(async () => ({
+                status: 'unknown' as const,
+                reason: 'RUNNER_UNREACHABLE',
+            })),
             blankProjection: vi.fn(),
             publish: ports.publish,
             dispatchScheduled: ports.dispatchScheduled,
@@ -2821,10 +2872,22 @@ describe(ConversationSessionService, () => {
     })
 
     it.each([
-        { status: 'unknown', reason: 'LAUNCH_REPLY_LOST' },
-        { status: 'waiting', reason: 'CONVERSATION_LAUNCH_ALLOWANCE_EXHAUSTED' },
-        { status: 'waiting', reason: 'CONVERSATION_HELPER_LAUNCH_LIMIT_REACHED' },
-        { status: 'waiting', reason: 'CONVERSATION_HELPER_DEPTH_EXCEEDED' },
+        {
+            status: 'unknown',
+            reason: 'LAUNCH_REPLY_LOST',
+        },
+        {
+            status: 'waiting',
+            reason: 'CONVERSATION_LAUNCH_ALLOWANCE_EXHAUSTED',
+        },
+        {
+            status: 'waiting',
+            reason: 'CONVERSATION_HELPER_LAUNCH_LIMIT_REACHED',
+        },
+        {
+            status: 'waiting',
+            reason: 'CONVERSATION_HELPER_DEPTH_EXCEEDED',
+        },
     ])('keeps launch delivery pending for $reason and retries when it clears', async pending => {
         await requestChild('codex-1')
         const launch = (await dispatches()).at(-1)!

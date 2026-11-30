@@ -194,7 +194,7 @@ describe('local NATS registration refresh', () => {
             expect(manifest.version).toBe(2)
             const worker = manifest.services.find(service => service.userId === 'svc:graph-worker-refresh-fixture')
             const scope = `conversation.internal.graph.${Buffer.from('refresh-fixture').toString('hex')}`
-            expect(worker?.permissions.sub?.allow).toEqual([`${scope}.dispatch`, `${scope}.*.response`])
+            expect(worker?.permissions.sub?.allow).toEqual([`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`])
         } finally {
             authority.clear()
         }

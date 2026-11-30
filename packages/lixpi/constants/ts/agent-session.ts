@@ -381,7 +381,10 @@ export type ConversationTaskAttempt = {
     providerQuotaResetsAt?: number
     modelClass?: string
     modelComplexity?: AgentTierBand['complexityRange']
-    runnerProfile?: { runnerId: string; profileId: string }
+    runnerProfile?: {
+        runnerId: string
+        profileId: string
+    }
     fileGrants?: AgentFileGrantSelection[]
     taskInstruction?: string
     provisionalSummary?: string
@@ -854,7 +857,10 @@ export type ConversationFileLocksPage = {
 
 export type ConversationSessionStatus = {
     modelConfiguration?: {
-        profiles: Array<{ id: string; name: string }>
+        profiles: Array<{
+            id: string
+            name: string
+        }>
         activeProfileId: string
         catalogRevision?: number
         cursor?: string
@@ -930,8 +936,14 @@ export type AgentTierBand = {
     minTierId: string
     maxTierId: string
     complexity?: number
-    complexityRange?: { min: number; max: number }
-    allowedComplexityRange?: { min: number; max: number }
+    complexityRange?: {
+        min: number
+        max: number
+    }
+    allowedComplexityRange?: {
+        min: number
+        max: number
+    }
 }
 
 export const isAgentTierInBand = (
@@ -981,8 +993,14 @@ export type AgentRunnerTerminalTarget = {
 export type ClaudeAccountStatusRequest = AgentRunnerTerminalTarget & { kind: 'claude-account' }
 export type ClaudeAccountStatus = 'signed-in' | 'signed-out'
 export type ClaudeAccountStatusReply =
-    | (AgentRunnerTerminalTarget & { ok: true, state: ClaudeAccountStatus })
-    | { ok: false, code: 'unavailable' }
+    | (AgentRunnerTerminalTarget & {
+        ok: true
+        state: ClaudeAccountStatus
+    })
+    | {
+        ok: false
+        code: 'unavailable'
+    }
 
 export type AgentRunnerTerminalControlRequest = AgentRunnerTerminalTarget & (
     | {

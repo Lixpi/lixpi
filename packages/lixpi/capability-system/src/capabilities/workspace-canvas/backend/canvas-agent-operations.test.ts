@@ -139,17 +139,32 @@ const fixture = () => {
 
 describe('canvas agent operations', () => {
     it('reads a passage from an unselected connected document and rejects a changed version', async () => {
-        const { operations, session } = fixture()
-        const document = { doc: createCanvasDocumentContent('First\nSecond\nThird'), version: 7 }
+        const {
+            operations,
+            session,
+        } = fixture()
+        const document = {
+            doc: createCanvasDocumentContent('First\nSecond\nThird'),
+            version: 7,
+        }
         vi.mocked(session.readDocument).mockResolvedValue(document)
 
-        const passage = await operations.readDocument('b', 'content', { start: 1, count: 1 })
+        const passage = await operations.readDocument('b', 'content', {
+            start: 1,
+            count: 1,
+        })
 
         expect(session.readDocument).toHaveBeenCalledWith('asset-b', 'content')
         expect(passage).toEqual({
             version: 7,
             start: 1,
-            blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Second' }] }],
+            blocks: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'Second',
+                }],
+            }],
             totalBlocks: 3,
             nextStart: 2,
         })

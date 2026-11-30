@@ -35,7 +35,8 @@ const participantQueue = (participantId: string): string => `PARTICIPANT_QUEUE#$
 const queueKey = (
     participantId: string,
     intent: ConversationSessionIntent,
-): string => `${participantQueue(participantId)}${intent.recoveryOrigin === 'task-correction' ? '!CORRECTION#' : ''}${conversationSequenceKey(intent.intentSeq)}`
+): string =>
+    `${participantQueue(participantId)}${intent.recoveryOrigin === 'task-correction' ? '!CORRECTION#' : ''}${conversationSequenceKey(intent.intentSeq)}`
 
 const queuedParticipant = (intent: ConversationSessionIntent): string | undefined => (intent.kind === 'deliver-task' || intent.kind === 'deliver-message')
     && intent.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
@@ -156,27 +157,47 @@ export class ConversationSessionOutbox {
             return true
 
         let after: string | undefined
+
         do {
             const page = await this.repository.query<{ intentSeq: number }>(
-                pk, participantQueue(participantId), { after, limit: 16 },
+                pk,
+                participantQueue(participantId),
+                {
+                    after,
+                    limit: 16,
+                },
             )
+
             for (const row of page.items) {
                 if (row.intentSeq === intent.intentSeq)
                     return true
 
                 const earlier = await this.repository.read<ConversationStoredSessionIntent>(
-                    pk, conversationSessionKeys.intent(row.intentSeq),
+                    pk,
+                    conversationSessionKeys.intent(row.intentSeq),
                 )
-                const task = earlier?.kind === 'deliver-task' && earlier.taskId
-                    ? await this.repository.read<ConversationTask>(pk, conversationSessionKeys.task(earlier.taskId))
+                const task = earlier?.kind === 'deliver-task'
+                    && earlier.taskId
+                    ? await this.repository.read<ConversationTask>(
+                        pk,
+                        conversationSessionKeys.task(earlier.taskId),
+                    )
                     : undefined
 
                 if (earlier?.reason === workflowMcpRequiredReason)
                     continue
 
-                if (!task || await workflowInputsReady(this.repository, pk, task))
+                if (
+                    !task
+                    || (await workflowInputsReady(
+                        this.repository,
+                        pk,
+                        task,
+                    ))
+                )
                     return false
             }
+
             after = page.cursor
         } while (after)
 

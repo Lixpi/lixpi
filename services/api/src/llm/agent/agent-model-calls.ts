@@ -107,10 +107,19 @@ export class AgentModelCalls {
                 state: 'prepared',
                 occurredAt: new Date().toISOString(),
             }
-            const prepare = this.repository.put(this.owner.partition, sk, receipt)
+            const prepare = this.repository.put(
+                this.owner.partition,
+                sk,
+                receipt,
+            )
 
             try {
-                await this.owner.consumeBudget('modelCalls', this.continuationEpoch, [prepare], meta.run)
+                await this.owner.consumeBudget(
+                    'modelCalls',
+                    this.continuationEpoch,
+                    [prepare],
+                    meta.run,
+                )
             } catch (error) {
                 const committed = await this.repository.read<ModelCall>(this.owner.partition, sk)
 
@@ -166,8 +175,7 @@ export class AgentModelCalls {
 
                 if (
                     authorizationError
-                    && (this.waitForAuthorization === true
-                        || (this.waitForAuthorization === 'allowance' && authorization.reason === 'request_denied'))
+                    && (this.waitForAuthorization === true || (this.waitForAuthorization === 'allowance' && authorization.reason === 'request_denied'))
                     && authorizationError !== 'AGENT_MODEL_AUTHORIZATION_INVALID_REQUEST'
                 )
                     throw new Error('AGENT_MODEL_AUTHORIZATION_PENDING')

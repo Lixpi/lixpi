@@ -57,7 +57,10 @@ const accountAuthority = (account?: AccountWorkContext): string => account ? JSO
     account.personalOrganizationId,
 ]) : ''
 
-type LegacyMerge = { sourceIntentSeq: number; cursor?: string }
+type LegacyMerge = {
+    sourceIntentSeq: number
+    cursor?: string
+}
 const availableNativeRunStates = new Set([
     'completed',
     'failed',
@@ -77,12 +80,13 @@ const wakeKey = (
     inheritedFromParticipantId?: string,
     account?: AccountWorkContext,
 ): string =>
-    `REPORT_WAKE#${participantId}#${createHash('sha256').update(userId).digest('hex')}${inheritedFromParticipantId ? `#FROM#${inheritedFromParticipantId}` : ''}${account ? `#ACCOUNT#${createHash('sha256').update(accountAuthority(account)).digest('hex')}` : ''}`
+    `REPORT_WAKE#${participantId}#${createHash('sha256').update(userId).digest('hex')}${inheritedFromParticipantId ? `#FROM#${inheritedFromParticipantId}` : ''}${account ? `#ACCOUNT#${createHash('sha256').update(
+        accountAuthority(account),
+    ).digest('hex')}` : ''}`
 
 // The wake whose rows hold the references. An inherited wake reads the rows
 // of the wake it replaced.
-const referenceWake = (wake: ConversationStoredSessionIntent): number =>
-    wake.referenceWakeIntentSeq ?? wake.intentSeq
+const referenceWake = (wake: ConversationStoredSessionIntent): number => wake.referenceWakeIntentSeq ?? wake.intentSeq
 
 const reportPrompt = (wake: ConversationStoredSessionIntent): ConversationMessageNode => ({
     type: 'aiUserMessage',
@@ -114,16 +118,24 @@ export class ConversationReportReferences {
             limit: number
         },
     ): Promise<ConversationReportReferencePage> {
-        const prefix = conversationSessionKeys.reportPickups(referenceWake(wake))
+        const prefix = conversationSessionKeys.reportPickups(
+            referenceWake(wake),
+        )
         const legacyPrefix = `REPORT_PICKUP_LEGACY#${conversationSequenceKey(wake.intentSeq)}#`
-        const limit = Math.min(Math.max(options.limit, 1), REFERENCE_PAGE_MAX)
+        const limit = Math.min(
+            Math.max(options.limit, 1),
+            REFERENCE_PAGE_MAX,
+        )
         const rowsCursor = options.cursor?.startsWith(prefix) ? options.cursor : undefined
         let legacy: ConversationReportReference[] = []
 
         if (!rowsCursor) {
             const suffix = options.cursor?.startsWith(legacyPrefix) ? options.cursor.slice(legacyPrefix.length) : undefined
 
-            if (options.cursor && (!suffix || !/^[1-9][0-9]*$/u.test(suffix)))
+            if (
+                options.cursor
+                && (!suffix || !/^[1-9][0-9]*$/u.test(suffix))
+            )
                 return { references: [] }
 
             const offset = Number(suffix ?? 0)
@@ -136,10 +148,17 @@ export class ConversationReportReferences {
             const next = offset + legacy.length
 
             if (next < stored.length)
-                return { references: legacy, cursor: `${legacyPrefix}${next}` }
+                return {
+                    references: legacy,
+                    cursor: `${legacyPrefix}${next}`,
+                }
 
             if (legacy.length === limit) {
-                const { items } = await this.repository.query(pk, prefix, { limit: 1 })
+                const { items } = await this.repository.query(
+                    pk,
+                    prefix,
+                    { limit: 1 },
+                )
 
                 return {
                     references: legacy,
@@ -148,7 +167,10 @@ export class ConversationReportReferences {
             }
         }
 
-        const rows = await this.repository.query<ConversationReportReference & { pk?: string; sk?: string }>(
+        const rows = await this.repository.query<ConversationReportReference & {
+            pk?: string
+            sk?: string
+        }>(
             pk,
             prefix,
             {
@@ -196,7 +218,9 @@ export class ConversationReportReferences {
 
         const { items } = await this.repository.query(
             pk,
-            conversationSessionKeys.reportPickups(referenceWake(wake)),
+            conversationSessionKeys.reportPickups(
+                referenceWake(wake),
+            ),
             { limit: 1 },
         )
 
@@ -213,24 +237,28 @@ export class ConversationReportReferences {
             return []
 
         const reports = await Promise.all(
-            (wake.reportSeqs ?? []).map(reportSeq => this.repository.read<ConversationTaskReport>(
-                pk,
-                conversationSessionKeys.report(reportSeq),
-            )),
+            (wake.reportSeqs ?? []).map(
+                reportSeq => this.repository.read<ConversationTaskReport>(
+                    pk,
+                    conversationSessionKeys.report(reportSeq),
+                ),
+            ),
         )
 
-        return reports.flatMap(report => report?.delegatorParticipantId === delegatorParticipantId
-            ? [{
-                reportSeq: report.reportSeq,
-                taskId: report.taskId,
-                attemptId: report.attemptId,
-                reporterParticipantId: report.reporterParticipantId,
-                delegatorParticipantId: report.delegatorParticipantId,
-                wakeIntentSeq: wake.intentSeq,
-                sessionGeneration: wake.sessionGeneration,
-                createdAt: report.createdAt,
-            }]
-            : [])
+        return reports.flatMap(
+            report => report?.delegatorParticipantId === delegatorParticipantId
+                ? [{
+                    reportSeq: report.reportSeq,
+                    taskId: report.taskId,
+                    attemptId: report.attemptId,
+                    reporterParticipantId: report.reporterParticipantId,
+                    delegatorParticipantId: report.delegatorParticipantId,
+                    wakeIntentSeq: wake.intentSeq,
+                    sessionGeneration: wake.sessionGeneration,
+                    createdAt: report.createdAt,
+                }]
+                : [],
+        )
     }
 }
 
@@ -309,7 +337,12 @@ export class ConversationReportDelivery {
             ? report.delegatorParticipantId
             : undefined
         const recipientParticipantId = inheritedFromParticipantId ? session.leadParticipantId : report.delegatorParticipantId
-        const key = wakeKey(recipientParticipantId, actorUserId, inheritedFromParticipantId, account)
+        const key = wakeKey(
+            recipientParticipantId,
+            actorUserId,
+            inheritedFromParticipantId,
+            account,
+        )
         const batched = await this.pendingFor(
             pk,
             {
@@ -408,10 +441,7 @@ export class ConversationReportDelivery {
                 ).operation,
                 this.repository.put(
                     pk,
-                    conversationSessionKeys.reportPickup(
-                        batched ? referenceWake(batched) : wakeIntentSeq,
-                        report.reportSeq,
-                    ),
+                    conversationSessionKeys.reportPickup(batched ? referenceWake(batched) : wakeIntentSeq, report.reportSeq),
                     reference,
                 ),
                 ...wakeOperations,
@@ -456,7 +486,11 @@ export class ConversationReportDelivery {
         )))
             return 'defer'
 
-        const coalesced = await this.coalesceLegacy(pk, meta, intent)
+        const coalesced = await this.coalesceLegacy(
+            pk,
+            meta,
+            intent,
+        )
 
         if (coalesced)
             return coalesced
@@ -539,7 +573,11 @@ export class ConversationReportDelivery {
         )
             return undefined
 
-        const coalesced = await this.coalesceLegacy(pk, meta, wake)
+        const coalesced = await this.coalesceLegacy(
+            pk,
+            meta,
+            wake,
+        )
 
         if (coalesced)
             return coalesced
@@ -763,7 +801,6 @@ export class ConversationReportDelivery {
         return 'done'
     }
 
-
     private async pendingFor(
         pk: string,
         scope: Pick<ConversationStoredSessionIntent, 'sessionGeneration' | 'participantId' | 'actorUserId' | 'inheritedFromParticipantId' | 'account'>,
@@ -772,7 +809,11 @@ export class ConversationReportDelivery {
         const modern = await this.repository.read<{ intentSeq: number }>(pk, key)
         const pointer = modern ?? (scope.account ? await this.repository.read<{ intentSeq: number }>(
             pk,
-            wakeKey(scope.participantId!, scope.actorUserId!, scope.inheritedFromParticipantId),
+            wakeKey(
+                scope.participantId!,
+                scope.actorUserId!,
+                scope.inheritedFromParticipantId,
+            ),
         ) : undefined)
         const wake = pointer ? await this.repository.read<ConversationStoredSessionIntent>(
             pk,
@@ -786,13 +827,15 @@ export class ConversationReportDelivery {
         scope: Pick<ConversationStoredSessionIntent, 'sessionGeneration' | 'participantId' | 'actorUserId' | 'inheritedFromParticipantId' | 'account'>,
         candidate?: ConversationStoredSessionIntent,
     ): candidate is ConversationStoredSessionIntent {
-        return candidate?.kind === 'wake-delegator'
-            && candidate.state === 'pending'
-            && candidate.sessionGeneration === scope.sessionGeneration
-            && candidate.participantId === scope.participantId
-            && candidate.actorUserId === scope.actorUserId
-            && candidate.inheritedFromParticipantId === scope.inheritedFromParticipantId
-            && accountAuthority(candidate.account) === accountAuthority(scope.account)
+        return (
+            candidate?.kind === 'wake-delegator'
+                && candidate.state === 'pending'
+                && candidate.sessionGeneration === scope.sessionGeneration
+                && candidate.participantId === scope.participantId
+                && candidate.actorUserId === scope.actorUserId
+                && candidate.inheritedFromParticipantId === scope.inheritedFromParticipantId
+                && accountAuthority(candidate.account) === accountAuthority(scope.account)
+        )
     }
 
     // Transfers legacy batches into the one pending wake for this authority.
@@ -810,19 +853,40 @@ export class ConversationReportDelivery {
         )
             return undefined
 
-        const key = wakeKey(intent.participantId, intent.actorUserId, intent.inheritedFromParticipantId, intent.account)
-        const target = await this.pendingFor(pk, intent, key) ?? intent
+        const key = wakeKey(
+            intent.participantId,
+            intent.actorUserId,
+            intent.inheritedFromParticipantId,
+            intent.account,
+        )
+        const target = (await this.pendingFor(
+            pk,
+            intent,
+            key,
+        )) ?? intent
 
-        if (target.intentSeq !== intent.intentSeq && !intent.reportSeqs?.length)
+        if (
+            target.intentSeq !== intent.intentSeq
+            && !intent.reportSeqs?.length
+        )
             return undefined
 
         const prefix = mergePrefix(target.intentSeq)
-        const { items } = await this.repository.query<LegacyMerge & { sk: string }>(pk, prefix, { limit: 1 })
+        const { items } = await this.repository.query<LegacyMerge & { sk: string }>(
+            pk,
+            prefix,
+            { limit: 1 },
+        )
         const progress = items[0]
 
         if (progress) {
             try {
-                await this.copyLegacyReferences(pk, meta, target, progress)
+                await this.copyLegacyReferences(
+                    pk,
+                    meta,
+                    target,
+                    progress,
+                )
             } catch (error) {
                 if (!isTransactionConditionalCheckFailure(error))
                     throw error
@@ -843,8 +907,16 @@ export class ConversationReportDelivery {
 
         try {
             await this.repository.commit([
-                ...this.legacyMergeFence(pk, meta, target),
-                this.repository.replace(pk, key, { intentSeq: target.intentSeq }),
+                ...this.legacyMergeFence(
+                    pk,
+                    meta,
+                    target,
+                ),
+                this.repository.replace(
+                    pk,
+                    key,
+                    { intentSeq: target.intentSeq },
+                ),
                 this.outbox.transition(
                     pk,
                     source,
@@ -854,7 +926,11 @@ export class ConversationReportDelivery {
                     },
                     this.ports.now(),
                 ).operation,
-                ...this.copyReferences(pk, target, inline),
+                ...this.copyReferences(
+                    pk,
+                    target,
+                    inline,
+                ),
                 ...(referenceWake(source) === referenceWake(target) ? [] : [this.repository.put(
                     pk,
                     marker,
@@ -878,11 +954,19 @@ export class ConversationReportDelivery {
         let after: string | undefined
 
         do {
-            const page = await this.repository.query<ConversationStoredSessionIntent>(pk, INTENT_PREFIX, { after, limit: 100 })
-            const source = page.items.find(candidate =>
-                candidate.intentSeq !== target.intentSeq
-                    && candidate.reportSeqs?.length
-                    && this.sameWakeScope(target, candidate),
+            const page = await this.repository.query<ConversationStoredSessionIntent>(
+                pk,
+                INTENT_PREFIX,
+                {
+                    after,
+                    limit: 100,
+                },
+            )
+            const source = page.items.find(
+                candidate =>
+                    candidate.intentSeq !== target.intentSeq
+                        && candidate.reportSeqs?.length
+                        && this.sameWakeScope(target, candidate),
             )
 
             if (source)
@@ -908,23 +992,46 @@ export class ConversationReportDelivery {
         if (
             !source
             || source.reason !== 'CONVERSATION_REPORT_WAKE_COALESCED'
-            || !this.sameWakeScope(target, { ...source, state: 'pending' })
+            || !this.sameWakeScope(
+                target,
+                {
+                    ...source,
+                    state: 'pending',
+                },
+            )
         )
             throw new Error('CONVERSATION_REPORT_WAKE_MERGE_INVALID')
 
         const page = await this.repository.query<ConversationReportReference>(
             pk,
-            conversationSessionKeys.reportPickups(referenceWake(source)),
+            conversationSessionKeys.reportPickups(
+                referenceWake(source),
+            ),
             {
                 limit: LEGACY_COPY_PAGE,
                 ...(progress.cursor ? { after: progress.cursor } : {}),
             },
         )
         await this.repository.commit([
-            ...this.legacyMergeFence(pk, meta, target),
-            ...this.copyReferences(pk, target, page.items),
+            ...this.legacyMergeFence(
+                pk,
+                meta,
+                target,
+            ),
+            ...this.copyReferences(
+                pk,
+                target,
+                page.items,
+            ),
             page.cursor
-                ? this.repository.replace(pk, progress.sk, { sourceIntentSeq: source.intentSeq, cursor: page.cursor })
+                ? this.repository.replace(
+                    pk,
+                    progress.sk,
+                    {
+                        sourceIntentSeq: source.intentSeq,
+                        cursor: page.cursor,
+                    },
+                )
                 : this.repository.remove(pk, progress.sk),
         ])
     }
@@ -937,8 +1044,22 @@ export class ConversationReportDelivery {
         const now = this.ports.now()
 
         return [
-            this.repository.put(pk, 'META', { ...meta, revision: meta.revision + 1, updatedAt: now }, meta.revision),
-            this.outbox.transition(pk, target, { state: 'pending' }, now).operation,
+            this.repository.put(
+                pk,
+                'META',
+                {
+                    ...meta,
+                    revision: meta.revision + 1,
+                    updatedAt: now,
+                },
+                meta.revision,
+            ),
+            this.outbox.transition(
+                pk,
+                target,
+                { state: 'pending' },
+                now,
+            ).operation,
         ]
     }
 
@@ -947,14 +1068,22 @@ export class ConversationReportDelivery {
         target: ConversationStoredSessionIntent,
         references: ConversationReportReference[],
     ): TransactOperation[] {
-        return [...new Map(references.map(reference => [reference.reportSeq, reference])).values()].flatMap(
+        return [...new Map(
+            references.map(reference => [reference.reportSeq, reference]),
+        ).values()].flatMap(
             reference => reference.sessionGeneration === target.sessionGeneration
                 && reference.delegatorParticipantId === (target.inheritedFromParticipantId ?? target.participantId)
                 && !target.reportSeqs?.includes(reference.reportSeq)
                 ? [this.repository.replace(
                     pk,
-                    conversationSessionKeys.reportPickup(referenceWake(target), reference.reportSeq),
-                    { ...reference, wakeIntentSeq: target.intentSeq },
+                    conversationSessionKeys.reportPickup(
+                        referenceWake(target),
+                        reference.reportSeq,
+                    ),
+                    {
+                        ...reference,
+                        wakeIntentSeq: target.intentSeq,
+                    },
                 )]
                 : [],
         )

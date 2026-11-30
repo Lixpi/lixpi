@@ -662,7 +662,11 @@ export class ConversationApprovals {
         }
         const operations = [
             ...access.fences,
-            ...this.fences(pk, meta, identity).slice(route ? 1 : 0),
+            ...this.fences(
+                pk,
+                meta,
+                identity,
+            ).slice(route ? 1 : 0),
             this.repository.put(
                 pk,
                 sk,
@@ -688,17 +692,19 @@ export class ConversationApprovals {
                 createdAt: now,
                 updatedAt: now,
             }
-            operations.push(this.repository.put(
-                pk,
-                'META',
-                {
-                    ...meta,
-                    revision: meta.revision + 1,
-                    sessionIntentSeq: intentSeq,
-                    updatedAt: now,
-                },
-                meta.revision,
-            ))
+            operations.push(
+                this.repository.put(
+                    pk,
+                    'META',
+                    {
+                        ...meta,
+                        revision: meta.revision + 1,
+                        sessionIntentSeq: intentSeq,
+                        updatedAt: now,
+                    },
+                    meta.revision,
+                ),
+            )
             operations.push(
                 this.taskFence(pk, row),
                 this.repository.put(
@@ -736,7 +742,9 @@ export class ConversationApprovals {
             await this.repository.commit(operations)
 
             if (route)
-                this.ports.dispatchScheduled?.(this.ports.now())
+                this.ports.dispatchScheduled?.(
+                    this.ports.now(),
+                )
 
             return { expiresAt }
         } catch (error) {
@@ -788,7 +796,11 @@ export class ConversationApprovals {
             return { pending: true }
 
         if (
-            !this.eligible(meta, row, row.answer.userId)
+            !this.eligible(
+                meta,
+                row,
+                row.answer.userId,
+            )
             || (row.answer.participantId !== undefined && !(await this.availableToAssigner(
                 pk,
                 meta,
@@ -1057,7 +1069,6 @@ export class ConversationApprovals {
         return false
     }
 
-
     private async assignerFor(
         pk: string,
         meta: ConversationMeta,
@@ -1156,7 +1167,11 @@ export class ConversationApprovals {
             row?.assigner?.participantId !== participantId
             || row.consumed
             || row.expiresAt <= this.ports.now()
-            || !(await this.active(pk, meta, row.identity))
+            || !(await this.active(
+                pk,
+                meta,
+                row.identity,
+            ))
         )
             return false
 
@@ -1191,7 +1206,11 @@ export class ConversationApprovals {
     }
 
     private async assignerScope(target: AssignerApprovalScope) {
-        const access = await this.ports.authorize(target.workspaceId, target.userId, true)
+        const access = await this.ports.authorize(
+            target.workspaceId,
+            target.userId,
+            true,
+        )
 
         return access.organizationId === target.organizationId
             && access.workspaceId === target.workspaceId
@@ -1207,10 +1226,7 @@ export class ConversationApprovals {
 
     toolsForAssigner(resolve: () => Promise<AssignerApprovalScope>) {
         return {
-            inspect: async (approvalId?: string) => await this.inspectAsAssigner(
-                await resolve(),
-                approvalId,
-            ),
+            inspect: async (approvalId?: string) => await this.inspectAsAssigner(await resolve(), approvalId),
             respond: async (approvalId: string, decision: ConversationApprovalDecision) => await this.respondAsAssigner(
                 await resolve(),
                 approvalId,
@@ -1228,7 +1244,10 @@ export class ConversationApprovals {
         if (!scope)
             return { status: 'unavailable' }
 
-        const { pk, meta } = scope
+        const {
+            pk,
+            meta,
+        } = scope
         const pending = approvalId ? [{ approvalId }] : (await this.repository.query<{ approvalId: string }>(
             pk,
             assignerPrefix(target.sessionGeneration, target.participantId),
@@ -1248,7 +1267,12 @@ export class ConversationApprovals {
             if (
                 row?.requesterUserId !== target.userId
                 || row.answer
-                || !(await this.availableToAssigner(pk, meta, row, target.participantId))
+                || !(await this.availableToAssigner(
+                    pk,
+                    meta,
+                    row,
+                    target.participantId,
+                ))
             )
                 continue
 
@@ -1263,7 +1287,11 @@ export class ConversationApprovals {
             })
         }
 
-        const fences = await this.assignerFences(pk, meta, target)
+        const fences = await this.assignerFences(
+            pk,
+            meta,
+            target,
+        )
 
         if (!fences)
             return { status: 'unavailable' }
@@ -1271,7 +1299,10 @@ export class ConversationApprovals {
         try {
             await this.repository.commit(fences)
 
-            return { status: 'ok', approvals }
+            return {
+                status: 'ok',
+                approvals,
+            }
         } catch (error) {
             if (!isTransactionConditionalCheckFailure(error))
                 throw error
@@ -1290,7 +1321,10 @@ export class ConversationApprovals {
         if (!scope)
             return unavailable()
 
-        const { pk, meta } = scope
+        const {
+            pk,
+            meta,
+        } = scope
         const sk = conversationApprovalKey(target.sessionGeneration, approvalId)
         const row = await this.repository.read<ApprovalRow>(pk, sk)
 
@@ -1299,17 +1333,33 @@ export class ConversationApprovals {
             || row.identity.native
             || row.kind !== 'command-execution'
             || !isConversationApprovalPreview(row.kind, row.preview)
-            || !(await this.availableToAssigner(pk, meta, row, target.participantId))
+            || !(await this.availableToAssigner(
+                pk,
+                meta,
+                row,
+                target.participantId,
+            ))
         )
             return unavailable()
 
-        const responderFences = await this.assignerFences(pk, meta, target)
+        const responderFences = await this.assignerFences(
+            pk,
+            meta,
+            target,
+        )
 
-        if (!responderFences || row.expiresAt <= this.ports.now())
+        if (
+            !responderFences
+            || row.expiresAt <= this.ports.now()
+        )
             return unavailable()
 
         try {
-            const [, ...requesterFences] = this.fences(pk, meta, row.identity)
+            const [, ...requesterFences] = this.fences(
+                pk,
+                meta,
+                row.identity,
+            )
             await this.repository.commit([
                 ...responderFences,
                 ...requesterFences,
@@ -1358,18 +1408,20 @@ export class ConversationApprovals {
         if (current?.type !== 'check')
             return undefined
 
-        return fences.map((operation, position) => position === index ? {
-            ...current,
-            conditionExpression: `${current.conditionExpression} AND #approvalRevision = :approvalRevision`,
-            expressionAttributeNames: {
-                ...current.expressionAttributeNames,
-                '#approvalRevision': 'revision',
-            },
-            expressionAttributeValues: {
-                ...current.expressionAttributeValues,
-                ':approvalRevision': meta.revision,
-            },
-        } : operation)
+        return fences.map(
+            (operation, position) => position === index ? {
+                ...current,
+                conditionExpression: `${current.conditionExpression} AND #approvalRevision = :approvalRevision`,
+                expressionAttributeNames: {
+                    ...current.expressionAttributeNames,
+                    '#approvalRevision': 'revision',
+                },
+                expressionAttributeValues: {
+                    ...current.expressionAttributeValues,
+                    ':approvalRevision': meta.revision,
+                },
+            } : operation,
+        )
     }
 
     private matches = (

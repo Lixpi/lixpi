@@ -231,6 +231,8 @@ The renderer delegates bounded UI and lifecycle concerns to port-driven workspac
 
 Each tile owns separate trigger and popover media lifetimes. Opening refreshes metadata and replaces the previous popover content. Replacing or destroying content aborts its pending media requests and releases native video sources. The canvas portal resolver finds the owning pane and viewport scale; ordinary application previews retain UI-kit's placement behavior.
 
+Agent output previews use the Asset's canvas placement when it exists. Active outputs created in the current workspace can also be previewed before they are placed on the canvas.
+
 Media-reference labels prefer canonical Asset titles. Capability references load published description metadata on demand, show a retry after failures and share requests only through an explicitly supplied `CapabilityModulePromiseCache`. Clearing that cache prevents rejected requests from an earlier epoch from evicting replacement entries. Branch prompt renderers compose these previews with UI-kit artwork; editor atom navigation remains in the ProseMirror integration.
 
 ## Workspace libraries

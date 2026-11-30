@@ -70,7 +70,12 @@ export const departedFailureWakeTurn = async (
         && turn.state === 'queued'
         && turn.recipientParticipantId === intent.participantId
         && turn.clientMessageId === intent.commandId
-        && await departed(repository, pk, meta, intent.participantId)
+        && await departed(
+            repository,
+            pk,
+            meta,
+            intent.participantId,
+        )
         ? turn
         : undefined
 }
@@ -185,7 +190,11 @@ export class ConversationDeliveryFailures {
         )
         const native = recipient === CONVERSATION_DEFAULT_PARTICIPANT_ID
             || (recipientParticipant?.harness === 'lixpi' && recipientParticipant.state === 'available')
-        if (!native && !ports.delivery)
+
+        if (
+            !native
+            && !ports.delivery
+        )
             return 'defer'
 
         const binding = native ? undefined : await this.repository.read<BoundRunnerParticipant>(
@@ -195,16 +204,18 @@ export class ConversationDeliveryFailures {
 
         if (
             !native
-            && (
-                !binding
-                || binding.participantId !== recipient
-                || binding.sessionGeneration !== session.sessionGeneration
-                || binding.organizationId !== meta.organizationId
-                || binding.workspaceId !== meta.workspaceId
-                || binding.conversationAssetId !== meta.conversationAssetId
-                || binding.leaseExpiresAt <= ports.now()
-                || !runnerSignInAllows(binding, binding.userId, binding.account)
-            )
+            && (!binding ||
+                binding.participantId !== recipient ||
+                binding.sessionGeneration !== session.sessionGeneration ||
+                binding.organizationId !== meta.organizationId ||
+                binding.workspaceId !== meta.workspaceId ||
+                binding.conversationAssetId !== meta.conversationAssetId ||
+                binding.leaseExpiresAt <= ports.now() ||
+                !runnerSignInAllows(
+                    binding,
+                    binding.userId,
+                    binding.account,
+                ))
         )
             return 'defer'
 
@@ -213,17 +224,22 @@ export class ConversationDeliveryFailures {
             pk,
             conversationSessionKeys.intent(launchSeq),
         )
-        if (native && recipientParticipant && (
-            launch?.kind !== 'launch-child'
-            || launch.participantId !== recipient
-            || launch.sessionGeneration !== session.sessionGeneration
-            || !launch.actorUserId
-            || (recipientParticipant.nativeWorkerFunding && recipientParticipant.nativeWorkerFunding.userId !== launch.actorUserId)
-        ))
+
+        if (
+            native
+            && recipientParticipant
+            && (launch?.kind !== 'launch-child' || launch.participantId !== recipient || launch.sessionGeneration !== session.sessionGeneration || !launch.actorUserId || (recipientParticipant.nativeWorkerFunding && recipientParticipant.nativeWorkerFunding.userId !== launch.actorUserId))
+        )
             return 'defer'
 
-        const userId = binding?.userId ?? launch?.actorUserId ?? meta.ownerUserId
-        const account = binding ? binding.account : launch ? launch.account : meta.ownerAccount
+        const userId = binding?.userId
+            ?? launch?.actorUserId
+            ?? meta.ownerUserId
+        const account = binding
+            ? binding.account
+            : launch
+                ? launch.account
+                : meta.ownerAccount
         const result = await AccountRequestContext.resumeWork(
             account,
             async () => await ports.service().submit(
@@ -234,10 +250,7 @@ export class ConversationDeliveryFailures {
                     clientMessageId: `${intent.commandId}-${intent.deliveryRevision ?? 0}`,
                     recipientParticipantId: recipient,
                     settingsRevision: meta.settingsRevision,
-                    fragment: prompt(
-                        deliveryFailure,
-                        inherited ? participantId : undefined,
-                    ),
+                    fragment: prompt(deliveryFailure, inherited ? participantId : undefined),
                     references: [],
                 },
                 userId,
@@ -254,7 +267,12 @@ export class ConversationDeliveryFailures {
                             metaRevision: meta.revision,
                         },
                         operations: acknowledgement => [
-                            ...(binding ? [runnerBindingAdmissionFence(this.repository, pk, binding, ports.now())] : []),
+                            ...(binding ? [runnerBindingAdmissionFence(
+                                this.repository,
+                                pk,
+                                binding,
+                                ports.now(),
+                            )] : []),
                             this.outbox.transition(
                                 pk,
                                 intent,
@@ -273,11 +291,7 @@ export class ConversationDeliveryFailures {
         if (result.status !== 'rejected')
             return 'done'
 
-        if ([
-            'CONVERSATION_BUSY',
-            'CONVERSATION_QUEUE_FULL',
-            'CONVERSATION_PARTICIPANT_UNAVAILABLE',
-        ].includes(result.error.code))
+        if (['CONVERSATION_BUSY', 'CONVERSATION_QUEUE_FULL', 'CONVERSATION_PARTICIPANT_UNAVAILABLE'].includes(result.error.code))
             return 'defer'
 
         return { rejected: result.error.code }
@@ -338,7 +352,11 @@ export class ConversationDeliveryFailures {
                     now,
                 ).operation,
                 ...this.outbox.dequeue(pk, intent),
-                ...(reroute ? [reroute.operation, ...this.outbox.publish(meta, reroute.next, now)] : []),
+                ...(reroute ? [reroute.operation, ...this.outbox.publish(
+                    meta,
+                    reroute.next,
+                    now,
+                )] : []),
                 ...(turn.state === 'queued' ? [this.repository.replace(
                     pk,
                     `TURN#${turn.turnId}`,
@@ -367,7 +385,10 @@ export class ConversationDeliveryFailures {
         turn: ConversationTurn,
         reason: string,
         now: number,
-        execution?: { intentSeq?: number; attemptId: string },
+        execution?: {
+            intentSeq?: number
+            attemptId: string
+        },
     ): Promise<{
         event: Extract<ConversationEvent, { type: 'session.delivery.processing-failed' }>
         intentSeq: number
@@ -386,6 +407,7 @@ export class ConversationDeliveryFailures {
             pk,
             conversationSessionKeys.peerMessage(turn.sessionPeerMessage.messageId),
         ) : undefined
+
         if (peer?.approvalNotification)
             return undefined
 
@@ -462,6 +484,4 @@ export class ConversationDeliveryFailures {
             operations: pending.operations,
         }
     }
-
 }
-

@@ -26,11 +26,24 @@ import { createConversationExecutionFixture } from './conversation-test-support.
 vi.mock('../../services/workspace-tree.ts', () => ({
     workspaceTreeRepository: () => ({
         getWorkspaceMeta: async (workspaceId: string) => workspaceId === 'child'
-            ? { workspaceId, organizationId: 'org', name: 'Child', ancestorIds: ['workspace'] }
-            : { workspaceId, organizationId: 'org', name: 'Parent', ancestorIds: [] },
+            ? {
+                workspaceId,
+                organizationId: 'org',
+                name: 'Child',
+                ancestorIds: ['workspace'],
+            }
+            : {
+                workspaceId,
+                organizationId: 'org',
+                name: 'Parent',
+                ancestorIds: [],
+            },
     }),
     workspaceAccessResolver: () => ({
-        resolve: async () => ({ status: 'granted', grant: { accessLevel: 'editor' } }),
+        resolve: async () => ({
+            status: 'granted',
+            grant: { accessLevel: 'editor' },
+        }),
     }),
 }))
 
@@ -82,7 +95,10 @@ const setup = async () => {
     }
 }
 
-const openRequester = async ({ fixture, scope }: Awaited<ReturnType<typeof setup>>) => {
+const openRequester = async ({
+    fixture,
+    scope,
+}: Awaited<ReturnType<typeof setup>>) => {
     const now = Date.now()
     await fixture.repository.commit([fixture.repository.put(
         scope.partition,
@@ -104,7 +120,11 @@ const openRequester = async ({ fixture, scope }: Awaited<ReturnType<typeof setup
 describe(ConversationExternalDelegation, () => {
     it('queues external work and charges one tool call when the parent claims it', async () => {
         const setupResult = await setup()
-        const { fixture, delegation, scope } = setupResult
+        const {
+            fixture,
+            delegation,
+            scope,
+        } = setupResult
         const before = (await fixture.owner.read()).run!
         const receipt = await delegation.submit(scope, 'external-rpc-1', request)
         expect(receipt).toMatchObject({
@@ -127,7 +147,10 @@ describe(ConversationExternalDelegation, () => {
         await delegation.advance({
             owner: fixture.owner,
             turn: fixture.turn,
-            permissions: { readOnly: false, allowedOperationFamilies: [] },
+            permissions: {
+                readOnly: false,
+                allowedOperationFamilies: [],
+            },
             responseMessageId: 'response',
             continuationEpoch: 0,
             createdAssetIds: new Set(),
@@ -146,11 +169,25 @@ describe(ConversationExternalDelegation, () => {
     })
 
     it('rejects a different user or work without the funded parent turn', async () => {
-        const { fixture, delegation, scope } = await setup()
+        const {
+            fixture,
+            delegation,
+            scope,
+        } = await setup()
         const before = (await fixture.owner.read()).run!
+
         for (const mismatched of [
-            { ...scope, userId: 'another-user' },
-            { ...scope, task: { ...scope.task, sourceTurnId: 'other-turn' } },
+            {
+                ...scope,
+                userId: 'another-user',
+            },
+            {
+                ...scope,
+                task: {
+                    ...scope.task,
+                    sourceTurnId: 'other-turn',
+                },
+            },
         ])
             expect(await delegation.submit(mismatched, 'external-rpc-1', request)).toMatchObject({
                 error: { code: 'CONVERSATION_EXTERNAL_DELEGATION_BUDGET_UNAVAILABLE' },
@@ -161,8 +198,15 @@ describe(ConversationExternalDelegation, () => {
 
     it('keeps exactly the live child cost and admission charges after the pending external delegation is cancelled', async () => {
         const setupResult = await setup()
-        const { fixture, delegation, scope } = setupResult
-        const { owner, repository } = fixture
+        const {
+            fixture,
+            delegation,
+            scope,
+        } = setupResult
+        const {
+            owner,
+            repository,
+        } = fixture
         await openRequester(setupResult)
         await owner.mutate(meta => ({
             ...meta,
@@ -208,7 +252,10 @@ describe(ConversationExternalDelegation, () => {
         const execution = {
             owner,
             turn: fixture.turn,
-            permissions: { readOnly: false, allowedOperationFamilies: [] },
+            permissions: {
+                readOnly: false,
+                allowedOperationFamilies: [],
+            },
             responseMessageId: 'response',
             continuationEpoch: 0,
             createdAssetIds: new Set<string>(),
@@ -268,7 +315,12 @@ describe(ConversationExternalDelegation, () => {
         expect(invoke).toHaveBeenCalledOnce()
         expect(await repository.read(scope.partition, `OPERATION#${child.operationId}`)).toMatchObject({
             state: 'cancelled',
-            chargedBudget: { modelCalls: 1, toolCalls: 0, delegationCalls: 0, specialistCalls: 0 },
+            chargedBudget: {
+                modelCalls: 1,
+                toolCalls: 0,
+                delegationCalls: 0,
+                specialistCalls: 0,
+            },
         })
         const statuses = await Promise.all([receiptA, receiptB].map(receipt => delegation.status(scope, String(receipt.delegationRef))))
         expect(statuses).toEqual(expect.arrayContaining([
@@ -276,13 +328,20 @@ describe(ConversationExternalDelegation, () => {
                 status: 'error',
                 error: expect.objectContaining({ code: 'DELEGATION_STOPPED' }),
             }),
-            expect.objectContaining({ status: 'rejected', error: { code: 'CONVERSATION_EXTERNAL_DELEGATION_BUDGET_UNAVAILABLE' } }),
+            expect.objectContaining({
+                status: 'rejected',
+                error: { code: 'CONVERSATION_EXTERNAL_DELEGATION_BUDGET_UNAVAILABLE' },
+            }),
         ]))
     })
 
     it('charges one of two raced requests once when the parent has one tool call left and recovers after a lost claim acknowledgment', async () => {
         const setupResult = await setup()
-        const { fixture, delegation, scope } = setupResult
+        const {
+            fixture,
+            delegation,
+            scope,
+        } = setupResult
         await fixture.owner.mutate(meta => ({
             ...meta,
             run: {
@@ -296,7 +355,10 @@ describe(ConversationExternalDelegation, () => {
         const before = (await fixture.owner.read()).run!
         const requests = [
             ['external-rpc-a', request],
-            ['external-rpc-b', { ...request, destinationId: 'other-child' }],
+            ['external-rpc-b', {
+                ...request,
+                destinationId: 'other-child',
+            }],
         ] as const
         const raced = await Promise.all(requests.map(([callId, input]) => delegation.submit(scope, callId, input)))
         const retry = requests[raced.findIndex(result => result.status === 'rejected')]
@@ -311,7 +373,10 @@ describe(ConversationExternalDelegation, () => {
         const execution = (owner: typeof fixture.owner) => ({
             owner,
             turn: fixture.turn,
-            permissions: { readOnly: false, allowedOperationFamilies: [] },
+            permissions: {
+                readOnly: false,
+                allowedOperationFamilies: [],
+            },
             responseMessageId: 'response',
             continuationEpoch: 0,
             createdAssetIds: new Set<string>(),
@@ -326,7 +391,10 @@ describe(ConversationExternalDelegation, () => {
         ))).rejects.toThrow('TRANSACTION_ACKNOWLEDGEMENT_LOST')
 
         expect((await fixture.owner.read()).run).toMatchObject({
-            budget: { toolCalls: before.budget.toolCalls + 1, maxToolCalls: before.budget.toolCalls + 1 },
+            budget: {
+                toolCalls: before.budget.toolCalls + 1,
+                maxToolCalls: before.budget.toolCalls + 1,
+            },
             externalDelegationsPending: 2,
         })
 

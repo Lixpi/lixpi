@@ -169,17 +169,11 @@ class UserService implements WebClientUserService {
     }
 
     async getModelProfile(profileId: string): Promise<AccountModelProfileResult> {
-        return await this.modelProfileRequest<AccountModelProfileResult>(
-            NATS_SUBJECTS.USER_SUBJECTS.GET_MODEL_PROFILE,
-            { profileId },
-        )
+        return await this.modelProfileRequest<AccountModelProfileResult>(NATS_SUBJECTS.USER_SUBJECTS.GET_MODEL_PROFILE, { profileId })
     }
 
     async createModelProfile(profile: AccountModelProfileDraft): Promise<AccountModelProfileResult> {
-        return await this.modelProfileRequest<AccountModelProfileResult>(
-            NATS_SUBJECTS.USER_SUBJECTS.CREATE_MODEL_PROFILE,
-            { profile },
-        )
+        return await this.modelProfileRequest<AccountModelProfileResult>(NATS_SUBJECTS.USER_SUBJECTS.CREATE_MODEL_PROFILE, { profile })
     }
 
     async updateModelProfile(
@@ -232,10 +226,7 @@ class UserService implements WebClientUserService {
         if (!userId)
             throw new Error('CURRENT_USER_UNAVAILABLE')
 
-        const reply = await this.request(
-            subject,
-            payload,
-        )
+        const reply = await this.request(subject, payload)
 
         if (this.config.store.getData('userId') !== userId)
             throw new Error('CURRENT_USER_UNAVAILABLE')

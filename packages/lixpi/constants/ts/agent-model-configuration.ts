@@ -40,9 +40,19 @@ export type AgentCustomHarnessModelMapping = {
 }
 
 export type AgentModelRoutingPriority =
-    | { kind: 'model'; modelId: string }
-    | { kind: 'harness'; harness: ConversationParticipantHarness; authMode?: AgentOrchestrationAuthMode }
-    | { kind: 'provider'; provider: string }
+    | {
+        kind: 'model'
+        modelId: string
+    }
+    | {
+        kind: 'harness'
+        harness: ConversationParticipantHarness
+        authMode?: AgentOrchestrationAuthMode
+    }
+    | {
+        kind: 'provider'
+        provider: string
+    }
 
 export type AgentModelConfigurationProfile = {
     id: string
@@ -66,24 +76,36 @@ export const defaultAgentModelConfigurations = (): AgentModelConfigurations => {
         profiles: [{
             id,
             name: 'Lixpi default',
-            classes: AGENT_CAPABILITY_TIERS.map((tier, index) => ({
-                id: tier.id,
-                label: tier.label,
-                minComplexity: index + 1,
-                maxComplexity: index + 1,
-            })),
+            classes: AGENT_CAPABILITY_TIERS.map(
+                (tier, index) => ({
+                    id: tier.id,
+                    label: tier.label,
+                    minComplexity: index + 1,
+                    maxComplexity: index + 1,
+                }),
+            ),
             models: AGENT_CAPABILITY_TIERS.flatMap(
-                tier => tier.models.map(modelId => ({ modelId, modelClassId: tier.id, provider: modelId.startsWith('claude-') ? 'anthropic' : 'openai' })),
+                tier => tier.models.map(
+                    modelId => ({
+                        modelId,
+                        modelClassId: tier.id,
+                        provider: modelId.startsWith('claude-') ? 'anthropic' : 'openai',
+                    }),
+                ),
             ),
             customHarnesses: [],
-            priority: [{ kind: 'harness', harness: 'claude-code', authMode: 'customer-sign-in' }],
+            priority: [{
+                kind: 'harness',
+                harness: 'claude-code',
+                authMode: 'customer-sign-in',
+            }],
         }],
     }
 }
 
-export const activeAgentModelProfile = (
-    configurations?: AgentModelConfigurations,
-): AgentModelConfigurationProfile => configurations?.profiles.find(profile => profile.id === configurations.activeProfileId)
+export const activeAgentModelProfile = (configurations?: AgentModelConfigurations): AgentModelConfigurationProfile => configurations?.profiles.find(
+    profile => profile.id === configurations.activeProfileId,
+)
     ?? defaultAgentModelConfigurations().profiles[0]
 
 export const configuredAgentModelClass = (
@@ -96,16 +118,11 @@ export const configuredAgentModelClass = (
     },
 ): string | undefined => {
     if (identity.harness === 'custom') {
-        const mapping = profile.customHarnesses.find(
-            mapping => mapping.runnerId === identity.runnerId && mapping.profileId === identity.profileId,
-        )
+        const mapping = profile.customHarnesses.find(mapping => mapping.runnerId === identity.runnerId && mapping.profileId === identity.profileId)
 
-        return mapping?.modelClassId ?? profile.models.find(
-            model => model.harness === undefined && model.modelId === mapping?.modelId,
-        )?.modelClassId
+        return mapping?.modelClassId ?? profile.models.find(model => model.harness === undefined && model.modelId === mapping?.modelId)?.modelClassId
     }
 
     return profile.models.find(model => model.harness === identity.harness && model.modelId === identity.modelId)?.modelClassId
         ?? profile.models.find(model => model.harness === undefined && model.modelId === identity.modelId)?.modelClassId
 }
-
