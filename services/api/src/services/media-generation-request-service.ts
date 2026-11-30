@@ -302,6 +302,7 @@ export class MediaGenerationRequestService {
         initialLineagePlan,
         canvasVisibleArea,
         onCanvasGeometryProjected,
+        legacyConversationLeaseId,
     }: {
         generationRequestId?: string
         workspaceId: string
@@ -318,6 +319,7 @@ export class MediaGenerationRequestService {
             height: number
         }
         onCanvasGeometryProjected?: (canvasGeometry: CanvasGeometryUpdate) => void | Promise<void>
+        legacyConversationLeaseId?: string
     }): Promise<MediaGenerationRequest> {
         const now = Date.now()
         const checkpointDocument: MediaGenerationCheckpoint = {
@@ -375,7 +377,7 @@ export class MediaGenerationRequestService {
         let requestCreated = false
 
         try {
-            await MediaGenerationRequestModel.create(request)
+            await MediaGenerationRequestModel.create(request, legacyConversationLeaseId)
             requestCreated = true
             const mediaCanvasGeometry = await projectMediaGenerationOperationNodes({
                 workspaceId,
@@ -733,7 +735,10 @@ export class MediaGenerationRequestService {
         return next
     }
 
-    private async cancelAuthorizedRequest(authorized: MediaGenerationRequest): Promise<MediaGenerationRequest> {
+    private async cancelAuthorizedRequest(
+        authorized: MediaGenerationRequest,
+        assertMutationTargets?: (assetIds: readonly string[]) => void | Promise<void>,
+    ): Promise<MediaGenerationRequest> {
         const {
             generationRequestId,
             workspaceId,
@@ -756,6 +761,15 @@ export class MediaGenerationRequestService {
                 !['completed', 'failed', 'cancelled'].includes(run.status)
             ),
         )
+        await assertMutationTargets?.(
+            cancelledRuns.flatMap(
+                run => run.outputAssetId
+                    && run.mediaRunId
+                    ? [run.outputAssetId]
+                    : [],
+            ),
+        )
+
         const streamedProgressByRun = new Map(
             await Promise.all(
                 cancelledRuns.map(async run => {
@@ -844,11 +858,13 @@ export class MediaGenerationRequestService {
         workspaceId,
         userId,
         requestRevision,
+        assertMutationTargets,
     }: {
         generationRequestId: string
         workspaceId: string
         userId: string
         requestRevision: number
+        assertMutationTargets?: (assetIds: readonly string[]) => void | Promise<void>
     }): Promise<MediaGenerationRequest> {
         const authorized = await MediaGenerationRequestModel.getAuthorized({
             generationRequestId,
@@ -865,17 +881,19 @@ export class MediaGenerationRequestService {
         )
             throw new Error('STALE_MEDIA_REQUEST_REVISION')
 
-        return await this.cancelAuthorizedRequest(authorized)
+        return await this.cancelAuthorizedRequest(authorized, assertMutationTargets)
     }
 
     async cancelCurrent({
         generationRequestId,
         workspaceId,
         userId,
+        assertMutationTargets,
     }: {
         generationRequestId: string
         workspaceId: string
         userId: string
+        assertMutationTargets?: (assetIds: readonly string[]) => void | Promise<void>
     }): Promise<MediaGenerationRequest> {
         for (let attempt = 0; attempt < 8; attempt += 1) {
             const authorized = await MediaGenerationRequestModel.getAuthorized({
@@ -888,7 +906,7 @@ export class MediaGenerationRequestService {
                 throw new Error(authorized.error)
 
             try {
-                return await this.cancelAuthorizedRequest(authorized)
+                return await this.cancelAuthorizedRequest(authorized, assertMutationTargets)
             } catch (error) {
                 if (
                     isTransactionConditionalCheckFailure(error)

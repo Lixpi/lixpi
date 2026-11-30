@@ -19,11 +19,12 @@ const snapshot = (id = 'conversation'): ConversationSnapshot => ({
     createdAt: 1,
     updatedAt: 1,
 })
-const harness = () => {
+const harness = (session?: WorkspaceConversationPorts['session']) => {
     const data = snapshot()
     let receive: (event: ConversationEvent) => void = () => {}
     const subscriptions: Array<ReturnType<typeof vi.fn>> = []
     const ports: WorkspaceConversationPorts = {
+        session,
         create: async () => snapshot('created'),
         list: async () => ({ conversations: [data, snapshot('other')] }),
         get: vi.fn(async request => structuredClone(request.conversationAssetId === 'conversation' ? data : snapshot(request.conversationAssetId))),
@@ -75,7 +76,211 @@ const harness = () => {
     }
 }
 
+const sessionFixture = () => {
+    const helper = {
+        participantId: 'helper',
+        harness: 'codex' as const,
+        displayName: 'Codex',
+        state: 'available' as const,
+        sessionGeneration: 1,
+        createdAt: 1,
+        updatedAt: 1,
+    }
+    const status = {
+        lifecycle: 'active' as const,
+        sessionGeneration: 1,
+        leadParticipantId: 'lixpi',
+        leadRevision: 3,
+        outstandingTasks: [],
+        hasMoreTasks: false,
+    }
+    const session: NonNullable<WorkspaceConversationPorts['session']> = {
+        status: vi.fn(async () => status),
+        participants: vi.fn(async () => ({
+            sessionGeneration: 1,
+            leadParticipantId: 'lixpi',
+            leadRevision: 3,
+            participants: [helper],
+        })),
+        activity: vi.fn(async () => ({ commands: [] })),
+        reports: vi.fn(async () => ({ reports: [] })),
+        command: vi.fn(),
+    }
+
+    return {
+        session,
+        helper,
+        status,
+    }
+}
+
 describe('WorkspaceConversationController', () => {
+    it('addresses the selected participant and requires a new choice when they stop', async () => {
+        const {
+            session,
+            helper,
+        } = sessionFixture()
+        const {
+            controller,
+            data,
+            ports,
+        } = harness(session)
+        await controller.initialize()
+        await vi.waitFor(() => expect(controller.session?.status).toBeDefined())
+        const fragment = {
+            type: 'aiUserMessage',
+            content: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'To Codex',
+                }],
+            }],
+        }
+        controller.session!.selectRecipient(helper.participantId)
+        await controller.submit(fragment, [], data.settings.models)
+        expect(ports.submit).toHaveBeenCalledWith(expect.objectContaining({ recipientParticipantId: 'helper' }))
+
+        vi.mocked(session.participants).mockResolvedValueOnce({
+            sessionGeneration: 1,
+            leadParticipantId: 'lixpi',
+            leadRevision: 3,
+            participants: [{
+                ...helper,
+                state: 'terminated',
+            }],
+        })
+        await controller.session!.refresh()
+        await expect(controller.submit(fragment, [], data.settings.models)).rejects.toThrow('The selected participant is unavailable.')
+        expect(ports.submit).toHaveBeenCalledTimes(1)
+        controller.destroy()
+    })
+
+    it('fences cleared transcript caches against a stale read and releases the private listener', async () => {
+        const { session } = sessionFixture()
+        const {
+            controller,
+            data,
+            subscriptions,
+            emit,
+        } = harness(session)
+        data.messages = [{
+            messageId: 'old-message',
+            turnId: 'turn',
+            role: 'assistant',
+            text: 'Old history',
+            complete: true,
+            createdAt: 1,
+        }]
+        await controller.initialize()
+        await vi.waitFor(() => expect(controller.session?.status).toBeDefined())
+        expect(controller.current?.messages).toHaveLength(1)
+
+        emit({
+            protocolVersion: 1,
+            workspaceId: 'workspace',
+            conversationAssetId: 'conversation',
+            epoch: 0,
+            turnId: null,
+            runId: null,
+            eventSeq: 1,
+            createdAt: 2,
+            type: 'session.lifecycle.changed',
+            payload: {
+                state: 'clearing',
+                sessionGeneration: 1,
+            },
+        })
+        expect(controller.current?.messages).toEqual([])
+        await controller.session!.refresh()
+        expect(controller.session?.status?.lifecycle).toBe('clearing')
+
+        emit({
+            protocolVersion: 1,
+            workspaceId: 'workspace',
+            conversationAssetId: 'conversation',
+            epoch: 0,
+            turnId: null,
+            runId: null,
+            eventSeq: 2,
+            createdAt: 3,
+            type: 'session.lifecycle.changed',
+            payload: {
+                state: 'cleared',
+                sessionGeneration: 1,
+            },
+        })
+        expect(controller.session?.status?.lifecycle).toBe('cleared')
+        expect(subscriptions[0]).toHaveBeenCalledOnce()
+        controller.destroy()
+    })
+
+    it('keeps one private listener during repeated close, selection, and Clear', async () => {
+        const { session } = sessionFixture()
+        const {
+            controller,
+            ports,
+        } = harness(session)
+        const live = new Set<(event: ConversationEvent) => void>()
+        let peak = 0
+        ports.subscribe = (_, __, listener) => {
+            live.add(listener)
+            peak = Math.max(peak, live.size)
+
+            return () => void live.delete(listener)
+        }
+        vi.useFakeTimers()
+        const baseline = vi.getTimerCount()
+
+        try {
+            for (let cycle = 0; cycle < 8; cycle++) {
+                const conversationAssetId = `session-${cycle}`
+                await controller.select(conversationAssetId)
+                await controller.session?.refresh()
+                expect(live.size).toBe(1)
+                const [receive] = live
+                const publish = (state: 'closing' | 'closed' | 'clearing' | 'cleared', eventSeq: number) =>
+                    receive({
+                        protocolVersion: 1,
+                        workspaceId: 'workspace',
+                        conversationAssetId,
+                        epoch: 0,
+                        turnId: null,
+                        runId: null,
+                        type: 'session.lifecycle.changed',
+                        eventSeq,
+                        createdAt: eventSeq,
+                        payload: {
+                            state,
+                            sessionGeneration: 1,
+                        },
+                    })
+
+                publish('closing', 1)
+                publish('closed', 2)
+                expect(controller.session?.status?.lifecycle).toBe('closed')
+
+                // A displayed closed session can still receive its later Clear.
+                expect(live.size).toBe(1)
+
+                if (cycle % 2 === 0) {
+                    publish('clearing', 3)
+                    publish('cleared', 4)
+                    expect(controller.session?.status?.lifecycle).toBe('cleared')
+                    expect(live.size).toBe(0)
+                }
+            }
+
+            expect(peak).toBe(1)
+        } finally {
+            controller.destroy()
+            const remaining = vi.getTimerCount()
+            vi.useRealTimers()
+            expect(live.size).toBe(0)
+            expect(remaining).toBe(baseline)
+        }
+    })
+
     it('removes a started turn from the queue and refreshes first-turn document activation through completion', async () => {
         const {
             controller,

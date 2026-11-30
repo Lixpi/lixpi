@@ -214,6 +214,8 @@ export const aiResponseMessageNodeSpec = {
     attrs: {
         id: { default: '' },
         conversationRole: { default: 'assistant' },
+        participantId: { default: '' },
+        authorLabel: { default: '' },
         failure: { default: null },
         style: { default: '' },
         isInitialRenderAnimation: { default: false },
@@ -238,6 +240,8 @@ export const aiResponseMessageNodeSpec = {
                     style: dom.getAttribute('style'),
                     aiProvider: dom.getAttribute('data-ai-provider'),
                     conversationRole: dom.getAttribute('data-conversation-role') || 'assistant',
+                    participantId: dom.getAttribute('data-participant-id') || '',
+                    authorLabel: dom.getAttribute('data-author-label') || '',
                     failure: parseConversationFailure(
                         dom.getAttribute('data-conversation-failure'),
                     ),
@@ -258,6 +262,8 @@ export const aiResponseMessageNodeSpec = {
             class: 'ai-response-message',
             'data-ai-provider': node.attrs.aiProvider,
             'data-conversation-role': node.attrs.conversationRole,
+            ...(node.attrs.participantId ? { 'data-participant-id': node.attrs.participantId } : {}),
+            ...(node.attrs.authorLabel ? { 'data-author-label': node.attrs.authorLabel } : {}),
             'data-conversation-failure': node.attrs.failure ? JSON.stringify(node.attrs.failure) : null,
             'data-generation-request-id': node.attrs.generationRequestId,
             'data-reasoning-run-id': node.attrs.reasoningRunId,

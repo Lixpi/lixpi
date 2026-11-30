@@ -1,5 +1,7 @@
 import {
     AuthenticationFailure,
+    BrowserClaudeHandoff,
+    CodexAccountConnection,
     createAuthClient,
     type AuthClientInstance,
 } from '@lixpi/auth-client'
@@ -57,6 +59,17 @@ const application = createUserPortal({
         return {
             auth,
             nats,
+            codexAccount: new CodexAccountConnection(
+                import.meta.env.VITE_API_URL,
+                () => auth?.userStore.getData('userId'),
+                () => auth?.getTokenSilently() ?? Promise.resolve(false),
+            ),
+            browserAgent: new BrowserClaudeHandoff(
+                import.meta.env.VITE_API_URL,
+                document,
+                () => auth?.userStore.getData('userId'),
+                () => auth?.getTokenSilently() ?? Promise.resolve(false),
+            ),
         }
     },
     onError: () => {

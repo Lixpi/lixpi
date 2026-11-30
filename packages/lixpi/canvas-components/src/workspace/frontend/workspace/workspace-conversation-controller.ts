@@ -1,11 +1,16 @@
 import {
+    CONVERSATION_DEFAULT_PARTICIPANT_ID,
     conversationModelPreferencesEqual,
+    type AgentOrchestrationOptions,
+    type AgentHarnessInventoryEntry,
     type ConversationAcknowledgement,
     type ConversationCreateRequest,
     type ConversationEvent,
     type ConversationGetRequest,
     type ConversationListRequest,
     type ConversationMessageNode,
+    type ConversationHumanAction,
+    type ConversationHumanActionResult,
     type ConversationMessage,
     type ConversationMessagesPage,
     type ConversationMessagesRequest,
@@ -20,8 +25,21 @@ import {
     type ConversationSubmitRequest,
     type ConversationOperationSummary,
 } from '@lixpi/constants'
+import {
+    WorkspaceConversationSession,
+    canAddressConversationParticipant,
+    type WorkspaceConversationSessionPorts,
+} from './workspace-conversation-session.ts'
 
 export type WorkspaceConversationPorts = {
+    session?: WorkspaceConversationSessionPorts
+    agentHarnessInventory?: () => Promise<AgentHarnessInventoryEntry[]>
+    enrolledAgentProfiles?: () => Promise<AgentOrchestrationOptions>
+    subscribeWorkspace?: (
+        workspaceId: string,
+        receive: (event: ConversationEvent) => void,
+        reconnected: () => void,
+    ) => () => void
     rename?: (
         workspaceId: string,
         conversationAssetId: string,
@@ -43,6 +61,7 @@ export type WorkspaceConversationPorts = {
         workspaceId: string,
         conversationAssetId: string,
         receive: (event: ConversationEvent) => void,
+        reconnected?: () => void,
     ) => () => void
 }
 
@@ -54,6 +73,7 @@ export class WorkspaceConversationController {
     selecting = false
     loadingEarlier = false
     readonly operations = new Map<string, ConversationOperationSummary>()
+    readonly session?: WorkspaceConversationSession
     pendingSubmission?: ConversationSubmitRequest
     private readonly listeners = new Set<() => void>()
     private subscription?: () => void
@@ -68,12 +88,22 @@ export class WorkspaceConversationController {
 
     constructor(
         readonly workspaceId: string,
-        userId: string,
+        private readonly userId: string,
         readonly ports: WorkspaceConversationPorts,
         private readonly storage: Pick<Storage, 'getItem' | 'setItem'>,
         private readonly createId: () => string,
     ) {
         this.activeKey = `lixpi:conversation-active:${userId}:${workspaceId}`
+
+        if (ports.session)
+            this.session = new WorkspaceConversationSession(
+                workspaceId,
+                userId,
+                ports.session,
+                storage,
+                createId,
+                this.changedSession,
+            )
     }
 
     onChange(listener: () => void): () => void {
@@ -260,6 +290,7 @@ export class WorkspaceConversationController {
         const generation = ++this.generation
 
         this.selecting = true
+        this.session?.attach()
         this.subscription?.()
         this.subscription = undefined
         this.buffered.clear()
@@ -292,6 +323,7 @@ export class WorkspaceConversationController {
                 return false
 
             this.current = snapshot
+            this.session?.attach(conversationAssetId)
             this.mergeOperations(snapshot.operations ?? [])
             this.markRead()
             this.pendingSubmission = this.readPending(conversationAssetId)
@@ -353,16 +385,87 @@ export class WorkspaceConversationController {
         this.fail(error)
     }
 
+    get pendingHumanAction(): {
+        interruptId: string
+        action: ConversationHumanAction
+    } | undefined {
+        const run = this.current?.run
+
+        if (
+            run?.state === 'waiting-input'
+            && run.interruptId
+            && run.humanAction?.userId === this.userId
+        )
+            return {
+                interruptId: run.interruptId,
+                action: run.humanAction,
+            }
+
+        return undefined
+    }
+
+    async completeHumanAction(
+        interruptId: string,
+        result: ConversationHumanActionResult,
+    ): Promise<void> {
+        const current = this.current
+        const pending = this.pendingHumanAction
+
+        if (
+            !current
+            || !pending
+            || pending.interruptId !== interruptId
+        )
+            throw new Error('This action is no longer active.')
+
+        const response = {
+            file: 'Selected a file.',
+            attestation: 'Confirmed the subject identity.',
+            'provider-verification': 'Completed provider verification.',
+            download: 'Started the media download.',
+            'workspace-export': 'Started the workspace export.',
+        }
+
+        await this.submit(
+            {
+                type: 'aiUserMessage',
+                content: [{
+                    type: 'paragraph',
+                    content: [{
+                        type: 'text',
+                        text: response[pending.action.kind],
+                    }],
+                }],
+            },
+            [],
+            current.settings.models,
+            result,
+        )
+    }
+
     async submit(
         fragment: ConversationMessageNode,
         references: ConversationReference[],
         models: ConversationSettings['models'],
+        humanActionResult?: ConversationHumanActionResult,
     ): Promise<void> {
         if (this.submitting)
             throw new Error('A message is awaiting acknowledgement.')
 
         if (this.selecting)
             throw new Error('The selected conversation is loading.')
+
+        if (
+            this.pendingHumanAction
+            && !humanActionResult
+        )
+            throw new Error('Use the requested action in this conversation to continue.')
+
+        if (
+            this.session?.status
+            && this.session.status.lifecycle !== 'active'
+        )
+            throw new Error('Start a new conversation to send messages.')
 
         if (references.length > 24) {
             this.error = 'Attach at most 24 references to one message.'
@@ -388,6 +491,26 @@ export class WorkspaceConversationController {
             if (!conversationModelPreferencesEqual(models, this.current.settings.models))
                 await this.changeSettings({ models })
 
+            const selectedRecipient = this.session?.recipientParticipantId
+
+            if (
+                selectedRecipient
+                && !humanActionResult
+                && (!this.session?.currentRecipient || !canAddressConversationParticipant(this.session.currentRecipient))
+            )
+                throw new Error('The selected participant is unavailable. Choose another recipient.')
+
+            const routedParticipant = selectedRecipient
+                ?? this.session?.lead?.participantId
+                ?? CONVERSATION_DEFAULT_PARTICIPANT_ID
+            const interruptId = this.current.run?.state === 'waiting-input'
+                && (humanActionResult || routedParticipant === CONVERSATION_DEFAULT_PARTICIPANT_ID)
+                ? this.current.run.interruptId
+                : undefined
+            const recipientParticipantId = interruptId
+                && this.session?.status
+                ? CONVERSATION_DEFAULT_PARTICIPANT_ID
+                : selectedRecipient
             const request: ConversationSubmitRequest = {
                 protocolVersion: 1,
                 workspaceId: this.workspaceId,
@@ -396,15 +519,17 @@ export class WorkspaceConversationController {
                 fragment: structuredClone(fragment),
                 references: structuredClone(references),
                 settingsRevision: this.current.settingsRevision,
-                ...(this.current.run?.state === 'waiting-input'
-                    && this.current.run.interruptId
-                    ? { interruptId: this.current.run.interruptId }
-                    : {}),
+                ...(humanActionResult ? { humanActionResult } : {}),
+                ...(recipientParticipantId ? { recipientParticipantId } : {}),
+                ...(interruptId ? { interruptId } : {}),
             }
             const previous = this.pendingSubmission
             this.pendingSubmission = previous
                 && previous.conversationAssetId === conversationAssetId
                 && JSON.stringify(previous.fragment) === JSON.stringify(fragment)
+                && previous.interruptId === request.interruptId
+                && previous.recipientParticipantId === request.recipientParticipantId
+                && JSON.stringify(previous.humanActionResult) === JSON.stringify(request.humanActionResult)
                 && JSON.stringify(previous.references) === JSON.stringify(references)
                 ? previous
                 : request
@@ -559,6 +684,9 @@ export class WorkspaceConversationController {
     }
 
     async recover(): Promise<void> {
+        if (this.session?.status?.lifecycle === 'cleared')
+            return
+
         if (this.replaying)
             return await this.replaying
 
@@ -589,6 +717,7 @@ export class WorkspaceConversationController {
                     return
 
                 if (result.snapshotRequired) {
+                    await this.session?.refresh()
                     await this.refresh(this.current.conversationAssetId)
 
                     return
@@ -634,6 +763,7 @@ export class WorkspaceConversationController {
 
     destroy(): void {
         this.destroyed = true
+        this.session?.attach()
         this.generation++
         this.subscription?.()
         this.listeners.clear()
@@ -669,6 +799,13 @@ export class WorkspaceConversationController {
         while (event) {
             this.buffered.delete(event.eventSeq)
             this.current.eventSeq = event.eventSeq
+            this.session?.receive(event)
+
+            if (this.session?.historyRevoked) {
+                event = this.buffered.get(this.current.eventSeq + 1)
+
+                continue
+            }
 
             if (event.type === 'message.delta') {
                 const payload = event.payload
@@ -783,6 +920,37 @@ export class WorkspaceConversationController {
         }
     }
 
+    private readonly changedSession = (): void => {
+        if (
+            this.session?.historyRevoked
+            && this.current
+        ) {
+            const conversationAssetId = this.current.conversationAssetId
+            this.clearLocalHistory(this.current)
+            this.conversations = this.conversations.map(snapshot => (snapshot.conversationAssetId === conversationAssetId ? this.current! : snapshot))
+            this.operations.clear()
+            this.pendingSubmission = undefined
+            this.writePending(conversationAssetId)
+
+            if (this.session.status?.lifecycle === 'cleared') {
+                this.subscription?.()
+                this.subscription = undefined
+                this.buffered.clear()
+            }
+        }
+
+        this.emit()
+    }
+
+    private clearLocalHistory(snapshot: ConversationSnapshot): void {
+        snapshot.messages = []
+        snapshot.messageCursor = undefined
+        snapshot.run = undefined
+        snapshot.operations = []
+        snapshot.queuedTurns = []
+        snapshot.documentRevision = 0
+    }
+
     private install(snapshot: ConversationSnapshot): void {
         if (
             snapshot.conversationAssetId === this.current?.conversationAssetId
@@ -800,6 +968,9 @@ export class WorkspaceConversationController {
             if (overlaps)
                 snapshot.messageCursor = this.current.messageCursor
         }
+
+        if (this.session?.historyRevoked)
+            this.clearLocalHistory(snapshot)
 
         this.current = snapshot
         this.mergeOperations(snapshot.operations ?? [])

@@ -1,6 +1,15 @@
 import {
+    getConfiguredModelProfile,
+    hasModelProfile,
+    listModelProfiles,
+} from '../../services/account-model-profiles.ts'
+import { verifyCanvasHumanAction } from '../../capability-system/canvas-handoff-adapter.ts'
+import { conversationEventForViewer } from './conversation-protocol.ts'
+
+import {
     getDynamoDbTableStageName,
     getNatsUserSubjectToken,
+    resolveAccountAgentOrchestration,
     NATS_SUBJECTS,
     type ConversationEvent,
     type ConversationReference,
@@ -23,10 +32,18 @@ import {
     workspaceTreeRepository,
 } from '../../services/workspace-tree.ts'
 import { ConversationDispatcher } from './conversation-dispatcher.ts'
+import { ConversationFileLocks } from './conversation-file-locks.ts'
 import { ConversationMigration } from './conversation-migration.ts'
 import {
+    NATIVE_WORKER_ASSET_PREFIX,
+    conversationPartition,
+    conversationSessionState,
+    type ConversationMeta,
     type ConversationRepository,
 } from './conversation-repository.ts'
+import {
+    type BoundRunnerParticipant,
+} from '../../services/agent-runner-bindings.ts'
 import {
     ConversationService,
     conversationServiceClock,
@@ -47,14 +64,25 @@ export const conversationEventSubject = (
 ): string => `${NATS_SUBJECTS.CONVERSATION_SUBJECTS.STATUS}.${getNatsUserSubjectToken(userId)}.${workspaceId}.${conversationAssetId}`
 
 export class ConversationAdapters {
-    constructor(private readonly repository: ConversationRepository) {}
+    readonly fileLocks: ConversationFileLocks
+
+    constructor(private readonly repository: ConversationRepository) {
+        this.fileLocks = new ConversationFileLocks(
+            repository,
+            undefined,
+            this.publish,
+        )
+    }
 
     service(): ConversationService {
         const ports: ConversationServicePorts = {
             ...conversationServiceClock,
             migrate: async access => (await new ConversationMigration(this.repository).migrateWorkspace(access)).complete,
             title: async meta => {
-                if (!meta.activated)
+                if (
+                    !meta.activated
+                    || meta.nativeSessionWorker
+                )
                     return undefined
 
                 const asset = await getAssetRecord(meta.conversationAssetId)
@@ -65,6 +93,35 @@ export class ConversationAdapters {
                     : undefined
             },
             authorize: this.authorize,
+            clarificationRecipient: this.clarificationRecipient,
+            fileLocks: (pk, generation) => this.fileLocks.list(pk, generation),
+            verifyHumanAction: verifyCanvasHumanAction,
+            modelProfileExists: hasModelProfile,
+            listModelProfiles: async (
+                userId,
+                cursor,
+                limit,
+            ) => {
+                const page = await listModelProfiles(
+                    userId,
+                    {
+                        cursor,
+                        limit,
+                    },
+                )
+
+                return {
+                    profiles: page.profiles.map(
+                        ({ profile }) => ({
+                            id: profile.id,
+                            name: profile.name,
+                        }),
+                    ),
+                    catalogRevision: page.catalogRevision,
+                    cursor: page.cursor,
+                }
+            },
+            modelProfile: this.modelProfile,
             getAgentPreferences: async userId => {
                 const user = await User.get(userId)
 
@@ -176,13 +233,49 @@ export class ConversationAdapters {
                     ...prepared.operations.filter(operation => operation.tableName !== tableName('WORKSPACES')),
                     ...operations,
                 ])
-                publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
+
+                if (!meta.nativeSessionWorker)
+                    publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
             },
             publish: this.publish,
             dispatchScheduled: dueAt => ConversationDispatcher.scheduled(dueAt),
         }
 
         return new ConversationService(this.repository, ports)
+    }
+
+    readonly modelProfile = async (meta: ConversationMeta) => await getConfiguredModelProfile(meta.ownerUserId, meta.sessionModelProfileId)
+
+    private readonly clarificationRecipient = async (
+        meta: ConversationMeta,
+        participantId: string,
+    ) => {
+        const {
+            organizationId,
+            workspaceId,
+            conversationAssetId,
+        } = meta
+        const { sessionGeneration } = conversationSessionState(meta)
+        const pk = conversationPartition(organizationId, conversationAssetId)
+        const [owner, binding] = await Promise.all([
+            User.get(meta.ownerUserId),
+            this.repository.read<BoundRunnerParticipant>(pk, `PARTICIPANT_BINDING#${sessionGeneration}#${participantId}`),
+        ])
+
+        return resolveAccountAgentOrchestration(
+            owner?.preferences?.orchestration,
+            {
+                organizationId,
+                workspaceId,
+                conversationAssetId,
+                sessionGeneration,
+                participantId,
+                ...(binding ? {
+                    runnerId: binding.runnerId,
+                    profileId: binding.profileId,
+                } : {}),
+            },
+        ).clarificationRecipient
     }
 
     readonly authorize = async (
@@ -280,6 +373,9 @@ export class ConversationAdapters {
     }
 
     readonly publish = async (event: ConversationEvent): Promise<void> => {
+        if (event.conversationAssetId.startsWith(NATIVE_WORKER_ASSET_PREFIX))
+            return
+
         try {
             const workspace = await workspaceTreeRepository().getWorkspaceMeta(event.workspaceId)
 
@@ -298,7 +394,7 @@ export class ConversationAdapters {
                         event.workspaceId,
                         event.conversationAssetId,
                     ),
-                    event,
+                    conversationEventForViewer(event, userId),
                 )
         } catch (error) {
             // The durable event remains available for replay after a disconnect.

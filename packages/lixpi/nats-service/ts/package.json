@@ -9,7 +9,8 @@
             "import": "./nats-service.ts",
             "types": "./nats-service.ts"
         },
-        "./registration": "./registration.ts"
+        "./registration": "./registration.ts",
+        "./synadia-scope": "./synadia-scope.ts"
     },
     "files": [
         "*.ts"

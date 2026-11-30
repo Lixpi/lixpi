@@ -22,6 +22,12 @@ API domain files call `createNatsSubscriptions()` with their group name and hand
 
 The workspace group includes authenticated navigation snapshot and autosave requests. Navigation writes use the `workspaceNavigationWrites` queue so one API replica handles each request. Queue metadata changes the diagnostic policy digest but does not change the signed subject grants or registration version; deploy the same queue declaration to all API replicas. An old replica with a plain subscription still receives its own copy until replaced. The API validates organization and workspace access, document identities, expected revision, and explicit creation/deletion sets before publishing a saved document. The endpoint permission grants only the ability to send the request; it does not grant access to any workspace. The new navigation subjects require a regenerated signed declaration alongside their API and browser release.
 
+The workspace group also declares `workspace.canvas.collaborate`, handled by one API replica per request. It grants browser subscriptions only to `workspace.canvas.events.{userIdToken}`. The browser may request collaboration operations and receive events addressed to its verified identity. The API service alone publishes those events and uses `workspace.canvas.internalPresence` to exchange transient presence and routing invalidations between replicas. Workspace access is checked independently of these broker grants.
+
+The user group declares six `user.modelProfiles.*` requests for listing, reading, creating, updating and deleting account model profiles and for moving the account default. Each grants the browser only its own request subject. They share the `userModelProfiles` queue so one API replica handles each request. The API scopes every request to the verified user's own records. These subjects require a regenerated signed declaration alongside their API and browser release.
+
+The conversation group declares `conversation.session.command` for session commands, `conversation.session.status` for lifecycle and recovery, and `conversation.session.participants`, `conversation.session.activity` and `conversation.session.reports` for paginated reads. Each grants the browser only its own request subject and the user-scoped conversation status events. The API checks workspace access and that the conversation belongs to that workspace on every request. These subjects require a regenerated signed declaration alongside their API release.
+
 To add an endpoint, declare its subject in constants, add its metadata and explicit permissions to the appropriate contract group, and supply its API handler. Add a new group to the explicit composition when needed. Review service permissions separately: user grants do not define the API's internal requests or storage access.
 
 ## Signing and applying declarations
@@ -43,3 +49,19 @@ docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-q
 ```
 
 See [Authentication](../../../documentation/platform/AUTHENTICATION.md) for credential verification, accounts, and request authorization. The [NATS service architecture](../../../services/nats/documentation/ARCHITECTURE.md) explains signed runtime declarations, authoritative reads and revision checks during peer admission.
+
+### Agent runner enrollment
+
+The configuration save workflow reads `NATS_AGENT_RUNNER_ENROLLMENTS` as a JSON array. Each entry specifies a unique runner ID and public user NKey, its location, and the profile IDs the deployment allows it to advertise. A customer runner also requires its customer ID. The signed declaration permits that identity to publish registration requests, receive controls on its own subject, and receive replies on its own inbox prefix. The runner keeps its private seed. Each hosted instance needs its own enrolled identity.
+
+A customer enrollment can allow `direct-terminal`, `claude-customer-sign-in` and `codex-customer-sign-in` independently. The subscription-backed profile must also appear in the enrolled profile IDs. [Customer runner Settings](../../../services/agent-runner/README.md#codex-settings-profiles)
+
+Participant delivery and execution use `conversation.participant.<runner-token>.<instance-token>.deliver` and `conversation.participant.<runner-token>.<instance-token>.execution`. The runner token is the UTF-8 runner ID encoded as hex. The API resolves the instance through a current binding for the authorized workspace, conversation and session generation. Runner identities cannot use Synadia's standard `agents.*` or shared `$SRV.*` discovery subjects. The opt-in test runs those subjects on an isolated NATS account with no exports to the product account. [Managed Codex scope proof](../../../documentation/code-quality/testing/TYPESCRIPT.md#synadia-managed-codex-proof)
+
+### Native graph worker
+
+The configuration save workflow accepts `NATS_GRAPH_WORKER_ENROLLMENTS` as a JSON array of unique `instanceId` and `publicKey` pairs. Each signed `svc:graph-worker-<instanceId>` identity can receive dispatch and response messages and publish attempt callbacks and completion on its own instance lane. The API gets the matching permissions for the enrolled lanes. Workers keep their private seeds. Browser, external runner and Bedrock inference identities have no access to the graph lane. [Graph worker configuration](../../../services/api/README.md#standalone-conversation-graph-worker)
+
+### Native inference worker
+
+The optional `NATS_AGENT_WORKER_NKEY_PUBLIC` declares `svc:agent-worker`. Its signed grants subscribe to the native inference invocation and cancellation subjects and publish to the corresponding reply prefix. The API publishes on the invocation lane. The worker needs its own seed, and browser permissions omit the inference lane. [Worker configuration](../../../services/api/README.md#native-bedrock-inference-worker)

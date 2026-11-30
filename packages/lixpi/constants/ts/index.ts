@@ -4,6 +4,11 @@ export * from './aws-resources.ts'
 export * from './account-admission.ts'
 export * from './account-preferences.ts'
 export * from './agent-conversation.ts'
+export * from './agent-session.ts'
+export * from './agent-model-configuration.ts'
+export * from './account-model-profiles.ts'
+export * from './agent-private-sandbox.ts'
+export * from './codex-account.ts'
 export * from './media-generation-progress.ts'
 export {
     mediaGenerationLayoutSettings,
@@ -49,6 +54,9 @@ export const getNatsSubjectPath = <Path extends string>(select: (subjects: typeo
 export const getNatsUserSubjectToken = (userId: string): string => [...new TextEncoder().encode(userId)]
     .map(byte => byte.toString(16).padStart(2, '0'))
     .join('')
+
+export const getCanvasCollaborationEventSubject = (userId: string): string =>
+    `${NATS_SUBJECTS.WORKSPACE_SUBJECTS.CANVAS_EVENTS}.${getNatsUserSubjectToken(userId)}`
 
 export const getNatsUserInboxPrefix = (userId: string): string => {
     if (!userId)

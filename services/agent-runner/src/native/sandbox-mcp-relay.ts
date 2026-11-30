@@ -1,0 +1,391 @@
+import {
+    createHash,
+    randomUUID,
+} from 'node:crypto'
+import {
+    chmod,
+    chown,
+    copyFile,
+    mkdir,
+    rm,
+} from 'node:fs/promises'
+import {
+    createServer,
+    type Server,
+    type Socket,
+} from 'node:net'
+import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+import {
+    nativeObject,
+    type NativeMessage,
+} from './native-harness.ts'
+
+export const SANDBOX_MCP_DIRECTORY = '/run/lixpi-mcp'
+
+const APPROVED_METHODS = new Set([
+    'tools/list',
+    'tools/call',
+    'resources/list',
+    'resources/read',
+])
+const MAX_REQUEST_BYTES = 64 * 1024
+const MAX_BUFFERED_OUTPUT = 256 * 1024
+const MAX_CLIENTS = 8
+const RELAY_SOCKET_NAME = 'relay.sock'
+const SUPPORTED_PROTOCOLS = new Set([
+    '2024-11-05',
+    '2025-03-26',
+    '2025-06-18',
+    '2025-11-25',
+])
+
+type RelayHandler = (request: NativeMessage) => Promise<NativeMessage | undefined>
+
+const mcpResult = (
+    id: unknown,
+    result: NativeMessage,
+): NativeMessage => ({
+    jsonrpc: '2.0',
+    id,
+    result,
+})
+
+const mcpUnavailable = (id: unknown): NativeMessage => ({
+    jsonrpc: '2.0',
+    id,
+    error: {
+        code: -32000,
+        message: 'No authorized participant execution is available.',
+    },
+})
+
+class McpRelayClient {
+    private readonly connectionId = randomUUID()
+    private readonly decoder = new StringDecoder('utf8')
+    private buffered = ''
+    private initialized = false
+
+    constructor(
+        private readonly socket: Socket,
+        private readonly forward: RelayHandler,
+    ) {
+        void this.read()
+    }
+
+    private read = async (): Promise<void> => {
+        try {
+            for await (const chunk of this.socket) {
+                this.buffered += this.decoder.write(chunk)
+                let offset = this.buffered.indexOf('\n')
+
+                while (offset >= 0) {
+                    if (Buffer.byteLength(
+                        this.buffered.slice(0, offset),
+                    ) > MAX_REQUEST_BYTES)
+                        return void this.socket.destroy()
+
+                    const line = this.buffered.slice(0, offset)
+                    this.buffered = this.buffered.slice(offset + 1)
+                    const message = nativeObject(
+                        JSON.parse(line),
+                    )
+
+                    if (message)
+                        await this.handle(message)
+
+                    offset = this.buffered.indexOf('\n')
+                }
+
+                if (Buffer.byteLength(this.buffered) > MAX_REQUEST_BYTES)
+                    return void this.socket.destroy()
+            }
+        } catch {
+            this.socket.destroy()
+        }
+    }
+
+    private handle = async (message: NativeMessage): Promise<void> => {
+        const {
+            id,
+            method,
+        } = message
+
+        if (
+            message.jsonrpc !== '2.0'
+            || typeof method !== 'string'
+        )
+            return
+
+        if (method === 'notifications/initialized') {
+            this.initialized = true
+
+            return
+        }
+
+        if (
+            typeof id !== 'string'
+            && typeof id !== 'number'
+        )
+            return
+
+        if (method === 'initialize') {
+            const proposed = nativeObject(message.params)?.protocolVersion
+            this.send(
+                mcpResult(
+                    id,
+                    {
+                        protocolVersion: typeof proposed === 'string'
+                            && SUPPORTED_PROTOCOLS.has(proposed)
+                            ? proposed
+                            : '2025-11-25',
+                        capabilities: {
+                            tools: { listChanged: true },
+                            resources: { listChanged: true },
+                        },
+                        serverInfo: {
+                            name: 'lixpi',
+                            version: '0.1.0',
+                        },
+                    },
+                ),
+            )
+
+            return
+        }
+
+        if (method === 'ping') {
+            this.send(
+                mcpResult(id, {}),
+            )
+
+            return
+        }
+
+        if (
+            !this.initialized
+            || !APPROVED_METHODS.has(method)
+        ) {
+            this.send(
+                mcpUnavailable(id),
+            )
+
+            return
+        }
+
+        const upstreamId = createHash('sha256')
+            .update(
+                JSON.stringify([this.connectionId, id]),
+            )
+            .digest('hex')
+        const forwarded = await this.forward({
+            ...message,
+            id:upstreamId,
+        })
+        const response = forwarded?.id === upstreamId ? {
+            ...forwarded,
+            id,
+        } : undefined
+        const idle = method === 'tools/list'
+            ? { tools: [] }
+            : method === 'resources/list'
+                ? { resources: [] }
+                : undefined
+        this.send(response ?? (idle ? mcpResult(id, idle) : mcpUnavailable(id)))
+    }
+
+    listChanged = (): void => {
+        if (!this.initialized)
+            return
+
+        this.send({
+            jsonrpc: '2.0',
+            method: 'notifications/tools/list_changed',
+        })
+        this.send({
+            jsonrpc: '2.0',
+            method: 'notifications/resources/list_changed',
+        })
+    }
+
+    private send = (message: NativeMessage): void => {
+        if (this.socket.destroyed)
+            return
+
+        const buffer = `${JSON.stringify(message)}\n`
+
+        if (this.socket.writableLength + Buffer.byteLength(buffer) > MAX_BUFFERED_OUTPUT) {
+            this.socket.destroy()
+
+            return
+        }
+
+        this.socket.write(buffer)
+    }
+
+    close = (): void => void this.socket.destroy()
+}
+
+export class SandboxMcpRelay {
+    private readonly clients = new Set<McpRelayClient>()
+    private server?: Server
+
+    constructor(
+        private readonly path: string,
+        private readonly owner: {
+            uid: number
+            gid: number
+        },
+        private readonly forward: RelayHandler,
+    ) {}
+
+    start = async (): Promise<void> => {
+        await rm(this.path, { force: true })
+        const server = createServer(socket => {
+            if (this.clients.size >= MAX_CLIENTS) {
+                socket.destroy()
+
+                return
+            }
+
+            const client = new McpRelayClient(socket, this.forward)
+            this.clients.add(client)
+            socket.once('close', () => void this.clients.delete(client))
+        })
+        this.server = server
+        await new Promise<void>((resolve, reject) => {
+            server.once('error', reject)
+            server.listen(this.path, resolve)
+        })
+        await chmod(this.path, 0o600)
+        await chown(
+            this.path,
+            this.owner.uid,
+            this.owner.gid,
+        )
+    }
+
+    listChanged = (): void => {
+        for (const client of this.clients)
+            client.listChanged()
+    }
+
+    disconnectClients = (): void => {
+        for (const client of this.clients)
+            client.close()
+
+        this.clients.clear()
+    }
+
+    close = (): void => {
+        this.disconnectClients()
+        this.server?.close()
+        this.server = undefined
+    }
+}
+
+export class SandboxMcpRelays {
+    private readonly owner: {
+        uid: number
+        gid: number
+    }
+
+    constructor(
+        private readonly stateDirectory: string,
+        sandboxUser: string,
+        private readonly engineDirectory = stateDirectory,
+    ) {
+        const [uid, gid] = sandboxUser.split(':').map(Number)
+        this.owner = {
+            uid,
+            gid,
+        }
+    }
+
+    private directory = (instanceId: string): string => {
+        if (!/^sbx-[a-f0-9]{32}$/.test(instanceId))
+            throw new Error('The MCP relay instance ID is invalid.')
+
+        return join(
+            this.stateDirectory,
+            'mcp',
+            instanceId,
+        )
+    }
+
+    mount = async (instanceId: string): Promise<string> => {
+        const directory = this.directory(instanceId)
+
+        if (Buffer.byteLength(
+            join(directory, RELAY_SOCKET_NAME),
+        ) >= 104)
+            throw new Error('The runner state directory is too long for an MCP relay socket.')
+
+        await mkdir(
+            directory,
+            {
+                recursive: true,
+                mode: 0o755,
+            },
+        )
+        await chmod(directory, 0o755)
+        const script = join(directory, 'relay.ts')
+        await copyFile(
+            new URL('./mcp-stdio-relay.ts', import.meta.url),
+            script,
+        )
+        await chmod(script, 0o444)
+
+        return join(
+            this.engineDirectory,
+            'mcp',
+            instanceId,
+        )
+    }
+
+    create = (
+        instanceId: string,
+        forward: RelayHandler,
+        sandboxUser?: string,
+    ): SandboxMcpRelay => {
+        const [uid, gid] = sandboxUser?.split(':').map(Number) ?? [this.owner.uid, this.owner.gid]
+
+        return new SandboxMcpRelay(
+            join(
+                this.directory(instanceId),
+                RELAY_SOCKET_NAME,
+            ),
+            {
+                uid,
+                gid,
+            },
+            forward,
+        )
+    }
+
+    cleanup = async (instanceId: string): Promise<void> =>
+        rm(
+            this.directory(instanceId),
+            {
+                recursive: true,
+                force: true,
+            },
+        )
+}
+
+const relayArguments = ['--experimental-transform-types', `${SANDBOX_MCP_DIRECTORY}/relay.ts`]
+
+export const codexMcpArguments = (): string[] => [
+    '--config',
+    'mcp_servers.lixpi.command="node"',
+    '--config',
+    `mcp_servers.lixpi.args=${JSON.stringify(relayArguments)}`,
+]
+
+export const claudeMcpArguments = (): string[] => [
+    '--mcp-config',
+    JSON.stringify({ mcpServers: { lixpi: {
+        command: 'node',
+        args: relayArguments,
+    } } }),
+]

@@ -7,6 +7,47 @@ import { createConversationExecutionFixture } from './conversation-test-support.
 
 afterEach(() => vi.restoreAllMocks())
 
+describe('timed recovery dispatch', () => {
+    it('keeps the same durable job and asks JetStream to redeliver at the retry time', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(1000)
+        const fixture = await createConversationExecutionFixture()
+        const job: ConversationDispatch = {
+            ...fixture.job,
+            jobId: 'recovery',
+            purpose: 'session-recovery',
+            sessionGeneration: 1,
+            participantId: 'lost',
+        }
+        await fixture.repository.commit([fixture.repository.put(fixture.partition, 'DISPATCH#recovery', job)])
+        const finished = Promise.withResolvers<unknown>()
+        let claimed = false
+        const nats = {
+            ensureJetStreamStream: async () => {},
+            ensureJetStreamConsumer: async () => {},
+            publishJetStream: async () => {},
+            processJetStreamMessages: async (_stream, _consumer, handler) => {
+                if (claimed) {
+                    await finished.promise
+
+                    return
+                }
+
+                claimed = true
+                const result = await handler({ data: job })
+                dispatcher.stop()
+                finished.resolve(result)
+            },
+        } as unknown as NatsService
+        const execute = vi.fn(async () => ({ retryAt: 9000 }))
+        const dispatcher = new ConversationDispatcher(nats, fixture.repository, execute)
+        await dispatcher.start()
+        expect(await finished.promise).toEqual({ nakDelayMs: 8000 })
+        await dispatcher.drain()
+        expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(job))
+        expect(await fixture.repository.read(fixture.partition, 'DISPATCH#recovery')).toMatchObject(job)
+    })
+})
+
 describe('coalesced configuration dispatch', () => {
     it('retains a newer requested revision when the earlier projection finishes', async () => {
         const fixture = await createConversationExecutionFixture()

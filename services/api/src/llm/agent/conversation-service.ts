@@ -1,11 +1,29 @@
+import { nativeModelWorkerAvailable } from './native-model-worker.ts'
+import { readConversationLaunchChoices } from '../../services/account-orchestration-options.ts'
+import { readConversationResourceClaims } from '../../services/agent-runner-bindings.ts'
 import { randomUUID } from 'node:crypto'
 import { err } from '@lixpi/debug-tools'
 import {
+    CONVERSATION_DEFAULT_PARTICIPANT_ID,
     CONVERSATION_RESPONSE_MAX_BYTES,
     conversationModelPreferencesEqual,
+    activeAgentModelProfile,
     type AccountAgentPreferences,
+    type AgentOperation,
+    type AgentOrchestrationParticipantScope,
+    type ConversationActivityPage,
+    type ConversationDeliveryFailureNotice,
+    type ConversationParticipantsPage,
+    type ConversationPeerMessage,
+    type ConversationReportsPage,
+    type ConversationSessionAcknowledgement,
+    type ConversationSessionCommandRequest,
+    type ConversationSessionReadRequest,
+    type ConversationSessionStatus,
+    type ConversationTask,
     type AccountWorkContext,
     type ConversationAcknowledgement,
+    type ConversationChildTrace,
     type ConversationCommandBase,
     type ConversationCreateRequest,
     type ConversationEvent,
@@ -25,6 +43,9 @@ import {
     type ConversationStopRequest,
     type ConversationSubmitRequest,
     type ConversationTurn,
+    type ConversationHumanAction,
+    type ConversationHumanActionResult,
+    type ConversationHumanActionAnswer,
     type ConversationDelegation,
     type ConversationTurnDelegation,
 } from '@lixpi/constants'
@@ -35,19 +56,34 @@ import {
 import {
     conversationMessageText,
     conversationPayloadHash,
+    conversationRunForViewer,
+    conversationEventForViewer,
     resolveConversationSettings,
 } from './conversation-protocol.ts'
 import {
+    NATIVE_WORKER_ASSET_PREFIX,
     conversationDueKey,
     conversationDuePartition,
     conversationPartition,
     conversationSequenceKey,
+    conversationSessionLifecycle,
+    conversationSessionState,
     conversationWorkspacePartition,
     type ConversationRepository,
     type ConversationDispatch,
     type ConversationMeta,
+    type ConversationStoredTurn,
+    type NativeSessionWorker,
 } from './conversation-repository.ts'
 import { delegatedAuthorLabel } from './agent-delegation.ts'
+import { mergeConversationTransactionOperations } from './conversation-transaction-operations.ts'
+import {
+    type ConversationModelProfileReader,
+} from './conversation-model-routing.ts'
+import {
+    ConversationSessionService,
+    isConversationSessionRejection,
+} from './conversation-session.ts'
 
 export type ConversationAccess = {
     userId: string
@@ -58,10 +94,35 @@ export type ConversationAccess = {
 }
 
 export type ConversationServicePorts = {
+    modelProfileExists?: (
+        userId: string,
+        profileId: string,
+    ) => Promise<boolean>
+    modelProfile?: ConversationModelProfileReader
+    listModelProfiles?: (
+        userId: string,
+        cursor?: string,
+        limit?: number,
+    ) => Promise<{
+        profiles: {
+            id: string
+            name: string
+        }[]
+        catalogRevision?: number
+        cursor?: string
+    }>
+    clarificationRecipient?: (
+        meta: ConversationMeta,
+        participantId: string,
+    ) => Promise<'assigner' | 'lead' | undefined>
     // Migrates legacy conversations; resolves true once a full pass over the
     // workspace has finished with nothing left pending.
     migrate?: (access: ConversationAccess) => Promise<boolean | void>
     title?: (meta: ConversationMeta) => Promise<string | undefined>
+    fileLocks?: (
+        pk: string,
+        generation: number,
+    ) => Promise<Pick<ConversationSessionStatus, 'fileLocks' | 'hasMoreFileLocks' | 'unavailableFileLockRunnerIds'>>
     retainReferences?: (
         access: ConversationAccess,
         conversationAssetId: string,
@@ -73,6 +134,11 @@ export type ConversationServicePorts = {
         write: boolean,
     ) => Promise<ConversationAccess>
     getAgentPreferences?: (userId: string) => Promise<AccountAgentPreferences | undefined>
+    verifyHumanAction?: (
+        action: ConversationHumanAction,
+        result: ConversationHumanActionResult,
+        access: ConversationAccess,
+    ) => Promise<ConversationHumanActionAnswer | undefined>
     resolveReferences: (
         access: ConversationAccess,
         references: ConversationReference[],
@@ -85,6 +151,30 @@ export type ConversationServicePorts = {
     dispatchScheduled: (dueAt: number) => void
     now: () => number
     createId: () => string
+}
+
+type AcceptedDispatch = Extract<ConversationAcknowledgement, { status: 'accepted' | 'duplicate' }>
+
+// A session task delegated to the built-in agent. Its operations record the
+// attempt and mark the delivery done in the transaction that accepts the turn.
+export type ConversationSessionTaskSubmission = {
+    taskId: string
+    attemptId: string
+    authorLabel: string
+}
+
+type ConversationSessionSubmission = {
+    expectedRouting?: {
+        organizationId: string
+        metaRevision: number
+    }
+    generation: number
+    operations: (acknowledgement: AcceptedDispatch) => TransactOperation[]
+}
+
+type PreparedConversationDelegation = {
+    delegation: ConversationTurnDelegation
+    operations: (acknowledgement: AcceptedDispatch) => TransactOperation[]
 }
 
 type AcceptedClient = {
@@ -136,10 +226,322 @@ const runMigration = (
 }
 
 export class ConversationService {
+    readonly sessions: ConversationSessionService
+
     constructor(
         readonly repository: ConversationRepository,
         private readonly ports: ConversationServicePorts,
-    ) {}
+    ) {
+        this.sessions = new ConversationSessionService(
+            repository,
+            {
+                clarificationRecipient: this.ports.clarificationRecipient,
+                modelProfileExists: this.ports.modelProfileExists,
+                modelProfile: this.ports.modelProfile,
+                load: async (
+                    request,
+                    userId,
+                    write,
+                ) => {
+                    const {
+                        meta,
+                        pk,
+                        access,
+                    } = await this.load(
+                        request,
+                        userId,
+                        write,
+                        'command' in request ? 'session-control' : 'normal',
+                    )
+
+                    return {
+                        meta,
+                        pk,
+                        fences: access.fences,
+                        ...(access.account ? { account: access.account } : {}),
+                    }
+                },
+                publish: async event => await this.ports.publish(event),
+                dispatchScheduled: dueAt => this.ports.dispatchScheduled(dueAt),
+                now: () => this.ports.now(),
+            },
+        )
+    }
+
+    async session(
+        request: ConversationSessionCommandRequest,
+        userId: string,
+    ): Promise<ConversationSessionAcknowledgement> {
+        return await this.sessions.command(
+            request,
+            {
+                kind: 'user',
+                userId,
+            },
+        )
+    }
+
+    async authorizeParticipantPreference(
+        scope: AgentOrchestrationParticipantScope,
+        userId: string,
+        write: boolean,
+    ): Promise<boolean> {
+        try {
+            const {
+                meta,
+                access,
+                pk,
+            } = await this.load(
+                {
+                    protocolVersion: 1,
+                    workspaceId: scope.workspaceId,
+                    conversationAssetId: scope.conversationAssetId,
+                },
+                userId,
+                write,
+            )
+
+            if (
+                access.organizationId !== scope.organizationId
+                || meta.organizationId !== scope.organizationId
+                || conversationSessionState(meta).sessionGeneration !== scope.sessionGeneration
+                || meta.sessionClosedAt !== undefined
+            )
+                return false
+
+            return !isConversationSessionRejection(await this.sessions.resolveRecipient(
+                pk,
+                meta,
+                scope.participantId,
+                userId,
+                access.account,
+            ))
+        } catch (error) {
+            if (
+                error instanceof Error
+                && ['CONVERSATION_NOT_FOUND', 'CONVERSATION_WORKSPACE_ACCESS_DENIED', 'CONVERSATION_RESERVATION_EXPIRED'].includes(error.message)
+            )
+                return false
+
+            throw error
+        }
+    }
+
+    async participants(
+        request: ConversationSessionReadRequest,
+        userId: string,
+    ): Promise<ConversationParticipantsPage> {
+        return await this.sessions.participants(request, userId)
+    }
+
+    private async modelConfigurationStatus(
+        meta: ConversationMeta,
+        userId: string,
+        request: ConversationSessionReadRequest,
+    ): Promise<ConversationSessionStatus['modelConfiguration']> {
+        if (!this.ports.modelProfile)
+            return undefined
+
+        const active = (await this.ports.modelProfile(meta)) ?? activeAgentModelProfile()
+        const canSelect = userId === meta.ownerUserId && await this.ports.authorize(
+            meta.workspaceId,
+            userId,
+            true,
+        ).then(
+            access => (
+                access.userId === userId && access.workspaceId === meta.workspaceId && access.organizationId === meta.organizationId
+            ),
+            () => false,
+        )
+        const page = canSelect
+            && this.ports.listModelProfiles
+            ? await this.ports.listModelProfiles(
+                userId,
+                request.cursor,
+                request.limit,
+            )
+            : {
+                profiles: [],
+                cursor: undefined,
+                catalogRevision: undefined,
+            }
+        const profiles = page.profiles.map(
+            ({
+                id,
+                name,
+            }) => ({
+                id,
+                name,
+            }),
+        )
+
+        if (!profiles.some(profile => profile.id === active.id))
+            profiles.push({
+                id: active.id,
+                name: active.name,
+            })
+
+        return {
+            profiles,
+            activeProfileId: active.id,
+            ...(page.catalogRevision !== undefined && { catalogRevision: page.catalogRevision }),
+            ...(page.cursor && { cursor: page.cursor }),
+            ...(active.id === meta.sessionModelProfileId && { selectedProfileId: active.id }),
+            canSelect,
+        }
+    }
+
+    async sessionStatus(
+        request: ConversationSessionReadRequest,
+        userId: string,
+    ): Promise<ConversationSessionStatus> {
+        const {
+            meta,
+            pk,
+        } = await this.load(
+            request,
+            userId,
+            false,
+            'session-status',
+        )
+        const session = conversationSessionState(meta)
+        const lifecycle = conversationSessionLifecycle(meta)
+        const fileLocks = lifecycle === 'clearing'
+            || lifecycle === 'cleared'
+            ? undefined
+            : await this.ports.fileLocks?.(pk, session.sessionGeneration)
+        const resourceClaims = lifecycle === 'clearing'
+            || lifecycle === 'cleared'
+            ? {}
+            : await readConversationResourceClaims(
+                this.repository,
+                meta,
+                this.ports.now(),
+            )
+        const effects = lifecycle === 'clearing'
+            || lifecycle === 'cleared'
+            ? undefined
+            : await this.repository.query<NonNullable<ConversationSessionStatus['effects']>[number]>(
+                pk,
+                `TOOL_EFFECT#${session.sessionGeneration}#`,
+                {limit:50},
+            )
+        const launchChoices = lifecycle === "active" ? await readConversationLaunchChoices(
+            {
+                ...request,
+                organizationId:meta.organizationId,
+                sessionGeneration:session.sessionGeneration,
+            },
+            userId,
+        ).catch(() => undefined) : []
+        const modelConfiguration = lifecycle === 'active'
+            ? await this.modelConfigurationStatus(
+                meta,
+                userId,
+                request,
+            )
+            : undefined
+        const outstandingTasks: ConversationSessionStatus['outstandingTasks'] = []
+        let cursor: string | undefined
+        let inspected = 0
+
+        if (
+            lifecycle !== 'clearing'
+            && lifecycle !== 'cleared'
+        ) {
+            do {
+                const page = await this.repository.query<ConversationTask>(
+                    pk,
+                    'TASK#',
+                    {
+                        after: cursor,
+                        limit: 50,
+                    },
+                )
+                inspected += page.items.length
+
+                for (const task of page.items) {
+                    if (
+                        task.sessionGeneration !== session.sessionGeneration
+                        || !['accepted', 'awaiting-review', 'running', 'outcome-unknown'].includes(task.state)
+                    )
+                        continue
+
+                    outstandingTasks.push({
+                        taskId: task.taskId,
+                        state: task.state,
+                        assigneeParticipantId: task.assigneeParticipantId,
+                        delegatorParticipantId: task.delegatorParticipantId,
+                        ...(task.currentAttemptId ? { currentAttemptId: task.currentAttemptId } : {}),
+                    })
+                }
+
+                cursor = page.cursor
+            } while (
+                cursor
+                && outstandingTasks.length <= 50
+                && inspected < 250
+            )
+        }
+
+        return {
+            lifecycle,
+            sessionGeneration: session.sessionGeneration,
+            leadParticipantId: lifecycle === 'clearing'
+                || lifecycle === 'cleared'
+                ? CONVERSATION_DEFAULT_PARTICIPANT_ID
+                : session.leadParticipantId,
+            leadRevision: session.leadRevision,
+            ...(lifecycle === 'active'
+                && meta.sessionRecovery
+                ? { recovery: meta.sessionRecovery }
+                : {}),
+            ...(modelConfiguration && { modelConfiguration }),
+            outstandingTasks: outstandingTasks.slice(0, 50),
+            ...(effects?.items.length ? {
+                effects:effects.items.map(
+                    ({
+                        participantId,
+                        taskId,
+                        attemptId,
+                        toolName,
+                        state,
+                        resources,
+                        updatedAt,
+                    }) =>
+                        ({
+                            participantId,
+                            taskId,
+                            attemptId,
+                            toolName,
+                            state,
+                            resources,
+                            updatedAt,
+                        }),
+                ),
+                hasMoreEffects:!!effects.cursor,
+            } : {}),
+            ...(launchChoices?.length ? {launchChoices} : {}),
+            ...(launchChoices === undefined ? {launchChoicesUnavailable:true} : {}),
+            ...resourceClaims,
+            ...fileLocks,
+            hasMoreTasks: outstandingTasks.length > 50 || cursor !== undefined,
+        }
+    }
+
+    async activity(
+        request: ConversationSessionReadRequest,
+        userId: string,
+    ): Promise<ConversationActivityPage> {
+        return await this.sessions.activity(request, userId)
+    }
+
+    async reports(
+        request: ConversationSessionReadRequest,
+        userId: string,
+    ): Promise<ConversationReportsPage> {
+        return await this.sessions.reports(request, userId)
+    }
 
     private async migrateForListing(access: ConversationAccess): Promise<void> {
         const migrate = this.ports.migrate
@@ -170,21 +572,29 @@ export class ConversationService {
     async create(
         request: ConversationCreateRequest,
         userId: string,
-        options: { delegatedBy?: ConversationDelegation } = {},
+        options: {
+            delegatedBy?: ConversationDelegation
+            nativeSessionWorker?: NativeSessionWorker
+        } = {},
     ): Promise<ConversationSnapshot> {
         const access = await this.ports.authorize(
             request.workspaceId,
             userId,
             true,
         )
-        const conversationAssetId = `agent-${conversationPayloadHash({
+        const assetPrefix = options.nativeSessionWorker ? NATIVE_WORKER_ASSET_PREFIX : 'agent-'
+        const conversationAssetId = `${assetPrefix}${conversationPayloadHash({
             organizationId: access.organizationId,
             userId,
             workspaceId: request.workspaceId,
             clientConversationId: request.clientConversationId,
         }).slice(0, 32)}`
         const pk = conversationPartition(access.organizationId, conversationAssetId)
-        const creationHash = conversationPayloadHash(request)
+        const creationHash = conversationPayloadHash(
+            options.nativeSessionWorker
+                ? [request.clientConversationId, options.nativeSessionWorker]
+                : request,
+        )
         const now = this.ports.now()
         const meta: ConversationMeta = {
             protocolVersion: 1,
@@ -192,6 +602,7 @@ export class ConversationService {
             workspaceId: request.workspaceId,
             conversationAssetId,
             ownerUserId: userId,
+            ...(access.account ? { ownerAccount: access.account } : {}),
             creationHash,
             title: 'New conversation',
             activated: false,
@@ -207,6 +618,10 @@ export class ConversationService {
             epoch: 0,
             checkpointNamespace: 'context-1',
             ...(options.delegatedBy ? { delegatedBy: options.delegatedBy } : {}),
+            ...(options.nativeSessionWorker && {
+                nativeSessionWorker: options.nativeSessionWorker,
+                sessionGeneration: options.nativeSessionWorker.sessionGeneration,
+            }),
             createdAt: now,
             updatedAt: now,
             expiresAt: Math.floor(now / 1000) + 86400,
@@ -214,6 +629,12 @@ export class ConversationService {
         const existing = await this.repository.read<ConversationMeta>(pk, 'META')
 
         if (!existing) {
+            if (
+                process.env.AGENT_NATIVE_WORKER_ENABLED === 'true'
+                && (await nativeModelWorkerAvailable())
+            )
+                meta.nativeExecutionPlacement = 'worker'
+
             try {
                 await this.repository.commit([...access.fences, this.repository.put(
                     pk,
@@ -228,13 +649,16 @@ export class ConversationService {
 
         const saved = await this.repository.read<ConversationMeta>(pk, 'META')
 
+        if (saved?.sessionClearRequestedAt !== undefined)
+            throw new Error('CONVERSATION_NOT_FOUND')
+
         if (
             !saved
             || saved.creationHash !== creationHash
         )
             throw new Error('CONVERSATION_IDEMPOTENCY_CONFLICT')
 
-        const snapshot = await this.snapshot(saved)
+        const snapshot = await this.snapshot(saved, userId)
 
         if (!saved.delegatedBy)
             snapshot.settings = {
@@ -280,8 +704,13 @@ export class ConversationService {
             if (
                 meta?.activated
                 && meta.workspaceId === request.workspaceId
+                && meta.sessionClearRequestedAt === undefined
             ) {
-                const snapshot = await this.snapshot(meta, false)
+                const snapshot = await this.snapshot(
+                    meta,
+                    userId,
+                    false,
+                )
 
                 if (!meta.delegatedBy)
                     snapshot.settings = {
@@ -328,7 +757,33 @@ export class ConversationService {
             userId,
             false,
         )
-        const snapshot = await this.snapshot(meta)
+        const trace = request.includeChildTraces ? await this.childTracePage(
+            meta,
+            userId,
+            request.childTraceCursor,
+        ) : undefined
+        const reservedBytes = trace ? Buffer.byteLength(
+            JSON.stringify(trace),
+        ) : 0
+        const snapshot = await this.snapshot(
+            meta,
+            userId,
+            request.childTraceCursor === undefined,
+            0,
+            reservedBytes,
+        )
+
+        if (trace) {
+            await this.load(
+                request,
+                userId,
+                false,
+            )
+            snapshot.childTraces = trace.childTraces
+
+            if (trace.childTraceCursor)
+                snapshot.childTraceCursor = trace.childTraceCursor
+        }
 
         if (!meta.delegatedBy)
             snapshot.settings = {
@@ -363,12 +818,33 @@ export class ConversationService {
         )
     }
 
+    submitUser(
+        request: ConversationSubmitRequest,
+        userId: string,
+    ): Promise<ConversationAcknowledgement> {
+        return this.submit(
+            request,
+            userId,
+            { userSubmission: true },
+        )
+    }
+
     // `delegation` is set only by the API's own delegation. It travels with
     // the turn and limits what the turn may do.
     async submit(
         request: ConversationSubmitRequest,
         userId: string,
-        options: { delegation?: ConversationTurnDelegation } = {},
+        options: {
+            delegation?: ConversationTurnDelegation
+            prepareDelegation?: () => Promise<PreparedConversationDelegation>
+            sessionTask?: ConversationSessionTaskSubmission
+            nativeSessionWorker?: true
+            sessionDelivery?: ConversationSessionSubmission
+            sessionReportPickup?: ConversationTurn['sessionReportPickup']
+            sessionPeerMessage?: Omit<ConversationPeerMessage, 'text'> & { deliveryIntentSeq?: number }
+            sessionDeliveryFailure?: NonNullable<ConversationTurn['sessionDeliveryFailure']> & { failure: ConversationDeliveryFailureNotice }
+            userSubmission?: true
+        } = {},
     ): Promise<ConversationAcknowledgement> {
         const payloadHash = conversationPayloadHash(request)
 
@@ -381,8 +857,12 @@ export class ConversationService {
                 request,
                 userId,
                 true,
+                options.nativeSessionWorker ? 'native-worker' : 'normal',
             )
-            const existing = await this.repository.read<AcceptedClient>(pk, `CLIENT#${request.clientMessageId}`)
+            const clientKey = options.sessionDelivery
+                ? `SESSION_CLIENT#${request.clientMessageId}`
+                : `CLIENT#${request.clientMessageId}`
+            const existing = await this.repository.read<AcceptedClient>(pk, clientKey)
 
             if (existing) {
                 if (
@@ -401,7 +881,30 @@ export class ConversationService {
                 } as ConversationAcknowledgement
             }
 
-            if (meta.settingsRevision !== request.settingsRevision)
+            if (
+                options.sessionDelivery?.expectedRouting
+                && (options.sessionDelivery.expectedRouting.metaRevision !== meta.revision || options.sessionDelivery.expectedRouting.organizationId !== access.organizationId)
+            )
+                return this.reject(
+                    request,
+                    'CONVERSATION_BUSY',
+                    'The session changed while preparing this delivery. Retry.',
+                )
+
+            if (
+                options.sessionDelivery
+                && conversationSessionState(meta).sessionGeneration !== options.sessionDelivery.generation
+            )
+                return this.reject(
+                    request,
+                    'STALE_CONVERSATION_SESSION',
+                    'This delivery belongs to a prior session.',
+                )
+
+            if (
+                !options.sessionDelivery
+                && meta.settingsRevision !== request.settingsRevision
+            )
                 return {
                     status: 'rejected',
                     clientMessageId: request.clientMessageId,
@@ -413,6 +916,54 @@ export class ConversationService {
                     },
                 }
 
+            // Answers and delegated turns continue the built-in agent's run,
+            // so they always go to it whoever leads the session.
+            const internalAddress = options.sessionReportPickup
+                || options.sessionPeerMessage
+                || options.sessionDeliveryFailure
+            const continuesNativeRun = Boolean(
+                request.interruptId || options.delegation || options.prepareDelegation || (options.sessionDelivery && !internalAddress),
+            )
+
+            if (
+                continuesNativeRun
+                && request.recipientParticipantId
+                && request.recipientParticipantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID
+            )
+                return this.reject(
+                    request,
+                    'CONVERSATION_RECIPIENT_UNAVAILABLE',
+                    'This reply belongs to the built-in agent and cannot go to another participant.',
+                )
+
+            const recipient = await this.sessions.resolveRecipient(
+                pk,
+                meta,
+                continuesNativeRun ? CONVERSATION_DEFAULT_PARTICIPANT_ID : request.recipientParticipantId,
+                userId,
+                access.account,
+            )
+
+            if (isConversationSessionRejection(recipient))
+                return this.reject(
+                    request,
+                    recipient.code,
+                    recipient.message,
+                )
+
+            // Only the built-in agent runs from the conversation queue. A
+            // message for another participant waits as a delivery intent.
+            const nativeRecipient = recipient.recipientParticipantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
+            const session = conversationSessionState(meta)
+            const ownerPromotion = meta.nativeUserLead
+            const userAdmission = !nativeRecipient
+                && options.userSubmission
+                && (
+                request.recipientParticipantId === recipient.recipientParticipantId
+                || (ownerPromotion?.participantId === recipient.recipientParticipantId
+                    && ownerPromotion.sessionGeneration === session.sessionGeneration
+                    && ownerPromotion.leadRevision === recipient.leadRevision)
+            )
             const queued = await this.repository.query(
                 pk,
                 'QUEUED#',
@@ -420,7 +971,8 @@ export class ConversationService {
             )
 
             if (
-                queued.items.length >= 32
+                nativeRecipient
+                && queued.items.length >= 32
                 && !request.interruptId
             )
                 return this.reject(
@@ -429,12 +981,18 @@ export class ConversationService {
                     'The conversation already has 32 queued messages. Wait for a turn to finish or remove a queued message.',
                 )
 
-            const agentPreferences = options.delegation ? undefined : await this.ports.getAgentPreferences?.(userId)
+            const prepared = await options.prepareDelegation?.()
+            const delegation = prepared?.delegation ?? options.delegation
+            const agentPreferences = delegation ? undefined : await this.ports.getAgentPreferences?.(userId)
             const settings = {
                 ...meta.settings,
                 ...agentPreferences,
             }
-            const midRunPolicy = options.delegation
+            const midRunPolicy = delegation
+                || options.sessionTask
+                || options.sessionReportPickup
+                || options.sessionPeerMessage
+                || options.sessionDeliveryFailure
                 ? 'queue'
                 : request.interruptId
                     ? 'steer'
@@ -444,7 +1002,9 @@ export class ConversationService {
             const turnId = this.ports.createId()
             const commandSeq = meta.commandSeq + 1
             const eventSeq = meta.eventSeq + 1
-            const activeRun = meta.run && !terminal.has(meta.run.state)
+            const activeRun = nativeRecipient
+                && meta.run
+                && !terminal.has(meta.run.state)
             const activeTurn = activeRun ? await this.repository.read<ConversationTurn>(pk, `TURN#${meta.run!.turnId}`) : undefined
 
             if (
@@ -478,7 +1038,29 @@ export class ConversationService {
                     'An answer to this question has already been accepted.',
                 )
 
-            const turn: ConversationTurn = {
+            const humanAction = request.interruptId ? meta.run?.humanAction : undefined
+            const humanActionAnswer = humanAction
+                && humanAction.userId === userId
+                && request.humanActionResult
+                && !delegation
+                ? await this.ports.verifyHumanAction?.(
+                    humanAction,
+                    request.humanActionResult,
+                    access,
+                )
+                : undefined
+
+            if (
+                (humanAction && !humanActionAnswer)
+                || (!humanAction && request.humanActionResult)
+            )
+                return this.reject(
+                    request,
+                    'CONVERSATION_HUMAN_ACTION_INCOMPLETE',
+                    'Complete the requested action before continuing.',
+                )
+
+            const turn: ConversationStoredTurn = {
                 turnId,
                 clientMessageId: request.clientMessageId,
                 commandSeq,
@@ -492,14 +1074,43 @@ export class ConversationService {
                 state: 'queued',
                 createdAt: now,
                 ...(request.interruptId ? { interruptId: request.interruptId } : {}),
-                ...(options.delegation ? { delegation: options.delegation } : {}),
+                ...(humanActionAnswer ? { humanActionAnswer } : {}),
+                ...(delegation ? { delegation } : {}),
+                ...(options.sessionTask
+                    ? { sessionTask: {
+                        taskId: options.sessionTask.taskId,
+                        attemptId: options.sessionTask.attemptId,
+                    } }
+                    : {}),
+                ...(options.sessionReportPickup ? { sessionReportPickup: options.sessionReportPickup } : {}),
+                ...(options.sessionPeerMessage ? { sessionPeerMessage: {
+                    messageId: options.sessionPeerMessage.messageId,
+                    senderParticipantId: options.sessionPeerMessage.senderParticipantId,
+                    ...(options.sessionPeerMessage.deliveryIntentSeq === undefined ? {} : { deliveryIntentSeq: options.sessionPeerMessage.deliveryIntentSeq }),
+                } } : {}),
+                ...(options.sessionDeliveryFailure ? { sessionDeliveryFailure: {
+                    wakeIntentSeq: options.sessionDeliveryFailure.wakeIntentSeq,
+                    ...(options.sessionDeliveryFailure.inheritedFromParticipantId ? { inheritedFromParticipantId: options.sessionDeliveryFailure.inheritedFromParticipantId } : {}),
+                } } : {}),
+                recipientParticipantId: recipient.recipientParticipantId,
+                leadRevision: recipient.leadRevision,
+                ...(userAdmission ? { nativeWorkerUserAdmission: {
+                    participantId: recipient.recipientParticipantId,
+                    sessionGeneration: session.sessionGeneration,
+                } } : {}),
             }
             const next: ConversationMeta = {
                 ...meta,
                 activated: true,
+                ...(meta.ownerUserId === userId
+                    && access.account
+                    ? { ownerAccount: access.account }
+                    : {}),
                 title: meta.activated ? meta.title : conversationMessageText(request.fragment).trim().slice(0, 80) || 'Conversation',
                 commandSeq,
-                eventSeq,
+                eventSeq: eventSeq + Number(
+                    Boolean(internalAddress),
+                ),
                 queueRevision: meta.queueRevision + 1,
                 revision: meta.revision + 1,
                 updatedAt: now,
@@ -519,7 +1130,7 @@ export class ConversationService {
                 next.queuePaused = false
             }
 
-            const acknowledgement: ConversationAcknowledgement = {
+            const acknowledgement: AcceptedDispatch = {
                 status: 'accepted',
                 clientMessageId: request.clientMessageId,
                 turnId,
@@ -527,13 +1138,70 @@ export class ConversationService {
                 eventSeq,
                 documentRevision: meta.documentRevision,
                 projectionPending: true,
+                recipientParticipantId: recipient.recipientParticipantId,
             }
+            const delivery = nativeRecipient
+                ? undefined
+                : this.sessions.deliveryIntent(
+                    meta,
+                    {
+                        commandId: request.clientMessageId,
+                        participantId: recipient.recipientParticipantId,
+                        turnId,
+                        userId,
+                        account: access.account,
+                        now,
+                    },
+                )
+
+            if (delivery)
+                next.sessionIntentSeq = delivery.sessionIntentSeq
+
             const event: ConversationEvent = {
                 ...this.eventBase(next, now),
+                eventSeq,
                 turnId,
                 type: 'message.accepted',
                 payload: acknowledgement,
             }
+            let sessionEvent: ConversationEvent | undefined
+
+            if (options.sessionReportPickup)
+                sessionEvent = {
+                    ...this.eventBase(next, now),
+                    turnId,
+                    runId: null,
+                    type: 'session.report.pickup',
+                    payload: {
+                        ...options.sessionReportPickup,
+                        participantId: recipient.recipientParticipantId,
+                    },
+                }
+            else if (options.sessionPeerMessage)
+                sessionEvent = {
+                    ...this.eventBase(next, now),
+                    turnId,
+                    runId: null,
+                    type: 'session.peer-message.changed',
+                    payload: {
+                        ...options.sessionPeerMessage,
+                        state: 'delivered',
+                        turnId,
+                        updatedAt: now,
+                    },
+                }
+            else if (options.sessionDeliveryFailure)
+                sessionEvent = {
+                    ...this.eventBase(next, now),
+                    turnId,
+                    runId: null,
+                    type: 'session.delivery-failure.pickup',
+                    payload: {
+                        ...options.sessionDeliveryFailure,
+                        participantId: recipient.recipientParticipantId,
+                    },
+                }
+
             const dispatch: ConversationDispatch = {
                 jobId: turnId,
                 organizationId: access.organizationId,
@@ -542,10 +1210,13 @@ export class ConversationService {
                 userId,
                 turnId,
                 dueAt: now,
+                ...(!nativeRecipient ? { purpose: 'projection' as const } : {}),
                 ...(access.account ? { account: access.account } : {}),
             }
             const operations = [
                 ...access.fences,
+                ...(prepared?.operations(acknowledgement) ?? []),
+                ...(options.sessionDelivery?.operations(acknowledgement) ?? []),
                 ...(request.interruptId ? [this.repository.put(
                     pk,
                     `INTERRUPT_ANSWER#${request.interruptId}`,
@@ -568,7 +1239,7 @@ export class ConversationService {
                 ),
                 this.repository.put(
                     pk,
-                    `CLIENT#${request.clientMessageId}`,
+                    clientKey,
                     {
                         userId,
                         payloadHash,
@@ -585,14 +1256,16 @@ export class ConversationService {
                     `TURN#${turnId}`,
                     turn,
                 ),
-                this.repository.put(
-                    pk,
-                    `QUEUED#${conversationSequenceKey(commandSeq)}`,
-                    {
-                        turnId,
-                        commandSeq,
-                    },
-                ),
+                ...(nativeRecipient
+                    ? [this.repository.put(
+                        pk,
+                        `QUEUED#${conversationSequenceKey(commandSeq)}`,
+                        {
+                            turnId,
+                            commandSeq,
+                        },
+                    )]
+                    : []),
                 this.repository.put(
                     pk,
                     `MESSAGE#${conversationSequenceKey(commandSeq)}-0-user`,
@@ -602,7 +1275,11 @@ export class ConversationService {
                         role: 'user',
                         text: conversationMessageText(request.fragment),
                         clientMessageId: request.clientMessageId,
-                        ...(options.delegation ? { authorLabel: delegatedAuthorLabel(options.delegation.parentWorkspaceName) } : {}),
+                        ...(delegation ? { authorLabel: delegatedAuthorLabel(delegation.parentWorkspaceName) } : {}),
+                        ...(options.sessionTask ? { authorLabel: options.sessionTask.authorLabel } : {}),
+                        ...(options.sessionReportPickup ? { authorLabel: 'Session reports' } : {}),
+                        ...(options.sessionPeerMessage ? { authorLabel: `Peer message from ${options.sessionPeerMessage.senderParticipantId}` } : {}),
+                        ...(options.sessionDeliveryFailure ? { authorLabel: 'Session delivery failure' } : {}),
                         complete: true,
                         createdAt: now,
                     },
@@ -612,6 +1289,12 @@ export class ConversationService {
                     `EVENT#${conversationSequenceKey(eventSeq)}`,
                     event,
                 ),
+                ...(sessionEvent ? [this.repository.put(
+                    pk,
+                    `EVENT#${conversationSequenceKey(sessionEvent.eventSeq)}`,
+                    sessionEvent,
+                )] : []),
+                ...delivery?.operations ?? [],
                 this.repository.put(
                     pk,
                     `DISPATCH#${dispatch.jobId}`,
@@ -622,18 +1305,23 @@ export class ConversationService {
                     conversationDueKey(dispatch),
                     dispatch,
                 ),
-                this.repository.replace(
+                ...(!meta.nativeSessionWorker ? [this.repository.replace(
                     conversationWorkspacePartition(access.organizationId, request.workspaceId),
                     `CONVERSATION#${meta.conversationAssetId}`,
                     { conversationAssetId: meta.conversationAssetId },
-                ),
+                )] : []),
             ]
 
             try {
-                if (meta.activated)
-                    await this.repository.commit(operations)
+                const admission = prepared ? mergeConversationTransactionOperations(operations) : operations
+
+                if (
+                    meta.activated
+                    || meta.nativeSessionWorker
+                )
+                    await this.repository.commit(admission)
                 else
-                    await this.ports.activate(next, operations)
+                    await this.ports.activate(next, admission)
             } catch (error) {
                 if (isTransactionConditionalCheckFailure(error))
                     continue
@@ -642,7 +1330,13 @@ export class ConversationService {
             }
 
             this.ports.dispatchScheduled(dispatch.dueAt)
-            await this.ports.publish(event)
+
+            if (!meta.nativeSessionWorker) {
+                await this.ports.publish(event)
+
+                if (sessionEvent)
+                    await this.ports.publish(sessionEvent)
+            }
 
             return acknowledgement
         }
@@ -681,7 +1375,7 @@ export class ConversationService {
             && settings.midRunPolicy === meta.settings.midRunPolicy
             && conversationModelPreferencesEqual(settings.models, meta.settings.models)
         )
-            return await this.snapshot(meta)
+            return await this.snapshot(meta, userId)
 
         const now = this.ports.now()
         const next = {
@@ -780,23 +1474,30 @@ export class ConversationService {
 
         await this.ports.publish(event)
 
-        return await this.snapshot(next)
+        return await this.snapshot(next, userId)
     }
 
     async stop(
         request: ConversationStopRequest,
         userId: string,
+        options: {
+            pauseQueue?: boolean
+            sessionGeneration?: number
+        } = {},
     ): Promise<ConversationSnapshot> {
         return await this.commandMutation(
             request,
             userId,
             meta => {
-                if (meta.run?.runId !== request.runId)
+                if (
+                    meta.run?.runId !== request.runId
+                    || (options.sessionGeneration !== undefined && conversationSessionState(meta).sessionGeneration !== options.sessionGeneration)
+                )
                     throw new Error('STALE_CONVERSATION_RUN')
 
                 return {
                     ...meta,
-                    queuePaused: true,
+                    queuePaused: options.pauseQueue === false ? meta.queuePaused : true,
                     queueRevision: meta.queueRevision + 1,
                     run: {
                         ...meta.run,
@@ -806,6 +1507,9 @@ export class ConversationService {
                     },
                 }
             },
+            [],
+            0,
+            options.sessionGeneration === undefined ? undefined : `SESSION_CONTROL#${request.clientCommandId}`,
         )
     }
 
@@ -1069,7 +1773,7 @@ export class ConversationService {
                 break
             }
 
-            const event = { ...row } as ConversationEvent & {
+            const event = { ...conversationEventForViewer(row, userId) } as ConversationEvent & {
                 pk?: string
                 sk?: string
             }
@@ -1111,6 +1815,7 @@ export class ConversationService {
         ) => ConversationMeta | Promise<ConversationMeta>,
         extra: TransactOperation[] = [],
         attempt = 0,
+        receiptKey = `CONTROL#${request.clientCommandId}`,
     ): Promise<ConversationSnapshot> {
         const {
             meta,
@@ -1122,13 +1827,13 @@ export class ConversationService {
             true,
         )
         const hash = conversationPayloadHash(request)
-        const receipt = await this.repository.read<{ hash: string }>(pk, `CONTROL#${request.clientCommandId}`)
+        const receipt = await this.repository.read<{ hash: string }>(pk, receiptKey)
 
         if (receipt) {
             if (receipt.hash !== hash)
                 throw new Error('CONVERSATION_IDEMPOTENCY_CONFLICT')
 
-            return await this.snapshot(meta)
+            return await this.snapshot(meta, userId)
         }
 
         const next = await change(
@@ -1160,7 +1865,7 @@ export class ConversationService {
                 ),
                 this.repository.put(
                     pk,
-                    `CONTROL#${request.clientCommandId}`,
+                    receiptKey,
                     { hash },
                 ),
                 this.repository.put(
@@ -1181,6 +1886,7 @@ export class ConversationService {
                     change,
                     extra,
                     attempt + 1,
+                    receiptKey,
                 )
 
             throw error
@@ -1188,13 +1894,14 @@ export class ConversationService {
 
         await this.ports.publish(event)
 
-        return await this.snapshot(next)
+        return await this.snapshot(next, userId)
     }
 
     private async load(
         request: ConversationCommandBase,
         userId: string,
         write: boolean,
+        visibility: 'normal' | 'session-control' | 'session-status' | 'native-worker' = 'normal',
     ): Promise<{
         meta: ConversationMeta
         access: ConversationAccess
@@ -1211,9 +1918,23 @@ export class ConversationService {
         if (
             !meta
             || meta.workspaceId !== request.workspaceId
+            || Boolean(meta.nativeSessionWorker) !== (visibility === 'native-worker')
             || (!meta.activated && meta.ownerUserId !== userId)
         )
             throw new Error('CONVERSATION_NOT_FOUND')
+
+        if (
+            visibility === 'normal'
+            && meta.sessionClearRequestedAt !== undefined
+        )
+            throw new Error('CONVERSATION_NOT_FOUND')
+
+        if (
+            visibility === 'normal'
+            && write
+            && meta.sessionClosedAt !== undefined
+        )
+            throw new Error('CONVERSATION_SESSION_CLOSED')
 
         if (
             meta.expiresAt
@@ -1230,8 +1951,10 @@ export class ConversationService {
 
     private async snapshot(
         meta: ConversationMeta,
+        userId: string,
         includeMessages = true,
         attempt = 0,
+        reservedBytes = 0,
     ): Promise<ConversationSnapshot> {
         const pk = conversationPartition(meta.organizationId, meta.conversationAssetId)
         const queued = await this.repository.query<{
@@ -1275,7 +1998,7 @@ export class ConversationService {
                     ...(interruptId ? { interruptId } : {}),
                 }),
             ),
-            ...(meta.run ? { run: meta.run } : {}),
+            ...(meta.run ? { run: conversationRunForViewer(meta.run, userId) } : {}),
             messages: [],
             documentRevision: meta.documentRevision,
             eventSeq: meta.eventSeq,
@@ -1291,7 +2014,7 @@ export class ConversationService {
                 50,
                 CONVERSATION_RESPONSE_MAX_BYTES - Buffer.byteLength(
                     JSON.stringify(snapshot),
-                ) - 2048,
+                ) - 2048 - reservedBytes,
             )
             snapshot.messages = page.messages
             snapshot.operations = page.operations
@@ -1311,12 +2034,104 @@ export class ConversationService {
 
             return await this.snapshot(
                 latest,
+                userId,
                 includeMessages,
                 attempt + 1,
+                reservedBytes,
             )
         }
 
         return snapshot
+    }
+
+    private async childTracePage(
+        meta: ConversationMeta,
+        userId: string,
+        cursor?: string,
+    ): Promise<{
+        childTraces: ConversationChildTrace[]
+        childTraceCursor?: string
+    }> {
+        let after: string | undefined
+
+        if (cursor) {
+            try {
+                const [workspaceId, conversationAssetId, key] = JSON.parse(
+                    Buffer.from(cursor, 'base64url').toString('utf8'),
+                )
+
+                if (
+                    workspaceId !== meta.workspaceId
+                    || conversationAssetId !== meta.conversationAssetId
+                    || typeof key !== 'string'
+                    || !/^OPERATION#[A-Za-z0-9_:-]{1,384}$/u.test(key)
+                )
+                    throw new Error('INVALID_CONVERSATION_CURSOR')
+
+                after = key
+            } catch {
+                throw new Error('INVALID_CONVERSATION_CURSOR')
+            }
+        }
+
+        const page = await this.repository.query<AgentOperation>(
+            conversationPartition(meta.organizationId, meta.conversationAssetId),
+            'OPERATION#',
+            {
+                after,
+                limit: 32,
+            },
+        )
+        const childTraces: ConversationChildTrace[] = []
+        const checked = new Map<string, boolean>()
+
+        for (const {
+            operationId,
+            childWorkspaceId,
+            childConversationAssetId,
+        } of page.items) {
+            if (
+                !childWorkspaceId
+                || !childConversationAssetId
+            )
+                continue
+
+            const key = JSON.stringify([childWorkspaceId, childConversationAssetId])
+            let visible = checked.get(key)
+
+            if (visible === undefined) {
+                try {
+                    const child = await this.load(
+                        {
+                            protocolVersion: 1,
+                            workspaceId: childWorkspaceId,
+                            conversationAssetId: childConversationAssetId,
+                        },
+                        userId,
+                        false,
+                    )
+                    visible = child.meta.organizationId === meta.organizationId
+                } catch {
+                    visible = false
+                }
+
+                checked.set(key, visible)
+            }
+
+            if (visible)
+                childTraces.push({
+                    operationId,
+                    childWorkspaceId,
+                    childConversationAssetId,
+                })
+        }
+
+        return {
+            childTraces,
+            ...(page.cursor ? { childTraceCursor: Buffer.from(
+                JSON.stringify([meta.workspaceId, meta.conversationAssetId, page.cursor]),
+            ).toString('base64url') } : {}),
+        }
     }
 
     private async messagePage(
@@ -1374,6 +2189,8 @@ export class ConversationService {
                 createdAt: row.createdAt,
                 orderKey: row.sk.slice('MESSAGE#'.length),
                 ...(row.clientMessageId ? { clientMessageId: row.clientMessageId } : {}),
+                ...(row.authorLabel ? { authorLabel: row.authorLabel } : {}),
+                ...(row.participantId ? { participantId: row.participantId } : {}),
             }
             const messageOperations = message.role === 'assistant' ? await this.messageOperations(meta, message.messageId) : []
             const size = Buffer.byteLength(

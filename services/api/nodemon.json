@@ -6,6 +6,7 @@
     "ext": "js,ts,json,env",
     "ignore": [
         "src/**/*.spec.ts",
+        "src/**/*.test.ts",
         "**/node_modules/**"
     ],
     "legacyWatch": true,

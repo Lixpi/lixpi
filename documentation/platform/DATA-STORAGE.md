@@ -45,10 +45,27 @@ The Asset/Blob tables and their prompt-reference projections are defined in [`Dy
 | `Media-Generation-Requests-Access-List` | `generationRequestId` | `principalId` | none |
 | `Asset-Subject-Identity-Attestations` | `assetId` | `attestationId` | none |
 | `Agent-Conversations` | `pk` | `sk` | none; TTL on `expiresAt` |
+| `Account-Model-Profiles` | `userId` | `recordKey` | LSI `createdAt` |
 
 There are no GSIs on these tables. Listing queries bounded `Assets-Meta` partitions. Prompt autocomplete queries authorized `Assets-Search` partitions by media-category or `capabilityArtifact#<artifactTypeId>` prefixes, merges and deduplicates thin rows, and still point-authorizes the selected Asset before use. Conversation Assets are not projected into search. Authorization and ordinary maintenance use point reads or one Asset/Blob partition. Maintenance-only orphan collection scans staging Blob rows and organization IDs; request paths do not.
 
 Capability-package storage uses `Capabilities`, `Capabilities-Meta`, `Capabilities-Access-List`, and `Capability-Runs` alongside the Asset/Blob tables. Source-registered top-level Capability modules remain authoritative in the module registry; their contained packages carry `parentModuleId` plus `catalogExposure: 'module-internal'`. Workspaces include `organizationId`; every Asset or organization-owned Capability package created from a workspace uses that organization rather than selecting an arbitrary organization from the user account.
+
+## Account model profiles
+
+A model profile decides how an account's agents pick models: which class each model belongs to, the complexity range each class covers, the model an enrolled custom runner uses, and the ordered routing rules. An account can keep any number of profiles, so each one is its own record rather than part of the orchestration preference row, which has a size limit. `Account-Model-Profiles` holds one partition per user with three record shapes:
+
+| Record | Sort key | Value |
+|---|---|---|
+| Default pointer | `DEFAULT` | `profileId`, `revision`, `catalogRevision`, `updatedAt` |
+| Profile | `PROFILE#<profileId>` | `profile`, `revision`, `createdAt`, `updatedAt` |
+| Name reservation | `NAME#<lower-case name>` | `profileId` |
+
+The list request queries the `PROFILE#` sort-key prefix and returns an opaque cursor for the same account. Earlier creation-order cursors restart from the first page. Each profile has an item size limit, and the table has no profile count cap. Profile and task complexities can be positive, negative, or fractional within the numeric range supported by DynamoDB and its document client.
+
+Every write is a conditional transaction. An update compares the profile revision and, when the name changes, releases the old name reservation and claims the new one in the same transaction. A deletion requires the expected revision and a default pointer that names a different profile. A default change requires the pointer revision and an existing target profile. Creating, editing, or deleting a profile advances the catalog revision in the same transaction, so clients can discard outdated pages.
+
+An account starts without a partition. Until the first model profile request, readers use the profiles embedded in its orchestration preferences or, when there are none, the built-in default profile, which puts the Luna, Terra, Sol and Astra models in four classes covering complexity 1, 2, 3 and 4. That first request imports those profiles under their existing IDs and writes the default pointer last. The embedded copy is then removed from `Users`, unless some embedded profile failed validation, in which case it is kept and the import logs a warning.
 
 ## Workspace tree
 

@@ -35,6 +35,7 @@ import { servicesStore } from '$src/stores/servicesStore.ts'
 import {
     type AssetService,
 } from '$src/services/asset-service.ts'
+import { openWorkspaceExport } from '$src/utils/workspace-export.ts'
 import { loadWorkspaceRouteData } from '$src/routes.ts'
 import { createDefaultCapabilityCatalogClient } from '$src/services/capability-catalog-client.ts'
 import { createPromptReferenceCatalogClient } from '$src/services/prompt-reference-catalog-client.ts'
@@ -69,6 +70,7 @@ export const createWorkspaceCanvasHost = ({
     openWorkspace,
 }: WorkspaceCanvasHostConfig): WorkspaceCanvasHost => {
     const apiBaseUrl = import.meta.env.VITE_API_URL || ''
+    const userPortalUrl = import.meta.env.VITE_USER_PORTAL_URL
 
     return {
         createId: () => crypto.randomUUID(),
@@ -94,10 +96,12 @@ export const createWorkspaceCanvasHost = ({
             read: assetId => assetsStore.get(assetId),
             upsert: asset => assetsStore.upsert(asset),
             subscribe: changed => assetsStore.subscribe(changed),
+            subscribeDocuments: changed => assetDocumentsStore.subscribe(changed),
             readDocument: (assetId, role) => assetDocumentsStore.get(assetId, role),
             create: request => assetService.create(request),
             get: (assetId, workspaceId) => assetService.get(assetId, workspaceId),
             refresh: (assetId, workspaceId) => assetService.refresh(assetId, workspaceId),
+            hydrateArtifact: (assetId, workspaceId) => assetService.hydrateArtifact(assetId, workspaceId),
             loadWorkspaceAssets: workspaceId => assetService.loadWorkspaceAssets(workspaceId),
             ensureAssetsLoaded: assetIds => assetService.ensureAssetsLoaded(assetIds),
             updateMetadata: (
@@ -108,6 +112,7 @@ export const createWorkspaceCanvasHost = ({
                 assetId,
                 revision,
                 patch,
+                workspaceStore.getData('workspaceId') ?? undefined,
             ),
             changeScope: (
                 assetId,
@@ -146,7 +151,35 @@ export const createWorkspaceCanvasHost = ({
             stopConversation: request => stopAiChatMessageForThread(auth, request),
             describeMedia: request => describeMedia(auth, request),
         },
-        conversations: new ConversationWorkspaceClient(auth, assetService).ports,
+        conversations: new ConversationWorkspaceClient(
+            auth,
+            assetService,
+            userPortalUrl ? scope => {
+                const organizationId = workspaceStore.getData('organizationId')
+
+                if (!organizationId)
+                    return
+
+                const url = new URL('/preferences', userPortalUrl)
+
+                for (const [key, value] of Object.entries({
+                    ...scope,
+                    organizationId,
+                }))
+                    url.searchParams.set(
+                        key,
+                        String(value),
+                    )
+
+                window.open(
+                    auth.createSessionHandoffUrl(
+                        url.toString(),
+                    ),
+                    '_blank',
+                    'noopener,noreferrer',
+                )
+            } : undefined,
+        ).ports,
         workspace: {
             organizationId: () => workspaceStore.getData('organizationId'),
             userId: () => auth.userStore.getData('userId'),
@@ -161,6 +194,12 @@ export const createWorkspaceCanvasHost = ({
                 }),
             ),
             reload: loadWorkspaceRouteData,
+            exportArchive: workspaceId => openWorkspaceExport({
+                workspaceId,
+                apiBaseUrl,
+                getToken: () => auth.getTokenSilently(),
+                window,
+            }),
             ...(openWorkspace
                 ? {
                     // The conversation controller restores the active

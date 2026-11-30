@@ -8,6 +8,7 @@
         "./types": "./src/types.ts",
         "./policy": "./src/policy.ts",
         "./service-permissions": "./src/service-permissions.ts",
+        "./agent-runner-enrollment": "./src/agent-runner-enrollment.ts",
         "./registration": "./src/registration.ts"
     },
     "scripts": {

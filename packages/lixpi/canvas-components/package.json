@@ -37,6 +37,7 @@
         },
         "./workspace/shared": "./src/workspace/shared/index.ts",
         "./workspace/settings": "./src/workspace/frontend/settings/index.ts",
+        "./workspace/settings/canvas": "./src/workspace/frontend/settings/canvas-settings.ts",
         "./workspace/connectors": "./src/workspace/frontend/connectors/index.ts",
         "./workspace/loading": "./src/workspace/frontend/loading/workspace-loading-outline.ts",
         "./workspace/media": "./src/workspace/frontend/media/index.ts",

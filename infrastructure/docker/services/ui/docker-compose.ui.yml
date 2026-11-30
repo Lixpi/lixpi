@@ -94,6 +94,7 @@ services:
             VITE_AUTH0_AUDIENCE: ${VITE_AUTH0_AUDIENCE}
             VITE_AUTH0_REDIRECT_URI: ${VITE_USER_PORTAL_URL}
             VITE_USER_PORTAL_URL: ${VITE_USER_PORTAL_URL}
+            VITE_API_URL: ${VITE_API_URL}
             VITE_NATS_SERVER: ${VITE_NATS_SERVER}
         volumes:
             - ../../../../services/web-ui-user-portal/Dockerfile:/usr/src/service/Dockerfile:cached

@@ -9,7 +9,7 @@ import {
     err,
 } from '@lixpi/debug-tools'
 
-import NATS_Service from '@lixpi/nats-service'
+import NATS_Service, { NatsSubscriptionStartupError } from '@lixpi/nats-service'
 import { NatsRegistrationClient } from '@lixpi/nats-service/registration'
 import { AccountControlStream } from './services/account-control-stream.ts'
 import {
@@ -30,6 +30,7 @@ import {
 } from './NATS/subscriptions/ai-interaction-subjects.ts'
 import { mediaDescriptorSubjects } from './NATS/subscriptions/media-descriptor-subjects.ts'
 import { workspaceSubjects } from './NATS/subscriptions/workspace-subjects.ts'
+import { canvasCollaboration } from './services/canvas-collaboration.ts'
 import { workspaceTreeService } from './services/workspace-tree-service.ts'
 import { assetSubjects } from './NATS/subscriptions/asset-subjects.ts'
 import { mediaGenerationRequestSubjects } from './NATS/subscriptions/media-generation-request-subjects.ts'
@@ -54,6 +55,13 @@ import transientMediaRoutes from './routes/transient-media-routes.ts'
 import workspaceExportRoutes from './routes/workspace-export-routes.ts'
 import capabilityRoutes from './routes/capability-routes.ts'
 import providerVerificationRoutes from './routes/provider-verification-routes.ts'
+import {
+    browserClaudeLocalOrigin,
+    createBrowserClaudeRoutes,
+} from './routes/browser-claude-routes.ts'
+import { createBrowserCodexRoutes } from './routes/browser-codex-routes.ts'
+import { createCodexAccountPort } from './services/codex-account-connection.ts'
+import { RunnerBrowserClaudeTerminal } from './routes/browser-claude-transport.ts'
 
 import { createLlmModule } from './llm/index.ts'
 import { startAssetMaintenanceWorker } from './services/asset-maintenance-worker.ts'
@@ -65,8 +73,38 @@ import { asCapabilityArguments } from './capability-system/capability-state-reso
 import { AccountAdmissionRuntime } from './services/account-admission-runtime.ts'
 import { AccountRequestContext } from './services/account-request-context.ts'
 import { AccountWorkPolicy } from './services/account-work-policy.ts'
+import { randomBytes } from 'node:crypto'
+import { AgentRunnerDirectory } from './services/agent-runner-directory.ts'
+import { configureAccountOrchestrationOptions } from './services/account-orchestration-options.ts'
+import { getConfiguredModelProfile } from './services/account-model-profiles.ts'
+import { createWorkspaceAgentInventory } from './services/workspace-agent-inventory.ts'
+import { AgentRunnerBindings } from './services/agent-runner-bindings.ts'
+import { AgentRunnerLifecycle } from './services/agent-runner-lifecycle.ts'
+import { AgentRunnerLeaseMonitor } from './services/agent-runner-lease-monitor.ts'
+import { AgentRunnerTakeover } from './services/agent-runner-takeover.ts'
+import { hostedLaunchQueueMetrics } from './services/agent-runner-queue-metrics.ts'
+import { blankConversationProjection } from './llm/agent/conversation-clear-projection.ts'
+import { ConversationSessionMaintenance } from './llm/agent/conversation-session-maintenance.ts'
+import { ParticipantMcp } from './capability-system/participant-mcp.ts'
+import User from './models/user.ts'
+import { AgentRunnerExecutionSubscriber } from './services/agent-runner-execution-subscriber.ts'
+import { ConversationParticipantExecutionEndpoint } from './llm/agent/conversation-participant-execution-endpoint.ts'
+import { ConversationAdapters } from './llm/agent/conversation-adapters.ts'
+import { ConversationNatsParticipantCaller } from './llm/agent/conversation-participant-nats.ts'
+import {
+    createEnrolledConversationGraphDriver,
+    stopConversationGraphHost,
+    type ConversationGraphExit,
+} from './llm/agent/conversation-graph-worker.ts'
+import { activeNativeGraphWorkers } from './llm/agent/native-graph-worker-options.ts'
 import { AccountDatabaseService } from './services/account-database-service.ts'
-import { getDynamoDbTableStageName } from '@lixpi/constants'
+import {
+    AGENT_CAPABILITY_TIERS,
+    CONVERSATION_GRAPH_EXIT_STREAM,
+    CONVERSATION_GRAPH_EXIT_SUBJECT,
+    getDynamoDbTableStageName,
+    type AccountAgentOrchestration,
+} from '@lixpi/constants'
 
 import {
     ProviderUsageClient,
@@ -75,6 +113,7 @@ import {
 } from '@lixpi/usage-reporter'
 
 const env = process.env
+const graphWorkerInstances = activeNativeGraphWorkers(env)
 
 // Production safety check: Prevent LocalAuth0 from being used in non-local environments
 if (
@@ -171,22 +210,37 @@ await NatsRegistrationClient.apply({
     registration: env.NATS_APPLICATION_REGISTRATION!,
 })
 
-const apiNatsService = await NATS_Service.init({
-    servers: env.NATS_SERVERS,
-    name: 'api-server',
-    nkeySeed: env.NATS_API_NKEY_SEED,
-    initialConnectMaxAttempts: 20,
-    userId: 'svc:api',
-    // Replication factor for JetStream stores/object-stores. Defaults to 3 (one
-    // copy per cluster node) so a single node hiccup can't lose the only copy.
-    ...(env.NATS_STREAM_REPLICAS ? { streamReplicas: Number(env.NATS_STREAM_REPLICAS) } : {}),
-    middleware: [
-        jwtAuthMiddleware, // global middleware, applies to all subscriptions
-    ],
-    subscriptions,
-    requestScope: (data, operation) => AccountRequestContext.runPayload(data, operation),
-    publicationGuard: () => AccountRequestContext.assertActive(),
-})
+const connectApiNats = async () => {
+    try {
+        return await NATS_Service.init({
+            servers: env.NATS_SERVERS,
+            name: 'api-server',
+            nkeySeed: env.NATS_API_NKEY_SEED,
+            initialConnectMaxAttempts: 20,
+            userId: 'svc:api',
+            // Replication factor for JetStream stores/object-stores. Defaults to 3 (one
+            // copy per cluster node) so a single node hiccup can't lose the only copy.
+            ...(env.NATS_STREAM_REPLICAS ? { streamReplicas: Number(env.NATS_STREAM_REPLICAS) } : {}),
+            middleware: [
+                jwtAuthMiddleware, // global middleware, applies to all subscriptions
+            ],
+            subscriptions,
+            requestScope: (data, operation) => AccountRequestContext.runPayload(data, operation),
+            publicationGuard: () => AccountRequestContext.assertActive(),
+        })
+    } catch (error) {
+        if (!(error instanceof NatsSubscriptionStartupError))
+            throw error
+
+        err(
+            `${error.message}. Verify that NATS_APPLICATION_REGISTRATION was signed for this API release and stage. If the grants are stale, regenerate it through the stage configuration save workflow.`,
+            error.cause,
+        )
+        process.exit(1)
+    }
+}
+
+const apiNatsService = await connectApiNats()
 
 if (env.ACCOUNT_ADMISSION_STREAM)
     await new AccountControlStream(apiNatsService).prepare(
@@ -207,6 +261,8 @@ accountWorkPolicy?.start()
 
 await startAssetMaintenanceWorker(apiNatsService)
 new CapabilityRunEventRelay(apiNatsService).start()
+
+canvasCollaboration.start()
 
 // Authorize provider requests and record measured usage over the internal NATS port.
 // These service requests carry no browser token and bypass the JWT middleware.
@@ -268,13 +324,195 @@ setLlmModule(llmModule)
 
 const agentConfiguration = new AgentConfiguration(process.env)
 const conversationRepository = new ConversationRepository()
+const runnerDirectory = new AgentRunnerDirectory(
+    providerUsageConnection,
+    conversationRepository,
+    env.NATS_AGENT_RUNNER_ENROLLMENTS,
+)
+runnerDirectory.start()
+const runnerBindings = new AgentRunnerBindings(conversationRepository, runnerDirectory.enrollment)
+const participantAdapters = new ConversationAdapters(conversationRepository)
+const preferenceService = participantAdapters.service()
+const codexAccount = createCodexAccountPort({
+    runnerId: env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
+    directory: runnerDirectory,
+    requester: apiNatsService,
+})
+const claudeTerminal = new RunnerBrowserClaudeTerminal({
+    runnerId: env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
+    directory: runnerDirectory,
+    requester: apiNatsService,
+})
+configureAccountOrchestrationOptions({
+    listProfiles: runnerDirectory.listEnrolledProfiles,
+    listLiveProfiles: runnerDirectory.listLiveProfiles,
+    readWorkspaceAgentInventory: createWorkspaceAgentInventory({
+        stage: env.STAGE!,
+        runnerId: env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
+        directory: runnerDirectory,
+        claudeAccount: async actor => await claudeTerminal.account({
+            ...actor,
+            requestId: randomBytes(32).toString('hex'),
+        }),
+        codexAccount: async actor => (await codexAccount.account(actor)).state,
+    }),
+    listTiers: async () => AGENT_CAPABILITY_TIERS.map(
+        ({
+            id,
+            label,
+        }) => ({
+            id,
+            label,
+        }),
+    ),
+    readModelClasses: async userId => ((await getConfiguredModelProfile(userId))?.classes ?? []).map(
+        ({
+            id,
+            label,
+        }) => ({
+            id,
+            label,
+        }),
+    ),
+    authorizeParticipant: ({
+        scope,
+        userId,
+        write,
+    }) => preferenceService.authorizeParticipantPreference(
+        scope,
+        userId,
+        write,
+    ),
+})
+const runnerLifecycle = new AgentRunnerLifecycle(
+    conversationRepository,
+    runnerDirectory,
+    providerUsageConnection,
+    participantAdapters,
+)
+const loadOrchestrationPreferences = async (userId: string): Promise<AccountAgentOrchestration | undefined> =>
+    (await User.get(userId))?.preferences?.orchestration
+const runnerTakeover = new AgentRunnerTakeover(
+    conversationRepository,
+    runnerDirectory,
+    preferenceService.sessions,
+    loadOrchestrationPreferences,
+    participantAdapters.modelProfile,
+)
+const sessionMaintenance = new ConversationSessionMaintenance(
+    conversationRepository,
+    {
+        preferences: loadOrchestrationPreferences,
+        modelProfile: participantAdapters.modelProfile,
+        nativeCandidates: (meta, lost) => conversationRuntime.nativeLeadCandidates(meta, lost),
+        resolveBinding: runnerBindings.resolve,
+        stopInstance: async (
+            scope,
+            clearState,
+            expected,
+        ) => (!expected && await conversationRuntime.stopNativeWorker(scope))
+            || await runnerLifecycle.stopInstance(
+                scope,
+                clearState,
+                expected,
+            ),
+        launchTakeover: runnerTakeover.launch,
+        launchReplacement: runnerTakeover.launchReplacement,
+        blankProjection: blankConversationProjection,
+        publish: participantAdapters.publish,
+        dispatchScheduled: dueAt => ConversationDispatcher.scheduled(dueAt),
+        now: Date.now,
+    },
+)
+const runnerLeaseMonitor = new AgentRunnerLeaseMonitor(
+    runnerDirectory,
+    conversationRepository,
+    providerUsageConnection,
+    participantAdapters,
+    sessionMaintenance.observe,
+)
+const runnerExecution = new AgentRunnerExecutionSubscriber(
+    providerUsageConnection,
+    runnerBindings,
+    new ConversationParticipantExecutionEndpoint(
+        conversationRepository,
+        participantAdapters.service(),
+        {
+            authorize:participantAdapters.authorize,
+            modelProfile: participantAdapters.modelProfile,
+            publish:participantAdapters.publish,
+            dispatchScheduled:dueAt => ConversationDispatcher.scheduled(dueAt),
+            heartbeat:sessionMaintenance.heartbeat,
+            now:Date.now,
+        },
+        new ParticipantMcp(
+            llmModule.capabilityModuleCatalog,
+            conversationRepository,
+            participantAdapters.authorize,
+            undefined,
+            undefined,
+            participantAdapters.fileLocks,
+            participantAdapters.modelProfile,
+        ),
+    ),
+)
+
+if (runnerDirectory.enabled)
+    runnerExecution.start()
+
 const mediaOperations = llmModule.capabilityModuleCatalog.getExtension<ConversationMediaOperations>('media-pipeline', 'operations')
-const conversationRuntime = new ConversationRuntime(
+const graphWorkerConnection = graphWorkerInstances.length ? apiNatsService.getConnection() : undefined
+
+if (
+    graphWorkerInstances.length
+    && !graphWorkerConnection
+)
+    throw new Error('Native graph worker execution requires the API NATS connection')
+
+const graphDriver = graphWorkerConnection
+    ? createEnrolledConversationGraphDriver(graphWorkerConnection, graphWorkerInstances)
+    : undefined
+
+if (graphWorkerConnection)
+    await apiNatsService.ensureJetStreamStream({
+        name: CONVERSATION_GRAPH_EXIT_STREAM,
+        subjects: [CONVERSATION_GRAPH_EXIT_SUBJECT],
+        storage: 'file',
+        retention: 'limits',
+        max_msgs_per_subject: 1,
+        max_age: 30 * 24 * 60 * 60 * 1_000_000_000,
+        num_replicas: Number(process.env.NATS_STREAM_REPLICAS || 3),
+    })
+
+const conversationRuntime: ConversationRuntime = new ConversationRuntime(
     conversationRepository,
     agentConfiguration,
     llmModule.capabilityModuleCatalog,
     providerUsage,
     mediaOperations,
+    undefined,
+    new ConversationNatsParticipantCaller(providerUsageConnection, runnerBindings.resolve),
+    runnerLifecycle,
+    sessionMaintenance,
+    graphDriver,
+    graphWorkerConnection && {
+        read: async (scope, nonce) => {
+            const receipt = await apiNatsService.getJetStreamMessage<ConversationGraphExit>(
+                CONVERSATION_GRAPH_EXIT_STREAM,
+                { last_by_subj: `${scope}.${nonce}.exit` },
+            )
+
+            return receipt?.data.nonce === nonce
+                && Number.isSafeInteger(receipt.data.exitedAt)
+                ? receipt.data.exitedAt
+                : undefined
+        },
+        stop: (scope, nonce) => stopConversationGraphHost(
+            graphWorkerConnection,
+            scope,
+            nonce,
+        ),
+    },
 )
 const conversationDispatcher = new ConversationDispatcher(
     providerUsageConnection,
@@ -283,6 +521,8 @@ const conversationDispatcher = new ConversationDispatcher(
 )
 
 await conversationDispatcher.start()
+runnerLeaseMonitor.start()
+hostedLaunchQueueMetrics.start()
 
 // Workspace tree moves, rebalances and subtree deletes left unfinished by a
 // stopped process are finished in the background; the API serves requests
@@ -300,6 +540,50 @@ void (async () => {
 
 const app = express()
 const httpServer = createServer(app)
+
+if (
+    env.VITE_USER_PORTAL_URL
+    && URL.canParse(env.VITE_USER_PORTAL_URL)
+) {
+    const portal = new URL(env.VITE_USER_PORTAL_URL)
+
+    if (portal.protocol === 'https:')
+        app.use(
+            '/api/browser-codex',
+            createBrowserCodexRoutes({
+                settingsOrigin: portal.origin,
+                stage: env.STAGE!,
+                account: codexAccount,
+            }),
+        )
+}
+
+const browserClaudePortal = browserClaudeLocalOrigin(env.VITE_USER_PORTAL_URL)
+const browserClaudeWorkspace = browserClaudeLocalOrigin(env.ORIGIN_HOST_URL)
+const browserClaudeApi = browserClaudeLocalOrigin(env.API_HOST_URL)
+
+if (
+    env.ENVIRONMENT === 'local'
+    && browserClaudePortal
+    && browserClaudeWorkspace
+    && browserClaudeApi
+) {
+    const {
+        router,
+        attach,
+    } = createBrowserClaudeRoutes({
+        apiOrigin: browserClaudeApi,
+        settingsOrigin: browserClaudePortal,
+        terminal: claudeTerminal,
+        origins: new Set([
+            browserClaudePortal,
+            browserClaudeWorkspace,
+        ]),
+        stage: env.STAGE!,
+    })
+    app.use('/api/browser-claude', router)
+    attach(httpServer)
+}
 
 app.set('trust proxy', true)
 
@@ -374,6 +658,10 @@ httpServer.listen(
 process.on('SIGINT', async () => {
     conversationDispatcher.stop()
     conversationRuntime.stop()
+    hostedLaunchQueueMetrics.stop()
+    runnerLeaseMonitor.stop()
+    runnerDirectory.stop()
+    runnerExecution.stop()
     accountWorkPolicy?.stop()
     accountAdmissionRuntime?.stop()
     log('Shutting down...')
@@ -390,6 +678,9 @@ process.on('SIGINT', async () => {
 })
 
 process.on('SIGTERM', () => {
+    runnerLeaseMonitor.stop()
+    runnerDirectory.stop()
+    runnerExecution.stop()
     accountWorkPolicy?.stop()
     accountAdmissionRuntime?.stop()
     log('Nuke request received, shutting down immediately...')

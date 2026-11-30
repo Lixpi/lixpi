@@ -8,6 +8,7 @@
 @import "@lixpi/canvas-components/styles/workspace/context-preview";
 
 @import "@lixpi/canvas-components/styles/workspace/canvas-controls";
+@import "./workspace-agents-canvas.scss";
 
 .workspace-pane {
     --side-panel-backdrop-bottom-outset: var(--workspace-canvas-padding-bottom, 0px);

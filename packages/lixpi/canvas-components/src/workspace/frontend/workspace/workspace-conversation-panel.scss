@@ -60,6 +60,87 @@
     font-size: 12px;
 }
 
+.workspace-conversation-session {
+    flex: 0 0 auto;
+    padding: 4px $workspace-conversation-content-inset 8px;
+    color: var(--canvas-text-muted, #{themeScope.token("text-muted", themePalette.$roles)});
+    font-size: 12px;
+}
+
+.workspace-conversation-session-actions,
+.workspace-conversation-recipient,
+.workspace-conversation-participant {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.workspace-conversation-recipient {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.workspace-conversation-recipient select {
+    flex: 1 1 120px;
+    max-width: 240px;
+    padding-block: 4px;
+}
+
+.workspace-conversation-session-detail {
+    max-height: min(36dvh, 250px);
+    margin-top: 6px;
+    padding: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--canvas-border, #{themeScope.token("border", themePalette.$roles)});
+    border-radius: 8px;
+    background: var(--canvas-surface, #{themeScope.token("surface", themePalette.$roles)});
+}
+
+.workspace-conversation-session-list {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+}
+
+.workspace-conversation-participant {
+    justify-content: space-between;
+}
+
+.workspace-conversation-session-activity h3,
+.workspace-conversation-session-activity p,
+.workspace-conversation-session-status,
+.workspace-conversation-session-confirmation p {
+    margin-block: 4px;
+    overflow-wrap: anywhere;
+}
+
+.workspace-conversation-approval-preview {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.workspace-conversation-session-activity h3 {
+    font-size: inherit;
+    color: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
+}
+
+.workspace-conversation-session-confirmation textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 6px;
+    border: 1px solid var(--canvas-border, #{themeScope.token("border", themePalette.$roles)});
+    border-radius: 6px;
+    background: var(--canvas-surface, #{themeScope.token("surface", themePalette.$roles)});
+    color: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
+    font: inherit;
+    resize: vertical;
+}
+
 .workspace-conversation-history {
     display: inline-flex;
     align-items: center;

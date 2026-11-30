@@ -46,6 +46,10 @@ Consumers import TypeScript source directly through the package export map. Styl
 
 The [workspace conversation layout](docs/workspace/README.md) composes the retained chat and prompt with shared panel resize handles and BubbleMenu controls for centered, docked and detached canvas placement.
 
+The conversation panel displays file grants still held by participants and runner profiles available to the signed-in workspace user. If the runner profile lookup fails, the panel offers a refresh. Pending harness and private scratch sandbox approvals show the operation preview and expiry, including in a conversation with only Lixpi. A decision goes through the authenticated conversation port. Clear removes the previews from the panel and releases its transcript subscription when the server confirms completion. On the local HTTPS stack, **Open Claude Code** in the participant controls opens an interactive browser terminal. This action uses the signed-in Lixpi account's Claude profile and sends no conversation content to the terminal.
+
+Agents mode uses Main's canvas and gestures. Its overview shows the Lixpi harness and connected external harnesses, even when idle. Workers appear under their harness while executing. Click a harness to see workers with recorded history. The workspace page expands workflow branches as they appear. Click a worker or work item to collapse or reopen its branch. An open branch stays visible when the worker finishes. Click again to collapse it. Live activity keeps the camera and node positions local to the Agents canvas. An active conversation shows its effective model configuration profile. The conversation owner can switch profiles or return to the account default. The selector loads more profiles on demand and discards those pages when the account catalog changes.
+
 Generic panels, menus, tooltips, video controls, footers, preview popovers and DOM error placeholders belong to [UI Kit](../ui-kit/README.md). Using them beside a canvas does not make them canvas components. They have no canvas package dependency; Lixpi workspace surfaces compose them with the canvas packages.
 
 ## Canvas themes

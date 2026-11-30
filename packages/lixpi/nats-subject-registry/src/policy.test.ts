@@ -30,6 +30,27 @@ describe('application permission declarations', () => {
         }
     })
 
+    it('limits the native model worker to the internal inference exchange', () => {
+        const {
+            NATIVE_MODEL_INVOKE,
+            NATIVE_MODEL_CANCEL,
+            NATIVE_MODEL_REPLY,
+        } = NATS_SUBJECTS.CONVERSATION_SUBJECTS
+        const worker = authPolicy.services.find(service => service.name === 'AGENT_WORKER')
+        expect(worker).toMatchObject({
+            userId: 'svc:agent-worker',
+            required: false,
+            permissions: {
+                pub: { allow: [`${NATIVE_MODEL_REPLY}.*`] },
+                sub: { allow: [NATIVE_MODEL_INVOKE, NATIVE_MODEL_CANCEL] },
+            },
+        })
+        expect(builtInPermissions.API.pub.allow).toEqual(expect.arrayContaining([NATIVE_MODEL_INVOKE, NATIVE_MODEL_CANCEL]))
+        expect(builtInPermissions.API.sub.allow).toContain(`${NATIVE_MODEL_REPLY}.*`)
+        const browserSubjects = authPolicy.browser.flatMap(policy => [...(policy.pub?.allow ?? []), ...(policy.sub?.allow ?? [])])
+        expect(browserSubjects.some(subject => subject.startsWith('conversation.internal.model.'))).toBe(false)
+    })
+
     it('exports deterministic complete policy with a verifiable digest', () => {
         const artifact = JSON.parse(serializePolicyArtifact())
         expect(serializePolicyArtifact()).toBe(serializePolicyArtifact())

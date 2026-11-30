@@ -52,6 +52,8 @@ import {
     ConversationRepository,
     conversationPartition,
 } from './conversation-repository.ts'
+import { ConversationService } from './conversation-service.ts'
+import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 // =============================================================================
 // HARNESS
@@ -108,6 +110,9 @@ let service: {
     submit: ReturnType<typeof vi.fn>
     stopConversationBySystem: ReturnType<typeof vi.fn>
 }
+let acceptedSubmissions: Map<string, { turnId: string }>
+let preparedRun: typeof meta.run | undefined
+let preparedDelegation: ConversationTurnDelegation | undefined
 let meta: {
     run: {
         runId: string
@@ -143,6 +148,25 @@ const owner = () => ({
             throw new Error(`AGENT_BUDGET_EXHAUSTED:${kind}`)
 
         meta.run.budget[kind] += 1
+    },
+    prepareDelegationCharge: async () => {
+        const run = structuredClone(meta.run)
+
+        if (run.budget.delegationCalls >= run.budget.maxDelegationCalls)
+            throw new Error('AGENT_BUDGET_EXHAUSTED:delegationCalls')
+
+        preparedRun = {
+            ...run,
+            budget: {
+                ...run.budget,
+                delegationCalls: run.budget.delegationCalls + 1,
+            },
+        }
+
+        return {
+            run: preparedRun,
+            operations: [],
+        }
     },
     mutate: async (
         change: (current: typeof meta) => typeof meta,
@@ -250,15 +274,48 @@ beforeEach(() => {
         epoch: 1,
     }
     events = []
+    acceptedSubmissions = new Map()
+    preparedRun = undefined
+    preparedDelegation = undefined
     service = {
         create: vi.fn(async () => ({
             conversationAssetId: 'child-conversation',
             settingsRevision: 1,
         })),
-        submit: vi.fn(async () => ({
-            status: 'accepted',
-            turnId: 'child-turn',
-        })),
+        submit: vi.fn(async (
+            request: { clientMessageId: string },
+            _userId: string,
+            options?: { prepareDelegation?: () => Promise<{
+                delegation: ConversationTurnDelegation
+                operations: (acknowledgement: never) => TransactOperation[]
+            }> },
+        ) => {
+            const prior = acceptedSubmissions.get(request.clientMessageId)
+
+            if (prior)
+                return {
+                    ...prior,
+                    status: 'duplicate' as const,
+                }
+
+            const prepared = await options?.prepareDelegation?.()
+            preparedDelegation = prepared?.delegation
+            const acknowledgement = {
+                status: 'accepted' as const,
+                turnId: 'child-turn',
+            }
+
+            if (prepared) {
+                await repository.commit(prepared.operations(acknowledgement as never))
+
+                if (preparedRun)
+                    meta.run = structuredClone(preparedRun)
+            }
+
+            acceptedSubmissions.set(request.clientMessageId, acknowledgement)
+
+            return acknowledgement
+        }),
         stopConversationBySystem: vi.fn(async () => true),
     }
 })
@@ -366,7 +423,7 @@ describe('delegate_to_workspace', () => {
                 turnId: 'parent-turn',
             }) },
         )
-        const delegationOption: ConversationTurnDelegation = service.submit.mock.calls[0][2].delegation
+        const delegationOption = preparedDelegation!
         expect(delegationOption).toMatchObject({
             access: 'read',
             allowedOperationFamilies: [],
@@ -416,7 +473,7 @@ describe('delegate_to_workspace', () => {
             },
         )
 
-        expect(service.submit.mock.calls[0][2].delegation).toMatchObject({
+        expect(preparedDelegation).toMatchObject({
             access: 'act',
             allowedOperationFamilies: ['image'],
         })
@@ -444,8 +501,8 @@ describe('delegation continuation', () => {
             completed: [],
         })
 
-        // The child itself delegated once and its grandchild's use was
-        // charged to it, so the charge carries the whole chain's use.
+        // Live budget accounting keeps the child’s usage in the child run;
+        // the parent pays only for admitting this delegation.
         finishChild('completed', {
             modelCalls: 5,
             toolCalls: 7,
@@ -459,9 +516,15 @@ describe('delegation continuation', () => {
             result: expect.objectContaining({ data: expect.objectContaining({ answer: 'The storyboard has six shots.' }) }),
         }])
         expect(meta.run.budget).toMatchObject({
-            modelCalls: 7,
-            toolCalls: 10,
-            delegationCalls: 2,
+            modelCalls: 2,
+            toolCalls: 3,
+            delegationCalls: 1,
+        })
+        expect((await repository.read(owner().partition, `OPERATION#${pending.operationId}`))?.chargedBudget).toEqual({
+            modelCalls: 5,
+            toolCalls: 7,
+            specialistCalls: 0,
+            delegationCalls: 1,
         })
 
         await operations.acknowledge(currentOwner as never, pending.operationId)
@@ -531,7 +594,7 @@ describe('delegation outline and scope', () => {
 
         const prompt = await createDelegation().systemPrompt(owner() as never)
 
-        expect(prompt).toContain('delegate_to_workspace')
+        expect(prompt).toContain('use delegate with destination "workspace"')
         expect(prompt).toContain('- Storyboard [workspace storyboard]')
     })
 
@@ -556,9 +619,101 @@ describe('delegation outline and scope', () => {
             },
         )
 
-        expect(service.submit.mock.calls[0][2].delegation).toMatchObject({
+        expect(preparedDelegation).toMatchObject({
             access: 'act',
             allowedOperationFamilies: ['image'],
         })
+    })
+})
+
+describe('Same-workspace composer delegation', () => {
+    it('commits one delegation debit and cancels only its linked child message', async () => {
+        const {
+            repository,
+            owner,
+            turn,
+        } = await createConversationExecutionFixture()
+        let id = 0
+        const service = new ConversationService(repository, {
+            authorize: async (workspaceId, userId) => ({
+                organizationId: 'org',
+                workspaceId,
+                userId,
+                fences: [],
+            }),
+            resolveReferences: async () => [],
+            activate: async (_meta, operations) => await repository.commit(operations),
+            publish: async () => {},
+            dispatchScheduled: () => {},
+            createId: () => `target-turn-${++id}`,
+            now: () => 1000,
+        })
+        const base = {
+            protocolVersion: 1 as const,
+            workspaceId: owner.job.workspaceId,
+        }
+        const target = await service.create({
+            ...base,
+            clientConversationId: 'target',
+        }, owner.job.userId)
+        const request = {
+            ...base,
+            conversationAssetId: target.conversationAssetId,
+            clientMessageId: 'composer-message',
+            settingsRevision: target.settingsRevision,
+            fragment: {
+                type: 'aiUserMessage',
+                content: [{
+                    type: 'paragraph',
+                    content: [{
+                        type: 'text',
+                        text: 'Continue the requested work.',
+                    }],
+                }],
+            },
+            references: [],
+        }
+        const delegation = new AgentDelegation(repository, configuration, () => service)
+        const execute = async () => await AgentExecutionScope.run({
+            owner,
+            turn,
+            permissions: {
+                readOnly: false,
+                allowedOperationFamilies: ['workspace-canvas'],
+            },
+            responseMessageId: 'response',
+            continuationEpoch: 0,
+            createdAssetIds: new Set(),
+        }, async () => await delegation.dispatchToConversation(owner, request, 'Design'))
+
+        const first = await execute()
+        const duplicate = await execute()
+
+        expect(first.acknowledgement.status).toBe('accepted')
+        expect(duplicate.acknowledgement.status).toBe('duplicate')
+        expect(duplicate.operationId).toBe(first.operationId)
+        expect((await owner.read()).run?.budget.delegationCalls).toBe(1)
+
+        const independent = await service.submit({
+            ...request,
+            clientMessageId: 'person-message',
+        }, owner.job.userId)
+
+        if (
+            first.acknowledgement.status === 'rejected'
+            || independent.status === 'rejected'
+            || !first.operationId
+        )
+            throw new Error('Test messages were not queued')
+
+        await delegation.operations().cancelOperation!(owner, first.operationId)
+
+        const snapshot = await service.get(target, owner.job.userId)
+        expect(snapshot.queuePaused).toBe(false)
+        expect(snapshot.queuedTurns.map(item => item.turnId)).toEqual([independent.turnId])
+        expect(snapshot.messages).toContainEqual(expect.objectContaining({
+            turnId: first.acknowledgement.turnId,
+            authorLabel: 'Design agent',
+        }))
     })
 })

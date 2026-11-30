@@ -18,6 +18,7 @@ import AssetModel from '../models/asset.ts'
 import Organization from '../models/organization.ts'
 import Workspace from '../models/workspace.ts'
 import { createAssetRequesterForWorkspaceUser } from './workspace-reference-scope.ts'
+import { readConversationProjectionClear } from '../llm/agent/conversation-repository.ts'
 
 type ActiveDocumentEventRelay = {
     authorization: AssetDocumentEventAuthorizationCache
@@ -29,6 +30,8 @@ type ActiveDocumentEventRelay = {
     requester: AssetRequesterContext
     targetSubject: string
     workspaceId: string
+    sourceSubject: string
+    unsubscribe: () => void
 }
 
 const activeRelays = new Map<string, ActiveDocumentEventRelay>()
@@ -168,6 +171,14 @@ const refreshRelayAuthorization = async ({
     }
 }
 
+export const closeAssetDocumentEventRelays = (coordinate: AssetDocCoordinate): void => {
+    const subject = getAssetStepSubject(coordinate)
+
+    for (const relay of activeRelays.values())
+        if (relay.sourceSubject === subject)
+            relay.unsubscribe()
+}
+
 export const ensureAssetDocumentEventRelay = ({
     coordinate,
     requester,
@@ -215,6 +226,8 @@ export const ensureAssetDocumentEventRelay = ({
         requester,
         targetSubject,
         workspaceId,
+        sourceSubject,
+        unsubscribe: () => subscription.unsubscribe(),
     }
     activeRelays.set(relayKey, relay)
     debugInfo(
@@ -232,6 +245,15 @@ export const ensureAssetDocumentEventRelay = ({
         try {
             for await (const message of subscription) {
                 try {
+                    if (
+                        coordinate.role === 'conversation'
+                        && await readConversationProjectionClear(coordinate.organizationId, coordinate.assetId)
+                    ) {
+                        relay.unsubscribe()
+
+                        break
+                    }
+
                     relay.receivedEventCount += 1
                     const decision = await relay.authorization.authorize({
                         now: Date.now(),

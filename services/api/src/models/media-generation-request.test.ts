@@ -53,6 +53,31 @@ beforeEach(() => {
 })
 
 describe('MediaGenerationRequest.create', () => {
+    it('admits legacy media only with the matching lease and increments the Asset revision atomically', async () => {
+        await MediaGenerationRequestModel.create(request, 'legacy-lease')
+
+        const { operations } = dynamo.transactWrite.mock.calls[0][0]
+        expect(operations).toHaveLength(5)
+        expect(operations[0]).toMatchObject({
+            type: 'update',
+            key: { assetId: request.conversationAssetId },
+            updateExpression: 'ADD #revision :one',
+            expressionAttributeNames: { '#runtime': 'conversationRuntime' },
+            expressionAttributeValues: {
+                ':org': request.organizationId,
+                ':workspace': request.workspaceId,
+                ':leaseId': 'legacy-lease',
+                ':one': 1,
+            },
+        })
+        expect(operations[0].conditionExpression).toContain('attribute_not_exists(#runtime)')
+        expect(operations[0].conditionExpression).toContain('#lease.#expiresAt > :now')
+        expect(operations[1]).toMatchObject({
+            type: 'put',
+            item: request,
+        })
+    })
+
     it('atomically writes the request, meta projection, owner access, and workspace access', async () => {
         await MediaGenerationRequestModel.create(request)
 

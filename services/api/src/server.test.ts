@@ -6,6 +6,7 @@ import {
     expect,
     vi,
 } from 'vitest'
+import { createUser } from '@nats-io/nkeys'
 
 const mocks = vi.hoisted(() => {
     const appUseCalls: Array<{ args: unknown[] }> = []
@@ -59,7 +60,12 @@ const mocks = vi.hoisted(() => {
 
     const createServer = vi.fn(() => httpServer)
 
+    const natsConnection = { subscribe: vi.fn((_subject?: string, _options?: unknown) => ({
+        [Symbol.iterator]: () => [][Symbol.iterator](),
+        unsubscribe: vi.fn(),
+    })) }
     const natsInstance = {
+        getConnection: vi.fn(() => natsConnection),
         drain: vi.fn(async () => undefined),
         request: vi.fn(async () => undefined),
     }
@@ -145,6 +151,7 @@ const mocks = vi.hoisted(() => {
         httpServer,
         createServer,
         natsInstance,
+        natsConnection,
         natsInit,
         registrationApply: vi.fn(async () => undefined),
         natsGetInstance,
@@ -199,7 +206,8 @@ const mocks = vi.hoisted(() => {
     }
 })
 
-vi.mock('express', () => ({
+vi.mock('express', async importOriginal => ({
+    ...await importOriginal<typeof import('express')>(),
     default: mocks.express,
 }))
 vi.mock('cors', () => ({
@@ -275,6 +283,10 @@ vi.mock('./llm/agent/conversation-dispatcher.ts', () => ({ ConversationDispatche
     start = mocks.conversationDispatcher.start
     stop = mocks.conversationDispatcher.stop
 } }))
+vi.mock('./llm/agent/conversation-graph-worker.ts', () => ({
+    createEnrolledConversationGraphDriver: vi.fn(),
+    stopConversationGraphHost: vi.fn(),
+}))
 vi.mock('./capability-system/capability-runtime.ts', () => ({
     getCapabilityDispatcher: () => mocks.capabilityDispatcher,
 }))
@@ -328,11 +340,13 @@ const resetServerEnv = (overrides: Record<string, string | undefined>): void => 
     process.env.NATS_REGISTRATION_PASSWORD = 'bootstrap-password'
     process.env.NATS_API_NKEY_SEED = 'synthetic-api-seed'
     process.env.ORIGIN_HOST_URL = 'https://api.example.test'
+    process.env.VITE_USER_PORTAL_URL = 'https://portal.example.test'
     process.env.MOCK_AUTH0 = 'false'
     process.env.AUTH0_DOMAIN = 'https://auth.example.test'
     process.env.AUTH0_API_IDENTIFIER = 'auth-audience'
     delete process.env.NATS_AUTH_NKEY_ISSUER_SEED
     delete process.env.NATS_AUTH_XKEY_ISSUER_SEED
+    delete process.env.NATS_AGENT_RUNNER_ENROLLMENTS
 
     Object.keys(overrides).forEach((key) => {
         const value = overrides[key]
@@ -364,6 +378,8 @@ const resetMockState = (): void => {
     mocks.natsGetInstance.mockClear()
     mocks.natsInstance.drain.mockClear()
     mocks.natsInstance.request.mockClear()
+    mocks.natsInstance.getConnection.mockClear()
+    mocks.natsConnection.subscribe.mockClear()
     mocks.createLlmModule.mockClear()
     mocks.setLlmModule.mockClear()
     mocks.setPromptReferenceModuleCatalog.mockClear()
@@ -388,7 +404,7 @@ const resetMockState = (): void => {
     mocks.conversationDispatcher.stop.mockClear()
 }
 
-describe('services/api server startup', () => {
+describe('services/api server startup', { timeout: 20_000 }, () => {
     const expectedSubscriptionOrder = [
         ...mocks.userSubjects,
         ...mocks.organizationMembershipSubjects,
@@ -468,7 +484,8 @@ describe('services/api server startup', () => {
         expect(mocks.getLlmModule()?.seedCapabilities).toHaveBeenCalledTimes(1)
         expect(mocks.setPromptReferenceModuleCatalog).toHaveBeenCalledWith(mocks.capabilityModuleCatalog)
 
-        expect(mocks.app.use).toHaveBeenCalledTimes(9)
+        expect(mocks.app.use).toHaveBeenCalledTimes(10)
+        expect(routeForPath('/api/browser-codex')).toEqual(expect.any(Function))
         expect(mocks.expressJson).toHaveBeenCalledWith({ limit: '100mb' })
         expect(mocks.expressUrlencoded).toHaveBeenCalledWith({
             limit: '100mb',
@@ -563,6 +580,42 @@ describe('services/api server startup', () => {
 
         processOnSpy.mockRestore()
         processExitSpy.mockRestore()
+    })
+
+    it('starts and stops enrolled runner inventory and execution subscriptions', async () => {
+        resetServerEnv({
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([{
+                runnerId: 'runner',
+                publicKey: createUser().getPublicKey(),
+                location: 'customer',
+                customerId: 'org',
+                profileIds: ['codex'],
+            }]),
+        })
+        const handlers = new Map<string, (...args: unknown[]) => unknown>()
+        const processOn = vi.spyOn(process, 'on').mockImplementation((event: string, handler: (...args: unknown[]) => unknown) => {
+            handlers.set(event, handler)
+
+            return process
+        })
+        const processExit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+
+        try {
+            await loadServer()
+            const subscriptions = mocks.natsConnection.subscribe.mock.calls
+            const inventory = subscriptions.findIndex(([subject]) => subject === 'conversation.runner.*.register')
+            const execution = subscriptions.findIndex(([subject]) => subject === 'conversation.participant.*.*.execution')
+            expect(inventory).toBeGreaterThanOrEqual(0)
+            expect(execution).toBeGreaterThanOrEqual(0)
+            expect(mocks.conversationDispatcher.start).toHaveBeenCalledOnce()
+            await handlers.get('SIGTERM')?.()
+            expect(mocks.natsConnection.subscribe.mock.results[inventory].value.unsubscribe).toHaveBeenCalledOnce()
+            expect(mocks.natsConnection.subscribe.mock.results[execution].value.unsubscribe).toHaveBeenCalledOnce()
+            expect(processExit).toHaveBeenCalledWith(0)
+        } finally {
+            processOn.mockRestore()
+            processExit.mockRestore()
+        }
     })
 
     it('starts as a service client without broker signing secrets or a NEX registration', async () => {

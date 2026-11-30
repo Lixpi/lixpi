@@ -86,6 +86,7 @@ const fixture = (pairs = 2) => {
         } as Asset,
         doc: document(pairs),
         liveVersion: 9,
+        unfinishedLegacyAssets: new Set<string>(),
     }
     database.rows.set('undefined|undefined', state.asset as unknown as Record<string, unknown>)
     const ports: ConversationMigrationPorts = {
@@ -97,6 +98,7 @@ const fixture = (pairs = 2) => {
             blobHash: state.asset.documents.conversation!.blobHash,
         })),
         liveVersion: vi.fn(async () => state.liveVersion),
+        unfinishedLegacyAssets: vi.fn(async () => state.unfinishedLegacyAssets),
         payloads: () => payloads,
         activate: vi.fn(async (asset, doc, commit) => {
             await commit([{
@@ -227,6 +229,61 @@ describe('historical conversation migration', () => {
         expect(await new ConversationMigration(repository, ports).migrateAsset(access, 'legacy-asset')).toBe('migrated')
         expect([...database.rows.values()].filter(row => String(row.sk).startsWith('MESSAGE#'))).toHaveLength(4)
         expect(ports.activate).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves an Asset on the legacy writer until its open media request settles', async () => {
+        const {
+            migration,
+            state,
+            database,
+            pk,
+            ports,
+        } = fixture()
+        state.unfinishedLegacyAssets.add(state.asset.assetId)
+
+        expect(await migration.migrateAsset(access, state.asset.assetId)).toBe('skipped')
+        expect(database.rows.has(`${pk}|META`)).toBe(false)
+        expect(ports.snapshot).not.toHaveBeenCalled()
+
+        state.unfinishedLegacyAssets.clear()
+        expect(await migration.migrateAsset(access, state.asset.assetId)).toBe('migrated')
+    })
+
+    it('fences legacy media admitted after the scan even after its lease was released', async () => {
+        const {
+            migration,
+            state,
+            database,
+            pk,
+        } = fixture()
+        database.beforeCommit = operations => {
+            if (operations.some(operation => operation.type === 'put' && operation.item.sk === 'META')) {
+                state.asset.revision++
+                state.unfinishedLegacyAssets.add(state.asset.assetId)
+            }
+        }
+
+        expect(await migration.migrateWorkspace(access)).toMatchObject({ pending: 1 })
+        expect(database.rows.has(`${pk}|META`)).toBe(false)
+        expect(await migration.migrateAsset(access, state.asset.assetId)).toBe('skipped')
+    })
+
+    it('defers activation if the legacy writer published more steps during staging', async () => {
+        const {
+            migration,
+            state,
+            database,
+            pk,
+            ports,
+        } = fixture()
+        database.beforeCommit = operations => {
+            if (operations.some(operation => operation.type === 'put' && String(operation.item.sk).startsWith('MESSAGE#')))
+                state.liveVersion = 10
+        }
+
+        expect(await migration.migrateAsset(access, 'legacy-asset')).toBe('pending')
+        expect(database.rows.has(`${pk}|META`)).toBe(false)
+        expect(ports.activate).not.toHaveBeenCalled()
     })
 
     it('fences a lease acquired during staging from runtime activation', async () => {

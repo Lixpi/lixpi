@@ -58,6 +58,10 @@ export class AgentPendingTools {
         private readonly owner: ConversationOwner,
         private readonly continuationEpoch: number,
         private readonly operations?: ConversationMediaOperations,
+        private readonly settleDelegation?: (
+            operationId: string,
+            result: unknown,
+        ) => Promise<void>,
     ) {}
 
     async beforeModel(messages: BaseMessage[]): Promise<BaseMessage[]> {
@@ -89,6 +93,7 @@ export class AgentPendingTools {
                 ])
             }
 
+            await this.settleDelegation?.(completed.operationId, completed.result)
             await this.operations!.acknowledge(this.owner, completed.operationId)
         }
 

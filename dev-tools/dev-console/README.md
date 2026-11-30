@@ -60,6 +60,7 @@ A script runs from the repository root. It receives the selected services or pru
 | Deploy and manage infrastructure | Asks for an environment file, states the deployment target, then offers every command the Pulumi service reports |
 | Prune Docker | Asks what to prune, confirms, then reclaims disk space |
 | Install agent skills | Opens the skill installer |
+| Open Claude Code in Docker | Starts the vendor CLI in a fresh, interactive sandbox |
 | Exit | Leaves the console |
 
 **Debug mode** enables desktop console and error logging. The separate **Profiling** row defaults to **Off**, which excludes native timing probes from the app. **On** enables those probes and diagnostic logging. The console explicitly passes the selection as `LIXPI_DESKTOP_PROFILING`, so **Off** also overrides a previously enabled environment value. Web UI timing probes remain a separate `VITE_CLIENT_PERFORMANCE_DEBUG` setting; see [Profiling the Web UI](../../documentation/platform/DEVELOPMENT.md#profiling-the-web-ui).
@@ -73,6 +74,13 @@ Every action that needs an environment file uses the same picker. It lists the r
 You can return to the main menu from any step. Esc, Ctrl+C and the **Back to main menu** option all abandon the current action without changing anything, and Esc or Ctrl+C on the main menu itself exits. The configuration wizard and the skill installer treat those keys as cancelling.
 
 Submitting an action ends the console when its script finishes, with that script's exit status, because a stack left running shouldn't share a terminal with a menu. The exception is an action with `returnToMenu` set, such as creating or editing a configuration, which the next action usually needs. That action comes back to the menu even when it fails.
+
+## Opening Claude Code
+
+Run `./run.sh` and choose **Open Claude Code in Docker**. The console builds the pinned Claude Code image from Anthropic's signed stable Alpine package and opens the native interactive CLI. The sandbox runs as a nonroot user with a fresh home and workspace. It uses Docker networking for the Anthropic sign-in flow and has no checkout mount, host credentials, API keys, Docker socket, or connection to the Lixpi agent message bus. Closing this temporary session also discards its sign-in. [Anthropic installation guide](https://code.claude.com/docs/en/setup)
+
+
+For this console action, follow Claude Code’s sign-in instructions in the same terminal. Claude Code reports the authentication result. [Anthropic CLI reference](https://code.claude.com/docs/en/cli-reference)
 
 ## Starting services
 
@@ -123,7 +131,7 @@ SELECTED=lixpi-api
 
 `run.sh` validates every field against a strict pattern and rejects anything it doesn't recognize, then runs the named script on the host. The plan carries values and never a command line, so nothing the container prints can run as a command.
 
-The scripts in `actions/` are internal to the console, with two exceptions that have callers outside the menu. Automation creates configurations through `init-config.sh --non-interactive`, and other repositories sign in through `aws-sso-login.sh <profile>`.
+Automation creates configurations through `init-config.sh --non-interactive`, and other repositories sign in through `aws-sso-login.sh <profile>`.
 
 ## Docker layout
 
@@ -171,6 +179,17 @@ When `CODING_AGENTS_TEST_EXECUTION_MODE` permits, run the tests through the shar
 ```bash
 docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T lixpi-typescript-test-runner dev-console
 ```
+
+The Claude Code utility can be checked separately without starting the application stack:
+
+```bash
+docker compose --env-file env.lixpi -f infrastructure/docker/utilities/claude-code/docker-compose.claude-code.yml --profile dev config --quiet
+docker compose --env-file env.lixpi -f infrastructure/docker/utilities/claude-code/docker-compose.claude-code.yml --profile dev build lixpi-claude-code
+docker compose --env-file env.lixpi -f infrastructure/docker/utilities/claude-code/docker-compose.claude-code.yml --profile dev run --rm --no-deps -T lixpi-claude-code --version
+docker compose --env-file env.lixpi -f infrastructure/docker/utilities/claude-code/docker-compose.claude-code.yml --profile dev run --rm --no-deps -T lixpi-claude-code auth status
+```
+
+The final command should report `loggedIn: false` and exit with status 1 because it starts a fresh sandbox. Testing a subscription sign-in requires the account holder to authenticate in the native CLI.
 
 Formatting and lint checks follow `CODING_AGENTS_TEST_LINTER_MODE`:
 

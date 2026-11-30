@@ -1,0 +1,35 @@
+name: lixpi-claude-code
+
+services:
+    lixpi-claude-code:
+        profiles: ["dev"]
+        image: lixpi/claude-code-interactive
+        build:
+            context: ../../../../dev-tools/dev-console/claude-code
+        user: "10001:10001"
+        working_dir: /workspace
+        stdin_open: true
+        tty: true
+        init: true
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: ["no-new-privileges:true"]
+        tmpfs:
+            - /home/claude:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=128m
+            - /workspace:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=256m
+            - /tmp:rw,nosuid,nodev,mode=1777,size=128m
+            - /var/lib/claude-code/projects:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=128m
+            - /var/lib/claude-code/backups:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/debug:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/file-history:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/plans:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/session-env:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/sessions:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/shell-snapshots:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/paste-cache:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/plugins:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/tasks:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+            - /var/lib/claude-code/teams:rw,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=32m
+        logging:
+            driver: "none"
+

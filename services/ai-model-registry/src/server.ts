@@ -1,3 +1,4 @@
+import { AGENT_CAPABILITY_TIERS } from '@lixpi/constants'
 import {
     err as debugError,
     log as debugLog,
@@ -329,6 +330,19 @@ class AiModelRegistryServer {
         res: ServerResponse,
     ): Promise<void> {
         const { pathname } = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+
+        if (
+            req.method === 'GET'
+            && pathname === '/api/model-catalog/agent-capability-tiers'
+        ) {
+            AiModelRegistryServer.sendJson(
+                res,
+                200,
+                { tiers: AGENT_CAPABILITY_TIERS },
+            )
+
+            return
+        }
 
         // The model catalog sits under /api/models. /api/catalog is the parameter
         // registry and predates it.

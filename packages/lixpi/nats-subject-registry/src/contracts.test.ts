@@ -52,6 +52,26 @@ describe('endpoint permissions', () => {
         expect(publications.some(subject => subject.startsWith(conversation.STATUS))).toBe(false)
     })
 
+    it('grants session commands and reads only their own subject and conversation events for the caller', () => {
+        const conversation = NATS_SUBJECTS.CONVERSATION_SUBJECTS
+
+        for (const subject of [
+            conversation.SESSION_COMMAND,
+            conversation.SESSION_STATUS,
+            conversation.SESSION_APPROVALS,
+            conversation.SESSION_PARTICIPANTS,
+            conversation.SESSION_ACTIVITY,
+            conversation.SESSION_REPORTS,
+        ])
+            expect(endpoint(subject)).toMatchObject({
+                type: 'reply',
+                permissions: {
+                    pub: { allow: [subject] },
+                    sub: { allow: [`${conversation.STATUS}.{userIdToken}.>`] },
+                },
+            })
+    })
+
     it('grants a public request its own subject', () => {
         expect(endpoint(USER_SUBJECTS.GET_USER)).toMatchObject({
             type: 'reply',

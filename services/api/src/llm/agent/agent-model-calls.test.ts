@@ -126,6 +126,25 @@ describe('agent model calls', () => {
         })
     })
 
+    it('retries authorization for queued session work without a second local budget charge', async () => {
+        const f = await fixture()
+        const calls = new AgentModelCalls(f.owner, f.repository, f.payloads, f.metrics as unknown as ProviderUsageClient, 0, true)
+        f.metrics.authorizeRequest.mockResolvedValueOnce({
+            authorized: false,
+            reason: 'request_denied',
+        })
+
+        await expect(calls.execute(f.input)).rejects.toThrow('AGENT_MODEL_AUTHORIZATION_PENDING')
+        expect(f.invoke).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).not.toHaveBeenCalled()
+        expect([...f.database.rows.values()].find(row => String(row.sk).startsWith('MODEL#'))).toMatchObject({ state: 'prepared' })
+
+        await expect(calls.execute(f.input)).resolves.toEqual({ text: 'Finished' })
+        expect(f.invoke).toHaveBeenCalledTimes(1)
+        expect(f.metrics.authorizeRequest).toHaveBeenCalledTimes(2)
+        expect((await f.owner.read()).run?.budget.modelCalls).toBe(1)
+    })
+
     it('quarantines an ambiguous submission and never invokes it again', async () => {
         const {
             calls,

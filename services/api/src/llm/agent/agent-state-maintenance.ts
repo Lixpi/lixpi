@@ -15,6 +15,7 @@ import {
     conversationDuePartition,
     conversationDueKey,
     type ConversationDispatch,
+    type ConversationMeta,
 } from './conversation-repository.ts'
 
 export type AgentStateRow = {
@@ -86,7 +87,32 @@ export class AgentStateMaintenance {
                 `CONVERSATION#${asset.assetId}`,
             )] : []),
         ])
-        const payloads = new AgentPayloadStore(asset.organizationId, asset.assetId)
+        await this.deleteRows(
+            pk,
+            asset.organizationId,
+            asset.assetId,
+        )
+    }
+
+    async clearConversation(
+        meta: ConversationMeta,
+        keep: ReadonlySet<string>,
+    ): Promise<void> {
+        await this.deleteRows(
+            conversationPartition(meta.organizationId, meta.conversationAssetId),
+            meta.organizationId,
+            meta.conversationAssetId,
+            keep,
+        )
+    }
+
+    private async deleteRows(
+        pk: string,
+        organizationId: string,
+        assetId: string,
+        keep?: ReadonlySet<string>,
+    ): Promise<void> {
+        const payloads = new AgentPayloadStore(organizationId, assetId)
         let after: string | undefined
 
         do {
@@ -97,6 +123,9 @@ export class AgentStateMaintenance {
             )
 
             for (const row of page.items) {
+                if (keep?.has(row.sk))
+                    continue
+
                 const retained = [...(row.retainedBlobs ?? [])]
 
                 if (row.sk.startsWith('TURN#')) {
@@ -106,7 +135,7 @@ export class AgentStateMaintenance {
                         if (source.blobHash)
                             retained.push({
                                 blobHash: source.blobHash,
-                                referenceKey: `asset#${asset.assetId}#turn#${turn.turnId}#source#${index}`,
+                                referenceKey: `asset#${assetId}#turn#${turn.turnId}#source#${index}`,
                             })
                     }
                 }
@@ -115,7 +144,7 @@ export class AgentStateMaintenance {
                 // Grouping different references to the same Blob without
                 // aggregation would target one DynamoDB item more than once.
                 for (const reference of retained)
-                    await this.releaseReference(asset.organizationId, reference)
+                    await this.releaseReference(organizationId, reference)
 
                 const specialized = this.retentionResolver(row)
                 const owned = specialized.length
@@ -137,10 +166,25 @@ export class AgentStateMaintenance {
                     const dispatch = row as unknown as ConversationDispatch
                     operations.push(
                         this.repository.remove(
-                            conversationDuePartition(asset.assetId),
+                            conversationDuePartition(assetId),
                             conversationDueKey(dispatch),
                         ),
                     )
+                }
+
+                if (row.sk.startsWith('PARTICIPANT_BINDING#')) {
+                    const binding = row as AgentStateRow & {
+                        runnerId?: string
+                        instanceId?: string
+                    }
+
+                    if (
+                        binding.runnerId
+                        && binding.instanceId
+                    )
+                        operations.push(
+                            this.repository.remove(`RUNNER_INSTANCES#${binding.runnerId}`, `INSTANCE#${binding.instanceId}`),
+                        )
                 }
 
                 await this.repository.commit(operations)

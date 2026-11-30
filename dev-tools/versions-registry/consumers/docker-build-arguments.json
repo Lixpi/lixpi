@@ -13,9 +13,11 @@
     "typescript": {
         "NODE_VERSION": "node",
         "PNPM_VERSION": "pnpm",
+        "CODEX_CLI_VERSION": "npmPackages.@openai/codex",
         "TYPESCRIPT_VERSION": "npmPackages.typescript"
     },
     "tools": {
+        "CLAUDE_CODE_APK_VERSION": "claude-code-apk",
         "FNM_VERSION": "fnm",
         "NEX_VERSION": "nex",
         "TRUNK_VERSION": "trunk",

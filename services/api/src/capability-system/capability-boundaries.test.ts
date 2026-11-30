@@ -86,6 +86,7 @@ describe('Capability module architecture boundaries', () => {
             'media-pipeline',
             'media-sequence',
             'style-extraction',
+            'workspace-canvas',
         ])
         await expect(access(new URL('../capability-modules/', import.meta.url))).rejects.toThrow()
     })

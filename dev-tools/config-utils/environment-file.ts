@@ -112,7 +112,7 @@ export class EnvFileUpdates {
         this.deletions.add(name)
     }
 
-    render(): string {
+    render(preserveAssignmentStyle = false): string {
         let content = this.source.replace(this.assignment, (
             assignment,
             prefix,
@@ -130,9 +130,12 @@ export class EnvFileUpdates {
                 return assignment
 
             const suffix = this.splitComment(value, comment).comment
-            const spacing = suffix.startsWith('#') ? ' ' : ''
+            const spacing = !preserveAssignmentStyle
+                && suffix.startsWith('#')
+                ? ' '
+                : ''
 
-            const spacedPrefix = prefix.replace(/[\t ]*=[\t ]*$/, ' = ')
+            const spacedPrefix = preserveAssignmentStyle ? prefix : prefix.replace(/[\t ]*=[\t ]*$/, ' = ')
 
             return `${spacedPrefix}${this.changes.get(name)}${spacing}${suffix}${ending}`
         })

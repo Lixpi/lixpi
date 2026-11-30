@@ -152,6 +152,7 @@ export class AgentExperts {
             throw new Error('AGENT_EXPERT_CALL_ID_REQUIRED')
 
         const execution = this.options.execution
+        const admissionFences = AgentExecutionScope.current().delegationAdmissionFences
         await execution.owner.fences(execution.continuationEpoch)
         const run = (await execution.owner.read()).run!
         const expert = await this.resolve(request.expertName)
@@ -203,6 +204,7 @@ export class AgentExperts {
 
                         if (
                             !current
+                            || current.runId !== run.runId
                             || current.continuationEpoch !== execution.continuationEpoch
                             || !['running', 'waiting-tools'].includes(current.state)
                         )
@@ -222,11 +224,14 @@ export class AgentExperts {
                             },
                         }
                     },
-                    () => [this.options.repository.put(
-                        execution.owner.partition,
-                        this.key(operationId),
-                        invocation!,
-                    )],
+                    async () => [
+                        ...(await admissionFences?.() ?? []),
+                        this.options.repository.put(
+                            execution.owner.partition,
+                            this.key(operationId),
+                            invocation!,
+                        ),
+                    ],
                 )
             } catch (error) {
                 const saved = await this.options.repository.read<AgentExpertInvocation>(

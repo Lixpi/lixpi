@@ -6,6 +6,7 @@ name: lixpi
 include:
     - services/ui/docker-compose.ui.yml
     - services/api/docker-compose.api.yml
+    - services/api/docker-compose.agent-runner.yml
     - services/messaging/nats/docker-compose.nats.yml
     - services/messaging/nex/docker-compose.nex.yml
     - services/databases/docker-compose.databases.yml
@@ -14,6 +15,10 @@ include:
     - services/dev-tools/docker-compose.documentation.yml
 
 volumes:
+    agent-runner-config: {}
+    agent-runner-state: {}
+    browser-terminal-control: {}
+    browser-terminal-profiles: {}
     aws-config:    # AWS SSO credentials, shared with lixpi-aws-cli and other repositories' containers
         name: lixpi-aws-config
     caddy-certs:   # Shared volume for certificate storage
@@ -21,5 +26,6 @@ volumes:
     localauth0-data: # Persistent storage for LocalAuth0 mock service
 
 networks:
+    browser-terminal-egress: {}
     nats:
         name: nats

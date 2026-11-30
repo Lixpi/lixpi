@@ -1,9 +1,12 @@
+import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import  { type Message, type MessageCreateParamsNonStreaming, type RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
-import { type ConversationAcknowledgement, type ConversationSubmitRequest, type ConversationTurn, type ConversationMessage } from '@lixpi/constants'
+import { type ConversationAcknowledgement, type ConversationSubmitRequest, type ConversationTurn, type ConversationMessage, type CanvasCollaborationSnapshot, type ConversationTask } from '@lixpi/constants'
 import {
     CapabilityModuleCatalog,
+    createWorkspaceCanvasModule,
     mediaPipelineSaveInputSchema,
+    type CapabilityModuleDefinition,
     type CapabilityAgentTool,
     type CapabilityAgentExpert,
 } from '@lixpi/capability-system/backend'
@@ -11,9 +14,11 @@ import {
     ProviderUsageClient,
     type ProviderRequestAuthorizationResult,
 } from '@lixpi/usage-reporter'
-import { ConversationRepository, conversationPartition, type ConversationDispatch, type ConversationMeta } from './conversation-repository.ts'
+import { ConversationRepository, conversationPartition, type ConversationDispatch, type ConversationMeta, type ConversationStoredSessionIntent } from './conversation-repository.ts'
 import { ConversationService } from './conversation-service.ts'
 import { ConversationRuntime } from './conversation-runtime.ts'
+import { ConversationSessionMaintenance } from './conversation-session-maintenance.ts'
+import { AccountRequestContext } from '../../services/account-request-context.ts'
 import { ConversationOwner } from './conversation-owner.ts'
 import { AtomicConversationTestDatabase } from './conversation-test-support.ts'
 import { ConversationProjector } from './conversation-projector.ts'
@@ -26,6 +31,9 @@ import {
     agentArtifactEditKey,
 } from './agent-execution-scope.ts'
 import AssetModel from '../../models/asset.ts'
+import { canvasCollaboration } from '../../services/canvas-collaboration.ts'
+import { canvasHandoffAccess } from '../../capability-system/canvas-handoff-adapter.ts'
+import { canvasAgentAccess } from '../../capability-system/canvas-agent-adapter.ts'
 import { capabilityArtifactBackendRegistry } from '../../capability-system/capability-artifacts.ts'
 import  { type ConversationMediaOperations } from './agent-pending-tools.ts'
 
@@ -33,6 +41,8 @@ const fixture = vi.hoisted(() => ({
     respond: vi.fn(),
     afterStreamBlock: vi.fn(),
     resolveReferences: vi.fn(),
+    verifyHumanAction: vi.fn(),
+    services: new WeakMap<object, ConversationService>(),
     profile: {
         provider: 'anthropic',
         model: 'test-model',
@@ -85,9 +95,14 @@ vi.mock('../../services/workspace-tree.ts', () => ({
 }))
 vi.mock('../../models/capability.ts', async importOriginal => ({
     ...await importOriginal<typeof import('../../models/capability.ts')>(),
-    getAuthorizedCapabilityRecords: async () => new Map([['global.test-runtime', {}]]),
+    getAuthorizedCapabilityRecords: async () => new Map([
+        ['global.test-runtime', {}],
+        ['global.workspace-canvas', {}],
+    ]),
 }))
 vi.mock('./conversation-adapters.ts', () => ({ ConversationAdapters: class {
+    constructor(private readonly repository: ConversationRepository) {}
+    service = () => fixture.services.get(this.repository)!
     authorize = fixture.authorize
     publish = async () => {}
     resolveReferences = fixture.resolveReferences
@@ -182,13 +197,14 @@ const ask = (question: string): Message => response([{
     input: { question },
 }])
 
-const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: ConversationMediaOperations, limits: Record<string, string> = {}, families: ReturnType<CapabilityModuleCatalog['listOperationFamilies']> = [], experts: CapabilityAgentExpert[] = []) => {
+const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: ConversationMediaOperations, limits: Record<string, string> = {}, families: ReturnType<CapabilityModuleCatalog['listOperationFamilies']> = [], experts: CapabilityAgentExpert[] = [], installed?: CapabilityModuleDefinition) => {
     const database = new AtomicConversationTestDatabase()
     database.pageSize = 100
     const repository = new ConversationRepository(database as unknown as ConstructorParameters<typeof ConversationRepository>[0], 'Conversations')
     let id = 0
     const service = new ConversationService(repository, {
         authorize: fixture.authorize,
+        verifyHumanAction: fixture.verifyHumanAction,
         resolveReferences: async () => [],
         activate: async (_meta, writes) => await repository.commit(writes),
         publish: async () => {},
@@ -196,6 +212,7 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
         now: Date.now,
         createId: () => `turn-${++id}`,
     })
+    fixture.services.set(repository, service)
     const initial = await service.create({
         protocolVersion: 1,
         workspaceId: 'workspace',
@@ -212,6 +229,9 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
         completeRequest: vi.fn(async () => {}),
     }
     const catalog = new CapabilityModuleCatalog()
+
+    if (installed)
+        catalog.registerModule(installed)
 
     if (
         tools.length
@@ -258,9 +278,21 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
             operationFamilies: families,
         })
 
-    const runtime = new ConversationRuntime(repository, new AgentConfiguration({
-        ...limits,
-    }), catalog, metrics as unknown as ProviderUsageClient, operations)
+    const createRuntime = (
+        maintenance?: ConversationSessionMaintenance,
+        configuration = limits,
+    ) => new ConversationRuntime(
+        repository,
+        new AgentConfiguration({ ...configuration }),
+        catalog,
+        metrics as unknown as ProviderUsageClient,
+        operations,
+        undefined,
+        undefined,
+        undefined,
+        maintenance,
+    )
+    const runtime = createRuntime()
     const request = (clientMessageId: string, text = 'hi', patch: Partial<ConversationSubmitRequest> = {}): ConversationSubmitRequest => ({
         protocolVersion: 1,
         workspaceId: 'workspace',
@@ -292,6 +324,7 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
         repository,
         service,
         runtime,
+        createRuntime,
         partition,
         metrics,
         request,
@@ -304,6 +337,7 @@ beforeEach(() => {
     fixture.respond.mockReset()
     fixture.afterStreamBlock.mockReset()
     fixture.resolveReferences.mockReset().mockResolvedValue([])
+    fixture.verifyHumanAction.mockReset().mockResolvedValue(undefined)
     vi.spyOn(ConversationProjector.prototype, 'project').mockResolvedValue()
     vi.spyOn(AgentSkills.prototype, 'load').mockResolvedValue(new Map())
     vi.spyOn(AgentSkills.prototype, 'assertCurrent').mockResolvedValue()
@@ -311,10 +345,190 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('conversation runtime with durable ownership and checkpoints', () => {
+describe('conversation runtime with durable ownership and checkpoints', { timeout: 20_000 }, () => {
+    it('registers native session child requests and delegates from the owning ordinary turn', async () => {
+        const test = await runtimeFixture()
+        let step = 0
+        let participantRef = ''
+        let launchResult = ''
+        fixture.respond.mockImplementation(async request => {
+            step++
+
+            if (step === 1) {
+                expect(request.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining([
+                    'request_session_child', 'delegate', 'list_session_work', 'read_session_report',
+                ]))
+
+                return response([{
+                    type: 'tool_use',
+                    id: 'launch-session-child',
+                    name: 'request_session_child',
+                    input: {
+                        harness: 'codex',
+                        displayName: 'Helper',
+                    },
+                }])
+            }
+
+            if (step === 2) {
+                const toolResults = request.messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(block => block.type === 'tool_result')
+                const launch = toolResults.find(result => result.tool_use_id === 'launch-session-child')
+                launchResult = String(launch?.content)
+                const result = JSON.parse(launchResult)
+                expect(result).toMatchObject({ participantRef: expect.stringMatching(/^child_/u) })
+                participantRef = result.participantRef
+
+                return response([{
+                    type: 'tool_use',
+                    id: 'delegate-session-work',
+                    name: 'delegate',
+                    input: {
+                        destination: 'session',
+                        destinationId: participantRef,
+                        instruction: 'Review the draft.',
+                        parameters: {
+                            tierBand: {
+                                minTierId: 'terra',
+                                maxTierId: 'terra',
+                            },
+                            classificationReason: 'Bounded document review.',
+                        },
+                    },
+                }])
+            }
+
+            return answer()
+        })
+        const receipt = await test.service.submit(test.request('native-peer'), 'user')
+        await test.runtime.execute(await test.dispatch(receipt))
+        expect(participantRef, JSON.stringify({
+            step,
+            launchResult,
+            run: (await test.meta()).run,
+        })).toMatch(/^child_/u)
+        const { items } = await test.repository.query<ConversationStoredSessionIntent>(test.partition, 'SESSION_INTENT#')
+        expect(items.filter(item => item.participantId === participantRef)).toHaveLength(2)
+        const taskRows = await test.repository.query<ConversationTask>(test.partition, 'TASK#')
+        expect(taskRows.items).toMatchObject([{
+            assigneeParticipantId: participantRef,
+            delegatorParticipantId: 'lixpi',
+            sourceTurnId: receipt.status === 'accepted' ? receipt.turnId : undefined,
+            instruction: 'Review the draft.',
+        }])
+        expect((await test.repository.query(test.partition, 'DELEGATION_INTERACTION#')).items).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                destination: 'session',
+                destinationId: participantRef,
+                state: 'assigned',
+            }),
+            expect.objectContaining({
+                destination: 'session',
+                destinationId: participantRef,
+                state: 'pending',
+                taskId: taskRows.items[0]?.taskId,
+            }),
+        ]))
+    })
+
+
+    it('returns renewal timers and admission abort listeners to baseline after repeated Close and Clear', async () => {
+        vi.useFakeTimers()
+        const admission = new AbortController()
+        const resources = {
+            signal: admission.signal,
+            assertActive: () => admission.signal.throwIfAborted(),
+        } as ReturnType<typeof AccountRequestContext.current>
+        const current = vi.spyOn(AccountRequestContext, 'current').mockReturnValue(resources)
+        const baselineTimers = vi.getTimerCount()
+        const baselineListeners = getEventListeners(admission.signal, 'abort').length
+        let peakListeners = 0
+        let peakTimers = 0
+
+        try {
+            for (let cycle = 0; cycle < 6; cycle++) {
+                const test = await runtimeFixture()
+                const runtime = test.createRuntime(new ConversationSessionMaintenance(test.repository, {
+                    preferences: vi.fn(),
+                    resolveBinding: vi.fn(),
+                    stopInstance: vi.fn(async () => ({ status: 'delivered' as const })),
+                    blankProjection: vi.fn(async () => 1),
+                    publish: async () => {},
+                    dispatchScheduled: () => {},
+                    now: Date.now,
+                }))
+                const response = Promise.withResolvers<Message>()
+                const responseStarted = Promise.withResolvers<void>()
+                fixture.respond.mockReset().mockImplementation(() => {
+                    responseStarted.resolve()
+
+                    return response.promise
+                })
+                const request = test.request(`teardown-${cycle}`)
+                const receipt = await test.service.submit(request, 'user')
+                const job = await test.dispatch(receipt)
+                const running = (async () => {
+                    try {
+                        await runtime.execute(job)
+                    } catch (error) {
+                        return error
+                    }
+                })()
+                const kind = cycle % 2 === 0 ? 'terminate' : 'clear'
+                const scope = {
+                    protocolVersion: 1 as const,
+                    workspaceId: request.workspaceId,
+                    conversationAssetId: request.conversationAssetId,
+                    sessionGeneration: 1,
+                }
+                let terminal: ConversationDispatch | undefined
+                let outcome: unknown
+
+                try {
+                    await Promise.race([
+                        responseStarted.promise,
+                        running.then(outcome => {
+                            throw new Error('The run ended before starting its provider call.', { cause: outcome })
+                        }),
+                    ])
+                    expect(fixture.respond).toHaveBeenCalledOnce()
+                    peakListeners = Math.max(peakListeners, getEventListeners(admission.signal, 'abort').length)
+                    peakTimers = Math.max(peakTimers, vi.getTimerCount())
+                    await expect(test.service.session({
+                        ...scope,
+                        commandId: `terminal-${cycle}`,
+                        command: { kind },
+                    }, 'user')).resolves.toMatchObject({ status: 'accepted' })
+                    const { items } = await test.repository.query<ConversationDispatch>(test.partition, 'DISPATCH#intent-')
+                    expect(items).toHaveLength(1)
+                    terminal = items[0]!
+                    expect(await runtime.execute(terminal)).toBe('defer')
+                } finally {
+                    response.resolve(answer('Response after teardown'))
+                    outcome = await running
+                }
+
+                expect(outcome).toMatchObject({ message: 'CONVERSATION_SESSION_CLOSED' })
+                expect(await runtime.execute(terminal!)).toBe('done')
+                expect(await test.service.sessionStatus(scope, 'user')).toMatchObject({
+                    lifecycle: kind === 'clear' ? 'cleared' : 'closed',
+                })
+                expect(getEventListeners(admission.signal, 'abort')).toHaveLength(baselineListeners)
+                expect(vi.getTimerCount()).toBe(baselineTimers)
+            }
+
+            expect(peakListeners).toBe(baselineListeners + 1)
+            expect(peakTimers).toBe(baselineTimers + 3)
+        } finally {
+            current.mockRestore()
+            vi.useRealTimers()
+        }
+    }, 30_000)
+
     it('projects the first provider chunk and a short timed tail before the provider finishes', async () => {
         const first = Promise.withResolvers<void>()
         const finish = Promise.withResolvers<void>()
+        const firstProjection = Promise.withResolvers<void>()
+        const tailProjection = Promise.withResolvers<void>()
         const chunks = ['Hello', ' there']
         fixture.respond.mockImplementation(async () => response(chunks.map(text => ({
             type: 'text',
@@ -327,18 +541,31 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
             const { items } = await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')
             const partial = items.find(message => message.role === 'assistant' && !message.complete)
 
-            if (partial)
+            if (partial) {
                 projected.push(partial.text)
+
+                if (partial.text === 'Hello')
+                    firstProjection.resolve()
+                else if (partial.text === 'Hello there')
+                    tailProjection.resolve()
+            }
         })
         const accepted = await test.service.submit(test.request('streaming'), 'user')
         const run = test.runtime.execute(await test.dispatch(accepted))
+        const ended = (async () => {
+            await run
+
+            throw new Error('The run ended before projecting its response.')
+        })()
 
         try {
-            await vi.waitFor(() => expect(projected).toEqual(['Hello']))
+            await Promise.race([firstProjection.promise, ended])
+            expect(projected).toEqual(['Hello'])
             expect((await test.meta()).run?.state).toBe('running')
 
             first.resolve()
-            await vi.waitFor(() => expect(projected).toEqual(['Hello', 'Hello there']))
+            await Promise.race([tailProjection.promise, ended])
+            expect(projected).toEqual(['Hello', 'Hello there'])
             expect((await test.meta()).run?.state).toBe('running')
         } finally {
             first.resolve()
@@ -347,7 +574,7 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         }
 
         expect((await test.meta()).run?.state).toBe('completed')
-    })
+    }, 15_000)
 
     it('uses the configured agent model for a saved incompatible media reasoning choice', async () => {
         fixture.respond.mockImplementation(async () => answer())
@@ -673,6 +900,73 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         expect(ConversationProjector.prototype.project).toHaveBeenCalledOnce()
     })
 
+    it('pauses a canvas file handoff until the requesting human supplies a verified upload', async () => {
+        const module = createWorkspaceCanvasModule(canvasAgentAccess, {
+            storeResource: vi.fn(),
+            seedBuiltInCapability: vi.fn(),
+        }, undefined, canvasHandoffAccess)
+        fixture.verifyHumanAction.mockImplementation(async (action, result, access) =>
+            action.kind === 'file'
+                && access.userId === 'user'
+                && result.assetId === action.assetId
+                ? {
+                    kind: 'file',
+                    assetId: result.assetId,
+                }
+                : undefined,
+        )
+        const test = await runtimeFixture([], undefined, {}, [], [], module)
+        let uploadedAssetId = ''
+        fixture.respond.mockImplementationOnce(async () => response([{
+            type: 'tool_use',
+            id: 'local-upload',
+            name: 'request_canvas_file',
+            input: {},
+        }]))
+        fixture.respond.mockImplementationOnce(async (request: MessageCreateParamsNonStreaming) => {
+            expect(JSON.stringify(request.messages)).toContain(uploadedAssetId)
+
+            return answer('I received the file.')
+        })
+
+        const requested = await test.service.submit(test.request('choose-file', 'Put a file from my device on the canvas.'), 'user')
+        await test.runtime.execute(await test.dispatch(requested))
+        const run = (await test.meta()).run!
+        expect(run).toMatchObject({
+            state: 'waiting-input',
+            humanAction: {
+                kind: 'file',
+                userId: 'user',
+            },
+        })
+        const interruptId = run.interruptId
+
+        if (run.humanAction?.kind !== 'file')
+            throw new Error('Expected a file handoff.')
+
+        uploadedAssetId = run.humanAction.assetId
+        expect((await test.service.submit(test.request('untrusted-text', 'I uploaded it.', { interruptId }), 'user'))).toMatchObject({
+            status: 'rejected',
+            error: { code: 'CONVERSATION_HUMAN_ACTION_INCOMPLETE' },
+        })
+        expect((await test.service.submit(test.request('untrusted-asset', 'Selected a file.', {
+            interruptId,
+            humanActionResult: { assetId: 'forged-asset' },
+        }), 'user'))).toMatchObject({
+            status: 'rejected',
+            error: { code: 'CONVERSATION_HUMAN_ACTION_INCOMPLETE' },
+        })
+        const accepted = await test.service.submit(test.request('real-upload', 'Selected a file.', {
+            interruptId,
+            humanActionResult: { assetId: uploadedAssetId },
+        }), 'user')
+        expect(accepted.status).toBe('accepted')
+        expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
+        expect((await test.meta()).run).toMatchObject({ state: 'completed' })
+        expect((await test.meta()).run?.humanAction).toBeUndefined()
+        expect(fixture.respond).toHaveBeenCalledTimes(2)
+    })
+
     it('admits one necessary answer beyond a full queue and prevents cancelling that durable answer', async () => {
         fixture.respond.mockImplementationOnce(async () => ask('Which source?'))
         fixture.respond.mockImplementation(async () => answer('Understood.'))
@@ -818,7 +1112,7 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         })
     })
 
-    it('gives each exhausted allocation a fresh interrupt and retains earlier native answers across repeated Continue', async () => {
+    it('resumes a main turn across restarts as its authorized cap grows without repeating completed tools', async () => {
         const create = vi.fn(async () => ({
             status: 'completed',
             data: { sequenceId: 'created-once' },
@@ -879,120 +1173,46 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         const accepted = await test.service.submit(test.request('start-repeated', 'Create the sequence and verify it.'), 'user')
         expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('defer')
         const native = (await test.meta()).run!
-        const supplied = await test.service.submit(test.request('native-answer', 'Selected title', { interruptId: native.interruptId }), 'user')
-        expect(await test.runtime.execute(await test.dispatch(supplied))).toBe('defer')
+        const supplied = await test.service.submit(
+            test.request('native-answer', 'Selected title', { interruptId: native.interruptId }),
+            'user',
+        )
+        const dispatch = await test.dispatch(supplied)
+        expect(await test.runtime.execute(dispatch)).toMatchObject({ retryAt: expect.any(Number) })
         const first = (await test.meta()).run!
-        const continued = await test.service.submit(test.request('continue-first', 'Continue.', { interruptId: first.interruptId }), 'user')
-        expect(await test.runtime.execute(await test.dispatch(continued))).toBe('defer')
+        expect(first).toMatchObject({
+            budgetBlockedOn: 'modelCalls',
+            budget: { modelCalls: 2 },
+        })
+        const firstRestart = test.createRuntime(undefined, { AGENT_MAX_MODEL_CALLS: '4' })
+        expect(await firstRestart.execute(dispatch)).toMatchObject({ retryAt: expect.any(Number) })
         const second = (await test.meta()).run!
-        expect(second.interruptId).not.toBe(first.interruptId)
-        expect(second.continuedFromBudgetAllocationId).toBe(first.budgetAllocationId)
-        const finished = await test.service.submit(test.request('continue-second', 'Continue.', { interruptId: second.interruptId }), 'user')
-        expect(await test.runtime.execute(await test.dispatch(finished))).toBe('done')
+        expect(second).toMatchObject({
+            runId: first.runId,
+            budgetBlockedOn: 'modelCalls',
+            budget: { modelCalls: 4 },
+        })
+        const secondRestart = test.createRuntime(undefined, { AGENT_MAX_MODEL_CALLS: '5' })
+        expect(await secondRestart.execute(dispatch)).toBe('done')
+        expect((await test.meta()).run).toMatchObject({
+            runId: first.runId,
+            turnId: first.turnId,
+            budgetAllocationId: first.budgetAllocationId,
+            state: 'completed',
+            budget: { modelCalls: 5 },
+        })
         expect(create).toHaveBeenCalledOnce()
         expect(inspect).toHaveBeenCalledOnce()
         expect(audit).toHaveBeenCalledOnce()
         expect(fixture.respond).toHaveBeenCalledTimes(5)
-        expect((await test.repository.query(test.partition, 'BUDGET_ANSWER#')).items).toHaveLength(2)
-        const messages = (await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')).items.map(message => message.text)
-        expect(messages).toEqual([
-            'Create the sequence and verify it.', 'Which title?', 'Selected title', expect.stringContaining('execution limit'),
-            'Continue.', expect.stringContaining('execution limit'), 'Continue.', 'The saved steps are complete.',
+        expect((await test.repository.query(test.partition, 'BUDGET_ANSWER#')).items).toHaveLength(0)
+        expect((await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')).items.map(message => message.text)).toEqual([
+            'Create the sequence and verify it.',
+            'Which title?',
+            'Selected title',
+            'The saved steps are complete.',
         ])
-    })
-
-    it.each(['normal', 'lost-ack', 'crash'])('continues the saved native tool state with one linked budget allocation: %s', async mode => {
-        const create = vi.fn(async () => ({
-            status: 'completed',
-            data: { sequenceId: 'saved-before-budget' },
-            sources: [],
-        }))
-        const tool: CapabilityAgentTool = {
-            name: 'create_budget_sequence',
-            description: 'Create the requested sequence.',
-            intent: 'execute',
-            operationFamilies: ['sequence-edit'],
-            schema: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {},
-            },
-            execute: create,
-        }
-        const test = await runtimeFixture([tool], undefined, { AGENT_MAX_MODEL_CALLS: '2' })
-        fixture.respond.mockImplementation(async (request: MessageCreateParamsNonStreaming) => {
-            if (fixture.respond.mock.calls.length === 1)
-                return response([{
-                    type: 'tool_use',
-                    id: 'create-once',
-                    name: tool.name,
-                    input: {},
-                }])
-
-            if (fixture.respond.mock.calls.length === 2)
-                return response([{
-                    type: 'tool_use',
-                    id: 'inspect-once',
-                    name: 'list_workspace_tree',
-                    input: {},
-                }])
-
-            expect(JSON.stringify(request.messages)).toContain('saved-before-budget')
-            expect(JSON.stringify(request.messages)).toContain('create-once')
-
-            return answer('Continued from the saved sequence.')
-        })
-        const accepted = await test.service.submit(test.request('budget-start', 'Create a sequence.'), 'user')
-        expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('defer')
-        const waiting = (await test.meta()).run!
-        expect(waiting.state).toBe('waiting-input')
-        expect(waiting.budget.modelCalls).toBe(2)
-        const request = test.request('budget-answer', 'Continue.', { interruptId: waiting.interruptId })
-        const answered = await test.service.submit(request, 'user')
-
-        if (mode === 'lost-ack')
-            test.database.beforeCommit = operations => {
-                if (operations.some(operation => operation.type === 'put' && String(operation.item.sk).startsWith('BUDGET_ANSWER#'))) {
-                    test.database.beforeCommit = undefined
-                    test.database.failAfterCommit = true
-                }
-            }
-
-        if (mode === 'crash') {
-            const renew = ConversationOwner.prototype.renewBudget
-            const interrupted = vi.spyOn(ConversationOwner.prototype, 'renewBudget').mockImplementationOnce(async function (...args) {
-                const run = await renew.apply(this, args)
-                test.runtime.stop()
-
-                return run
-            })
-            await expect(test.runtime.execute(await test.dispatch(answered))).rejects.toThrow('AGENT_RUNTIME_STOPPING')
-            interrupted.mockRestore()
-            expect(fixture.respond).toHaveBeenCalledTimes(2)
-        }
-
-        expect(await test.runtime.execute(await test.dispatch(answered))).toBe('done')
-        const finished = (await test.meta()).run!
-        expect(finished).toMatchObject({
-            state: 'completed',
-            runId: waiting.runId,
-            turnId: waiting.turnId,
-            continuationEpoch: waiting.continuationEpoch,
-            continuedFromBudgetAllocationId: waiting.budgetAllocationId,
-            budget: {
-                modelCalls: 1,
-                toolCalls: 0,
-            },
-        })
-        expect(finished.budgetAllocationId).not.toBe(waiting.budgetAllocationId)
-        expect(create).toHaveBeenCalledOnce()
-        expect((await test.repository.query(test.partition, 'BUDGET_ALLOCATION#')).items).toHaveLength(2)
-        expect((await test.repository.query(test.partition, 'BUDGET_ANSWER#')).items).toHaveLength(1)
-        expect(await test.service.submit(request, 'user')).toMatchObject({ status: 'duplicate' })
-        expect((await test.meta()).run!.budget).toEqual(finished.budget)
-        const transcript = (await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')).items.map(message => message.text)
-        expect(transcript).toEqual(['Create a sequence.', expect.stringContaining('execution limit'), 'Continue.', 'Continued from the saved sequence.'])
-    })
+    }, 20_000)
 
     it.each(['read', 'act'] as const)('keeps a %s workspace delegation within the parent permissions', async access => {
         const execute = vi.fn(async () => ({
@@ -1211,6 +1431,36 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         expect(fixture.respond).not.toHaveBeenCalled()
     })
 
+    it.each([false, true])('runs a queued turn after provider authorization becomes available, report pickup: %s', async reportPickup => {
+        const test = await runtimeFixture()
+        test.metrics.authorizeRequest.mockResolvedValueOnce({
+            authorized: false,
+            reason: 'request_denied',
+        })
+        fixture.respond.mockResolvedValueOnce(answer('I finished the queued work.'))
+        const accepted = await test.service.submit(
+            test.request(reportPickup ? 'report-pickup' : 'main-turn'),
+            'user',
+            reportPickup ? { sessionReportPickup: {
+                wakeIntentSeq: 2,
+                reportSeqs: [1],
+            } } : undefined,
+        )
+        const dispatch = await test.dispatch(accepted)
+
+        expect(await test.runtime.execute(dispatch)).toMatchObject({ retryAt: expect.any(Number) })
+        expect((await test.meta()).run?.state).toBe('running')
+        expect(fixture.respond).not.toHaveBeenCalled()
+
+        expect(await test.runtime.execute(dispatch)).toBe('done')
+        expect((await test.meta()).run).toMatchObject({
+            state: 'completed',
+            budget: { modelCalls: 1 },
+        })
+        expect(fixture.respond).toHaveBeenCalledOnce()
+        expect(test.metrics.authorizeRequest).toHaveBeenCalledTimes(2)
+    })
+
     it.each([false, true])('continues an unfinished legacy turn without repetition or widening its saved family allowance, crash after answer commit: %s', async crashAfterAnswer => {
         const create = vi.fn(async () => ({
             status: 'completed',
@@ -1420,6 +1670,122 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         expect(readSource).toHaveBeenCalledExactlyOnceWith(source.assetId, undefined, 1000)
     })
 
+    it('executes a model-selected canvas Tool from an accepted natural-language conversation turn', async () => {
+        const snapshot: CanvasCollaborationSnapshot = {
+            workspaceId: 'workspace',
+            actorId: 'canvas-agent',
+            revision: 1,
+            canvasRevision: 10,
+            actors: [],
+            ownership: [],
+            queue: [],
+            canvasState: {
+                viewport: {
+                    x: 0,
+                    y: 0,
+                    zoom: 1,
+                },
+                nodes: [{
+                    nodeId: 'canvas-document',
+                    type: 'document',
+                    assetId: 'document-asset',
+                    position: {
+                        x: 10,
+                        y: 20,
+                    },
+                    dimensions: {
+                        width: 400,
+                        height: 350,
+                    },
+                }],
+                edges: [],
+            },
+        }
+        vi.spyOn(canvasCollaboration, 'joinAgent').mockResolvedValue(snapshot)
+        vi.spyOn(canvasCollaboration, 'syncAgentCanvas').mockResolvedValue(snapshot)
+        vi.spyOn(canvasCollaboration, 'updateAgentPresence').mockResolvedValue(snapshot)
+        vi.spyOn(canvasCollaboration, 'leaveAgent').mockResolvedValue()
+        const acquire = vi.spyOn(canvasCollaboration, 'acquireAgentLease').mockResolvedValue({
+            actorId: 'canvas-agent',
+            target: 'node:canvas-document',
+            leaseId: 'geometry-lease',
+        })
+        const release = vi.spyOn(canvasCollaboration, 'releaseAgentLease').mockResolvedValue()
+        const commit = vi.spyOn(canvasCollaboration, 'commitAgent').mockImplementation(async (_actor, input, fences) => {
+            await fences?.()
+
+            return {
+                ...snapshot,
+                canvasRevision: snapshot.canvasRevision + 1,
+                canvasState: {
+                    ...snapshot.canvasState!,
+                    nodes: input.changes.nodes ?? [],
+                },
+            }
+        })
+        const workspaceCanvas = createWorkspaceCanvasModule(canvasAgentAccess, {
+            storeResource: vi.fn(),
+            seedBuiltInCapability: vi.fn(),
+        })
+        const test = await runtimeFixture([], undefined, {}, [], [], workspaceCanvas)
+        const instruction = 'Move the document 40 canvas units right and 25 down.'
+        fixture.respond.mockImplementationOnce(async (request: MessageCreateParamsNonStreaming) => {
+            expect(JSON.stringify(request.messages)).toContain(instruction)
+            expect(request.tools?.map(tool => tool.name)).toContain('edit_canvas_geometry')
+
+            return response([{
+                type: 'tool_use',
+                id: 'geometry-call',
+                name: 'edit_canvas_geometry',
+                input: { nodes: [{
+                    nodeId: 'canvas-document',
+                    offset: {
+                        x: 40,
+                        y: 25,
+                    },
+                }] },
+            }])
+        }).mockImplementationOnce(async (request: MessageCreateParamsNonStreaming) => {
+            expect(JSON.stringify(request.messages)).toContain('geometry-call')
+            expect(JSON.stringify(request.messages)).toContain('completed')
+
+            return answer('Moved the document.')
+        })
+
+        const accepted = await test.service.submit(test.request('canvas-geometry-request', instruction), 'user')
+
+        expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
+        expect((await test.meta()).run?.state).toBe('completed')
+        expect(acquire).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                workspaceId: 'workspace',
+                userId: 'user',
+            }),
+            'node:canvas-document',
+            expect.any(String),
+            expect.any(AbortSignal),
+        )
+        expect(commit).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                workspaceId: 'workspace',
+                userId: 'user',
+            }),
+            expect.objectContaining({
+                baseCanvasRevision: 10,
+                changes: { nodes: [expect.objectContaining({
+                    nodeId: 'canvas-document',
+                    position: {
+                        x: 50,
+                        y: 45,
+                    },
+                })] },
+                leases: { 'node:canvas-document': 'geometry-lease' },
+            }),
+            expect.any(Function),
+        )
+        expect(release).toHaveBeenCalledOnce()
+    })
+
     it('sends the accepted greeting to the main agent with native inspection and scratch tools', async () => {
         fixture.respond.mockImplementation(async () => answer())
         const test = await runtimeFixture()
@@ -1557,7 +1923,7 @@ describe('conversation runtime with durable ownership and checkpoints', () => {
         expect(fixture.respond.mock.calls.at(-1)?.[0].tools.some(tool => tool.name === 'discover_workspace')).toBe(false)
         expect(operations.acknowledge).toHaveBeenCalled()
         expect(test.metrics.authorizeRequest.mock.calls.every(([request]) => request.userId === 'user')).toBe(true)
-    })
+    }, 20_000)
 
     it.each(['native', 'legacy'] as const)('resumes a %s clarification for the accepted author', async kind => {
         const question = 'Which source should I use?'

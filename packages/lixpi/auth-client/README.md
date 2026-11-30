@@ -1,5 +1,9 @@
 # Auth Client
 
+`BrowserClaudeHandoff` reserves a tab on the user's click, removes its opener, and posts the current Lixpi bearer and launch mode to the configured HTTPS loopback API. Workspace session mode opens the API's terminal URL. Settings sign-in mode polls the API for Claude's authorization URL and opens the verified Claude approval page. The client also reads the current Claude Code account state through an authenticated request. The terminal ticket stays in memory until the user explicitly opens the fallback or the ticket expires. Account changes or navigation cancel an in-flight launch. The `DesktopClaudeHandoff` export uses this browser flow for existing portal compositions.
+
+The Codex account client reads connection status, starts a device sign-in, polls the pending request, and cancels it through the authenticated Settings API. Only the OpenAI verification page and temporary device code reach the browser. The client distinguishes a missing sign-in request, an HTTP 507 when the runner runs out of disk space, and a temporary network or gateway failure. Settings reads the account when Preferences opens or when a sign-in request ends with an uncertain outcome.
+
 Dependency versions in `package.json` are generated from [the version registry](../../../dev-tools/versions-registry/README.md). Edit the central entry and synchronize before rebuilding a consuming service.
 
 `@lixpi/auth-client` contains browser authentication and current-user loading for Lixpi web clients. Each client instance owns its Auth0 or LocalAuth0 adapter, auth and user Nano Stores, authenticated session, and `user.get` request flow.
@@ -46,7 +50,7 @@ authClient.userStore.subscribe(renderCurrentUser)
 
 `features.auth` and `features.currentUser` default to `true`. Disable either operation in the auth-client configuration when a browser application does not use it. When `features.auth` is `false`, omit the `auth` configuration entirely.
 
-The current-user service updates account preferences through `user.preferences.update`. `CurrentUserRefresh` refreshes an already loaded account on browser focus or transport reconnection, preserving signed-in data through transient failures and discarding a stale reply after a store reset or intervening update.
+The current-user service updates account preferences through `user.preferences.update`. Agent launch and recovery updates include a base revision. A failed revision check requires a fresh read before saving. The preferences view requests enrolled runner profiles and model capability tiers through `user.get`. Model profiles have their own methods: `listModelProfiles()` reads a page and accepts the returned cursor for the next one, `getModelProfile()` reads one profile, and `createModelProfile()`, `updateModelProfile()`, `deleteModelProfile()` and `setDefaultModelProfile()` change them. Updates and deletions pass the profile revision they were loaded at, and a default change passes the default pointer's revision. A reply that arrives after the signed-in account changed is discarded. Known profile errors such as `ACCOUNT_MODEL_PROFILE_STALE` reach the caller unchanged and anything else becomes `ACCOUNT_MODEL_PROFILE_REQUEST_FAILED`. `CurrentUserRefresh` refreshes an already loaded account on browser focus or transport reconnection, preserving signed-in data through transient failures and discarding a stale reply after a store reset or intervening update.
 
 Read [Using the Auth Client](documentation/USING-AUTH-CLIENT.md) for the runtime contract, stores, and feature injection.
 

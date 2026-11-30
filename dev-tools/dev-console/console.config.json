@@ -95,6 +95,7 @@
                 { "type": "env-file" }
             ]
         },
+        { "id": "claude-code", "label": "Open Claude Code in Docker", "hint": "Direct Anthropic sign-in in a temporary terminal sandbox", "script": "local:claude-code" },
         { "id": "configure", "label": "Create or edit a configuration", "script": "local:init-config", "returnToMenu": true },
         {
             "id": "infrastructure",

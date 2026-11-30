@@ -7,7 +7,7 @@ import {
     vi,
 } from 'vitest'
 
-import NatsService, { generateSelfIssuedJWT } from './nats-service.ts'
+import NatsService, { generateSelfIssuedJWT, NatsSubscriptionStartupError } from './nats-service.ts'
 import { errors } from '@nats-io/nats-core'
 
 const {
@@ -73,9 +73,11 @@ vi.mock('@lixpi/debug-tools', () => ({
 
 type MockSubscription = {
     [Symbol.asyncIterator]: () => AsyncIterator<any>
+    isClosed?: () => boolean
 }
 
 const createAsyncIterable = <T>(items: T[]): MockSubscription => ({
+    isClosed: () => false,
     [Symbol.asyncIterator]: async function*() {
         for (const item of items) {
             yield item
@@ -106,6 +108,7 @@ const createMockConnection = (overrides: Record<string, any> = {}) => {
         request: vi.fn(),
         close: vi.fn().mockResolvedValue(undefined),
         drain: vi.fn().mockResolvedValue(undefined),
+        flush: vi.fn().mockResolvedValue(undefined),
         status: vi.fn().mockReturnValue(createAsyncIterable([])),
         // An open connection's closed() stays pending until it closes.
         closed: vi.fn().mockReturnValue(new Promise(() => {})),
@@ -501,6 +504,104 @@ describe('NatsService', () => {
             expect(connectionMock.subscribe).toHaveBeenCalledWith('beta', {})
         })
 
+        it('rejects startup when the broker denies configured subscriptions after subscribe returns', async () => {
+            const browserSubject = 'conversation.session.command'
+            const queueSubject = 'conversation.session.reports'
+            const fixtures = [
+                {
+                    subject: browserSubject,
+                    queue: undefined,
+                    type: 'reply' as const,
+                },
+                {
+                    subject: queueSubject,
+                    queue: 'api',
+                    type: 'subscribe' as const,
+                },
+            ].map(({
+                subject,
+                queue,
+                type,
+            }) => {
+                const denial = new errors.PermissionViolationError(
+                    'Permissions Violation for Subscription',
+                    'subscription',
+                    subject,
+                    queue,
+                )
+                let settled = false
+                let stop!: () => void
+                const closed = new Promise<Error>(resolve => {
+                    stop = () => {
+                        settled = true
+                        resolve(denial)
+                    }
+                })
+                const subscription = {
+                    isClosed: () => settled,
+                    closed,
+                    [Symbol.asyncIterator]: async function* () {
+                        throw await closed
+                    },
+                }
+
+                return {
+                    subject,
+                    queue,
+                    type,
+                    subscription,
+                    denial,
+                    stop,
+                }
+            })
+            const handler = vi.fn()
+            const flush = vi.fn(async () => {
+                await flushPending()
+
+                for (const { stop } of fixtures)
+                    stop()
+            })
+            const subscribe = vi.fn((subject: string) => fixtures.find(fixture => fixture.subject === subject)!.subscription)
+            connectionMock = createMockConnection({
+                subscribe,
+                flush,
+            })
+            connectMock.mockResolvedValue(connectionMock)
+
+            const startup = NatsService.init({
+                subscriptions: fixtures.map(({
+                    subject,
+                    queue,
+                    type,
+                }) => ({
+                    subject,
+                    queue,
+                    type,
+                    payloadType: 'json',
+                    handler,
+                })),
+            })
+
+            await expect(startup).rejects.toBeInstanceOf(NatsSubscriptionStartupError)
+            await expect(startup).rejects.toMatchObject({
+                message: `Required NATS subscription ${browserSubject} was rejected`,
+                cause: fixtures[0].denial,
+            })
+            await flushPending()
+            expect(subscribe).toHaveBeenCalledTimes(2)
+            expect(flush).toHaveBeenCalledTimes(1)
+            expect(connectMock).toHaveBeenCalledTimes(1)
+            expect(handler).not.toHaveBeenCalled()
+            expect(connectionMock.close).toHaveBeenCalledTimes(1)
+            expect(NatsService.getInstance()).toBeNull()
+
+            for (const {
+                subject,
+                denial,
+            } of fixtures)
+                expect(errorMock).toHaveBeenCalledWith(`NATS subscription stopped for subject ${subject}`, denial)
+        })
+
         it('logs and ignores publish/subscribe/request when disconnected', async () => {
             const service = new (NatsService as any)({})
 
@@ -589,6 +690,23 @@ describe('NatsService', () => {
             await flushPending()
             expect(messages[0].respond).toHaveBeenCalledWith('{"id":"a"}')
             expect(messages[2].respond).toHaveBeenCalledWith('{"id":"c"}')
+        })
+
+        it('handles a failed reply send when the connection is closing', async () => {
+            const error = new Error('connection is closing')
+            const message = {
+                subject: 'inbox',
+                json: () => ({}),
+                respond: vi.fn(() => { throw error }),
+            }
+            connectionMock.subscribe = vi.fn().mockReturnValue(createAsyncIterable([message]))
+            const service = new (NatsService as any)({})
+            service['nc'] = connectionMock
+
+            service.reply('inbox', async () => ({ pong: 'ok' }))
+
+            await flushPending()
+            expect(errorMock).toHaveBeenCalledWith('Failed to send NATS reply on subject inbox', error)
         })
 
         it('replies with a JSON error payload when a reply handler throws', async () => {

@@ -58,6 +58,7 @@ export type CapabilityModuleRoutingDefinition = {
 }
 
 export type CapabilityAgentTool = {
+    externalSession?: boolean
     name: string
     description: string
     schema: Record<string, unknown>

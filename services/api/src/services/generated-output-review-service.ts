@@ -54,9 +54,11 @@ export class GeneratedOutputReviewService {
     async review({
         request,
         requester,
+        assertMutationTargets,
     }: {
         request: GeneratedOutputReviewRequest
         requester: AssetRequesterContext
+        assertMutationTargets?: (assetIds: readonly string[]) => void | Promise<void>
     }): Promise<GeneratedOutputReviewResponse | { error: string }> {
         if (!requester.editableWorkspaceIds.includes(request.workspaceId))
             return { error: 'PERMISSION_DENIED' }
@@ -132,6 +134,7 @@ export class GeneratedOutputReviewService {
                 return await this.review({
                     request,
                     requester,
+                    assertMutationTargets,
                 })
 
             if (
@@ -167,6 +170,10 @@ export class GeneratedOutputReviewService {
                 canvasGeometry,
             }
         }
+
+        await assertMutationTargets?.(
+            prepared.affectedNodes.map(node => node.assetId),
+        )
 
         const assets: Asset[] = []
         const unfinishedGenerationRequestIds = new Set<string>()
@@ -226,6 +233,7 @@ export class GeneratedOutputReviewService {
                     generationRequestId,
                     workspaceId: request.workspaceId,
                     userId: requester.userId,
+                    assertMutationTargets,
                 })
             } catch (error) {
                 const errorCode = error instanceof Error ? error.message : String(error)

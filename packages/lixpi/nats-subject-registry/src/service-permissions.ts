@@ -21,6 +21,7 @@ const {
     METRICS_SUBJECTS,
     MEDIA_RENDER_SUBJECTS,
     PROTOCOL_SUBJECTS,
+    WORKSPACE_SUBJECTS,
 } = NATS_SUBJECTS
 const { JETSTREAM } = PROTOCOL_SUBJECTS
 
@@ -67,11 +68,19 @@ export const builtInPermissions = {
             allow: [
                 `${ACCOUNT_ADMISSION_REPLY_PREFIX}.AUTH.>`,
                 ...storagePublish,
+                WORKSPACE_SUBJECTS.CANVAS_INTERNAL_PRESENCE,
+                `${WORKSPACE_SUBJECTS.CANVAS_EVENTS}.*`,
                 ...events,
                 ...Object.values(ASSET_MAINTENANCE_SUBJECTS),
                 ...Object.values(METRICS_SUBJECTS),
                 'provider-usage.outbox',
+                'conversation.runner.*.control',
+                'conversation.participant.*.*.deliver',
+                'conversation.synadia.*.*.agents.prompt.>',
+                'conversation.synadia.*.*.$SRV.>',
                 CONVERSATION_SUBJECTS.DISPATCH,
+                CONVERSATION_SUBJECTS.NATIVE_MODEL_INVOKE,
+                CONVERSATION_SUBJECTS.NATIVE_MODEL_CANCEL,
                 CONVERSATION_SUBJECTS.OPERATION_COMPLETED,
                 BLOB_PROCESSING_SUBJECTS.GENERATE_RENDITIONS,
                 CHARACTER_FIDELITY_SUBJECTS.ASSESS_PANEL,
@@ -85,11 +94,16 @@ export const builtInPermissions = {
         sub: {
             allow: [
                 ACCOUNT_ADMISSION_CHECK_SUBJECT,
+                'conversation.runner.*.register',
+                'conversation.participant.*.*.execution',
+                'conversation.synadia.*.*.agents.hb.>',
                 ACCOUNT_WORK_ADMISSION_SUBJECT,
                 ...storageSubscribe,
+                `${CONVERSATION_SUBJECTS.NATIVE_MODEL_REPLY}.*`,
                 CONVERSATION_SUBJECTS.DISPATCH,
                 CONVERSATION_SUBJECTS.OPERATION_COMPLETED,
                 ...activeContracts.map(contract => contract.subject),
+                WORKSPACE_SUBJECTS.CANVAS_INTERNAL_PRESENCE,
                 MEDIA_RENDER_SUBJECTS.PROGRESS,
                 MEDIA_RENDER_SUBJECTS.COMPLETE,
                 MEDIA_RENDER_SUBJECTS.DISPATCH,
@@ -97,6 +111,10 @@ export const builtInPermissions = {
                 ...Object.values(ASSET_MAINTENANCE_SUBJECTS),
             ],
         },
+    },
+    AGENT_WORKER: {
+        pub: { allow: [`${CONVERSATION_SUBJECTS.NATIVE_MODEL_REPLY}.*`] },
+        sub: { allow: [CONVERSATION_SUBJECTS.NATIVE_MODEL_INVOKE, CONVERSATION_SUBJECTS.NATIVE_MODEL_CANCEL] },
     },
     MEDIA_RENDER: {
         pub: { allow: [...storagePublish, ACCOUNT_WORK_ADMISSION_SUBJECT, MEDIA_RENDER_SUBJECTS.PROGRESS, MEDIA_RENDER_SUBJECTS.COMPLETE] },

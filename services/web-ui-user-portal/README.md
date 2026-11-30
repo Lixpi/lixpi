@@ -14,6 +14,14 @@ Appearance selects Lixpi Light, One Dark Pro Mariana, or Follow device. The devi
 
 Agent behavior selects the workspace context scope and how a message enters a conversation with a run in progress. Each new message takes the sending account's saved preferences, including in an existing conversation. Accepted turns retain their context scope. Appearance and agent behavior save independently through the authenticated account API.
 
+Agent launch and recovery preferences apply to the account, an enrolled runner profile, or a specific participant in a conversation. Open the participant's preferences from the workspace to set an override or authorize a profile to launch a bounded number of helpers or replacement leads for that session. Each preference write checks the saved revision so a stale tab cannot restore a revoked grant. The account preference records the chosen authentication mode. The runner or provider keeps credentials.
+
+Choose **Connect Codex** in Preferences to use your ChatGPT subscription. Open the OpenAI verification page, enter the code shown in Preferences, and approve the connection with the ChatGPT account that owns the plan. Preferences shows the saved connection status for a signed-in account and offers **Connect Codex** again after sign-out. During a brief outage, Preferences keeps checking the same request until the code expires. If the request disappears or ends with an uncertain outcome, Preferences checks the saved connection. If the runner runs out of disk space, free space on the runner and choose **Connect Codex** again for a new code. The enrolled runner stores the account credentials separately from the workspace shell.
+
+The session owner can set the maximum team size and helper nesting depth. Without an explicit limit, launch still requires an authorized profile and an available runner slot. Recovery preferences also control the heartbeat interval and the number of missed heartbeats before recovery checks the execution host.
+
+Choose **Connect Claude Code** in Preferences on the local HTTPS stack to open Claude's approval page in a browser tab. Preferences checks the saved connection when the page opens, when it regains focus, and periodically while sign-in is pending. If Claude gives you a sign-in code, choose **Open Claude Code terminal** in Preferences and paste the code there. The terminal is also available if the approval page cannot open automatically. When Claude Code confirms sign-in, Preferences shows that it is connected. Use **Open Claude Code** in a conversation's participant controls to start an interactive session that reuses the same Lixpi account's Claude profile. Each launch has a private working directory. Anthropic lists the requirements for hosting the original binary with end-user sign-in, including the applicable commercial agreement. [Anthropic legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+
 ## Module contract
 
 `UserPortalModule` declares a stable ID, module API version, routes, navigation groups, and optional initialize/destroy hooks. The host rejects duplicate IDs and normalized route paths before starting routing. Navigation must target a route declared by the same module.
@@ -30,9 +38,15 @@ Hosts can supply `createView(context)` for a standalone authenticated screen suc
 
 Hosts can supply `workspaceUrl` to add Back to workspace to the layout. The link uses the auth client's session-continuation URL, as does the main app's Profile action. Authentication resumption stays in the shared auth client, and the composition suppresses the sign-in panel while `isRedirecting` is true.
 
+### Model configuration profiles
+
+Account Preferences includes a model profile editor. The shipped profile assigns complexity 1 to Luna, 2 to Terra and Sonnet, 3 to Sol and Opus, and 4 to Astra. Edit those ranges, duplicate a profile, or create a named profile. Each profile can order routing preferences by model, harness or provider. Overlapping classes remain eligible within the task's authorized range. An enrolled custom harness can inherit its underlying model's class or use an explicit mapping.
+
+The account default applies to sessions that follow it. The session owner can switch profiles from the Agents Canvas during execution or return to the account default. Saved changes apply at the next routing decision. Existing permissions, funding and runner availability still determine which eligible worker can run.
+
 ## Local development
 
-Run the service through Docker Compose. It is available at `http://localhost:3002` and uses the same local or hosted identity provider configuration as `web-ui`, with its own redirect URI. `VITE_USER_PORTAL_URL` is required in the environment file. `web-ui` reads it and opens this service in a new tab when the user clicks the sidebar avatar.
+Run the service through Docker Compose. It is available at `http://localhost:3002` and uses the same local or hosted identity provider configuration as `web-ui`, with its own redirect URI. `VITE_USER_PORTAL_URL` is required in the environment file. The local desktop connection also uses `VITE_API_URL` to authorize the native handoff. `web-ui` reads it and opens this service in a new tab when the user clicks the sidebar avatar.
 
 The identity-provider application must allow the portal origin as a callback URL, logout URL, and web origin. Sharing the Auth0 tenant and application gives the two SPAs single sign-on, while each origin maintains its own browser token cache.
 

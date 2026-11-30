@@ -7,6 +7,9 @@ import {
     type CapabilityActionAuthorizationContext,
 } from '@lixpi/capability-system/backend'
 import {
+    type TransactOperation,
+} from '@lixpi/dynamodb-service'
+import {
     type ConversationOwner,
 } from './conversation-owner.ts'
 
@@ -45,6 +48,23 @@ const accessRank = {
     execute: 3,
 }
 
+export const agentIntentAllows = (
+    intent: LegacyAgentIntent["intent"],
+    access: OperationAccess,
+): boolean => accessRank[intent] >= accessRank[access]
+
+export const assertLegacyMutationTargets = (
+    legacy: LegacyAgentIntent | undefined,
+    targets: readonly string[],
+    createdAssetIds: ReadonlySet<string>,
+): void => {
+    if (
+        legacy
+        && targets.some(assetId => !legacy.targetAssetIds.includes(assetId) && !createdAssetIds.has(assetId))
+    )
+        throw new Error('AGENT_MUTATION_TARGET_NOT_AUTHORIZED')
+}
+
 export type AgentExecution = {
     owner: ConversationOwner
     turn: ConversationTurn
@@ -55,6 +75,7 @@ export type AgentExecution = {
     createdAssetIds: Set<string>
     assertReadTarget?: (assetId: string) => Promise<void>
     assertContextCurrent?: () => Promise<void>
+    delegationAdmissionFences?: () => Promise<TransactOperation[]>
 }
 
 export class AgentReadTargetNotInContext extends Error {
@@ -101,7 +122,7 @@ export class AgentExecutionScope {
 
         if (
             legacy
-            && accessRank[legacy.intent] < accessRank[access]
+            && !agentIntentAllows(legacy.intent, access)
         )
             throw new Error('AGENT_INTENT_DOES_NOT_AUTHORIZE_OPERATION')
 
@@ -118,12 +139,12 @@ export class AgentExecutionScope {
         )
             throw new Error('AGENT_OPERATION_FAMILY_NOT_AUTHORIZED')
 
-        if (
-            legacy
-            && access !== 'inspect'
-            && targets.some(assetId => !legacy.targetAssetIds.includes(assetId) && !execution.createdAssetIds.has(assetId))
-        )
-            throw new Error('AGENT_MUTATION_TARGET_NOT_AUTHORIZED')
+        if (access !== 'inspect')
+            assertLegacyMutationTargets(
+                legacy,
+                targets,
+                execution.createdAssetIds,
+            )
 
         await this.assertTargets(execution, targets)
 

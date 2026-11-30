@@ -12,6 +12,7 @@ export type AiUserMessageShell = {
 
 export type AiResponseMessageShell = {
     wrapper: HTMLElement
+    authorEl: HTMLElement
     messageEl: HTMLElement
     contentEl: HTMLElement
     loadingEl: HTMLElement | null
@@ -74,6 +75,11 @@ export const createAiResponseMessageShell = (options: ResponseMessageShellOption
             data=${{ messageId: options.messageId ?? '' }}
         >
             <div className="ai-response-message">
+                <div
+                    className="ai-response-message-author"
+                    contenteditable="false"
+                    hidden
+                ></div>
                 ${loadingIndicator}
                 <div
                     className="ai-response-failure-label"
@@ -99,6 +105,7 @@ export const createAiResponseMessageShell = (options: ResponseMessageShellOption
     return {
         wrapper,
         messageEl: wrapper.querySelector('.ai-response-message') as HTMLElement,
+        authorEl: wrapper.querySelector('.ai-response-message-author') as HTMLElement,
         contentEl: wrapper.querySelector('.ai-response-message-content') as HTMLElement,
         loadingEl: wrapper.querySelector('.ai-response-loading-spinner') as HTMLElement | null,
         failureLabelEl: wrapper.querySelector('.ai-response-failure-label') as HTMLElement,

@@ -1,5 +1,7 @@
 import {
     type AuthClientInstance,
+    type BrowserAgentConnection,
+    type CodexSettingsConnection,
     type UserStateStore,
 } from '@lixpi/auth-client'
 import {
@@ -28,6 +30,9 @@ export type UserPortalModuleContext = {
     userStore: UserStateStore
     getToken: () => Promise<string | false>
     createSessionHandoffUrl: AuthClientInstance['createSessionHandoffUrl']
+    codexAccount?: CodexSettingsConnection
+    browserAgent?: BrowserAgentConnection
+    desktopClaude?: BrowserAgentConnection
     nats: Pick<NatsService, 'request' | 'subscribe' | 'onReconnect'>
 }
 
@@ -45,4 +50,7 @@ export type UserPortalModule = {
 export type UserPortalDependencies = {
     auth: AuthClientInstance
     nats: NatsService
+    codexAccount?: CodexSettingsConnection
+    browserAgent?: BrowserAgentConnection
+    desktopClaude?: BrowserAgentConnection
 }

@@ -24,6 +24,8 @@ import {
     type ConversationServicePorts,
 } from './conversation-service.ts'
 
+import * as nativeModelWorker from './native-model-worker.ts'
+
 class AtomicConversationDatabase {
     readonly rows = new Map<string, Record<string, unknown>>()
     readonly commits: TransactOperation[][] = []
@@ -168,6 +170,121 @@ describe('durable conversation acceptance', () => {
         }, 'user-1')).conversations).toHaveLength(1)
     })
 
+    it('projects only exact authorized child trace links through the requested parent', async () => {
+        const child = await service.create({
+            protocolVersion: 1,
+            workspaceId: 'child-workspace',
+            clientConversationId: 'child-1',
+        }, 'user-1')
+        const denied = await service.create({
+            protocolVersion: 1,
+            workspaceId: 'denied-workspace',
+            clientConversationId: 'child-2',
+        }, 'user-1')
+        const pk = conversationPartition('org-1', conversationAssetId)
+        await repository.commit([
+            ...Array.from({ length: 32 }, (_, index) => repository.put(pk, `OPERATION#expert:${index}`, { operationId: `expert:${index}` })),
+            repository.put(pk, 'OPERATION#verified', {
+                operationId: 'verified',
+                childWorkspaceId: child.workspaceId,
+                childConversationAssetId: child.conversationAssetId,
+            }),
+            repository.put(pk, 'OPERATION#denied', {
+                operationId: 'denied',
+                childWorkspaceId: denied.workspaceId,
+                childConversationAssetId: denied.conversationAssetId,
+            }),
+            repository.put(pk, 'OPERATION#wrong-scope', {
+                operationId: 'wrong-scope',
+                childWorkspaceId: child.workspaceId,
+                childConversationAssetId: denied.conversationAssetId,
+            }),
+            repository.put(pk, 'OPERATION#normal-tool', { operationId: 'normal-tool' }),
+        ])
+        const authorize = vi.mocked(ports.authorize)
+        const allow = authorize.getMockImplementation()!
+        authorize.mockImplementation(async (workspaceId, userId, write) => {
+            if (workspaceId === denied.workspaceId)
+                throw new Error('CONVERSATION_WORKSPACE_ACCESS_DENIED')
+
+            return await allow(workspaceId, userId, write)
+        })
+        const request = {
+            protocolVersion: 1 as const,
+            workspaceId: 'workspace-1',
+            conversationAssetId,
+        }
+        expect(await service.get(request, 'user-1')).not.toHaveProperty('childTraces')
+        const first = await service.get({
+            ...request,
+            includeChildTraces: true,
+        }, 'user-1')
+        expect(first.childTraces).toEqual([])
+        expect(first.childTraceCursor).toBeTruthy()
+        expect((await service.get({
+            ...request,
+            includeChildTraces: true,
+            childTraceCursor: first.childTraceCursor,
+        }, 'user-1')).childTraces).toEqual([{
+            operationId: 'verified',
+            childWorkspaceId: child.workspaceId,
+            childConversationAssetId: child.conversationAssetId,
+        }])
+        await expect(service.get({
+            protocolVersion: 1,
+            workspaceId: child.workspaceId,
+            conversationAssetId: child.conversationAssetId,
+            includeChildTraces: true,
+            childTraceCursor: first.childTraceCursor,
+        }, 'user-1')).rejects.toThrow('INVALID_CONVERSATION_CURSOR')
+    })
+
+    it('commits a delegated turn, its source charge and agent authorship exactly once', async () => {
+        const sourcePartition = conversationPartition('org-1', 'source-conversation')
+        const prepareDelegation = vi.fn(async () => ({
+            delegation: {
+                access: 'act' as const,
+                parentWorkspaceId: 'workspace-1',
+                parentWorkspaceName: 'Studio',
+                parentConversationAssetId: 'source-conversation',
+                parentTurnId: 'source-turn',
+                operationId: 'delegation:composer',
+                allowedOperationFamilies: ['workspace-canvas'],
+                budgetLimits: {
+                    maxModelCalls: 3,
+                    maxToolCalls: 4,
+                    maxSpecialistCalls: 0,
+                    maxDelegationCalls: 0,
+                },
+            },
+            operations: () => [repository.put(sourcePartition, 'DELEGATION_CHARGE', { calls: 1 })],
+        }))
+        const request = submit('agent-message')
+        const first = await service.submit(request, 'user-1', { prepareDelegation })
+        const duplicate = await service.submit(request, 'user-1', { prepareDelegation })
+
+        expect(first.status).toBe('accepted')
+        expect(duplicate.status).toBe('duplicate')
+        expect(prepareDelegation).toHaveBeenCalledTimes(1)
+
+        const acceptance = database.commits.at(-1)!.filter(operation => operation.type === 'put')
+        expect(acceptance).toEqual(expect.arrayContaining([
+            expect.objectContaining({ item: expect.objectContaining({
+                pk: sourcePartition,
+                sk: 'DELEGATION_CHARGE',
+                calls: 1,
+            }) }),
+            expect.objectContaining({
+                item: expect.objectContaining({
+                    sk: expect.stringMatching(/^TURN#/),
+                    midRunPolicy: 'queue',
+                    delegation: expect.objectContaining({ parentConversationAssetId: 'source-conversation' }),
+                }),
+            }),
+            expect.objectContaining({ item: expect.objectContaining({ authorLabel: 'Studio agent' }) }),
+        ]))
+    })
+
     it('waits for legacy migration only until a full pass completes, then lists without waiting', async () => {
         let finishMigration: (complete: boolean) => void = () => undefined
         const migrate = vi.fn(async () => await new Promise<boolean>(resolve => void (finishMigration = resolve)))
@@ -207,6 +324,46 @@ describe('durable conversation acceptance', () => {
             ...request,
             settings: { contextMode: 'discovery' },
         }, 'user-1')).rejects.toThrow('IDEMPOTENCY_CONFLICT')
+    })
+
+    it('pins only new conversations that receive a worker readiness reply', async () => {
+        vi.stubEnv('AGENT_NATIVE_WORKER_ENABLED', 'true')
+        const readiness = vi.spyOn(nativeModelWorker, 'nativeModelWorkerAvailable').mockResolvedValue(false)
+        const request = {
+            protocolVersion: 1 as const,
+            workspaceId: 'workspace-1',
+            clientConversationId: 'while-worker-unavailable',
+        }
+        const placement = async (id: string) => (await repository.read<ConversationMeta>(
+            conversationPartition('org-1', id),
+            'META',
+        ))?.nativeExecutionPlacement
+
+        try {
+            const fallback = await service.create(request, 'user-1')
+            expect(await placement(fallback.conversationAssetId)).toBeUndefined()
+
+            readiness.mockResolvedValue(true)
+            const hostedRequest = {
+                ...request,
+                clientConversationId: 'while-worker-ready',
+            }
+            const hosted = await service.create(hostedRequest, 'user-1')
+            expect(await placement(hosted.conversationAssetId)).toBe('worker')
+
+            await service.create({
+                ...request,
+                clientConversationId: 'draft-1',
+            }, 'user-1')
+            expect(await placement(conversationAssetId)).toBeUndefined()
+            readiness.mockResolvedValue(false)
+            expect((await service.create(hostedRequest, 'user-1')).conversationAssetId).toBe(hosted.conversationAssetId)
+            expect(await placement(hosted.conversationAssetId)).toBe('worker')
+            expect(readiness).toHaveBeenCalledTimes(2)
+        } finally {
+            readiness.mockRestore()
+            vi.unstubAllEnvs()
+        }
     })
 
     it('commits acceptance, event, idempotency receipt and dispatch in one transaction', async () => {

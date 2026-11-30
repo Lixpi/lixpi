@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { createConversationSettings, type ConversationSnapshot } from '@lixpi/constants'
+import { createConversationSettings, type ConversationSnapshot, type ConversationSessionStatus, type ConversationPendingApproval, type ConversationApprovalRequest, type ConversationApprovalResponse } from '@lixpi/constants'
 import { WorkspaceConversationController, type WorkspaceConversationPorts } from './workspace-conversation-controller.ts'
 import { WorkspaceConversationPanel } from './workspace-conversation-panel.ts'
 import { WorkspaceConversationLayout } from './workspace-conversation-layout.ts'
 import { ViewportController } from '@lixpi/canvas-engine/frontend/viewport'
 import { type CanvasConversationEditorMount, type CanvasConversationThread } from './canvas-conversation-run.ts'
 
-const fixture = (overrides: Partial<ConversationSnapshot> = {}) => {
+const fixture = (overrides: Partial<ConversationSnapshot> = {}, session?: WorkspaceConversationPorts['session']) => {
     const current: ConversationSnapshot = {
         protocolVersion: 1,
         workspaceId: 'workspace',
@@ -33,6 +33,7 @@ const fixture = (overrides: Partial<ConversationSnapshot> = {}) => {
         ...overrides,
     }
     const ports: WorkspaceConversationPorts = {
+        session,
         create: async () => current,
         list: async () => ({ conversations: [current] }),
         get: async () => current,
@@ -53,6 +54,7 @@ const fixture = (overrides: Partial<ConversationSnapshot> = {}) => {
         setItem: vi.fn(),
     }, () => 'id')
     controller.current = current
+    controller.session?.attach(current.conversationAssetId)
     controller.conversations = [current]
     const editor = {
         activate: vi.fn(),
@@ -90,6 +92,368 @@ const fixture = (overrides: Partial<ConversationSnapshot> = {}) => {
     }
 }
 
+
+it('discovers and displays a delayed scratch approval with only the built-in participant', async () => {
+    vi.useFakeTimers()
+    const status: ConversationSessionStatus = {
+        lifecycle: 'active',
+        leadParticipantId: 'lixpi',
+        leadRevision: 1,
+        sessionGeneration: 1,
+        outstandingTasks: [],
+        hasMoreTasks: false,
+    }
+    const run: NonNullable<ConversationSnapshot['run']> = {
+        runId: 'run-native',
+        turnId: 'turn',
+        state: 'running',
+        epoch: 2,
+        instructionRevision: 1,
+        continuationEpoch: 0,
+        budget: {
+            modelCalls: 0,
+            toolCalls: 0,
+            contextBytes: 0,
+            operations: 0,
+        } as NonNullable<ConversationSnapshot['run']>['budget'],
+        operationIds: [],
+        updatedAt: 1,
+    }
+    let pending: ConversationPendingApproval[] = []
+    const approvals = vi.fn(async (): Promise<ConversationApprovalResponse> => ({
+        status: 'ok',
+        approvals: pending,
+    }))
+    const f = fixture({ run }, {
+        status: async () => status,
+        participants: async () => ({
+            participants: [{
+                participantId: 'lixpi',
+                harness: 'lixpi',
+                displayName: 'Lixpi',
+                state: 'available',
+                sessionGeneration: 1,
+                createdAt: 1,
+                updatedAt: 1,
+            }],
+            sessionGeneration: 1,
+            leadParticipantId: 'lixpi',
+            leadRevision: 1,
+        }),
+        approvals,
+        activity: async () => ({ commands: [] }),
+        reports: async () => ({ reports: [] }),
+        command: vi.fn(),
+    })
+    const region = f.panel.element.querySelector<HTMLElement>('[aria-label="Agent approval requests"]')!
+
+    try {
+        await vi.advanceTimersByTimeAsync(0)
+        expect(region.hidden).toBe(true)
+        pending = [{
+            approvalId: 'scratch-prompt',
+            attemptId: run.runId,
+            participantId: 'lixpi',
+            kind: 'command-execution',
+            preview: 'Run a shell script against private /scratch/input.txt',
+            operationDetails: {
+                kind: 'script',
+                script: 'printf "ready"',
+                input: '<b>literal input</b>',
+            },
+            expiresAt: Date.now() + 45_000,
+        }]
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(region.hidden).toBe(false)
+        expect(region.textContent).toContain(pending[0].preview)
+        expect(region.textContent).toContain('printf "ready"')
+        expect(region.textContent).toContain('<b>literal input</b>')
+        expect(region.querySelector('b')).toBeNull()
+    } finally {
+        f.panel.destroy()
+        f.controller.session?.attach(undefined)
+        vi.useRealTimers()
+    }
+})
+
+
+it('shows participant actions only when the attempt advertises them and waits for the actual lead update', async () => {
+    const status: ConversationSessionStatus = {
+        lifecycle: 'active',
+        leadParticipantId: 'lixpi',
+        leadRevision: 9,
+        sessionGeneration: 1,
+        outstandingTasks: [],
+        hasMoreTasks: false,
+        effects: [{
+            participantId: 'helper',
+            taskId: 'task',
+            attemptId: 'attempt',
+            toolName: 'move_node',
+            state: 'outcome-unknown',
+            resources: ['node-7'],
+            updatedAt: 2,
+        }],
+        resourceClaims: [
+            {
+                kind: 'host-file',
+                runnerId: 'local',
+                resourceId: 'docs',
+                revision: 'v1',
+                access: 'read-only',
+                participantId: 'helper',
+                state: 'held',
+            },
+            {
+                kind: 'host-file',
+                runnerId: 'local',
+                resourceId: 'drafts',
+                revision: 'v1',
+                access: 'read-write',
+                participantId: 'helper',
+                state: 'outcome-unknown',
+            },
+            {
+                kind: 'host-file',
+                runnerId: 'local',
+                resourceId: 'reports',
+                revision: 'v1',
+                access: 'read-only',
+                participantId: 'helper',
+                state: 'releasing',
+            },
+        ],
+        hasMoreResourceClaims: true,
+        launchChoices: [{
+            runnerId:"local",
+            profileId:"codex-test",
+            harness:"codex",
+            location:"customer",
+            authMode:"customer-api-key",
+            fileResources:[{
+                resourceId:"docs",
+                revision:"v1",
+                label:"Project documents",
+                accessModes:["read-only"],
+            }],
+        }],
+    }
+    const command = vi.fn(async () => ({
+        status: 'accepted' as const,
+        commandId: 'id',
+        kind: 'promote' as const,
+        sessionCommandSeq: 1,
+        sessionGeneration: 1,
+        leadParticipantId: 'helper',
+        leadRevision: 10,
+        eventSeq: 2,
+    }))
+    const readStatus = vi.fn(async () => status)
+    const f = fixture({}, {
+        status: readStatus,
+        participants: async () => ({
+            sessionGeneration: 1,
+            leadParticipantId: 'lixpi',
+            leadRevision: 9,
+            participants: [{
+                participantId: 'helper',
+                harness: 'codex',
+                displayName: 'Assistant',
+                state: 'available',
+                sessionGeneration: 1,
+                supportedOperations: ['steer'],
+                execution: {
+                    activeAttemptId: 'attempt',
+                    activeTaskId: 'task',
+                },
+                createdAt: 1,
+                updatedAt: 1,
+            }],
+        }),
+        activity: async () => ({ commands: [] }),
+        reports: async () => ({ reports: [] }),
+        command,
+    })
+    const button = (label: string) => [...f.panel.element.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === label)
+
+    try {
+        await vi.waitFor(() => expect(f.panel.element.querySelector('[aria-label="Message recipient"]')?.textContent).toContain('Assistant'))
+        button('Participants')!.click()
+        expect(button('Steer')).toBeDefined()
+        expect(button('Interrupt')).toBeUndefined()
+        expect(f.panel.element.textContent).toContain('File grants in use')
+        expect(f.panel.element.textContent).toContain('docs · local')
+        expect(f.panel.element.textContent).toContain('Read only · Held')
+        expect(f.panel.element.textContent).toContain('Read and write · Owner availability is uncertain')
+        expect(f.panel.element.textContent).toContain('Read only · Releasing')
+        expect(f.panel.element.textContent).toContain('Additional file grants are in use.')
+        status.launchChoicesUnavailable = true
+        await f.controller.session!.refresh()
+        expect(f.panel.element.textContent).toContain('Runner profiles are temporarily unavailable.')
+        expect(button('Add codex-test · local · customer-api-key')).toBeUndefined()
+        const attempts = readStatus.mock.calls.length
+        status.launchChoicesUnavailable = false
+        button('Refresh runner profiles')!.click()
+        await vi.waitFor(() => expect(readStatus.mock.calls.length).toBeGreaterThan(attempts))
+        await vi.waitFor(() => expect(button('Refresh runner profiles')).toBeUndefined())
+        const resource = f.panel.element.querySelector<HTMLSelectElement>('select[aria-label="Project documents"]')!
+        expect(resource.value).toBe("")
+        expect([...resource.options].map(option => option.value)).toEqual(["","read-only"])
+        resource.value = "read-only"
+        button("Add codex-test · local · customer-api-key")!.click()
+        await vi.waitFor(() => expect(command).toHaveBeenCalledWith(expect.objectContaining({command:expect.objectContaining({
+            kind:"request-child",
+            fileGrants:[{
+                resourceId:'docs',
+                revision:'v1',
+                access:'read-only',
+            }],
+            harness:"codex",
+            runnerId:"local",
+            profileId:"codex-test",
+            parentParticipantId:"lixpi",
+        })})))
+        await vi.waitFor(() => expect(f.controller.session?.sending).toBe(false))
+        button('Make lead')!.click()
+
+        await vi.waitFor(() => expect(f.panel.element.textContent).toContain('Request accepted.'))
+        expect(command).toHaveBeenCalledWith(expect.objectContaining({
+            sessionGeneration: 1,
+            command: {
+                kind: 'promote',
+                participantId: 'helper',
+                expectedLeadRevision: 9,
+            },
+        }))
+        expect(f.controller.session?.status?.leadParticipantId).toBe('lixpi')
+        button('View activity')!.click()
+        expect(f.panel.element.textContent).toContain('Assistant · move_node')
+        expect([...f.panel.element.querySelectorAll('h3')].map(heading => heading.textContent)).toEqual([
+            'File grants in use',
+            'Outstanding assignments',
+            'Tool effects',
+            'Reports',
+            'Activity',
+        ])
+        expect(f.panel.element.textContent).toContain('Effect outcome is uncertain')
+        expect(f.panel.element.textContent).toContain('node-7')
+
+        status.lifecycle = 'closing'
+        await f.controller.session!.refresh()
+        expect(f.panel.element.textContent).toContain('Stopping session...')
+        expect(button('Stop session')).toBeUndefined()
+    } finally {
+        f.panel.destroy()
+    }
+})
+
+it('keeps pending approval focus stable and removes previews when Clear begins', async () => {
+    const status: ConversationSessionStatus = {
+        lifecycle: 'active',
+        leadParticipantId: 'lixpi',
+        leadRevision: 1,
+        sessionGeneration: 1,
+        outstandingTasks: [],
+        hasMoreTasks: false,
+    }
+    const participant = {
+        participantId: 'helper',
+        harness: 'codex' as const,
+        displayName: 'Assistant',
+        state: 'available' as const,
+        sessionGeneration: 1,
+        createdAt: 1,
+        updatedAt: 1,
+    }
+    const command: ConversationPendingApproval = {
+        approvalId: 'approval-command',
+        participantId: 'helper',
+        attemptId: 'attempt',
+        kind: 'command-execution',
+        preview: 'Print a status message',
+        expiresAt: Date.now() + 60_000,
+    }
+    const file: ConversationPendingApproval = {
+        ...command,
+        approvalId: 'approval-file',
+        kind: 'file-change',
+        preview: 'Update a project note',
+    }
+    let pending = [command, file, {
+        ...file,
+        approvalId: 'expired',
+        preview: 'Expired preview',
+        expiresAt: Date.now() - 1,
+    }]
+    const approvals = vi.fn(async (request: ConversationApprovalRequest): Promise<ConversationApprovalResponse> => {
+        if (request.kind === 'list')
+            return {
+                status: 'ok',
+                approvals: pending,
+            }
+
+        pending = pending.filter(approval => approval.approvalId !== request.approvalId)
+
+        return { status: 'accepted' }
+    })
+    const f = fixture({}, {
+        status: async () => status,
+        participants: async () => ({
+            sessionGeneration: 1,
+            leadParticipantId: 'lixpi',
+            leadRevision: 1,
+            participants: [participant],
+        }),
+        approvals,
+        activity: async () => ({ commands: [] }),
+        reports: async () => ({ reports: [] }),
+        command: vi.fn(),
+    })
+    const region = f.panel.element.querySelector<HTMLElement>('[aria-label="Agent approval requests"]')!
+
+    try {
+        await vi.waitFor(() => expect(region.textContent).toContain('Assistant · Run a command'))
+        expect(region.textContent).toContain('Assistant · Change files')
+        expect(region.querySelector('pre')?.textContent).toBe(command.preview)
+        expect(region.textContent).not.toContain('Expired preview')
+        const allow = region.querySelector<HTMLButtonElement>('[data-approval-id="approval-command"][data-approval-decision="allow"]')!
+        allow.focus()
+        participant.updatedAt = 2
+        await f.controller.session!.refresh()
+        expect(document.activeElement).toBe(allow)
+
+        allow.click()
+        await vi.waitFor(() => expect(approvals).toHaveBeenCalledWith(expect.objectContaining({
+            kind: 'respond',
+            approvalId: 'approval-command',
+            decision: 'allow',
+            sessionGeneration: 1,
+        })))
+        await vi.waitFor(() => expect(region.textContent).not.toContain(command.preview))
+        region.querySelector<HTMLButtonElement>('[data-approval-id="approval-file"][data-approval-decision="deny"]')!.click()
+        await vi.waitFor(() => expect(approvals).toHaveBeenCalledWith(expect.objectContaining({
+            kind: 'respond',
+            approvalId: 'approval-file',
+            decision: 'deny',
+        })))
+        await vi.waitFor(() => expect(region.hidden).toBe(true))
+
+        pending = [{
+            ...file,
+            approvalId: 'approval-cleared',
+            preview: 'Preview before Clear',
+        }]
+        await f.controller.session!.refresh()
+        expect(region.textContent).toContain('Preview before Clear')
+        status.lifecycle = 'clearing'
+        await f.controller.session!.refresh()
+        expect(region.hidden).toBe(true)
+        expect(region.childNodes).toHaveLength(0)
+    } finally {
+        f.panel.destroy()
+        f.controller.destroy()
+    }
+})
 
 const dispatchChatWheel = (
     target: HTMLElement,
@@ -216,6 +580,27 @@ describe('WorkspaceConversationPanel canvas gestures', () => {
 })
 
 describe('WorkspaceConversationPanel native conversation editor', () => {
+    it('shows the followed transcript through authority with the local selection parked', async () => {
+        const f = fixture()
+        const select = vi.spyOn(f.controller, 'select')
+
+        try {
+            await vi.waitFor(() => expect(f.mount).toHaveBeenCalledOnce())
+            f.panel.setFollowedConversation(true, 'peer-conversation')
+            await vi.waitFor(() => expect(f.load).toHaveBeenLastCalledWith('peer-conversation'))
+            await vi.waitFor(() => expect(f.mount).toHaveBeenCalledTimes(2))
+            expect(f.mount.mock.lastCall?.[0].readOnly).toBe(true)
+            expect(f.controller.current?.conversationAssetId).toBe('conversation')
+            expect(select).not.toHaveBeenCalled()
+
+            f.panel.setFollowedConversation(false)
+            await vi.waitFor(() => expect(f.load).toHaveBeenLastCalledWith('conversation'))
+            expect(select).not.toHaveBeenCalled()
+        } finally {
+            f.panel.destroy()
+        }
+    })
+
     it('mounts the authoritative conversation once and never renders command-log text as messages', async () => {
         const f = fixture()
 

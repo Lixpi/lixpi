@@ -292,6 +292,51 @@ describe('AI interaction message routing', () => {
         )
     })
 
+    it('loads the original accepted instruction for an authorized legacy canvas regeneration', async () => {
+        const oldPrompt = {
+            type: 'aiUserMessage',
+            content: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'The original accepted instruction',
+                }],
+            }],
+        }
+        mocks.mediaRequestModel.getAuthorized.mockResolvedValue({
+            generationRequestId: 'retained',
+            conversationAssetId: 'conv-1',
+            organizationId: 'org-1',
+            userId: 'user-1',
+            status: 'completed',
+        })
+        mocks.mediaRequestService.getCheckpoint.mockResolvedValue({ promptDocument: oldPrompt })
+        await getHandler(SUBJECTS.CHAT_SEND_MESSAGE)({
+            ...baseMessageData,
+            sourceGenerationRequestId: 'retained',
+            mediaGenerationRequest: {
+                generationRequestId: 'new-request',
+                reasoningModelIds: baseMessageData.aiReasoningModels,
+                imageModelIds: [],
+                videoModelIds: [],
+                regeneration: {
+                    mode: 'regenerate-prompt',
+                    forceFreshLineage: true,
+                },
+            },
+        })
+        await flushPromises()
+
+        expect(mocks.mediaRequestModel.getAuthorized).toHaveBeenCalledWith({
+            generationRequestId: 'retained',
+            workspaceId: 'workspace-1',
+            userId: 'user-1',
+        })
+        expect(mocks.mediaRequestService.create).toHaveBeenCalledWith(expect.objectContaining({
+            checkpoint: expect.objectContaining({ promptDocument: oldPrompt }),
+        }))
+    })
+
     it('forwards video selections without accepting browser-supplied Capability runtime state', async () => {
         const mediaGenerationRequest = {
             generationRequestId: 'video-request',
@@ -1067,6 +1112,44 @@ describe('AI interaction message routing', () => {
             getAiInteractionResponseSubject('user-1', 'workspace-1', 'conv-1'),
             { error: 'LLM module not initialized' },
         )
+    })
+
+    it('routes migrated conversations away from the legacy send, stop and replay endpoints', async () => {
+        mocks.asset.get.mockResolvedValue({
+            ...conversationAsset,
+            conversationRuntime: 'deep-agents',
+        })
+        const request = {
+            ...baseMessageData,
+            aiModel: 'openai:gpt-4',
+        }
+
+        await getHandler(SUBJECTS.CHAT_SEND_MESSAGE)(request)
+        expect(mocks.nats.publish).toHaveBeenCalledWith(
+            getAiInteractionResponseSubject('user-1', 'workspace-1', 'conv-1'),
+            { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' },
+        )
+        const rejected = { error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' }
+        await expect(getHandler(SUBJECTS.CHAT_STOP_MESSAGE)(request)).resolves.toEqual(rejected)
+        await expect(getHandler(SUBJECTS.CHAT_PIPELINE_RESUME)(request)).resolves.toEqual(rejected)
+        expect(mocks.asset.acquireLease).not.toHaveBeenCalled()
+        expect(mocks.asset.claimConversationReceivingSystem).not.toHaveBeenCalled()
+        expect(mocks.llmModule.stop).not.toHaveBeenCalled()
+        expect(mocks.pipelineEventLog.replayPipelineEvents).not.toHaveBeenCalled()
+    })
+
+    it('cancels no provider or durable request when migration wins legacy stop admission', async () => {
+        mocks.asset.acquireLease.mockResolvedValueOnce({ error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' })
+        await expect(getHandler(SUBJECTS.CHAT_STOP_MESSAGE)({
+            user: { userId: 'user-1' },
+            workspaceId: 'workspace-1',
+            conversationAssetId: 'conv-1',
+            generationRequestId: 'request-stop',
+        })).resolves.toEqual({ error: 'CONVERSATION_TRANSCRIPT_IS_SERVER_MANAGED' })
+        expect(mocks.asset.acquireLease).toHaveBeenCalledWith(expect.objectContaining({ legacyConversation: true }))
+        expect(mocks.llmModule.stop).not.toHaveBeenCalled()
+        expect(mocks.mediaRequestService.cancelCurrent).not.toHaveBeenCalled()
+        expect(mocks.asset.updateConversationStateSystem).not.toHaveBeenCalled()
     })
 
     it('forwards stop for both LLM chat and media-generation workflows', async () => {

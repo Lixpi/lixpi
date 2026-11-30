@@ -10,6 +10,16 @@ import { createEcsEc2Cluster } from './resources/ECS-EC2-cluster.ts'
 import { createNatsClusterService } from './resources/NATS-cluster/NATS-cluster.ts'
 import { createNatsCredentialSecret } from './resources/NATS-cluster/credentials.ts'
 import { createMainApiService } from './resources/main-api-service.ts'
+import {
+    createNativeModelWorker,
+    getNativeModelWorkerConfig,
+} from './resources/native-model-worker.ts'
+import {
+    createNativeGraphWorker,
+    getNativeGraphWorkerConfig,
+} from './resources/native-graph-worker.ts'
+import { createHostedAgentRunner } from './resources/hosted-agent-runner.ts'
+import { getHostedAgentRunnerConfig } from './resources/hosted-agent-runner-config.ts'
 import { createNexNodeService } from './resources/nex-node/nex-node.ts'
 import { createAiModelRegistryService } from './resources/ai-model-registry/ai-model-registry-service.ts'
 import { createCertificate } from './resources//certificate.ts'
@@ -132,6 +142,23 @@ export const createInfrastructure = async () => {
         return { dynamoDBtables }
 
     // Everything below is for real AWS deployments only
+    const hostedRunnerConfig = getHostedAgentRunnerConfig(process.env.AGENT_RUNNER_HOSTED_CONFIG)
+    const nativeModelWorkerConfig = getNativeModelWorkerConfig(process.env.AGENT_NATIVE_WORKER_CONFIG)
+    const nativeGraphWorkers = getNativeGraphWorkerConfig(process.env.AGENT_NATIVE_GRAPH_WORKER_CONFIG, process.env.NATS_GRAPH_WORKER_ENROLLMENTS)
+    const graphWorkerEnabled = process.env.AGENT_NATIVE_GRAPH_WORKER_ENABLED ?? 'false'
+
+    if (
+        graphWorkerEnabled !== 'false'
+        && graphWorkerEnabled !== 'true'
+    )
+        throw new Error('AGENT_NATIVE_GRAPH_WORKER_ENABLED must be true or false')
+
+    if (
+        graphWorkerEnabled === 'true'
+        && !nativeGraphWorkers.length
+    )
+        throw new Error('Hosted native graph execution requires AGENT_NATIVE_GRAPH_WORKER_CONFIG')
+
     const ssmParameters = createSsmParameters()
 
     // Create network infrastructure including VPC, subnets, and security groups
@@ -355,6 +382,18 @@ export const createInfrastructure = async () => {
         dependencies: [caddyCertManager.initialCertificateGeneration],
     })
 
+    const hostedAgentRunner = hostedRunnerConfig && await createHostedAgentRunner({
+        name: formatStageResourceName(
+            'agent-runner',
+            ORG_NAME!,
+            STAGE!,
+        ).toLowerCase(),
+        config: hostedRunnerConfig,
+        vpc: networkInfrastructure.vpc,
+        privateSubnets: networkInfrastructure.privateSubnets,
+        natsUrl: natsClusterService.outputs.natsUrl,
+    })
+
     const mainApiService = await createMainApiService({
         ecsCluster: {
             id: ecsCluster.outputs.clusterId,
@@ -365,6 +404,7 @@ export const createInfrastructure = async () => {
         publicSubnets: networkInfrastructure.publicSubnets,
         privateSubnets: networkInfrastructure.privateSubnets,
         serviceName: 'api',
+        agentRunnerAutoScalingGroupName: hostedAgentRunner?.autoScalingGroupName,
         containerPort: 3000,
         // Bumped from 256/512 since the API now hosts the LangGraph LLM
         // workflow in-process (previously a separate llm-api Fargate task).
@@ -382,6 +422,7 @@ export const createInfrastructure = async () => {
             ),
             tables: {
                 usersTable: dynamoDBtables.usersTable,
+                accountModelProfilesTable: dynamoDBtables.accountModelProfilesTable,
                 organizationsTable: dynamoDBtables.organizationsTable,
                 organizationsAccessListTable: dynamoDBtables.organizationsAccessListTable,
                 workspacesTable: dynamoDBtables.workspacesTable,
@@ -419,6 +460,11 @@ export const createInfrastructure = async () => {
             NATS_SERVERS: natsClusterService.outputs.natsUrl,
             NATS_API_NKEY_SEED: process.env.NATS_API_NKEY_SEED!,
             NATS_APPLICATION_REGISTRATION: process.env.NATS_APPLICATION_REGISTRATION!,
+            NATS_AGENT_RUNNER_ENROLLMENTS: process.env.NATS_AGENT_RUNNER_ENROLLMENTS,
+            NATS_GRAPH_WORKER_ENROLLMENTS: process.env.NATS_GRAPH_WORKER_ENROLLMENTS,
+            AGENT_NATIVE_GRAPH_WORKER_ENABLED: graphWorkerEnabled,
+            AGENT_NATIVE_SANDBOX_RUNNER_ID: process.env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
+            AGENT_NATIVE_SANDBOX_PROFILE_ID: process.env.AGENT_NATIVE_SANDBOX_PROFILE_ID,
             NATS_REGISTRATION_PASSWORD: process.env.NATS_REGISTRATION_PASSWORD!,
             ORIGIN_HOST_URL: ORIGIN_HOST_URL!,
             API_HOST_URL: API_HOST_URL!,
@@ -430,6 +476,7 @@ export const createInfrastructure = async () => {
             METRICS_FAIL_OPEN: 'false',
             METRICS_REQUEST_TIMEOUT_MS: '3000',
             SAVE_LLM_RESPONSES_TO_DEBUG_DIR: SAVE_LLM_RESPONSES_TO_DEBUG_DIR!,
+            ...(nativeModelWorkerConfig && { AGENT_NATIVE_WORKER_ENABLED: 'true' }),
             AGENT_MAX_MODEL_CALLS: process.env.AGENT_MAX_MODEL_CALLS ?? '24',
             AGENT_MAX_TOOL_CALLS: process.env.AGENT_MAX_TOOL_CALLS ?? '64',
             AGENT_MAX_SPECIALIST_CALLS: process.env.AGENT_MAX_SPECIALIST_CALLS ?? '4',
@@ -454,6 +501,38 @@ export const createInfrastructure = async () => {
         dockerBuildContext: '/usr/src/service',
         dockerfilePath: '/usr/src/service/services/api/Dockerfile',
     })
+
+    const nativeModelWorker = nativeModelWorkerConfig && createNativeModelWorker({
+        name: formatStageResourceName(
+            'agent-model-worker',
+            ORG_NAME!,
+            STAGE!,
+        ),
+        config: nativeModelWorkerConfig,
+        vpc: networkInfrastructure.vpc,
+        privateSubnets: networkInfrastructure.privateSubnets,
+        cluster: ecsCluster.outputs.clusterId,
+        image: mainApiService.imageRef,
+        natsUrl: natsClusterService.outputs.natsUrl,
+        natsPort: natsClusterService.outputs.clientPort,
+    })
+
+    const nativeGraphWorkerServices = nativeGraphWorkers.map(
+        config => createNativeGraphWorker({
+            name: formatStageResourceName(
+                `agent-graph-${config.instanceId}`,
+                ORG_NAME!,
+                STAGE!,
+            ),
+            config,
+            vpc: networkInfrastructure.vpc,
+            privateSubnets: networkInfrastructure.privateSubnets,
+            cluster: ecsCluster.outputs.clusterId,
+            image: mainApiService.imageRef,
+            natsUrl: natsClusterService.outputs.natsUrl,
+            natsPort: natsClusterService.outputs.clientPort,
+        }),
+    )
 
     // Deploy the NATS NEX execution-engine node (internal, single instance).
     // The internal CloudMap URL uses the configured plain TCP listener on 4222.
@@ -701,6 +780,9 @@ export const createInfrastructure = async () => {
         dnsRecords,
         cloudMapNamespace,
         ...(createdHostedZone && { createdHostedZone }),
+        ...(hostedAgentRunner && { hostedAgentRunner }),
+        ...(nativeModelWorker && { nativeModelWorker }),
+        ...(nativeGraphWorkerServices.length && { nativeGraphWorkerServices }),
         ...(delegationRecord && { delegationRecord }),
     }
 }

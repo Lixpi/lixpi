@@ -293,9 +293,8 @@ export const settlePersistedAiChatGenerationRequest = async (params: {
         }
 
     if (
-        asset.editLease
-        && asset.editLease.expiresAt > Date.now()
-        && asset.editLease.workspaceId !== params.workspaceId
+        asset.conversationRuntime !== undefined
+        || (asset.editLease && asset.editLease.expiresAt > Date.now() && asset.editLease.workspaceId !== params.workspaceId)
     )
         return {
             found: true,
