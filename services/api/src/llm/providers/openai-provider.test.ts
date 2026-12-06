@@ -14,11 +14,9 @@ import {
 import {
     appendOpenAIImageGenerationReferences,
     OpenAIProvider,
-} from './openai-provider.ts'
-import {
-    type BaseProviderDeps,
-} from './base-provider.ts'
-import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from './current-media-provider-definitions.ts'
+} from '@lixpi/agent-runtime/media/providers/openai-provider'
+import { createMediaTestApplication } from '../testing/media-application.ts'
+import { providerTestDeps } from './provider-test-deps.ts'
 
 const debugTools = vi.hoisted(() => ({
     info: vi.fn(),
@@ -80,19 +78,13 @@ type CapturedOpenAIRequest = {
     formData: FormData
 }
 
-const makeDeps = (): BaseProviderDeps => ({
-    natsService: {
-        publish: vi.fn(),
-    } as any,
-    usageReporter: {
-        measureTextUsage: vi.fn(),
-        measureImageUsage: vi.fn(),
-        measureVideoUsage: vi.fn(),
-    } as any,
-    runImageRouter: vi.fn(),
-    runVideoRouter: vi.fn(),
-    mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.OpenAI,
-})
+const makeDeps = () => providerTestDeps(
+    'OpenAI',
+    createMediaTestApplication({ publish: vi.fn() } as any, {
+        workspaceId: 'workspace-1',
+        organizationId: 'organization-1',
+    }),
+)
 
 const getUploadedFiles = (formData: FormData): File[] => {
     const values = [

@@ -195,7 +195,10 @@ export default class DynamoDBService {
             }),
         })
 
-        this.dynamodbDocumentClient = DynamoDBDocumentClient.from(this.dynamodbClient)
+        this.dynamodbDocumentClient = DynamoDBDocumentClient.from(
+            this.dynamodbClient,
+            { marshallOptions: { removeUndefinedValues: true } },
+        )
     }
 
     prepareAttributes(

@@ -2391,6 +2391,7 @@ export class LixpiWorkspaceCanvas {
                 mountEditor: this.editors.createPrompt({
                     submitOnEnter: true,
                     requireReasoningModel: false,
+                    listLocalReasoningModels: this.host.conversations.listLocalReasoningModels,
                     mountMediaModeSwitch: switchElement => this.options.mediaModeSwitchMountEl.replaceChildren(switchElement),
                     mountModelMenuControl: controlElement => this.options.modelMenuControlMountEl.replaceChildren(controlElement),
                     promptReferenceCatalog: this.getPromptReferenceCatalogClient(),

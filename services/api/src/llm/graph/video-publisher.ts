@@ -15,6 +15,7 @@ import {
 import {
     attachGeneratedAssetNode,
     settleGeneratedAssetOriginal,
+    type GeneratedAssetPublicationCheck,
 } from '../../services/generated-asset-storage.ts'
 import { materializeAssetProvenance } from '../../services/asset-provenance-materializer.ts'
 import { enqueueProvenanceRebuild } from '../../services/asset-maintenance-queue.ts'
@@ -49,6 +50,7 @@ export class VideoPublisher {
             height: number
         },
         private readonly getProseMirrorSnapshot?: ProseMirrorSnapshotProvider,
+        private readonly assertCurrent?: GeneratedAssetPublicationCheck,
     ) {}
 
     private publish(content: ChunkPayload['content']): void {
@@ -86,7 +88,9 @@ export class VideoPublisher {
             aspectRatio: 1,
             generationRun: this.generationRun,
             conversationAssetId: this.aiChatThreadId,
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
         })
+        await this.assertCurrent?.()
         this.publish({
             status: STREAM_STATUS.VIDEO_PENDING,
             videoUrl: '',
@@ -176,6 +180,7 @@ export class VideoPublisher {
             ...(generationSeed !== undefined ? { generationSeed } : {}),
             posterBuffer,
             representativeFrameBuffer: frameBuffer,
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
         })
         const parsedAspectRatio = aspectRatio.includes(':')
             ? Number(aspectRatio.split(':')[0]) / Number(aspectRatio.split(':')[1])
@@ -187,8 +192,10 @@ export class VideoPublisher {
             aspectRatio: Number.isFinite(parsedAspectRatio) ? parsedAspectRatio : 16 / 9,
             generationRun: this.generationRun,
             conversationAssetId: this.aiChatThreadId,
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
         })
 
+        await this.assertCurrent?.()
         this.publish({
             status: STREAM_STATUS.VIDEO_COMPLETE,
             videoUrl: videoResult.url,
@@ -215,8 +222,13 @@ export class VideoPublisher {
 
         try {
             await this.getProseMirrorSnapshot?.()
-            await materializeAssetProvenance(provenancePayload)
+            await materializeAssetProvenance({
+                ...provenancePayload,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            })
         } catch (error) {
+            await this.assertCurrent?.()
+
             if ((error as { message?: unknown })?.message !== 'PROVENANCE_PROJECTION_NOT_READY')
                 debugError('Video Asset provenance materialization failed; queued retry', error)
 

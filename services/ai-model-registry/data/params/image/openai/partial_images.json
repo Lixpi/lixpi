@@ -14,7 +14,7 @@
         "Streaming plumbing rather than a creative choice."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:606 and :614 (also :249)",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "partial_images: 3",
         "from": "hardcoded",
         "what": "How many progressive previews stream back before the final image. Drives the blurred-preview steps the canvas node shows while generating."

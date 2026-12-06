@@ -32,7 +32,10 @@ import {
     settleUnfinishedGeneratedAssets,
 } from '../../services/asset-provenance-materializer.ts'
 import { enqueueProvenanceRebuild } from '../../services/asset-maintenance-queue.ts'
-import { attachPlannedGeneratedAssetNodes } from '../../services/generated-asset-storage.ts'
+import {
+    attachPlannedGeneratedAssetNodes,
+    type GeneratedAssetPublicationCheck,
+} from '../../services/generated-asset-storage.ts'
 
 const PIPELINE_EVENT_PURGE_RETRY_MS = 60000
 
@@ -101,6 +104,7 @@ export type StreamPublisherOptions = {
         height: number
     }
     proseMirrorContentMirror?: ProseMirrorContentHandler
+    assertCurrent?: GeneratedAssetPublicationCheck
 }
 
 type MediaGenerationRequestCompleteOptions = {
@@ -112,6 +116,7 @@ export type ProseMirrorSnapshotProvider = () => object | null | Promise<object |
 
 type PublishChatContentOptions = {
     mirrorProseMirror?: boolean
+    assertCurrent?: GeneratedAssetPublicationCheck
 }
 
 type EndStreamOptions = {
@@ -398,10 +403,13 @@ export class StreamPublisher {
                 this.options.proseMirrorContentMirror(content)
         }
 
-        this.enqueueResponsePublish({
-            content,
-            conversationAssetId: this.aiChatThreadId,
-        })
+        this.enqueueResponsePublish(
+            {
+                content,
+                conversationAssetId: this.aiChatThreadId,
+            },
+            options.assertCurrent,
+        )
 
         if (
             content.status === STREAM_STATUS.IMAGE_ERROR
@@ -472,17 +480,28 @@ export class StreamPublisher {
         )
     }
 
-    private enqueueResponsePublish(payload: ChunkPayload): void {
+    private enqueueResponsePublish(
+        payload: ChunkPayload,
+        assertCurrent?: GeneratedAssetPublicationCheck,
+    ): void {
         const queueKey = this.getResponsePublishQueueKey(payload.content)
 
         if (!queueKey) {
-            this.responsePublishChain = this.publishResponseAfterCurrent(this.responsePublishChain, payload)
+            this.responsePublishChain = this.publishResponseAfterCurrent(
+                this.responsePublishChain,
+                payload,
+                assertCurrent,
+            )
 
             return
         }
 
         const previous = this.mediaResponsePublishChains.get(queueKey) ?? Promise.resolve()
-        const next = this.publishResponseAfterCurrent(previous, payload)
+        const next = this.publishResponseAfterCurrent(
+            previous,
+            payload,
+            assertCurrent,
+        )
         this.mediaResponsePublishChains.set(queueKey, next)
         void this.forgetSettledMediaResponsePublishChain(queueKey, next)
     }
@@ -516,6 +535,7 @@ export class StreamPublisher {
     private async publishResponseAfterCurrent(
         previous: Promise<void>,
         payload: ChunkPayload,
+        assertCurrent?: GeneratedAssetPublicationCheck,
     ): Promise<void> {
         try {
             await previous
@@ -524,10 +544,24 @@ export class StreamPublisher {
             // not prevent later pipeline events from being delivered in order.
         }
 
-        await this.publishResponseNow(payload)
+        if (await this.canPublishResponse(assertCurrent))
+            await this.publishResponseNow(payload, assertCurrent)
     }
 
-    private async publishResponseNow(payload: ChunkPayload): Promise<void> {
+    private async canPublishResponse(assertCurrent?: GeneratedAssetPublicationCheck): Promise<boolean> {
+        try {
+            await assertCurrent?.()
+
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private async publishResponseNow(
+        payload: ChunkPayload,
+        assertCurrent?: GeneratedAssetPublicationCheck,
+    ): Promise<void> {
         const pipelineEventId = randomUUID()
         const pipelinePayload: PipelineChunkPayload = {
             ...payload,
@@ -541,6 +575,10 @@ export class StreamPublisher {
                 eventId: pipelineEventId,
                 payload: pipelinePayload as unknown as Record<string, any>,
             })
+
+            if (!(await this.canPublishResponse(assertCurrent)))
+                return
+
             this.nats.publish(
                 getAiInteractionCanonicalResponseSubject(this.options.organizationId ?? this.workspaceId, this.aiChatThreadId),
                 {
@@ -550,6 +588,10 @@ export class StreamPublisher {
             )
         } catch (error) {
             err('[StreamPublisher] Failed to persist pipeline event before live publish:', error)
+
+            if (!(await this.canPublishResponse(assertCurrent)))
+                return
+
             this.nats.publish(
                 getAiInteractionCanonicalResponseSubject(this.options.organizationId ?? this.workspaceId, this.aiChatThreadId),
                 pipelinePayload,
@@ -752,6 +794,7 @@ export class StreamPublisher {
     canvasGeometryResolved(
         canvasGeometry: CanvasGeometryUpdate | null,
         generationRun: MediaGenerationRunMeta | undefined = this.currentGenerationRun,
+        assertCurrent?: GeneratedAssetPublicationCheck,
     ): void {
         if (
             !canvasGeometry
@@ -759,12 +802,15 @@ export class StreamPublisher {
         )
             return
 
-        this.publishChatContent({
-            status: STREAM_STATUS.CANVAS_GEOMETRY_RESOLVED,
-            aiProvider: this.provider,
-            canvasGeometry,
-            ...(generationRun ? { generationRun } : {}),
-        })
+        this.publishChatContent(
+            {
+                status: STREAM_STATUS.CANVAS_GEOMETRY_RESOLVED,
+                aiProvider: this.provider,
+                canvasGeometry,
+                ...(generationRun ? { generationRun } : {}),
+            },
+            { assertCurrent },
+        )
     }
 
     mediaLineagePlanned(
@@ -779,6 +825,7 @@ export class StreamPublisher {
 
         this.enqueueCanvasProjection(
             async () => {
+                await this.options.assertCurrent?.()
                 const proseMirrorThreadContent = await this.getProseMirrorSnapshot()
                 const markerCanvasGeometry = await upsertMediaLineagePlanToCanvas({
                     workspaceId: this.workspaceId,
@@ -786,23 +833,33 @@ export class StreamPublisher {
                     lineagePlan,
                     ...(proseMirrorThreadContent ? { proseMirrorThreadContent } : {}),
                     ...(this.options.canvasVisibleArea ? { canvasVisibleArea: this.options.canvasVisibleArea } : {}),
+                    ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
                 })
                 const plannedMediaCanvasGeometry = await attachPlannedGeneratedAssetNodes({
                     lineagePlan,
                     workspaceId: this.workspaceId,
                     conversationAssetId: this.aiChatThreadId,
+                    ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
                 })
-                this.canvasGeometryResolved(plannedMediaCanvasGeometry ?? markerCanvasGeometry, generationRun)
+                await this.options.assertCurrent?.()
+                this.canvasGeometryResolved(
+                    plannedMediaCanvasGeometry ?? markerCanvasGeometry,
+                    generationRun,
+                    this.options.assertCurrent,
+                )
             },
             'failed to persist media lineage plan to canvas',
         )
 
-        this.publishChatContent({
-            status: STREAM_STATUS.MEDIA_LINEAGE_PLANNED,
-            aiProvider: this.provider,
-            lineagePlan,
-            ...(generationRun ? { generationRun } : {}),
-        })
+        this.publishChatContent(
+            {
+                status: STREAM_STATUS.MEDIA_LINEAGE_PLANNED,
+                aiProvider: this.provider,
+                lineagePlan,
+                ...(generationRun ? { generationRun } : {}),
+            },
+            { assertCurrent: this.options.assertCurrent },
+        )
     }
 
     // The reasoning model finished without emitting a media tool call after a

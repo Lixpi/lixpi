@@ -7,13 +7,178 @@ import {
 import { ConversationOwner } from './conversation-owner.ts'
 import { AgentConfiguration } from './agent-configuration.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
-import { type AgentOperation } from '@lixpi/constants'
+import {
+    type AgentOperation,
+    type ConversationMessage,
+    type ConversationParticipant,
+    type ConversationTaskAttempt,
+} from '@lixpi/constants'
+import {
+    conversationPartition,
+    conversationSequenceKey,
+    conversationSessionKeys,
+    type ConversationStoredSessionIntent,
+    type ConversationStoredTurn,
+} from './conversation-repository.ts'
 
 // =============================================================================
 // LEASE, CONTINUATION AND BUDGET FENCING
 // =============================================================================
 
 describe('conversation owner', () => {
+    it.each(['completed', 'stopped'] as const)('streams an addressed worker reply and closes the same message after it is %s', async outcome => {
+        const {
+            database,
+            repository,
+            partition,
+            clock,
+            meta,
+            job,
+            ports,
+            turn,
+        } = await createConversationExecutionFixture()
+        const backingId = 'worker-conversation'
+        const backingPk = conversationPartition(job.organizationId, backingId)
+        const participantId = 'lixpi-worker'
+        const publish = vi.spyOn(ports, 'publish')
+        const backingJob = {
+            ...job,
+            conversationAssetId: backingId,
+        }
+        const worker = {
+            conversationAssetId: job.conversationAssetId,
+            sessionGeneration: 1,
+            participantId,
+            sourceTurnId: turn.turnId,
+            intentSeq: 1,
+        }
+        const attempt = {
+            taskId: `turn-${turn.turnId}`,
+            attemptId: 'attempt-1',
+            participantId,
+            sessionGeneration: worker.sessionGeneration,
+            intentSeq: worker.intentSeq,
+            turnId: turn.turnId,
+            state: 'accepted',
+            createdAt: clock.now,
+            updatedAt: clock.now,
+        } satisfies ConversationTaskAttempt
+
+        await repository.commit([
+            repository.put(backingPk, 'META', {
+                ...meta,
+                conversationAssetId: backingId,
+                nativeSessionWorker: worker,
+            }),
+            repository.replace(partition, `TURN#${turn.turnId}`, {
+                ...turn,
+                state: 'running',
+                recipientParticipantId: participantId,
+                nativeWorkerUserAdmission: {
+                    participantId,
+                    sessionGeneration: worker.sessionGeneration,
+                },
+            } satisfies ConversationStoredTurn),
+            repository.put(partition, conversationSessionKeys.participant(participantId), {
+                participantId,
+                sessionGeneration: worker.sessionGeneration,
+                state: 'available',
+                harness: 'lixpi',
+                displayName: 'Lixpi worker',
+                createdAt: clock.now,
+                updatedAt: clock.now,
+            } satisfies ConversationParticipant),
+            repository.put(partition, conversationSessionKeys.attempt(attempt.taskId, attempt.attemptId), attempt),
+            repository.put(partition, conversationSessionKeys.intent(worker.intentSeq), {
+                kind: 'deliver-message',
+                commandId: turn.clientMessageId,
+                state: 'delivered',
+                intentSeq: worker.intentSeq,
+                sessionGeneration: worker.sessionGeneration,
+                turnId: turn.turnId,
+                participantId,
+                actorUserId: job.userId,
+                createdAt: clock.now,
+            } satisfies ConversationStoredSessionIntent),
+        ])
+
+        const owner = (await ConversationOwner.acquire(backingJob, repository, ports))!
+        const run = await owner.start(turn, new AgentConfiguration({}))
+        const messageId = `${conversationSequenceKey(turn.commandSeq)}-1-response-00000`
+        const partial: ConversationMessage = {
+            messageId,
+            turnId: turn.turnId,
+            role: 'assistant',
+            text: 'First',
+            complete: false,
+            createdAt: clock.now,
+        }
+        database.beforeCommit = operations => {
+            if (!operations.some(operation => operation.type === 'put' && operation.item.pk === partition && operation.item.type === 'message.delta'))
+                return
+
+            const current = database.rows.get(`${partition}|META`)!
+            current.revision = Number(current.revision) + 1
+            database.beforeCommit = undefined
+        }
+        await owner.partialMessage(partial, partial.text, 0, run.continuationEpoch)
+        await owner.partialMessage({
+            ...partial,
+            text: 'First second',
+        }, ' second', 5, run.continuationEpoch)
+        expect(publish.mock.calls.map(([event]) => event).filter(event => event.type === 'message.delta')).toMatchObject([
+            {
+                conversationAssetId: job.conversationAssetId,
+                turnId: turn.turnId,
+                payload: {
+                    messageId,
+                    text: 'First',
+                    offset: 0,
+                },
+            },
+            {
+                conversationAssetId: job.conversationAssetId,
+                turnId: turn.turnId,
+                payload: {
+                    messageId,
+                    text: ' second',
+                    offset: 5,
+                },
+            },
+        ])
+        expect(await repository.read(partition, `MESSAGE#${messageId}`)).toMatchObject({
+            participantId,
+            complete: false,
+            text: 'First second',
+        })
+        expect(await repository.read(partition, `DISPATCH#projection-${turn.turnId}-${attempt.attemptId}`)).toMatchObject({
+            purpose: 'projection',
+            dueAt: attempt.createdAt,
+        })
+
+        await owner.finish(outcome)
+        expect(publish.mock.calls.map(([event]) => event).filter(event => event.type === 'message.completed')).toMatchObject([
+            {
+                conversationAssetId: job.conversationAssetId,
+                turnId: turn.turnId,
+                payload: {
+                    messageId,
+                    complete: true,
+                    participantId,
+                    text: 'First second',
+                },
+            },
+        ])
+        await expect(owner.partialMessage({
+            ...partial,
+            text: 'late',
+        }, 'late', 0, run.continuationEpoch)).rejects.toThrow('CONVERSATION_CONTINUATION_STOPPED')
+        expect(await repository.read(partition, `MESSAGE#${messageId}`)).toMatchObject({
+            complete: true,
+            text: 'First second',
+        })
+    })
+
     it.each(['stopped', 'lease-lost', 'access-revoked'])('cannot renew an execution budget after %s', async boundary => {
         const {
             owner,

@@ -19,7 +19,7 @@
         "The single largest cost lever on OpenAI images: quality drives output token count, and image output bills at 32 to 40 per 1M tokens."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:238-256 and 568-641",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "quality is read from state.imageGenerationConfig with an 'auto' fallback and sent through Responses image tools, images.generate, and images.edit",
         "from": "the selected quality matrix control",
         "what": "Controls output quality, latency, and image-token usage on every OpenAI image-generation path."

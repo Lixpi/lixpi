@@ -20,54 +20,13 @@ export const CONVERSATION_DEFAULT_PARTICIPANT_ID = 'lixpi'
 export const CONVERSATION_INITIAL_SESSION_GENERATION = 1
 export const CONVERSATION_SESSION_PAGE_LIMIT = 100
 
-export type NativeGraphWorkerEnrollment = {
-    instanceId: string
-    publicKey: string
-}
+export const isAgentRunnerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/u.test(value)
 
-export const isNativeGraphWorkerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/u.test(value)
+export const conversationGraphScope = (runnerId: string): string => {
+    if (!isAgentRunnerId(runnerId))
+        throw new Error('CONVERSATION_GRAPH_RUNNER_ID_INVALID')
 
-export const readNativeGraphWorkerEnrollments = (serialized?: string): NativeGraphWorkerEnrollment[] => {
-    const entries: unknown = JSON.parse(serialized || '[]')
-
-    if (
-        !Array.isArray(entries)
-        || entries.length > 64
-    )
-        throw new Error('Graph worker enrollments require an array of up to 64 instances')
-
-    const ids = new Set<string>()
-    const keys = new Set<string>()
-
-    return entries.map(entry => {
-        if (
-            !entry
-            || typeof entry !== 'object'
-            || Array.isArray(entry)
-            || Object.keys(entry).length !== 2
-            || !isNativeGraphWorkerId(entry.instanceId)
-            || typeof entry.publicKey !== 'string'
-            || !/^U[A-Z2-7]{55}$/u.test(entry.publicKey)
-            || ids.has(entry.instanceId)
-            || keys.has(entry.publicKey)
-        )
-            throw new Error('Invalid or duplicate graph worker enrollment')
-
-        ids.add(entry.instanceId)
-        keys.add(entry.publicKey)
-
-        return {
-            instanceId: entry.instanceId,
-            publicKey: entry.publicKey,
-        }
-    })
-}
-
-export const conversationGraphScope = (instanceId: string): string => {
-    if (!isNativeGraphWorkerId(instanceId))
-        throw new Error('CONVERSATION_GRAPH_WORKER_ID_INVALID')
-
-    const token = [...new TextEncoder().encode(instanceId)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    const token = [...new TextEncoder().encode(runnerId)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 
     return `conversation.internal.graph.${token}`
 }
@@ -108,6 +67,20 @@ export type ConversationNativeWorkerFunding = {
     continuationEpoch: number
 }
 
+export const BUILT_IN_AGENT_ENVIRONMENT_PROFILES = {
+    shared: 'lixpi-shared',
+    dedicated: 'lixpi-dedicated',
+} as const
+
+export type AgentEnvironmentIsolation = keyof typeof BUILT_IN_AGENT_ENVIRONMENT_PROFILES
+
+export type ConversationBuiltInEnvironment = {
+    runnerId: string
+    profileId: string
+    isolation: AgentEnvironmentIsolation
+    participantKey: string
+}
+
 export type ConversationParticipant = {
     launchReason?: string
     participantId: string
@@ -117,6 +90,7 @@ export type ConversationParticipant = {
     sessionGeneration: number
     spawnedBy?: ConversationParticipantSpawn
     nativeWorkerFunding?: ConversationNativeWorkerFunding
+    builtInEnvironment?: ConversationBuiltInEnvironment
     supportedOperations?: string[]
     execution?: {
         activeAttemptId?: string
@@ -551,6 +525,8 @@ export type ConversationNativeResultEvidence =
         text?: string
     }
 
+export const CONVERSATION_NATIVE_REPLY_MAX_BYTES = 32_000
+
 export type ConversationParticipantExecutionRequest = ExecutionRequestBase & (
     | {
         kind: 'question-open'
@@ -603,6 +579,13 @@ export type ConversationParticipantExecutionRequest = ExecutionRequestBase & (
         kind: 'late-result'
         ownershipEpoch: number
         evidence: ConversationNativeResultEvidence
+    }
+    | {
+        kind: 'text'
+        ownershipEpoch: number
+        nativeTurnId: string
+        byteOffset: number
+        delta: string
     }
     | {
         kind: 'finish'
@@ -820,6 +803,7 @@ export type ConversationSessionEffect = {
 }
 
 export type ConversationLaunchChoice = {
+    isolation?: AgentEnvironmentIsolation
     runnerId: string
     profileId: string
     harness: ConversationParticipantHarness

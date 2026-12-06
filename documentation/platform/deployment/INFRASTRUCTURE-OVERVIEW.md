@@ -5,7 +5,7 @@ description: How Lixpi is deployed to AWS — the Pulumi program, the high-level
 
 # Infrastructure Overview
 
-This page explains how Lixpi is deployed to AWS: how Pulumi provisions the infrastructure, how the topology fits together, how the network is laid out, and how each piece — the `api` service, the Web UI, and DynamoDB — lives inside AWS.
+This page explains how Lixpi is deployed to AWS: how Pulumi provisions the infrastructure, how the topology fits together, how the network is laid out, and how each piece — the `api` service, the hosted runner fleet, the Web UI, and DynamoDB — lives inside AWS.
 
 It is the entry point for the deployment domain. The NATS cluster has enough moving parts to deserve its own page; see [NATS Cluster](NATS-CLUSTER.md). Scaling, environments, and day-to-day operations live in [Scaling & Operations](SCALING-AND-OPERATIONS.md). For the runtime architecture and service responsibilities, see [System Architecture](../SYSTEM-ARCHITECTURE.md).
 
@@ -17,7 +17,7 @@ A handful of building blocks recur throughout the deployment. Understanding them
 |---------|------------|
 | **Pulumi** | Infrastructure-as-Code tool. Lixpi uses the Pulumi **TypeScript** SDK to describe every AWS resource (VPC, ECS, DynamoDB, CloudFront, Route53, Lambda, IAM, ACM, CloudMap). The Pulumi program itself runs inside a Docker container so developers don't need Pulumi installed locally. |
 | **Stack** | A named Pulumi environment (for example `shelby-dev` or `production`). Each stack has its own state and its own AWS resources. One stack = one full copy of Lixpi. |
-| **ECS compute** | Application services, auth responders and scheduled backups use Fargate. NATS starts with three small EC2 hosts and configurable scaling bounds; retained EBS preserves native JetStream data across task replacement. |
+| **ECS compute** | Application services use Fargate. NATS uses three EC2 hosts with retained EBS for JetStream. The hosted runner fleet uses separate EC2 hosts with one runner daemon per host. |
 | **CloudMap** | AWS service discovery. NATS servers use a **private** CloudMap namespace to find each other inside the VPC, and a Route53 **public** DNS record (managed by a small Lambda sidecar) so browsers can reach them over the internet. |
 | **CloudFront + S3** | Each browser SPA is built into its own S3 bucket and served through its own global CloudFront distribution. The main UI uses the stack domain; the user portal uses `user-portal.<domain>`. |
 
@@ -48,7 +48,8 @@ flowchart TB
         end
 
         subgraph Private["Private Subnets"]
-            API["api service + LLM workflow<br/>Fargate"]
+            API["api service<br/>Fargate"]
+            Runner["agent-runner fleet<br/>ECS EC2 daemon"]
             CertLambda["cert-manager<br/>Lambda (Caddy)"]
             Sidecar["nats-sidecar<br/>Lambda"]
         end
@@ -95,7 +96,8 @@ flowchart TB
     API -->|pub/sub| NATS1
     API --> DDB
     API -->|verify JWT| Auth0
-    API --> AIProv
+    Runner <-->|signed work and callbacks| NATS1
+    Runner --> AIProv
 
     CertLambda --> SM
     NATS1 -.->|read cert| SM
@@ -110,8 +112,10 @@ flowchart TB
 |-----------|--------------|---------|
 | `web-ui` | S3 + CloudFront | Static SPA served from a global CDN with HTTP/3 |
 | `web-ui-user-portal` | S3 + CloudFront | Independent account-management SPA served from `user-portal.<domain>` |
-| `api` | ECS/Fargate (private subnets) | CRUD, request authorization, DynamoDB access, AND in-process LangGraph LLM workflow (pipeline events, ProseMirror transcript steps, image generation, vendor SDK egress) |
-| `nex` | ECS/Fargate (private subnets, 1 task) | NATS NEX node — runs background workloads (the hourly AI-models sync), writes the `AI_MODELS_LIST` table. See [NEX Execution Engine](NEX-EXECUTION-ENGINE.md) |
+| `api` | ECS/Fargate (private subnets) | CRUD, request authorization, continuation ownership, DynamoDB writes, provider usage receipts, and browser stream projection |
+| `agent-runner` | ECS EC2 daemon service (dedicated private fleet) | Runs admitted built-in agent turns and provider workflows, and supplies isolated native agent execution |
+| `nex` | ECS/Fargate (private subnets, 1 task) | Runs background workloads. [NEX Execution Engine](NEX-EXECUTION-ENGINE.md) |
+| `ai-model-registry` | ECS service | Owns the model catalog and writes `AI_MODELS_LIST` |
 | `nats` | ECS EC2 daemon service (initially 3 public-subnet instances, one encrypted EBS volume each) | Message bus, native JetStream event streams and work queues, and permanent organization Blob Object Stores |
 | `cert-manager` | Lambda (Caddy + ACME) | Issues real TLS certs for the NATS domain |
 | `nats-sidecar` | Lambda | Watches ECS task IPs and updates Route53 A records |
@@ -139,7 +143,8 @@ infrastructure/pulumi/src/
     network.ts            # VPC, subnets, IGW, NAT, route tables
     ECS-cluster.ts        # Shared Fargate cluster
     NATS-cluster/         # 3-node NATS cluster + service discovery sidecar
-    main-api-service.ts   # api service (ECS task) — also hosts the LLM workflow in-process
+    main-api-service.ts   # API service on Fargate
+    hosted-agent-runner.ts # Private EC2 runner fleet and daemon service
     web-ui.ts             # Shared static-SPA resource and main Web UI wrapper
     web-ui-user-portal.ts # User portal static-SPA wrapper
     db/DynamoDB-tables.ts # DynamoDB table definitions
@@ -221,7 +226,8 @@ flowchart TB
     PLACE[NATS DNS placeholder 8.8.8.8]
     CERTMGR[Lambda cert-manager<br/>issues NATS TLS cert]
     NATS[NATS cluster 3x ECS EC2 + EBS]
-    API[api service + LLM workflow]
+    API[api service]
+    Runner[Hosted agent runner fleet]
     WEB[Web UI — S3 + CloudFront]
     DNS[Web + www A records]
 
@@ -236,6 +242,7 @@ flowchart TB
     CM --> NATS
     ECS --> NATS
     ECS --> API
+    ECS --> Runner
     DDB --> API
     CERT --> WEB
     WEB --> DNS
@@ -291,7 +298,7 @@ flowchart LR
 
 **Why NATS sits in public subnets.** Browsers connect directly to NATS over WebSocket Secure. Each NATS EC2 host has a routable public IP that the discovery sidecar can publish to Route53. The daemon task uses host networking and stores JetStream data on the host's mounted EBS volume.
 
-**Why api sits in private subnets.** The main app-command path reaches the API through NATS subjects, so the Fargate service does not need public ingress for normal Workspace/Asset operations or AI streaming. Outbound traffic (Auth0, OpenAI, Anthropic, Google, Stability) goes through the single NAT Gateway.
+**Why api sits in private subnets.** The main app-command path reaches the API through NATS subjects, so the Fargate service does not need public ingress for normal Workspace/Asset operations or AI streaming. The API's outbound Auth0 requests and the hosted runners' provider requests use the NAT Gateway.
 
 The API process also defines HTTP routes for media bytes, Capability resources, workspace export/import, and health checks. Local development calls those routes directly through `VITE_API_URL`. The current AWS topology shown here does not create a public `api.*` route or a CloudFront API origin, so any production feature that depends on those HTTP routes needs an explicit front door before it can work from the hosted SPA.
 
@@ -303,7 +310,7 @@ The `api` service follows the standard pattern: a Docker image pushed to ECR, a 
 |---------|-----|--------|---------|-----------|---------|-------|
 | `api` | 512 | 1024 MB | Private | no | none in current AWS topology | configurable |
 
-The CPU/memory baseline is sized to accommodate the in-process LangGraph LLM workflow (live pipeline events, ProseMirror step assembly, image generation, and vendor SDK egress) that previously ran in the separate `llm-api` Fargate task.
+The API capacity serves application authorization and storage, handles callbacks from admitted runner jobs, and assembles browser stream events. The hosted runner fleet scales independently.
 
 ### Why No Load Balancer for NATS Subjects?
 
@@ -326,20 +333,17 @@ The service uses standard rolling deploy settings:
 
 Each service gets a `taskRole` with only the permissions it actually needs:
 
-- `api` — DynamoDB point, batch, query/scan, and `TransactWriteItems` access on its bound tables and indexes; SSM read; CloudWatch Logs write. AI provider keys (OpenAI, Anthropic, Google, Stability) are passed via env vars; egress to vendor APIs flows through the NAT Gateway.
+- `api` — DynamoDB point, batch, query/scan, and `TransactWriteItems` access on its bound tables and indexes; SSM read; CloudWatch Logs write.
+- `agent-runner` receives configured provider credentials through protected ECS secrets and can use its task role for Bedrock Claude model discovery and invocation. The command and credential files for each native workload come from its admitted profile. The sandbox network blocks AWS metadata and host service access.
 - `nats` — CloudWatch Logs + Secrets Manager read (for the TLS cert). Nothing else.
 
 {% callout type="note" %}
-**Historical note.** The former `llm-api` service ran AI orchestration in a separate Fargate task. The current API owns the checkpointed agent loop, tool execution, account admission, and usage records. [API orchestration](../../../services/api/README.md)
+The API authorizes agent work, stores checkpoints and usage records, and applies application effects. The enrolled `lixpi-agent-runner` runs the built-in agent and provider calls for its selected model route. [API orchestration](../../../services/api/README.md)
 {% /callout %}
 
-### Optional Bedrock inference worker
+### Hosted agent runners
 
-Set `AGENT_NATIVE_WORKER_CONFIG` in the hosted stage to create a private Fargate service for individual Bedrock Claude calls. The JSON config requires `cpu`, `memory`, `desiredCount`, `concurrency`, and `natsSeedSecretArn`. The service uses the API image with a separate entry point, a Claude-invocation task role, and a dedicated NATS credential. Configure the matching `NATS_AGENT_WORKER_NKEY_PUBLIC` in the signed registration and enable `ANTHROPIC_USE_AWS_BEDROCK_INFERENCE`. The worker accepts the platform Bedrock route. Customer API keys, customer sign-in, and other inference providers require their existing execution paths. [Worker configuration and local Compose](../../../services/api/README.md#native-bedrock-inference-worker)
-
-### Optional hosted agent runners
-
-Set `AGENT_RUNNER_HOSTED_CONFIG` to enable the separate private EC2 runner fleet. Its ECS daemon reserves host resources for participant containers and drains the host on scale-in. The deployment supplies the AMI, digest-pinned images, sandbox limits, fleet capacity, and any allowed sandbox egress. Each instance needs its own enrolled NATS identity. Instance enrollment and secret provisioning must be arranged before scale-out hosts can accept work. [Hosted runner configuration contract](../../../infrastructure/pulumi/src/resources/hosted-agent-runner-config.ts) · [Runner enrollment](../../../packages/lixpi/nats-subject-registry/README.md#agent-runner-enrollment)
+Set `AGENT_RUNNER_HOSTED_CONFIG` to create the private EC2 runner fleet. Each instance runs one replica of the ECS daemon with its own state directory and NATS identity. Set `graphEnvironmentImage` to the digest-pinned Lixpi environment image. The runner starts the shared graph environment on the instance's Docker engine without networking and uses the same image for dedicated participants. The host reserves memory for both the shared environment and idle dedicated graphs, in addition to the existing execution slots. It drains on scale-in. The deployment also supplies the AMI, runner and native workload images, sandbox limits, fleet capacity, and any allowed native sandbox egress. Enroll each replica with `built-in-agent` before placing built-in turns. [Hosted runner configuration contract](../../../infrastructure/pulumi/src/resources/hosted-agent-runner-config.ts) · [Runner enrollment](../../../packages/lixpi/nats-subject-registry/README.md#agent-runner-enrollment)
 
 External Codex profiles support customer API keys and customer sign-in. External Claude Code profiles require a customer API key. Lixpi-metered external execution is unavailable. The API filters launch choices against the profile and the account's selected mode, so a missing credential or unsupported mode leaves the launch unavailable. [Trusted agent runners](../../../services/api/README.md#trusted-agent-runners)
 

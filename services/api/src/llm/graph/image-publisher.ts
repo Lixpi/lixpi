@@ -18,6 +18,7 @@ import {
 import {
     attachGeneratedAssetNode,
     settleGeneratedAssetOriginal,
+    type GeneratedAssetPublicationCheck,
 } from '../../services/generated-asset-storage.ts'
 import { materializeAssetProvenance } from '../../services/asset-provenance-materializer.ts'
 import { enqueueProvenanceRebuild } from '../../services/asset-maintenance-queue.ts'
@@ -104,6 +105,7 @@ export class ImagePublisher {
         private readonly getProseMirrorSnapshot?: ProseMirrorSnapshotProvider,
         private readonly captureOnly = false,
         private readonly onCapturedPartial?: CapturedImagePartialHandler,
+        private readonly assertCurrent?: GeneratedAssetPublicationCheck,
     ) {
         if (generationRun) {
             this.transientMediaStore = new TransientMediaStore(
@@ -144,6 +146,7 @@ export class ImagePublisher {
         partialIndex: number,
     ): Promise<void> {
         if (this.captureOnly) {
+            await this.assertCurrent?.()
             await this.onCapturedPartial?.(imageBase64, partialIndex)
 
             return
@@ -166,8 +169,10 @@ export class ImagePublisher {
             aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
             generationRun: this.generationRun,
             conversationAssetId: this.aiChatThreadId,
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
         })
         const canvasGeometry = await this.pendingCanvasGeometry
+        await this.assertCurrent?.()
 
         if (!imageBase64) {
             this.publish({
@@ -183,21 +188,31 @@ export class ImagePublisher {
             return
         }
 
-        try {
-            if (
-                !this.transientMediaStore
-                || !partialBuffer
-            )
-                return
+        if (
+            !this.transientMediaStore
+            || !partialBuffer
+        )
+            return
 
+        let imageUrl: string
+
+        try {
             const mimeType = readImageMimeType(partialBuffer) ?? 'image/png'
-            const imageUrl = await this.transientMediaStore.put({
+            imageUrl = await this.transientMediaStore.put({
                 mediaKind: 'image',
                 slot: assetId,
                 bytes: partialBuffer,
                 mimeType,
                 revision: partialIndex,
             })
+        } catch {
+            // Skip a failed partial; the next partial or final image can proceed.
+            return
+        }
+
+        await this.assertCurrent?.()
+
+        try {
             this.publish({
                 status: STREAM_STATUS.IMAGE_PARTIAL,
                 imageUrl,
@@ -209,7 +224,7 @@ export class ImagePublisher {
                 generationRun: this.generationRun,
             })
         } catch {
-            // Skip a failed partial; the next partial or final image can proceed.
+            // Skip an unavailable partial delivery.
         }
     }
 
@@ -265,6 +280,7 @@ export class ImagePublisher {
             originalName: isPng ? 'generated-image.png' : 'generated-image.jpg',
             mimeType: isPng ? 'image/png' : 'image/jpeg',
             kind: 'image',
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
             ...(readImageIntrinsicSize(buffer) ?? {}),
             ...(generationSeed !== undefined ? { generationSeed } : {}),
         })
@@ -277,8 +293,10 @@ export class ImagePublisher {
             aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
             generationRun: this.generationRun,
             conversationAssetId: this.aiChatThreadId,
+            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
         })
 
+        await this.assertCurrent?.()
         debugInfo(
             '[ImagePublisher] IMAGE_COMPLETE prepared',
             {
@@ -322,8 +340,13 @@ export class ImagePublisher {
 
         try {
             await this.getProseMirrorSnapshot?.()
-            await materializeAssetProvenance(provenancePayload)
+            await materializeAssetProvenance({
+                ...provenancePayload,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            })
         } catch (error) {
+            await this.assertCurrent?.()
+
             if ((error as { message?: unknown })?.message !== 'PROVENANCE_PROJECTION_NOT_READY')
                 debugError('Image Asset provenance materialization failed; queued retry', error)
 

@@ -43,7 +43,7 @@
         "https://docs.aws.amazon.com/bedrock/latest/userguide/stable-image-services.html"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:304",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "formData.set('style_image', styleBlob, `style.${styleExt}`)",
         "from": "the second resolved image reference on a two-reference direct request",
         "what": "Provides the style source for direct Stability style transfer without adding a model configuration row."

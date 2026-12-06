@@ -19,7 +19,7 @@
         "Changing this value would change the response contract consumed by the image publisher, so it is pipeline plumbing rather than a user preference."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:279",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "config.responseModalities = ['TEXT', 'IMAGE']",
         "from": "hardcoded whenever image generation is enabled",
         "what": "Tells generateContent to return image parts alongside text. Required plumbing for the Nano Banana path, not a creative choice."

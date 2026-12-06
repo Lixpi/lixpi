@@ -43,29 +43,18 @@ vi.mock('@anthropic-ai/sdk', () => ({
 }))
 
 import {
-    type BaseProviderDeps,
-} from './base-provider.ts'
-import { AnthropicProvider } from './anthropic-provider.ts'
-import { OpenAIProvider } from './openai-provider.ts'
+    capabilityTestApplication,
+    capabilityTestView,
+    providerTestDeps,
+} from './provider-test-deps.ts'
+import { AnthropicProvider } from '@lixpi/agent-runtime/media/providers/anthropic-provider'
+import { OpenAIProvider } from '@lixpi/agent-runtime/media/providers/openai-provider'
 
 const asyncStream = <T>(items: T[]): AsyncIterable<T> => {
     return {
         [Symbol.asyncIterator]: async function*() {
             for (const item of items) yield item
         },
-    }
-}
-
-const deps = (search: ReturnType<typeof vi.fn>): BaseProviderDeps => {
-    return {
-        natsService: { publish: vi.fn() } as any,
-        usageReporter: {} as any,
-        runImageRouter: vi.fn(),
-        runVideoRouter: vi.fn(),
-        capabilityDispatcher: {
-            search,
-            use: vi.fn(),
-        } as any,
     }
 }
 
@@ -207,13 +196,16 @@ const state = (provider: 'OpenAI' | 'Anthropic') => {
     }
 }
 
-const modelRequiredToolState = (provider: 'OpenAI' | 'Anthropic') => {
+const modelRequiredToolState = (
+    provider: 'OpenAI' | 'Anthropic',
+    plan: SealedResolvedCapabilityPlan,
+) => {
     const base = state(provider)
 
     return {
         ...base,
         provider,
-        resolvedCapabilityPlan: modelRequiredToolPlan(),
+        mediaCapability: capabilityTestView(plan),
         capabilityInputs: {
             'fixture-artifact': {
                 prompt: 'Create a 15 second timeline with 2 second gaps',
@@ -280,7 +272,13 @@ describe('Capability provider adapters', () => {
                 },
             ]))
         const search = vi.fn(async () => ({ items: [] }))
-        const provider = new OpenAIProvider('instance', deps(search))
+        const provider = new OpenAIProvider('instance', providerTestDeps(
+            'OpenAI',
+            capabilityTestApplication({
+                search,
+                use: vi.fn(),
+            }),
+        ))
         const publisher = configure(provider)
 
         const update = await (provider as any).streamImpl(state('OpenAI'))
@@ -346,7 +344,13 @@ describe('Capability provider adapters', () => {
                 finalMessage: vi.fn(async () => secondFinal),
             })
         const search = vi.fn(async () => ({ items: [] }))
-        const provider = new AnthropicProvider('instance', deps(search))
+        const provider = new AnthropicProvider('instance', providerTestDeps(
+            'Anthropic',
+            capabilityTestApplication({
+                search,
+                use: vi.fn(),
+            }),
+        ))
         const publisher = configure(provider)
 
         const update = await (provider as any).streamImpl(state('Anthropic'))
@@ -426,13 +430,17 @@ describe('Capability provider adapters', () => {
             },
             events: [],
         }))
-        const provider = new AnthropicProvider('instance', {
-            ...deps(vi.fn()),
-            capabilityDispatcher: { use } as any,
-        })
+        const plan = modelRequiredToolPlan()
+        const provider = new AnthropicProvider('instance', providerTestDeps(
+            'Anthropic',
+            capabilityTestApplication({
+                search: vi.fn(),
+                use,
+            }, plan),
+        ))
         const publisher = configure(provider)
 
-        await (provider as any).streamImpl(modelRequiredToolState('Anthropic'))
+        await (provider as any).streamImpl(modelRequiredToolState('Anthropic', plan))
 
         expect(anthropicMocks.messagesStream).toHaveBeenCalledTimes(2)
         expect(anthropicMocks.messagesStream.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
@@ -501,13 +509,13 @@ describe('Capability provider adapters', () => {
                 },
             }]))
         const use = vi.fn(async () => capabilityRunResult())
-        const provider = new OpenAIProvider('instance', {
-            ...deps(vi.fn(async () => ({ items: [] }))),
-            capabilityDispatcher: {
+        const provider = new OpenAIProvider('instance', providerTestDeps(
+            'OpenAI',
+            capabilityTestApplication({
                 search: vi.fn(),
                 use,
-            } as any,
-        })
+            }),
+        ))
         configure(provider)
 
         await (provider as any).streamImpl(state('OpenAI'))
@@ -574,13 +582,17 @@ describe('Capability provider adapters', () => {
             },
             events: [],
         }))
-        const provider = new OpenAIProvider('instance', {
-            ...deps(vi.fn()),
-            capabilityDispatcher: { use } as any,
-        })
+        const plan = modelRequiredToolPlan()
+        const provider = new OpenAIProvider('instance', providerTestDeps(
+            'OpenAI',
+            capabilityTestApplication({
+                search: vi.fn(),
+                use,
+            }, plan),
+        ))
         const publisher = configure(provider)
 
-        await (provider as any).streamImpl(modelRequiredToolState('OpenAI'))
+        await (provider as any).streamImpl(modelRequiredToolState('OpenAI', plan))
 
         expect(openaiMocks.responsesCreate).toHaveBeenCalledTimes(2)
         expect(openaiMocks.responsesCreate.mock.calls[0]?.[0]).toEqual(expect.objectContaining({

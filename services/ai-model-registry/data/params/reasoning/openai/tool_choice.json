@@ -38,5 +38,11 @@
     "unsupportedApis": [],
     "sources": [
         "https://developers.openai.com/api/reference/resources/responses"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "The authorized built-in graph's tool-choice option, when it has tools to send.",
+        "what": "Translates the graph's allowed model tool choice to the Responses API format.",
+        "code": "tool_choice: this.toolChoice(options.tool_choice)"
+    }
 }

@@ -2381,6 +2381,16 @@ describe(ConversationSessionService, () => {
         }))
         expect(await request('renew', { nativeStart: true })).toMatchObject({ nativeStartGranted: true })
         expect(await request('renew', { nativeTurnId: 'provider-turn' })).toHaveProperty('leaseExpiresAt')
+
+        if (work !== 'task') {
+            expect(await request('text', {
+                nativeTurnId: 'provider-turn',
+                byteOffset: 0,
+                delta: 'Partial answer before quota.',
+            })).toEqual({ duplicate: false })
+            expect(rows(database, 'MESSAGE#').filter(row => row.role === 'assistant')).toHaveLength(1)
+        }
+
         const resetsAt = now + 61_000
         const terminal = {
             outcome: 'failed',
@@ -2395,6 +2405,7 @@ describe(ConversationSessionService, () => {
         })).toMatchObject({ code: 'CONVERSATION_NATIVE_QUOTA_UNCONFIRMED' })
         expect(await request('finish', terminal)).toEqual({ duplicate: false })
         expect(await request('finish', terminal)).toEqual({ duplicate: true })
+        expect(rows(database, 'MESSAGE#').filter(row => row.role === 'assistant')).toHaveLength(0)
         expect(await repository.read(pk(), conversationSessionKeys.attempt(original.taskId!, original.attemptId))).toMatchObject({
             state: 'failed',
             nativeTurnEndedAt: now,
@@ -2449,7 +2460,7 @@ describe(ConversationSessionService, () => {
         })
     })
 
-    it('retains and projects one attributed answer from an addressed native message', async () => {
+    it('projects ordered native text and replaces it with one attributed terminal answer', async () => {
         const binding = await bind('codex-1')
         const sent = await service.submit(submit('hello-codex', binding.participantId), USER_ID)
         expect(sent).toMatchObject({ status: 'accepted' })
@@ -2457,12 +2468,51 @@ describe(ConversationSessionService, () => {
         const deliveries: ConversationParticipantDelivery[] = []
         const router = createRouter(async delivery => {
             deliveries.push(delivery)
-            expect(await endpoint.execute(binding, executionRequest(delivery, 'accept'))).toHaveProperty('grant')
+            expect(await endpoint.execute(binding, executionRequest(delivery, 'accept', {
+                nativeThreadId: 'native-thread',
+                nativeReceiptVersion: 1,
+            }))).toHaveProperty('grant')
 
             return 'offered'
         })
         expect(await router.deliver((await dispatches()).at(-1)!)).toBe('done')
         const delivery = deliveries[0]
+        const request = (kind: string, fields: Record<string, unknown>) => endpoint.execute(binding, executionRequest(delivery, kind, {
+            ownershipEpoch: 1,
+            ...fields,
+        }))
+        const first = {
+            nativeTurnId: 'provider-turn',
+            byteOffset: 0,
+            delta: 'Hé',
+        }
+        expect(await request('text', first)).toHaveProperty('code')
+        expect(await request('renew', { nativeStart: true })).toHaveProperty('nativeStartGranted', true)
+        expect(await request('renew', { nativeTurnId: first.nativeTurnId })).toHaveProperty('leaseExpiresAt')
+        expect(await request('text', {
+            ...first,
+            nativeTurnId: 'wrong-turn',
+        })).toHaveProperty('code')
+        expect(await request('text', {
+            ...first,
+            byteOffset: 3,
+        })).toHaveProperty('code', 'CONVERSATION_NATIVE_TEXT_OUT_OF_ORDER')
+
+        database.failAfterCommit = true
+        await expect(request('text', first)).rejects.toThrow('TRANSACTION_ACKNOWLEDGEMENT_LOST')
+        expect(await request('text', first)).toEqual({ duplicate: true })
+        expect(await request('text', {
+            ...first,
+            byteOffset: 3,
+            delta: ' draft.',
+        })).toEqual({ duplicate: false })
+        expect(rows(database, 'MESSAGE#').filter(row => row.role === 'assistant')).toEqual([expect.objectContaining({
+            text: 'Hé draft.',
+            complete: false,
+            participantId: binding.participantId,
+        })])
+        expect((await dispatches()).filter(job => job.jobId.startsWith('native-text-'))).toHaveLength(1)
+
         const finish = executionRequest(delivery, 'finish', {
             ownershipEpoch: 1,
             outcome: 'completed',
@@ -2472,6 +2522,7 @@ describe(ConversationSessionService, () => {
         database.failAfterCommit = true
         await expect(endpoint.execute(binding, finish)).rejects.toThrow('TRANSACTION_ACKNOWLEDGEMENT_LOST')
         expect(await endpoint.execute(binding, finish)).toEqual({ duplicate: true })
+        expect(await request('text', first)).toHaveProperty('code')
         expect(await endpoint.execute(binding, {
             ...finish,
             assistantText: 'Different answer',
@@ -2488,8 +2539,9 @@ describe(ConversationSessionService, () => {
             participantId: binding.participantId,
             authorLabel: 'Codex',
             turnId: delivery.turnId,
+            complete: true,
         })])
-        expect((await dispatches()).filter(job => job.purpose === 'projection')).toHaveLength(2)
+        expect((await dispatches()).filter(job => job.purpose === 'projection')).toHaveLength(3)
         expect(rows(database, 'EVENT#').filter(event => event.type === 'message.completed')).toHaveLength(1)
         expect(await service.reports(read(), USER_ID)).toMatchObject({ reports: [] })
     })

@@ -12,7 +12,7 @@
         "inferenceProvidersWithData": [
             "openai"
         ],
-        "fetchedAt": "2026-09-08T00:55:53.254Z",
+        "fetchedAt": "2026-12-06T00:06:58.877Z",
         "publishedVersions": {
             "currentVersion": "gpt-5.6-luna",
             "allPublishedVersions": [

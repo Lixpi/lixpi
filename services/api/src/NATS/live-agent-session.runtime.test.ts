@@ -53,6 +53,7 @@ type Fixture = {
 const source = process.env.LIXPI_LIVE_AGENT_SESSION_PROOF
 const localProof = process.env.LIXPI_LIVE_AGENT_SESSION_LOCAL === 'true'
 const localLive = process.env.LIXPI_LIVE_AGENT_SESSION_RUN_MODE === 'live'
+const localSmoke = localProof && process.env.LIXPI_LIVE_AGENT_SESSION_RUN_MODE === 'smoke'
 const subjects = NATS_SUBJECTS.CONVERSATION_SUBJECTS
 const workspaceSubjects = NATS_SUBJECTS.WORKSPACE_SUBJECTS
 const runTimeout = 360_000
@@ -65,10 +66,9 @@ const launchConfigurationErrors = new Set([
     'CONVERSATION_CLAUDE_SIGN_IN_REQUIRED',
     'CONVERSATION_CODEX_SIGN_IN_REQUIRED',
 ])
-const caseTitle = localProof
-    && !localLive
-    ? 'prepares and cleans up the disposable workspace for %s leading %s'
-    : '%s leads %s through delegation, correction and report-driven continuation'
+const caseTitle = localSmoke ? '%s answers two prompts with %s also ready'
+    : localProof && !localLive ? 'prepares and cleans up the disposable workspace for %s leading %s'
+        : '%s leads %s through delegation, correction and report-driven continuation'
 
 const until = async <T>(
     deadline: number,
@@ -211,7 +211,7 @@ describe.skipIf(!source && !localProof)('live authenticated mixed agent sessions
                     y: 100,
                 })
 
-                if (!localLive)
+                if (!localLive && !localSmoke)
                     return
             }
 
@@ -280,6 +280,44 @@ describe.skipIf(!source && !localProof)('live authenticated mixed agent sessions
                 participantId: leadId,
                 expectedLeadRevision: (await status()).leadRevision,
             })
+
+            if (localSmoke) {
+                for (const marker of ['NATIVE-FIRST', 'NATIVE-SECOND']) {
+                    const started = Date.now()
+                    const firstEvent = (await replay()).length
+                    await request(subjects.SUBMIT, {
+                        ...scope,
+                        clientMessageId: randomUUID(),
+                        settingsRevision: opened.settingsRevision,
+                        references: [],
+                        fragment: {
+                            type: 'aiUserMessage',
+                            content: [{
+                                type: 'paragraph',
+                                content: [{ type: 'text', text: `Start your reply with exactly ${marker}, then list twenty common colors in plain text. Do not call tools.` }],
+                            }],
+                        },
+                    })
+                    const completed = await until(Date.now() + 60_000, `${leadHarness} reply ${marker}`, async () => {
+                        const recent = (await replay()).slice(firstEvent)
+                        const failed = recent.find(event => event.type === 'session.attempt.changed'
+                            && event.payload.participantId === leadId
+                            && event.payload.state === 'unexpectedly-terminated')
+
+                        if (failed?.type === 'session.attempt.changed')
+                            throw new Error(`${leadHarness} smoke turn terminated (${failed.payload.terminationReason}).`)
+
+                        return recent.find(event => event.type === 'message.completed'
+                            && event.payload.participantId === leadId
+                            && event.payload.role === 'assistant'
+                            && event.payload.text.includes(marker))
+                    })
+                    debugInfo(`${leadHarness} ${marker} reply completed in ${Date.now() - started}ms (turn ${completed.turnId})`)
+                }
+
+                return
+            }
+
             const prompt = `Delegate one task to participant ${helperId} using delegate_session_task and an eligible model-tier range. Ask the helper to do the following work. ${spec.originalInstruction}\nWhen corrected work finishes, the helper must invent a new uppercase result key, formatted RESULT::<key>, and include it in the task report. Acknowledge that the assignment is running, then finish this turn. When Lixpi wakes you for the actual report, use read_session_report and include the helper's exact result key in your response.`
             await request(subjects.SUBMIT, {
                 ...scope,

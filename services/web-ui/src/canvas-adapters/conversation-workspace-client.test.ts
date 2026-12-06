@@ -35,6 +35,22 @@ describe('ConversationWorkspaceClient', () => {
         }, 25_000)
     })
 
+    it('requests local reasoning models using only the authenticated conversation client identity', async () => {
+        const conversationLocalModels = [{
+            modelId: 'local:runner/reasoning',
+            title: 'Workstation model',
+        }]
+        const request = vi.fn(async () => ({ conversationLocalModels }))
+        vi.mocked(servicesStore.getData).mockReturnValue({ request } as never)
+        const client = new ConversationWorkspaceClient(auth as unknown as AuthClientInstance, {} as AssetService)
+
+        await expect(client.ports.listLocalReasoningModels!()).resolves.toEqual(conversationLocalModels)
+        expect(request).toHaveBeenCalledExactlyOnceWith(NATS_SUBJECTS.USER_SUBJECTS.GET_USER, {
+            token: 'token',
+            includeConversationLocalModels: true,
+        })
+    })
+
     it('invalidates a cleared transcript and drops any late snapshot for the same asset', () => {
         const client = new ConversationWorkspaceClient(auth as unknown as AuthClientInstance, {} as AssetService)
         const previous = {

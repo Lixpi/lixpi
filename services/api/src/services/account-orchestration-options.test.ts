@@ -6,6 +6,7 @@ import {
     vi,
 } from 'vitest'
 import {
+    localAgentModelId,
     resolveAccountAgentOrchestration,
     type AccountAgentOrchestration,
     type AccountPreferencesUpdate,
@@ -14,6 +15,7 @@ import {
 import {
     configureAccountOrchestrationOptions,
     getAgentRunnerCustomerId,
+    readAccountConversationLocalModels,
     readAccountOrchestrationOptions,
     validateAccountOrchestrationUpdate,
 } from './account-orchestration-options.ts'
@@ -85,6 +87,39 @@ const ports = () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('Agent orchestration preferences', () => {
+    it('lists conversation local models only for the verified account', async () => {
+        const revision = 'a'.repeat(64)
+        const models = [{
+            modelId: localAgentModelId('runner', 'reasoning'),
+            title: 'Local reasoning',
+            route: `local-${revision.slice(0, 48)}`,
+            revision,
+            contextWindow: 32000,
+            maxCompletionTokens: 4000,
+            supportsImages: false,
+        }]
+        const listLocalModels = vi.fn(async () => models)
+        configureAccountOrchestrationOptions({
+            listProfiles: async () => [],
+            listTiers: async () => [],
+            authorizeParticipant: async () => false,
+            listLocalModels,
+        })
+        const assertActive = vi.fn()
+        const current = vi.spyOn(AccountRequestContext, 'current').mockReturnValue({
+            account: { identityKey },
+            assertActive,
+        } as never)
+
+        await expect(readAccountConversationLocalModels()).resolves.toEqual(models)
+        expect(listLocalModels).toHaveBeenCalledExactlyOnceWith(getAgentRunnerCustomerId(identityKey))
+        expect(assertActive).toHaveBeenCalledOnce()
+
+        current.mockReturnValue(undefined)
+        await expect(readAccountConversationLocalModels()).resolves.toEqual([])
+        expect(listLocalModels).toHaveBeenCalledOnce()
+    })
+
     it('resolves account, profile and exact participant generation in order', () => {
         const settings: AccountAgentOrchestration = {
             revision: 1,

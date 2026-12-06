@@ -53,7 +53,7 @@ export const createWorkspaceCanvasEditors = ({
                 submitOnEnter: integration.submitOnEnter,
                 requireReasoningModel: integration.requireReasoningModel,
                 controlFactories: {
-                    ...createDefaultPromptControlFactories(),
+                    ...createDefaultPromptControlFactories(integration.listLocalReasoningModels),
                     mountMediaModeSwitch: integration.mountMediaModeSwitch,
                     mountModelMenuControl: integration.mountModelMenuControl,
                 },

@@ -1,6 +1,8 @@
 import { getEventListeners } from 'node:events'
+import { AIMessage } from '@langchain/core/messages'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import  { type Message, type MessageCreateParamsNonStreaming, type RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
+import { type AgentBedrockTransport } from '@lixpi/agent-runtime/bedrock-transport'
 import { type ConversationAcknowledgement, type ConversationSubmitRequest, type ConversationTurn, type ConversationMessage, type CanvasCollaborationSnapshot, type ConversationTask } from '@lixpi/constants'
 import {
     CapabilityModuleCatalog,
@@ -17,6 +19,12 @@ import {
 import { ConversationRepository, conversationPartition, type ConversationDispatch, type ConversationMeta, type ConversationStoredSessionIntent } from './conversation-repository.ts'
 import { ConversationService } from './conversation-service.ts'
 import { ConversationRuntime } from './conversation-runtime.ts'
+import { createInProcessAgentDriver } from './conversation-agent-test-driver.ts'
+import {
+    type ConversationAgentDriver,
+} from './conversation-graph-driver.ts'
+import { createConversationAgentDriver } from './conversation-graph-worker.ts'
+import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
 import { ConversationSessionMaintenance } from './conversation-session-maintenance.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
 import { ConversationOwner } from './conversation-owner.ts'
@@ -43,16 +51,21 @@ const fixture = vi.hoisted(() => ({
     resolveReferences: vi.fn(),
     verifyHumanAction: vi.fn(),
     services: new WeakMap<object, ConversationService>(),
+    modelProfiles: new Map<string, unknown>(),
     profile: {
         provider: 'anthropic',
         model: 'test-model',
         modelVersion: 'test-version',
         contextWindow: 100_000,
         maxCompletionSize: 4096,
+        modalities: [{ modality: 'text' }],
         inferenceProviderCalledByThePlatform: 'aws-bedrock',
         inferenceProviders: { 'aws-bedrock': {
             isCalledByThePlatform: true,
-            pricing: {},
+            pricing: { text: { tiers: { default: {
+                prompt: '1',
+                completion: '2',
+            } } } },
         } },
         inferenceCapabilities: {
             thinkingMode: 'none',
@@ -73,11 +86,17 @@ const fixture = vi.hoisted(() => ({
 vi.mock('../../models/ai-model.ts', () => ({ default: {
     getAvailableAiModels: async () => ({
         defaultModels: { reasoning: 'anthropic:test-model' },
-        models: [fixture.profile],
+        models: [...fixture.modelProfiles.values()],
     }),
-    getAiModel: async () => fixture.profile,
+    getAiModel: async ({
+        provider,
+        model,
+    }: {
+        provider: string
+        model: string
+    }) => fixture.modelProfiles.get(`${provider}:${model}`),
 } }))
-vi.mock('../providers/bedrock-inference.ts', () => ({ bedrockInference: {
+vi.mock('@lixpi/agent-runtime/bedrock-inference', () => ({ bedrockInference: {
     isEnabledFor: () => true,
     resolveModelId: async () => 'test-version',
 } }))
@@ -107,71 +126,57 @@ vi.mock('./conversation-adapters.ts', () => ({ ConversationAdapters: class {
     publish = async () => {}
     resolveReferences = fixture.resolveReferences
 } }))
-vi.mock('./agent-bedrock-model.ts', async importOriginal => {
-    const actual = await importOriginal<typeof import('./agent-bedrock-model.ts')>()
 
-    return {
-        ...actual,
-        AgentBedrockModel: class extends actual.AgentBedrockModel {
-        constructor(options: ConstructorParameters<typeof actual.AgentBedrockModel>[0]) {
-            super({
-                ...options,
-                resolveModelId: async () => 'test-version',
-                transport: {
-                    create: async request => await fixture.respond(request),
-                    stream: request => {
-                    let reply: Message
+const transport: AgentBedrockTransport = {
+    create: async request => await fixture.respond(request),
+    stream: request => {
+        let reply: Message
 
-                    return {
-                        async *[Symbol.asyncIterator]() {
-                            reply = await fixture.respond(request)
-                            yield {
-                                type: 'message_start',
-                                message: {
-                                    ...reply,
-                                    content: [],
-                                },
-                            } as RawMessageStreamEvent
+        return {
+            async *[Symbol.asyncIterator]() {
+                reply = await fixture.respond(request)
+                yield {
+                    type: 'message_start',
+                    message: {
+                        ...reply,
+                        content: [],
+                    },
+                } as RawMessageStreamEvent
 
-                            for (const [index, block] of reply.content.entries()) {
-                                if (block.type === 'text')
-                                    yield {
-                                        type: 'content_block_delta',
-                                        index,
-                                        delta: {
-                                            type: 'text_delta',
-                                            text: block.text,
-                                        },
-                                    } as RawMessageStreamEvent
-                                else
-                                    yield {
-                                        type: 'content_block_start',
-                                        index,
-                                        content_block: block,
-                                    } as RawMessageStreamEvent
+                for (const [index, block] of reply.content.entries()) {
+                    if (block.type === 'text')
+                        yield {
+                            type: 'content_block_delta',
+                            index,
+                            delta: {
+                                type: 'text_delta',
+                                text: block.text,
+                            },
+                        } as RawMessageStreamEvent
+                    else
+                        yield {
+                            type: 'content_block_start',
+                            index,
+                            content_block: block,
+                        } as RawMessageStreamEvent
 
-                                await fixture.afterStreamBlock(request, index)
-                            }
+                    await fixture.afterStreamBlock(request, index)
+                }
 
-                            yield {
-                                type: 'message_delta',
-                                delta: {
-                                    stop_reason: reply.stop_reason,
-                                    stop_sequence: null,
-                                },
-                                usage: reply.usage,
-                            } as RawMessageStreamEvent
-                            yield { type: 'message_stop' } as RawMessageStreamEvent
-                        },
-                        finalMessage: async () => reply,
-                    }
-                },
-                },
-            })
+                yield {
+                    type: 'message_delta',
+                    delta: {
+                        stop_reason: reply.stop_reason,
+                        stop_sequence: null,
+                    },
+                    usage: reply.usage,
+                } as RawMessageStreamEvent
+                yield { type: 'message_stop' } as RawMessageStreamEvent
+            },
+            finalMessage: async () => reply,
         }
     },
-    }
-})
+}
 
 const response = (content: Message['content']): Message => ({
     id: `reply-${fixture.respond.mock.calls.length}`,
@@ -281,16 +286,21 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
     const createRuntime = (
         maintenance?: ConversationSessionMaintenance,
         configuration = limits,
+        agentDriver = createInProcessAgentDriver(transport),
+        readLocalModels?: ConstructorParameters<typeof ConversationRuntime>[11],
     ) => new ConversationRuntime(
         repository,
         new AgentConfiguration({ ...configuration }),
         catalog,
         metrics as unknown as ProviderUsageClient,
+        agentDriver,
         operations,
         undefined,
         undefined,
         undefined,
         maintenance,
+        undefined,
+        readLocalModels,
     )
     const runtime = createRuntime()
     const request = (clientMessageId: string, text = 'hi', patch: Partial<ConversationSubmitRequest> = {}): ConversationSubmitRequest => ({
@@ -334,6 +344,8 @@ const runtimeFixture = async (tools: CapabilityAgentTool[] = [], operations?: Co
 }
 
 beforeEach(() => {
+    fixture.modelProfiles.clear()
+    fixture.modelProfiles.set('anthropic:test-model', fixture.profile)
     fixture.respond.mockReset()
     fixture.afterStreamBlock.mockReset()
     fixture.resolveReferences.mockReset().mockResolvedValue([])
@@ -346,6 +358,46 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('conversation runtime with durable ownership and checkpoints', { timeout: 20_000 }, () => {
+    it('defers an unavailable runner for 30 seconds without submitting a model request', async () => {
+        const test = await runtimeFixture()
+        const select = vi.fn(async () => [])
+        const connection = {
+            request: vi.fn(),
+            publish: vi.fn(),
+            subscribe: vi.fn(),
+        }
+        const driver = createConversationAgentDriver(
+            connection as unknown as Parameters<typeof createConversationAgentDriver>[0],
+            select,
+        )
+        const runtime = test.createRuntime(undefined, {}, driver)
+        const accepted = await test.service.submit(test.request('no-runner'), 'user')
+        const dispatch = await test.dispatch(accepted)
+        const startedAt = Date.now()
+        const result = await runtime.execute(dispatch)
+        const finishedAt = Date.now()
+
+        expect(result).toEqual({ retryAt: expect.any(Number) })
+
+        if (typeof result !== 'object')
+            throw new Error('Expected a scheduled retry')
+
+        expect(result.retryAt).toBeGreaterThanOrEqual(startedAt + 30_000)
+        expect(result.retryAt).toBeLessThanOrEqual(finishedAt + 30_000)
+        expect((await test.meta()).run).toMatchObject({
+            turnId: dispatch.turnId,
+            state: 'running',
+            budget: { modelCalls: 0 },
+        })
+        expect(select).toHaveBeenCalledOnce()
+        expect(connection.request).not.toHaveBeenCalled()
+        expect(connection.publish).not.toHaveBeenCalled()
+        expect(connection.subscribe).not.toHaveBeenCalled()
+        expect(test.metrics.authorizeRequest).not.toHaveBeenCalled()
+        expect(fixture.respond).not.toHaveBeenCalled()
+        expect((await test.repository.query(test.partition, 'MODEL#')).items).toHaveLength(0)
+    })
+
     it('registers native session child requests and delegates from the owning ordinary turn', async () => {
         const test = await runtimeFixture()
         let step = 0
@@ -517,7 +569,7 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             }
 
             expect(peakListeners).toBe(baselineListeners + 1)
-            expect(peakTimers).toBe(baselineTimers + 3)
+            expect(peakTimers).toBe(baselineTimers + 2)
         } finally {
             current.mockRestore()
             vi.useRealTimers()
@@ -576,7 +628,7 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         expect((await test.meta()).run?.state).toBe('completed')
     }, 15_000)
 
-    it('uses the configured agent model for a saved incompatible media reasoning choice', async () => {
+    it('rejects an unavailable explicit model without substituting the configured default', async () => {
         fixture.respond.mockImplementation(async () => answer())
         const test = await runtimeFixture()
         const request = test.request('message')
@@ -604,8 +656,199 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
 
         expect(await test.runtime.execute(job)).toBe('done')
         expect((await test.meta()).settings.models).toEqual(models)
-        expect(test.metrics.authorizeRequest).toHaveBeenCalledWith(expect.objectContaining({ model: 'test-version' }))
-        expect(fixture.respond).toHaveBeenCalledTimes(1)
+        expect((await test.meta()).run?.state).toBe('failed')
+        expect(test.metrics.authorizeRequest).not.toHaveBeenCalled()
+        expect(fixture.respond).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        {
+            endpoint: 'openai',
+            route: 'openai',
+            resolvedModelId: 'gpt-5.6-terra',
+        },
+        {
+            endpoint: 'aws-bedrock',
+            route: 'openai-bedrock',
+            resolvedModelId: 'us.openai.gpt-5.6-terra',
+        },
+    ])('uses the saved OpenAI model and pins its exact $endpoint endpoint', async ({
+        endpoint,
+        route,
+        resolvedModelId,
+    }) => {
+        const test = await runtimeFixture()
+        const modelId = 'OpenAI:gpt-5.6-terra' as const
+        const reasoningMode = endpoint === 'openai' ? 'pro' : undefined
+        fixture.modelProfiles.set(modelId, {
+            ...fixture.profile,
+            provider: 'OpenAI',
+            model: 'gpt-5.6-terra',
+            modelVersion: 'gpt-5.6-terra',
+            inferenceProviderCalledByThePlatform: endpoint,
+            inferenceProviders: { [endpoint]: {
+                ...fixture.profile.inferenceProviders['aws-bedrock'],
+                ...(endpoint === 'aws-bedrock' && { providerReportedFacts: {
+                    invokedThroughInferenceProfile: true,
+                    modelIdToInvoke: resolvedModelId,
+                } }),
+            } },
+            reasoningGenerationControls: [
+                {
+                    key: 'reasoningEffort',
+                    options: [{ value: 'low' }],
+                },
+                {
+                    key: 'reasoningVerbosity',
+                    options: [{ value: 'high' }],
+                },
+                ...(reasoningMode ? [{
+                    key: 'reasoningMode',
+                    options: [{ value: 'pro' }],
+                }] : []),
+            ],
+        })
+        const graph = vi.fn<ConversationAgentDriver['graph']>(async (_invocation, authority) => {
+            expect(authority.model.spec).toMatchObject({
+                route,
+                profile: {
+                    modelVersion: 'gpt-5.6-terra',
+                    inferenceProviderCalledByThePlatform: endpoint,
+                },
+                reasoningEffort: 'low',
+                reasoningVerbosity: 'high',
+                ...(reasoningMode && { reasoningMode }),
+            })
+
+            if (!reasoningMode)
+                expect(authority.model.spec).not.toHaveProperty('reasoningMode')
+
+            expect(await authority.model.route.read()).toBe(resolvedModelId)
+            await expect(authority.model.route.pin('wrong-model')).rejects.toThrow('AGENT_MODEL_ROUTE_INVALID')
+            const begun = await authority.model.calls.begin({
+                modelId: authority.model.spec.profile.modelVersion,
+                requestKey: 'request',
+                estimatedUnits: 4100,
+            })
+
+            if (begun.status !== 'submitted')
+                throw new Error('Expected a new call receipt')
+
+            authority.model.calls.observe(begun.call, { promptTokens: 7 }, 'openai-request')
+            await authority.model.calls.complete(begun.call, { text: 'OpenAI response' })
+
+            return [new AIMessage('OpenAI response')]
+        })
+        const runtime = test.createRuntime(undefined, {}, {
+            ...createInProcessAgentDriver(transport),
+            graph,
+        })
+        const request = test.request('message')
+        const settings = await test.service.settings({
+            protocolVersion: request.protocolVersion,
+            workspaceId: request.workspaceId,
+            conversationAssetId: request.conversationAssetId,
+            expectedRevision: request.settingsRevision,
+            patch: { models: {
+                reasoningModelIds: [modelId],
+                imageModelIds: [],
+                videoModelIds: [],
+                reasoningOptions: { configGroups: [{
+                    groupId: 'openai',
+                    modelIds: [modelId],
+                    values: {
+                        reasoningEffort: 'low',
+                        reasoningVerbosity: 'high',
+                        ...(reasoningMode && { reasoningMode }),
+                    },
+                }] },
+            } },
+        }, 'user')
+        request.settingsRevision = settings.settingsRevision
+        const accepted = await test.service.submit(request, 'user')
+
+        expect(await runtime.execute(await test.dispatch(accepted))).toBe('done')
+        expect((await test.meta()).run?.state).toBe('completed')
+        expect(graph).toHaveBeenCalledTimes(1)
+        expect(test.metrics.authorizeRequest).toHaveBeenCalledWith(expect.objectContaining({ model: 'gpt-5.6-terra' }))
+        expect(fixture.respond).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])('uses the explicit local route only for its accepted account: %s', async authorized => {
+        const test = await runtimeFixture()
+        const modelId = 'local:my-runner/chat' as const
+        const route = `local-${'a'.repeat(48)}`
+        const readLocalModels = vi.fn(async () => [{
+            modelId,
+            route,
+            revision: 'a'.repeat(64),
+            title: 'My local model',
+            contextWindow: 24_000,
+            maxCompletionTokens: 2048,
+            supportsImages: false,
+        }])
+        const graph = vi.fn<ConversationAgentDriver['graph']>(async (invocation, authority) => {
+            expect(invocation.authority.customerId).toBe(getAgentRunnerCustomerId('verified-account'))
+            expect(authority.model.spec).toMatchObject({
+                route,
+                profile: { modelVersion: modelId },
+            })
+            expect((await test.repository.read(test.partition, 'MODEL_PROFILE#turn-1'))).toBeDefined()
+            const begun = await authority.model.calls.begin({
+                modelId,
+                requestKey: 'request',
+                estimatedUnits: 100,
+            })
+
+            if (begun.status !== 'submitted')
+                throw new Error('Expected a new call receipt')
+
+            authority.model.calls.observe(begun.call, { promptTokens: 7 }, 'local-request')
+            await authority.model.calls.complete(begun.call, { text: 'Local response' })
+
+            return [new AIMessage('Local response')]
+        })
+        const runtime = test.createRuntime(undefined, {}, {
+            ...createInProcessAgentDriver(transport),
+            graph,
+        }, readLocalModels)
+        const request = test.request('message')
+        const settings = await test.service.settings({
+            protocolVersion: request.protocolVersion,
+            workspaceId: request.workspaceId,
+            conversationAssetId: request.conversationAssetId,
+            expectedRevision: request.settingsRevision,
+            patch: { models: {
+                reasoningModelIds: [modelId],
+                imageModelIds: [],
+                videoModelIds: [],
+            } },
+        }, 'user')
+        request.settingsRevision = settings.settingsRevision
+        const accepted = await test.service.submit(request, 'user')
+        const job = await test.dispatch(accepted)
+
+        expect(await runtime.execute({
+            ...job,
+            account: {
+                identityKey: 'verified-account',
+                issuer: 'https://auth.test',
+                subject: authorized ? 'user' : 'unrelated-user',
+                epoch: 1,
+                personalOrganizationId: 'org',
+                tokenExpiresAt: Date.now() + 60_000,
+            },
+        })).toBe('done')
+        expect((await test.meta()).run?.state).toBe(authorized ? 'completed' : 'failed')
+        expect(graph).toHaveBeenCalledTimes(authorized ? 1 : 0)
+        expect(readLocalModels).toHaveBeenCalledTimes(authorized ? 1 : 0)
+
+        if (authorized)
+            expect(readLocalModels).toHaveBeenCalledWith(getAgentRunnerCustomerId('verified-account'))
+
+        expect(fixture.respond).not.toHaveBeenCalled()
+        expect(test.metrics.authorizeRequest).not.toHaveBeenCalled()
+        expect(test.metrics.recordUsage).not.toHaveBeenCalled()
     })
 
     it('inspects a discovered saved plan and runs its registered local operations from the accepted instruction', async () => {
@@ -2009,6 +2252,54 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             continuationEpoch: 1,
             budget: { modelCalls: 2 },
         })
+        expect(fixture.respond).toHaveBeenCalledTimes(2)
+        const turns = await test.repository.query<ConversationTurn>(test.partition, 'TURN#')
+        expect(turns.items.map(turn => turn.state)).toEqual(['completed', 'completed'])
+    })
+
+    it('retries a fresh turn quickly after owner contention and backs off if it stays blocked', async () => {
+        fixture.respond.mockResolvedValueOnce(answer('Recovered after the lease was released.'))
+        const test = await runtimeFixture()
+        const receipt = await test.service.submit(test.request('contended'), 'user')
+        const job = await test.dispatch(receipt)
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(job.dueAt + 1)
+        const owner = await ConversationOwner.acquire(
+            job,
+            test.repository,
+            {
+                authorize: fixture.authorize,
+                publish: async () => {},
+                now: Date.now,
+            },
+        )
+
+        try {
+            expect(owner).toBeDefined()
+            expect(await test.runtime.execute(job)).toEqual({ retryAt: job.dueAt + 101 })
+            clock.mockReturnValue(job.dueAt + 501)
+            expect(await test.runtime.execute(job)).toBe('defer')
+            expect(fixture.respond).not.toHaveBeenCalled()
+        } finally {
+            await owner?.release()
+            clock.mockRestore()
+        }
+
+        expect(await test.runtime.execute(job)).toBe('done')
+        expect(fixture.respond).toHaveBeenCalledOnce()
+        expect((await test.meta()).run?.state).toBe('completed')
+    })
+
+    it('keeps a later dispatch when it acquires the lease before the first queued turn', async () => {
+        fixture.respond.mockResolvedValueOnce(answer('First.')).mockResolvedValueOnce(answer('Second.'))
+        const test = await runtimeFixture()
+        const first = await test.service.submit(test.request('first', 'Consider the first question.'), 'user')
+        const second = await test.service.submit(test.request('second', 'Consider the second question.', { midRunPolicy: 'queue' }), 'user')
+        const later = await test.dispatch(second)
+
+        expect(await test.runtime.execute(later)).toBe('defer')
+        expect(fixture.respond).not.toHaveBeenCalled()
+        expect(await test.runtime.execute(await test.dispatch(first))).toBe('done')
+        expect(await test.runtime.execute(later)).toBe('done')
         expect(fixture.respond).toHaveBeenCalledTimes(2)
         const turns = await test.repository.query<ConversationTurn>(test.partition, 'TURN#')
         expect(turns.items.map(turn => turn.state)).toEqual(['completed', 'completed'])

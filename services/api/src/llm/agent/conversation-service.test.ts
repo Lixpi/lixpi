@@ -24,8 +24,6 @@ import {
     type ConversationServicePorts,
 } from './conversation-service.ts'
 
-import * as nativeModelWorker from './native-model-worker.ts'
-
 class AtomicConversationDatabase {
     readonly rows = new Map<string, Record<string, unknown>>()
     readonly commits: TransactOperation[][] = []
@@ -324,46 +322,6 @@ describe('durable conversation acceptance', () => {
             ...request,
             settings: { contextMode: 'discovery' },
         }, 'user-1')).rejects.toThrow('IDEMPOTENCY_CONFLICT')
-    })
-
-    it('pins only new conversations that receive a worker readiness reply', async () => {
-        vi.stubEnv('AGENT_NATIVE_WORKER_ENABLED', 'true')
-        const readiness = vi.spyOn(nativeModelWorker, 'nativeModelWorkerAvailable').mockResolvedValue(false)
-        const request = {
-            protocolVersion: 1 as const,
-            workspaceId: 'workspace-1',
-            clientConversationId: 'while-worker-unavailable',
-        }
-        const placement = async (id: string) => (await repository.read<ConversationMeta>(
-            conversationPartition('org-1', id),
-            'META',
-        ))?.nativeExecutionPlacement
-
-        try {
-            const fallback = await service.create(request, 'user-1')
-            expect(await placement(fallback.conversationAssetId)).toBeUndefined()
-
-            readiness.mockResolvedValue(true)
-            const hostedRequest = {
-                ...request,
-                clientConversationId: 'while-worker-ready',
-            }
-            const hosted = await service.create(hostedRequest, 'user-1')
-            expect(await placement(hosted.conversationAssetId)).toBe('worker')
-
-            await service.create({
-                ...request,
-                clientConversationId: 'draft-1',
-            }, 'user-1')
-            expect(await placement(conversationAssetId)).toBeUndefined()
-            readiness.mockResolvedValue(false)
-            expect((await service.create(hostedRequest, 'user-1')).conversationAssetId).toBe(hosted.conversationAssetId)
-            expect(await placement(hosted.conversationAssetId)).toBe('worker')
-            expect(readiness).toHaveBeenCalledTimes(2)
-        } finally {
-            readiness.mockRestore()
-            vi.unstubAllEnvs()
-        }
     })
 
     it('commits acceptance, event, idempotency receipt and dispatch in one transaction', async () => {

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import {
     describe,
     expect,
@@ -10,9 +9,14 @@ import {
 
 import {
     buildImageGenerationReferences,
-    resolveImageGenerationReferences,
-} from './image-generation-references.ts'
-import { buildOpenAIImageReferenceFiles } from './providers/openai-provider.ts'
+    resolveImageGenerationReferences as resolveReferences,
+} from '@lixpi/agent-runtime/media/image-generation-references'
+import { buildOpenAIImageReferenceFiles } from '@lixpi/agent-runtime/media/providers/openai-provider'
+import { resolveImageUrls } from './utils/attachments.ts'
+import type NatsService from '@lixpi/nats-service'
+
+const resolveImageGenerationReferences = async (references: Parameters<typeof resolveReferences>[0], natsClient?: NatsService) =>
+    await resolveReferences(references, async content => await resolveImageUrls(content, natsClient))
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
 const TINY_PNG_DATA_URL = `data:image/png;base64,${TINY_PNG_BASE64}`
@@ -150,14 +154,14 @@ describe('provider-neutral image reference contract', () => {
     })
 
     it('resolves references in BaseProvider and gives every image provider the same resolved state field', () => {
-        const baseProviderSource = readFileSync(resolve(import.meta.dirname, 'providers/base-provider.ts'), 'utf-8')
+        const baseProviderSource = readFileSync(new URL(import.meta.resolve('@lixpi/agent-runtime/media/providers/base-provider')), 'utf-8')
         const providerSources = [
-            readFileSync(resolve(import.meta.dirname, 'providers/openai-provider.ts'), 'utf-8'),
-            readFileSync(resolve(import.meta.dirname, 'providers/google-provider.ts'), 'utf-8'),
-            readFileSync(resolve(import.meta.dirname, 'providers/stability-provider.ts'), 'utf-8'),
+            readFileSync(new URL(import.meta.resolve('@lixpi/agent-runtime/media/providers/openai-provider')), 'utf-8'),
+            readFileSync(new URL(import.meta.resolve('@lixpi/agent-runtime/media/providers/google-provider')), 'utf-8'),
+            readFileSync(new URL(import.meta.resolve('@lixpi/agent-runtime/media/providers/stability-provider')), 'utf-8'),
         ]
 
-        expect(baseProviderSource).toContain('await resolveImageGenerationReferences(imageGenerationReferences, this.nats)')
+        expect(baseProviderSource).toContain('resolveImageGenerationReferences(')
 
         for (const providerSource of providerSources) {
             expect(providerSource).toContain('resolvedImageGenerationReferences')

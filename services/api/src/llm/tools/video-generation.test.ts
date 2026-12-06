@@ -7,7 +7,7 @@ import {
 import {
     extractVideoToolCall,
     getVideoToolForProvider,
-} from './video-generation.ts'
+} from '@lixpi/agent-runtime/media/tools/video-generation'
 
 describe('getVideoToolForProvider', () => {
     it.each(['OpenAI', 'Anthropic', 'Google'] as const)('publishes the optional negative prompt field for %s', (provider) => {

@@ -7,6 +7,7 @@ include:
     - services/ui/docker-compose.ui.yml
     - services/api/docker-compose.api.yml
     - services/api/docker-compose.agent-runner.yml
+    - services/agent-environments/docker-compose.agent-environments.yml
     - services/messaging/nats/docker-compose.nats.yml
     - services/messaging/nex/docker-compose.nex.yml
     - services/databases/docker-compose.databases.yml
@@ -17,6 +18,9 @@ include:
 volumes:
     agent-runner-config: {}
     agent-runner-state: {}
+    agent-environment-control: {}
+    lixpi-agent-environment-control: {}
+    agent-environment-relays: {}
     browser-terminal-control: {}
     browser-terminal-profiles: {}
     aws-config:    # AWS SSO credentials, shared with lixpi-aws-cli and other repositories' containers

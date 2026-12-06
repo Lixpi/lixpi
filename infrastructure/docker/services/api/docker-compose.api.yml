@@ -24,6 +24,8 @@ services:
             ORG_NAME: ${ORG_NAME}
             STAGE: ${STAGE}
             ENVIRONMENT: ${ENVIRONMENT}
+            AGENT_TURN_TIMING_DEBUG: ${AGENT_TURN_TIMING_DEBUG:-false}
+            HOST_AGENT_RUNTIME_DIR: /usr/src/host-services/harness/agents/lixpi
 
             # AWS credentials, used only for local development
             AWS_REGION: ${AWS_REGION}
@@ -53,29 +55,8 @@ services:
             NATS_API_NKEY_SEED: ${NATS_API_NKEY_SEED}
             NATS_APPLICATION_REGISTRATION: ${NATS_APPLICATION_REGISTRATION}
             NATS_AGENT_RUNNER_ENROLLMENTS: ${NATS_AGENT_RUNNER_ENROLLMENTS:-[]}
-            NATS_GRAPH_WORKER_ENROLLMENTS: ${NATS_GRAPH_WORKER_ENROLLMENTS:-[]}
             NATS_REGISTRATION_PASSWORD: ${NATS_REGISTRATION_PASSWORD}
 
-            # AI config — provider keys + LLM workflow circuit breaker (formerly llm-api)
-            OPENAI_API_KEY: ${OPENAI_API_KEY}
-            ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-            # When true, ANTHROPIC_API_KEY is ignored and inference goes through AWS Bedrock.
-            ANTHROPIC_USE_AWS_BEDROCK_INFERENCE: ${ANTHROPIC_USE_AWS_BEDROCK_INFERENCE}
-            GOOGLE_API_KEY: ${GOOGLE_API_KEY}
-            # Veo person-generation policy profile (standard|restricted). Required for any
-            # Veo call — the Google media profile fails the run when it is unset.
-            GOOGLE_VEO_PERSON_GENERATION_PROFILE: ${GOOGLE_VEO_PERSON_GENERATION_PROFILE}
-            STABLE_DIFFUSION_API_KEY: ${STABLE_DIFFUSION_API_KEY}
-            # When true, STABLE_DIFFUSION_API_KEY is ignored and inference goes through AWS Bedrock.
-            STABILITY_USE_AWS_BEDROCK_INFERENCE: ${STABILITY_USE_AWS_BEDROCK_INFERENCE}
-            # BytePlus ModelArk (Seedance 2.0 video). The provider reads BYTEPLUS_ARK_API_KEY
-            # or ARK_API_KEY; forward both so whichever name the .env sets reaches the
-            # container (the unset one defaults to empty and is ignored by the provider's ||).
-            ARK_API_KEY: ${ARK_API_KEY}
-            BYTEPLUS_ARK_API_KEY: ${BYTEPLUS_ARK_API_KEY}
-            LLM_TIMEOUT_SECONDS: 1200
-            AGENT_NATIVE_WORKER_ENABLED: ${AGENT_NATIVE_WORKER_ENABLED:-false}
-            AGENT_NATIVE_GRAPH_WORKER_ENABLED: ${AGENT_NATIVE_GRAPH_WORKER_ENABLED:-false}
             AGENT_NATIVE_SANDBOX_RUNNER_ID: ${AGENT_NATIVE_SANDBOX_RUNNER_ID:-}
             AGENT_NATIVE_SANDBOX_PROFILE_ID: ${AGENT_NATIVE_SANDBOX_PROFILE_ID:-}
             AGENT_MAX_MODEL_CALLS: ${AGENT_MAX_MODEL_CALLS}
@@ -117,6 +98,7 @@ services:
             # each package's node_modules without ever touching the host.
             # See scripts/docker/workspace-package-sync.sh.
             - ../../../../packages/lixpi:/usr/src/host-packages/lixpi:ro,cached
+            - ../../../../services/harness/agents/lixpi:/usr/src/host-services/harness/agents/lixpi:ro,cached
             - ../../../../scripts/docker/workspace-package-sync.sh:/usr/local/bin/workspace-package-sync.sh:ro,cached
 
         networks:
@@ -159,52 +141,3 @@ services:
             lixpi-nats-3:
                 condition: service_healthy
                 restart: true
-
-    lixpi-agent-model-worker:
-        container_name: lixpi-agent-model-worker
-        profiles: ["agent-native-worker"]
-        image: lixpi/api
-        user: node
-        read_only: true
-        restart: unless-stopped
-        working_dir: /usr/src/service
-        command: ["node", "--experimental-transform-types", "src/native-model-worker.ts"]
-        environment:
-            AWS_REGION: ${AWS_REGION}
-            AWS_SHARED_CREDENTIALS_FILE: /run/secrets/native-model-worker-aws
-            NATS_SERVERS: ${NATS_SERVERS}
-            NATS_AGENT_WORKER_NKEY_SEED: ${NATS_AGENT_WORKER_NKEY_SEED:-}
-            AGENT_NATIVE_WORKER_CONCURRENCY: ${AGENT_NATIVE_WORKER_CONCURRENCY:-}
-        secrets:
-            - native-model-worker-aws
-        volumes:
-            - ../../../../services/api/src:/usr/src/service/src:ro,cached
-        networks:
-            - nats
-        stop_signal: SIGTERM
-
-    lixpi-agent-graph-worker:
-        profiles: ["agent-native-graph-worker"]
-        image: lixpi/api
-        user: node
-        read_only: true
-        restart: unless-stopped
-        working_dir: /usr/src/service
-        command: ["node", "--experimental-transform-types", "src/native-graph-worker.ts"]
-        environment:
-            NATS_SERVERS: ${NATS_SERVERS}
-            NATS_GRAPH_WORKER_INSTANCE_ID: ${NATS_GRAPH_WORKER_INSTANCE_ID:-}
-            NATS_GRAPH_WORKER_PUBLIC_KEY: ${NATS_GRAPH_WORKER_PUBLIC_KEY:-}
-            NATS_GRAPH_WORKER_NKEY_SEED_FILE: /run/secrets/native-graph-worker-nkey
-        secrets:
-            - native-graph-worker-nkey
-        networks:
-            - nats
-        stop_signal: SIGTERM
-
-secrets:
-    native-graph-worker-nkey:
-        environment: NATS_GRAPH_WORKER_NKEY_SEED
-
-    native-model-worker-aws:
-        environment: AGENT_NATIVE_WORKER_AWS_CREDENTIALS

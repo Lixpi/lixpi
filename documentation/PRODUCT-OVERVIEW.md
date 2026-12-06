@@ -154,9 +154,9 @@ graph LR
 
 ## 5. Video Generation Pipeline
 
-Video generation is powered by Google VEO through the same dual-model architecture as images. The user selects a text model and an explicit video model; the text model emits a `generate_video` tool call with a cinematic prompt, then the API's in-process LangGraph workflow routes that prompt to a transient VEO provider.
+Video generation is powered by Google VEO through the same dual-model architecture as images. The user selects a text model and an explicit video model; the text model emits a `generate_video` tool call with a cinematic prompt, then the runner's LangGraph media workflow routes that prompt to a transient VEO provider.
 
-VEO generation is asynchronous: the API submits a `generateVideos` operation, polls until completion, publishes keepalive events while no partial frames exist, downloads and validates the MP4, stores it as the output Asset original Blob, and asks NEX to produce preview, poster, thumbnail, and representative-frame renditions. The API validates/registers those immutable outputs and the completed Asset becomes a `VideoCanvasNode` through the membership transaction.
+VEO generation is asynchronous: the runner submits a `generateVideos` operation, polls until completion, reports keepalive events, and downloads the MP4. The API publishes the events, validates and stores the MP4 as the output Asset's original Blob, and asks NEX to produce preview, poster, thumbnail, and representative-frame renditions. The API validates/registers those immutable outputs and the completed Asset becomes a `VideoCanvasNode` through the membership transaction.
 
 On the canvas, PIXI renders the poster/placeholder for stable geometry, while a visible browser-composited `<video>` element owns actual playback, seeking, scrubbing, and fullscreen. Hovering the video reveals the shared SVG control bar. Prior video nodes can be piped into later AI threads as representative stills, or extended directly through VEO's video input using **Extend video in new thread**. See [Video Generation](media-generation/VIDEO-GENERATION.md) for the full architecture.
 
@@ -189,7 +189,7 @@ graph TB
     end
 
     subgraph "Execution Tier"
-        LLM[In-process LangGraph workflow<br/>pipeline events · image · video]
+        LLM[Agent runner<br/>Built-in agent graph and provider workflows]
         Provider[External Models<br/>OpenAI · Anthropic · Google]
     end
 
@@ -207,9 +207,8 @@ graph TB
     Portal <-->|WebSocket| NATS
     API <-->|Publish/Subscribe| NATS
     API <--> DDB
-    API --> LLM
-    LLM <-->|API Calls| Provider
-    LLM -->|Stream Events Direct| NATS
+    LLM <-->|provider requests| Provider
+    LLM <-->|signed work and callbacks| NATS
     API -.->|JWT verify| LA
     API -.->|JWT verify| Auth0
 ```
@@ -218,9 +217,10 @@ graph TB
 |---------|----------|------|
 | **web-ui** | TypeScript | Browser SPA — canvas rendering, ProseMirror editors, AI chat UI, context extraction. Vanilla TypeScript DOM components with Nano Stores for state |
 | **web-ui-user-portal** | TypeScript | Account-management SPA at `user-portal.<domain>` with Gentelella UI backed by the shared browser auth, routing, and user Nano Stores |
-| **api** | Node.js / TypeScript | Gateway + in-process LangGraph workflow — Asset/Blob authority, JWT auth, DynamoDB persistence, pipeline events, Asset-document steps, generation and provenance |
+| **api** | Node.js / TypeScript | JWT and application authorization, Asset/Blob authority, durable checkpoints and usage receipts, pipeline events, and provenance |
+| **agent-runner** | Node.js / TypeScript | Executes admitted built-in turns and model or media work through the shared `@lixpi/agent-runtime` package |
 | **nats** | Go (initially 3 nodes) | Embedded broker/auth, pub/sub, request/reply, JetStream replay and work queues, organization Blob Object Stores and NEX control state |
-| **nex** | Node.js / TypeScript | NATS NEX workloads — AI-models sync and heavy file conversion/frame extraction |
+| **nex** | Node.js / TypeScript | NATS NEX workloads for file conversion and frame extraction |
 | **localauth0** | Rust (vendored `primait/localauth0`) | Mock Auth0 for zero-config offline development — RS256 JWT signing, JWKS, same OAuth flows as production |
 
 ### Key Architecture Decisions
@@ -231,7 +231,7 @@ graph TB
 
 **Shared browser services**: `@lixpi/auth-client` owns browser auth adapters, auth/user Nano Stores, authenticated sessions, feature defaults, and current-user loading. `@lixpi/web-client-service-factory` owns dependency-neutral application startup and teardown, routing, base Nano Store creation, route-driven views, and common Vite/Sass setup. Each SPA injects its runtime dependencies and owns its route table, product services, transport, and UI kit. The AI Model Registry browser client uses the same factory without auth or a browser NATS connection.
 
-**Provider-agnostic AI**: Every AI request sends the full conversation history — no provider-specific session IDs. Users can start a conversation with Claude, switch to GPT-5, switch to Gemini, and switch back. Adding a new provider means implementing the `BaseProvider` class in `services/api/src/llm/providers/`, which plugs into the shared LangGraph workflow.
+**Provider-agnostic AI**: The conversation persists independently of any provider session. The API prepares authorized context for the model selected for the turn. Media-workflow provider adapters live in `services/harness/agents/lixpi/src/media/providers/`.
 
 **Context selection is split safely**: the browser supplies node/Asset IDs, descriptors, explicit chips, and edge hints. The API authorizes selected Assets and resolves model-safe Blobs. Videos contribute representative-frame renditions; full MP4 bytes are used only for explicit extension.
 
@@ -267,7 +267,7 @@ sequenceDiagram
     participant Ext as Context Extractor
     participant API as Node.js API
     participant NATS as NATS JetStream
-    participant LLM as API LLM module
+    participant LLM as Agent runner
 
     %% ═══════════════════════════════════════════════════════════════
     %% PHASE 1: TOPOLOGICAL TRAVERSAL & CONTENT RESOLUTION
@@ -290,13 +290,16 @@ sequenceDiagram
     rect rgb(195, 222, 221)
         Note over UI, LLM: PHASE 2 — PAYLOAD DELIVERY & EXECUTION
         activate API
-        API->>LLM: Invoke in-process LangGraph workflow
+        API->>NATS: Dispatch signed work to the admitted runner
+        NATS->>LLM: Deliver authorized manifest
         activate LLM
-        LLM->>NATS: Publish live events + durable replay logs
-        activate NATS
-        NATS->>UI: Render pipeline events + ProseMirror steps
-        deactivate NATS
+        LLM->>NATS: Send signed progress and result callbacks
+        NATS->>API: Deliver callbacks
         deactivate LLM
+        API->>NATS: Publish live events and durable replay logs
+        activate NATS
+        NATS->>UI: Deliver pipeline events and ProseMirror steps
+        deactivate NATS
         deactivate API
     end
 ```
@@ -324,8 +327,11 @@ graph LR
         LLM[OpenAI / Anthropic / Google]
     end
 
+    subgraph "Agent Runner"
+        LG[Agent and provider workflows]
+    end
+
     subgraph "API Service"
-        LG[In-process LangGraph Workflow]
         Pub[StreamPublisher]
         Asm[ProseMirror Stream Assembler]
     end
@@ -345,7 +351,7 @@ graph LR
     end
 
     LLM -->|provider chunks / operation results| LG
-    LG --> Pub
+    LG -->|signed callbacks via NATS| Pub
     Pub -->|pipeline side events| Pipeline
     Pub -->|live side events| Live
     Pub -->|text + transcript media| Asm

@@ -1,708 +1,294 @@
+import { ProviderUsageClient } from '@lixpi/usage-reporter'
 import {
     afterEach,
-    describe,
+    beforeEach,
     expect,
     it,
     vi,
-    beforeEach,
 } from 'vitest'
-
-import * as debugTools from '@lixpi/debug-tools'
-import { ProviderUsageClient } from '@lixpi/usage-reporter'
 import { ProviderCallAccounting } from '../../services/provider-call-accounting.ts'
-import {
-    type AiModelInferenceCapabilities,
-} from '@lixpi/constants'
-
+import { setRunnerInferenceDriver } from '../agent/runner-inference-dispatch.ts'
 import {
     callStructuredVlm,
     type VlmCallArgs,
 } from './structured-vlm-client.ts'
 
-const openAiCreate = vi.fn()
-const anthropicStream = vi.fn()
-const googleGenerateContent = vi.fn()
-const googleGenerateContentStream = vi.fn()
+const { getAiModelByVersion } = vi.hoisted(() => ({ getAiModelByVersion: vi.fn() }))
+vi.mock('../../models/ai-model.ts', () => ({ default: { getAiModelByVersion } }))
 
-vi.mock('openai', () => ({
-    default: class {
-        public responses = { create: openAiCreate }
-    },
-}))
+beforeEach(() => void getAiModelByVersion.mockReset().mockResolvedValue({ inferenceProviderCalledByThePlatform: 'openai' }))
 
-vi.mock('@anthropic-ai/sdk', () => ({
-    default: class {
-        public messages = { stream: anthropicStream }
-    },
-}))
-
-vi.mock('@google/genai', () => ({
-    GoogleGenAI: class {
-        public models = {
-            generateContent: googleGenerateContent,
-            generateContentStream: googleGenerateContentStream,
-        }
-    },
-}))
-
-const schema = {
-    name: 'extract',
-    description: 'extract',
-    schema: {
-        type: 'object',
-        required: ['status'],
-        properties: { status: { type: 'string' } },
-        additionalProperties: false,
-    },
-}
-
-const OPENAI_CAPABILITIES: AiModelInferenceCapabilities = {
-    thinkingMode: 'none',
-    requiresAutoToolChoiceWithThinking: false,
-    supportsTemperature: true,
-    supportsSystemPrompt: true,
-    requiresClosedJsonSchema: true,
-    supportedInputKinds: ['image', 'video-frame', 'document-text'],
-}
-
-const ANTHROPIC_ADAPTIVE_CAPABILITIES: AiModelInferenceCapabilities = {
-    thinkingMode: 'anthropic-adaptive',
-    requiresAutoToolChoiceWithThinking: true,
-    supportsTemperature: true,
-    supportsSystemPrompt: true,
-    requiresClosedJsonSchema: false,
-    supportedInputKinds: ['image', 'video-frame', 'document-text'],
-}
-
-const GOOGLE_LEVEL_CAPABILITIES: AiModelInferenceCapabilities = {
-    thinkingMode: 'google-level',
-    requiresAutoToolChoiceWithThinking: false,
-    supportsTemperature: true,
-    supportsSystemPrompt: true,
-    requiresClosedJsonSchema: false,
-    supportedInputKinds: ['image', 'video-frame', 'audio', 'document-text'],
-}
-
-const baseArgs: Omit<VlmCallArgs, 'provider' | 'modelVersion' | 'natsService'> = {
-    systemPrompt: 'You are helping.',
+const args: VlmCallArgs = {
+    provider: 'OpenAI',
+    modelVersion: 'synthetic',
+    systemPrompt: 'Inspect this source.',
     userMessages: [{
         role: 'user',
-        content: 'analyze this',
+        content: 'Report the result.',
     }],
-    schema,
-    inferenceCapabilities: OPENAI_CAPABILITIES,
-    temperature: 0.6,
-    maxTokens: 4096,
+    schema: {
+        name: 'status',
+        description: 'Structured status.',
+        schema: { type: 'object' },
+    },
+    inferenceCapabilities: {
+        thinkingMode: 'none',
+        requiresAutoToolChoiceWithThinking: false,
+        supportsTemperature: true,
+        supportsSystemPrompt: true,
+        requiresClosedJsonSchema: true,
+        supportedInputKinds: ['image'],
+    },
+    natsService: {} as VlmCallArgs['natsService'],
+    usageIdentity: {
+        organizationId: 'org',
+        userId: 'author',
+        workspaceId: 'workspace',
+    },
 }
 
-const makeAsyncStream = <T>(chunks: T[]) => ({
-    async *[Symbol.asyncIterator]() {
-        for (const chunk of chunks) yield chunk
+const result = {
+    operation: 'structured-vlm',
+    value: {
+        parsed: { status: 'ok' },
+        rawText: '{"status":"ok"}',
+        modelName: 'synthetic',
+        promptTokens: 10,
+        completionTokens: 3,
     },
-})
+} as const
 
-const makeAnthropicStream = (events: any[], finalMessage: any) => ({
-    async *[Symbol.asyncIterator]() {
-        for (const event of events) yield event
-    },
-    async finalMessage() {
-        return finalMessage
-    },
-})
+const metrics = (authorized = true) => {
+    const request = vi.fn(async (subject: string, payload: { workflowId: string }) => {
+        if (subject.endsWith('authorize'))
+            return authorized ? {
+                authorized,
+                authorizationId: `auth:${payload.workflowId}`,
+            } : { authorized }
 
-// Responses-API streaming events: structured output arrives as output_text
-// deltas; the terminal event carries the authoritative output_text + usage.
-const makeOpenAiTextDelta = (delta: string) => ({
-    type: 'response.output_text.delta',
-    delta,
-})
-const makeOpenAiCompleted = (outputText: string, model: string, usage?: {
-    input_tokens: number
-    output_tokens: number
-}) => ({
-    type: 'response.completed',
-    response: {
-        model,
-        output_text: outputText,
-        ...(usage ? { usage } : {}),
-    },
-})
-
-let debugInfoSpy: ReturnType<typeof vi.spyOn> | null = null
-let debugWarnSpy: ReturnType<typeof vi.spyOn> | null = null
-let debugErrSpy: ReturnType<typeof vi.spyOn> | null = null
-
-describe('callStructuredVlm', () => {
-    beforeEach(() => {
-        debugInfoSpy = vi.spyOn(debugTools, 'info').mockImplementation(() => undefined)
-        debugWarnSpy = vi.spyOn(debugTools, 'warn').mockImplementation(() => undefined)
-        debugErrSpy = vi.spyOn(debugTools, 'err').mockImplementation(() => undefined)
-
-        process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
-        process.env.OPENAI_API_KEY = 'test-openai-key'
-        process.env.GOOGLE_API_KEY = 'test-google-key'
-        vi.clearAllMocks()
-    })
-
-    afterEach(() => {
-        ProviderCallAccounting.configure()
-        debugInfoSpy?.mockRestore()
-        debugInfoSpy = null
-        debugWarnSpy?.mockRestore()
-        debugWarnSpy = null
-        debugErrSpy?.mockRestore()
-        debugErrSpy = null
-    })
-
-    it('authorizes and records every truncated attempt before retrying with a larger budget', async () => {
-        const messages: Array<{
-            subject: string
-            data: any
-        }> = []
-        const client = new ProviderUsageClient({ request: vi.fn(async (subject, data: any) => {
-            messages.push({
-                subject,
-                data,
-            })
-
-            if (subject.endsWith('authorize'))
-                return {
-                    authorized: true,
-                    authorizationId: `auth:${data.workflowId}`,
-                } as never
-
-            if (subject.endsWith('complete'))
-                return { completed: true } as never
-
-            return { recorded: true } as never
-        }) }, {
-            enabled: true,
-            requestTimeoutMs: 100,
-            denyRequestWhenAuthorizationUnavailable: true,
-        })
-        ProviderCallAccounting.configure(client)
-        openAiCreate.mockResolvedValueOnce(makeAsyncStream([{
-            type: 'response.incomplete',
-            response: {
-                id: 'first',
-                usage: {
-                    input_tokens: 20,
-                    output_tokens: 256,
-                },
-                incomplete_details: { reason: 'max_output_tokens' },
-            },
-        }])).mockResolvedValueOnce(makeAsyncStream([{
-            ...makeOpenAiCompleted('{"status":"ok"}', 'synthetic', {
-                input_tokens: 20,
-                output_tokens: 300,
-            }),
-            response: {
-                id: 'second',
-                output_text: '{"status":"ok"}',
-                usage: {
-                    input_tokens: 20,
-                    output_tokens: 300,
-                },
-            },
-        }]))
-        const result = await callStructuredVlm({
-            ...baseArgs,
-            provider: 'OpenAI',
-            modelVersion: 'synthetic',
-            natsService: {} as never,
-            maxTokens: 256,
-            usageIdentity: {
-                organizationId: 'org',
-                userId: 'owner',
-                workspaceId: 'workspace',
-            },
-        })
-        expect(result.parsed).toEqual({ status: 'ok' })
-        expect(messages.map(message => message.subject.split('.').at(-1))).toEqual(['authorize', 'record', 'complete', 'authorize', 'record', 'complete'])
-        const records = messages.filter(message => message.subject.endsWith('record')).map(message => message.data)
-        expect(records.map(record => record.providerRequestId)).toEqual(['first', 'second'])
-        expect(records.map(record => record.usage.completionTokens)).toEqual([256, 300])
-        expect(records[0].authorizationId).not.toBe(records[1].authorizationId)
-    })
-
-    it('denies an unfunded auxiliary call before SDK transport', async () => {
-        ProviderCallAccounting.configure(new ProviderUsageClient({ request: vi.fn(async () => ({ authorized: false }) as never) }, {
-            enabled: true,
-            requestTimeoutMs: 100,
-            denyRequestWhenAuthorizationUnavailable: true,
-        }))
-        await expect(callStructuredVlm({
-            ...baseArgs,
-            provider: 'OpenAI',
-            modelVersion: 'synthetic',
-            natsService: {} as never,
-            usageIdentity: {
-                organizationId: 'empty',
-                userId: 'owner',
-            },
-        })).rejects.toThrow('not authorized')
-        expect(openAiCreate).not.toHaveBeenCalled()
-    })
-
-    it('dispatches to OpenAI and parses streamed structured output', async () => {
-        openAiCreate.mockResolvedValueOnce(makeAsyncStream([
-            makeOpenAiTextDelta('{"status":"'),
-            makeOpenAiTextDelta('ok"}'),
-            makeOpenAiCompleted('{"status":"ok"}', 'gpt-4.1', {
-                input_tokens: 11,
-                output_tokens: 8,
-            }),
-        ]))
-
-        const result = await callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
-        })
-
-        expect(openAiCreate).toHaveBeenCalledOnce()
-        expect(result.modelName).toBe('gpt-4.1')
-        expect(result.rawText).toBe('{"status":"ok"}')
-        expect(result.parsed).toEqual({ status: 'ok' })
-        expect(result.promptTokens).toBe(11)
-        expect(result.completionTokens).toBe(8)
-        const createRequest = openAiCreate.mock.calls[0]?.[0]
-        expect(createRequest?.model).toBe('gpt-4.1')
-        expect(createRequest?.instructions).toBe('You are helping.')
-        expect(createRequest?.text?.format).toMatchObject({
-            type: 'json_schema',
-            name: 'extract',
-            strict: true,
-        })
-    })
-
-    it('wraps OpenAI open schemas in a closed payload envelope and returns the parsed payload', async () => {
-        const openSchema = {
-            name: 'extract',
-            description: 'extract',
-            schema: {
-                type: 'object',
-                required: ['status'],
-                properties: {
-                    status: { type: 'string' },
-                    optionalNote: { type: 'string' },
-                },
-            },
+        return {
+            recorded: true,
+            completed: true,
         }
-        const payloadText = '{"status":"ok","optionalNote":"kept"}'
-        const envelopeText = JSON.stringify({ payload: payloadText })
-        const chunks: string[] = []
+    })
+    ProviderCallAccounting.configure(new ProviderUsageClient({ request: request as never }, {
+        enabled: true,
+        requestTimeoutMs: 100,
+        denyRequestWhenAuthorizationUnavailable: true,
+    }))
 
-        openAiCreate.mockResolvedValueOnce(makeAsyncStream([
-            makeOpenAiTextDelta(envelopeText.slice(0, 12)),
-            makeOpenAiTextDelta(envelopeText.slice(12)),
-            makeOpenAiCompleted(envelopeText, 'gpt-4.1', {
-                input_tokens: 14,
-                output_tokens: 9,
+    return request
+}
+
+afterEach(() => ProviderCallAccounting.configure())
+
+it('rejects an OpenAI model configured for Bedrock before dispatch or accounting', async () => {
+    getAiModelByVersion.mockResolvedValue({ inferenceProviderCalledByThePlatform: 'aws-bedrock' })
+    const dispatch = vi.fn()
+    setRunnerInferenceDriver(dispatch)
+    const accounting = metrics()
+
+    await expect(callStructuredVlm(args)).rejects.toThrow('MODEL_STRUCTURED_VLM_ENDPOINT_UNSUPPORTED:OpenAI:aws-bedrock')
+    expect(getAiModelByVersion).toHaveBeenCalledWith({
+        provider: 'OpenAI',
+        modelVersion: args.modelVersion,
+    })
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(accounting).not.toHaveBeenCalled()
+})
+
+it('resolves scoped attachments in API and forwards only prepared model input', async () => {
+    const getObject = vi.fn(async () => Buffer.from('89504e470d0a1a0a00', 'hex'))
+    const chunks = vi.fn()
+    setRunnerInferenceDriver(async (manifest, _scope, authority) => {
+        expect(manifest.route).toBe('structured-vlm-openai')
+        expect(manifest.request.input).not.toHaveProperty('usageIdentity')
+        expect(manifest.request.input).not.toHaveProperty('natsService')
+        expect(manifest.request).toEqual(expect.objectContaining({
+            operation: 'structured-vlm',
+            input: expect.objectContaining({
+                streamText: true,
+                userMessages: [{
+                    role: 'user',
+                    content: [{
+                        type: 'input_image',
+                        image_url: 'data:image/png;base64,iVBORw0KGgoA',
+                    }],
+                }],
             }),
-        ]))
-
-        const result = await callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
-            schema: openSchema,
-            onTextChunk: (text) => chunks.push(text),
+        }))
+        await authority.assertCurrent()
+        await authority.apply({
+            operation: 'inference-text',
+            text: 'Working',
+        })
+        await authority.apply({
+            operation: 'inference-result',
+            result,
         })
 
-        expect(result.rawText).toBe(payloadText)
-        expect(result.parsed).toEqual({
-            status: 'ok',
-            optionalNote: 'kept',
-        })
-        expect(chunks).toEqual([])
-
-        const createRequest = openAiCreate.mock.calls[0]?.[0]
-        expect(createRequest?.text?.format).toMatchObject({
-            type: 'json_schema',
-            name: 'extract_payload',
-            strict: true,
-            schema: {
-                type: 'object',
-                required: ['payload'],
-                additionalProperties: false,
-            },
-        })
-        expect(createRequest?.instructions).toContain('Structured output adapter:')
-        expect(createRequest?.instructions).toContain('The payload value must be a JSON string, not markdown.')
-        expect(createRequest?.instructions).toContain('"optionalNote"')
+        return result
     })
-
-    it('omits temperature when synchronized OpenAI capabilities disable it', async () => {
-        openAiCreate.mockResolvedValueOnce(makeAsyncStream([
-            makeOpenAiCompleted('{"status":"ok"}', 'gpt-5'),
-        ]))
-
-        await callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-5',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: {
-                ...OPENAI_CAPABILITIES,
-                supportsTemperature: false,
-            },
-        })
-
-        const createRequest = openAiCreate.mock.calls[0]?.[0]
-        expect(createRequest).not.toHaveProperty('temperature')
-        expect(createRequest?.max_output_tokens).toBe(4096)
-    })
-
-    it('omits temperature from forced Anthropic tool calls when synchronized capabilities disable it', async () => {
-        anthropicStream.mockReturnValueOnce(makeAnthropicStream([], {
-            model: 'claude-sonnet-5',
+    const observed = await callStructuredVlm({
+        ...args,
+        natsService: { getObject } as unknown as VlmCallArgs['natsService'],
+        userMessages: [{
+            role: 'user',
             content: [{
-                type: 'tool_use',
-                name: 'extract',
-                input: { status: 'ok' },
+                type: 'input_image',
+                image_url: 'nats-obj://authorized/object',
             }],
-            usage: {
-                input_tokens: 5,
-                output_tokens: 7,
-            },
-        }))
-
-        await callStructuredVlm({
-            provider: 'Anthropic',
-            modelVersion: 'claude-sonnet-5',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: {
-                ...ANTHROPIC_ADAPTIVE_CAPABILITIES,
-                supportsTemperature: false,
-            },
-            enableThinking: false,
-        })
-
-        expect(anthropicStream.mock.calls[0]?.[0]).not.toHaveProperty('temperature')
+        }],
+        onTextChunk: chunks,
     })
 
-    it('retries and succeeds when OpenAI throws a transient error once', async () => {
-        const headers = { get: vi.fn((key: string) => key === 'retry-after' ? '0' : undefined) }
-        const transientError = {
-            name: 'APIConnectionError',
-            message: 'Connection error.',
-            cause: {
-                code: 'ECONNRESET',
-                message: 'socket hang up',
-            },
-            headers,
+    expect(getObject).toHaveBeenCalledWith('authorized', 'object')
+    expect(chunks).toHaveBeenCalledWith('Working')
+    expect(observed).toEqual(result.value)
+})
+
+it('authorizes each attempt for the API identity and rejects unknown receipts', async () => {
+    const requests = metrics()
+    setRunnerInferenceDriver(async (_manifest, _scope, authority) => {
+        await expect(authority.apply({
+            operation: 'inference-settle',
+            callId: 'foreign',
+            outcome: 'succeeded',
+        })).rejects.toThrow('MODEL_INFERENCE_SETTLEMENT_DENIED')
+
+        for (const requestId of ['first', 'second']) {
+            const { callId } = await authority.apply({
+                operation: 'inference-begin',
+                callId: (requestId === 'first' ? 'a' : 'b').repeat(48),
+                estimatedUnits: 100,
+            }) as { callId: string }
+            await authority.apply({
+                operation: 'inference-settle',
+                callId,
+                outcome: 'succeeded',
+                providerRequestId: requestId,
+                usage: { promptTokens: 7 },
+            })
         }
 
-        openAiCreate
-            .mockRejectedValueOnce(transientError)
-            .mockResolvedValueOnce(makeAsyncStream([
-                makeOpenAiTextDelta('{"status":"'),
-                makeOpenAiTextDelta('ok"}'),
-                makeOpenAiCompleted('{"status":"ok"}', 'gpt-4.1'),
-            ]))
-
-        const result = await callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
+        await authority.apply({
+            operation: 'inference-result',
+            result,
         })
 
-        expect(openAiCreate).toHaveBeenCalledTimes(2)
-        expect(result.parsed).toEqual({ status: 'ok' })
+        return result
     })
 
-    it('fails immediately when OpenAI throws a non-transient error', async () => {
-        const nonTransientError = {
-            name: 'BadRequestError',
-            status: 400,
-            message: 'Request malformed',
-            headers: { get: vi.fn(() => undefined) },
-        }
-
-        openAiCreate.mockRejectedValueOnce(nonTransientError)
-
-        await expect(callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
-        })).rejects.toThrow('OpenAI/gpt-4.1 (extract): BadRequestError')
-
-        expect(openAiCreate).toHaveBeenCalledOnce()
+    await expect(callStructuredVlm(args)).resolves.toEqual(result.value)
+    expect(requests.mock.calls.map(([subject]) => subject.split('.').at(-1))).toEqual(['authorize', 'record', 'complete', 'authorize', 'record', 'complete'])
+    expect(requests.mock.calls[0]?.[1]).toMatchObject({
+        model: args.modelVersion,
+        orgId: 'org',
+        userId: 'author',
+        workspaceId: 'workspace',
     })
+    expect(requests.mock.calls[0]?.[1]?.workflowId).not.toBe(requests.mock.calls[3]?.[1]?.workflowId)
+})
 
-    it('retries transient OpenAI errors inferred from a nested cause code', async () => {
-        const transientError = {
-            name: 'Error',
-            message: 'temporary network disruption',
-            headers: { get: vi.fn(() => '0') },
-            cause: {
-                name: 'CauseError',
-                message: 'timeout while reading',
-                cause: {
-                    code: 'ETIMEDOUT',
-                    message: 'socket timed out',
-                },
-            },
-        }
-
-        openAiCreate
-            .mockRejectedValueOnce(transientError)
-            .mockResolvedValueOnce(makeAsyncStream([
-                makeOpenAiTextDelta('{"status":"'),
-                makeOpenAiTextDelta('ok"}'),
-                makeOpenAiCompleted('{"status":"ok"}', 'gpt-4.1'),
-            ]))
-
-        const result = await callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
+it('rejects denied spend and does not start a subsequent attempt after cancellation', async () => {
+    metrics(false)
+    setRunnerInferenceDriver(async (_manifest, _scope, authority) => {
+        await authority.apply({
+            operation: 'inference-begin',
+            callId: 'a'.repeat(48),
+            estimatedUnits: 100,
         })
 
-        expect(openAiCreate).toHaveBeenCalledTimes(2)
-        expect(result.parsed).toEqual({ status: 'ok' })
+        return result
+    })
+    await expect(callStructuredVlm(args)).rejects.toThrow('not authorized')
+
+    const requests = metrics()
+    const stop = new AbortController()
+    setRunnerInferenceDriver(async (_manifest, scope, authority) => {
+        const { callId } = await authority.apply({
+            operation: 'inference-begin',
+            callId: 'a'.repeat(48),
+            estimatedUnits: 100,
+        }) as { callId: string }
+        stop.abort(new Error('Cancelled'))
+        await authority.apply({
+            operation: 'inference-settle',
+            callId,
+            outcome: 'failed',
+            status: 429,
+            providerRequestId: 'measured',
+            usage: { promptTokens: 17 },
+        })
+        await expect(authority.apply({
+            operation: 'inference-begin',
+            callId: 'b'.repeat(48),
+            estimatedUnits: 100,
+        })).rejects.toThrow('Cancelled')
+        scope.signal.throwIfAborted()
+
+        return result
     })
 
-    it('retries transient failures up to three attempts and then throws with enriched context', async () => {
-        const headers = { get: vi.fn(() => '0') }
-        const transientError = {
-            name: 'APIConnectionError',
-            message: 'Connection error.',
-            cause: {
-                code: 'ECONNRESET',
-                message: 'socket hang up',
-            },
-            headers,
-        }
-        openAiCreate
-            .mockRejectedValueOnce(transientError)
-            .mockRejectedValueOnce(transientError)
-            .mockRejectedValueOnce(transientError)
+    await expect(callStructuredVlm({
+        ...args,
+        abortSignal: stop.signal,
+    })).rejects.toThrow('Cancelled')
+    expect(requests.mock.calls.map(([subject]) => subject.split('.').at(-1))).toEqual(['authorize', 'record'])
+    expect(requests.mock.calls[1]?.[1]).toMatchObject({
+        providerRequestId: 'measured',
+        usage: { promptTokens: 17 },
+    })
+})
 
-        await expect(callStructuredVlm({
-            provider: 'OpenAI',
-            modelVersion: 'gpt-4.1',
-            natsService: {} as any,
-            ...baseArgs,
-        })).rejects.toThrow('OpenAI/gpt-4.1 (extract): APIConnectionError')
+it('withdraws an unacknowledged begin after its authorization finishes', async () => {
+    const requests = metrics()
+    const spawned = Promise.withResolvers<void>()
+    const authorization = Promise.withResolvers<{
+        authorized: boolean
+        authorizationId: string
+    }>()
+    requests.mockImplementationOnce(async () => {
+        spawned.resolve()
 
-        expect(openAiCreate).toHaveBeenCalledTimes(3)
+        return await authorization.promise
     })
 
-    it('retries a thinking-enabled Anthropic run with forced tool call if thinking emits no tool', async () => {
-        anthropicStream
-            .mockReturnValueOnce(makeAnthropicStream([
-                {
-                    type: 'content_block_delta',
-                    delta: {
-                        type: 'text_delta',
-                        text: 'thinking...',
-                    },
-                },
-            ], {
-                model: 'claude-sonnet-4-6',
-                content: [{
-                    type: 'text',
-                    text: 'analysis-only',
-                }],
-                usage: {
-                    input_tokens: 3,
-                    output_tokens: 9,
-                },
-            }))
-            .mockReturnValueOnce(makeAnthropicStream([
-                {
-                    type: 'content_block_delta',
-                    delta: {
-                        type: 'text_delta',
-                        text: '...',
-                    },
-                },
-            ], {
-                model: 'claude-sonnet-4-6',
-                content: [{
-                    type: 'tool_use',
-                    name: 'extract',
-                    input: { status: 'ok' },
-                }],
-                usage: {
-                    input_tokens: 5,
-                    output_tokens: 12,
-                },
-            }))
-
-        const result = await callStructuredVlm({
-            provider: 'Anthropic',
-            modelVersion: 'claude-sonnet-4-6',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: ANTHROPIC_ADAPTIVE_CAPABILITIES,
-            enableThinking: true,
+    setRunnerInferenceDriver(async (_manifest, _scope, authority) => {
+        const callId = 'a'.repeat(48)
+        const opening = authority.apply({
+            operation: 'inference-begin',
+            callId,
+            estimatedUnits: 100,
+        })
+        await spawned.promise
+        const settling = authority.apply({
+            operation: 'inference-settle',
+            callId,
+            outcome: 'not-submitted',
+        })
+        expect(requests).toHaveBeenCalledTimes(1)
+        authorization.resolve({
+            authorized: true,
+            authorizationId: 'booked',
+        })
+        await expect(opening).resolves.toEqual({ callId })
+        await settling
+        await authority.apply({
+            operation: 'inference-result',
+            result,
         })
 
-        expect(anthropicStream).toHaveBeenCalledTimes(2)
-        expect(result.parsed).toEqual({ status: 'ok' })
-        expect(result.promptTokens).toBe(5)
-        expect(result.completionTokens).toBe(12)
-        const firstRequest = anthropicStream.mock.calls[0]?.[0]
-        const secondRequest = anthropicStream.mock.calls[1]?.[0]
-        expect(firstRequest?.thinking).toEqual({
-            type: 'adaptive',
-            display: 'summarized',
-        })
-        expect(firstRequest?.tool_choice).toEqual({ type: 'auto' })
-        expect(secondRequest?.tool_choice).toEqual({
-            type: 'tool',
-            name: 'extract',
-        })
+        return result
     })
 
-    it('throws from Anthropic when forced tool-call mode still returns no tool use', async () => {
-        anthropicStream.mockReturnValueOnce(makeAnthropicStream(
-            [{
-                type: 'content_block_delta',
-                delta: {
-                    type: 'text_delta',
-                    text: 'plain text',
-                },
-            }],
-            {
-                model: 'claude-sonnet-4-6',
-                content: [{
-                    type: 'text',
-                    text: 'plain text',
-                }],
-                usage: {
-                    input_tokens: 3,
-                    output_tokens: 1,
-                },
-            },
-        ))
-
-        await expect(callStructuredVlm({
-            provider: 'Anthropic',
-            modelVersion: 'claude-sonnet-4-6',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: ANTHROPIC_ADAPTIVE_CAPABILITIES,
-            enableThinking: false,
-        })).rejects.toThrow('did not call tool')
-        expect(anthropicStream).toHaveBeenCalledTimes(1)
-    })
-
-    it('dispatches to Google and strips markdown fences before JSON parse', async () => {
-        googleGenerateContent.mockResolvedValue({
-            candidates: [{ content: { parts: [{ text: '```json\n{"status":"ok"}\n```' }] } }],
-            usageMetadata: {
-                promptTokenCount: 2,
-                candidatesTokenCount: 1,
-            },
-        })
-
-        const result = await callStructuredVlm({
-            provider: 'Google',
-            modelVersion: 'gemini-2.5-flash-image',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: {
-                ...GOOGLE_LEVEL_CAPABILITIES,
-                thinkingMode: 'google-budget',
-            },
-        })
-
-        expect(googleGenerateContent).toHaveBeenCalledOnce()
-        expect(googleGenerateContentStream).not.toHaveBeenCalled()
-        expect(result.modelName).toBe('gemini-2.5-flash-image')
-        expect(result.rawText).toBe('{"status":"ok"}')
-        expect(result.promptTokens).toBe(2)
-        expect(result.completionTokens).toBe(1)
-    })
-
-    it('streams Google content and excludes thought-only blocks from parsed raw JSON', async () => {
-        googleGenerateContentStream.mockResolvedValue(makeAsyncStream([
-            {
-                candidates: [
-                    {
-                        content: { parts: [{ text: '{"status"' }, {
-                            thought: true,
-                            text: '"ignore":true',
-                        }] },
-                    },
-                ],
-                finishReason: 'STOP',
-            },
-            {
-                candidates: [
-                    {
-                        content: { parts: [{ text: ':"ok"}' }] },
-                    },
-                ],
-                finishReason: 'STOP',
-            },
-        ]))
-
-        const chunks: string[] = []
-        const result = await callStructuredVlm({
-            provider: 'Google',
-            modelVersion: 'gemini-3.0-flash',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: GOOGLE_LEVEL_CAPABILITIES,
-            enableThinking: true,
-            onTextChunk: (text) => chunks.push(text),
-        })
-
-        expect(googleGenerateContentStream).toHaveBeenCalledOnce()
-        expect(googleGenerateContent).not.toHaveBeenCalled()
-        expect(chunks.join('')).toContain('"ignore":true')
-        expect(result.rawText).toBe('{"status":"ok"}')
-        expect(result.rawText).not.toContain('"ignore":true')
-        expect(result.parsed).toEqual({ status: 'ok' })
-        expect(googleGenerateContentStream.mock.calls[0]?.[0]?.config?.thinkingConfig).toEqual({
-            thinkingLevel: 'medium',
-            includeThoughts: true,
-        })
-    })
-
-    it('throws for malformed Google JSON after streaming', async () => {
-        const malformedGoogleResponse = {
-            candidates: [
-                {
-                    content: { parts: [{ text: 'not-json' }] },
-                },
-            ],
-            usageMetadata: {
-                promptTokenCount: 2,
-                candidatesTokenCount: 1,
-            },
-        }
-        googleGenerateContent.mockResolvedValue(malformedGoogleResponse)
-
-        await expect(callStructuredVlm({
-            provider: 'Google',
-            modelVersion: 'gemini-2.5-flash-image',
-            natsService: {} as any,
-            ...baseArgs,
-            inferenceCapabilities: {
-                ...GOOGLE_LEVEL_CAPABILITIES,
-                thinkingMode: 'google-budget',
-            },
-        })).rejects.toThrow('Google returned non-JSON output')
-    })
-
-    it('throws unsupported provider errors through the public dispatcher', async () => {
-        await expect(callStructuredVlm({
-            provider: 'AWS' as any,
-            modelVersion: 'x',
-            natsService: {} as any,
-            ...baseArgs,
-        })).rejects.toThrow('Unsupported analysis provider')
+    await expect(callStructuredVlm(args)).resolves.toEqual(result.value)
+    expect(requests.mock.calls.map(([subject]) => subject.split('.').at(-1))).toEqual(['authorize', 'record', 'complete'])
+    expect(requests.mock.calls[1]?.[1]).toMatchObject({
+        authorizationId: 'booked',
+        usage: {
+            promptTokens: 0,
+            completionTokens: 0,
+        },
     })
 })

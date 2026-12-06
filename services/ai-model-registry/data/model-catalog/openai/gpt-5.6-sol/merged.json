@@ -163,9 +163,78 @@
                     "pricePer": "1000000",
                     "tiers": {
                         "default": {
-                            "prompt": "4.00",
-                            "completion": "20.00"
+                            "prompt": "5.00",
+                            "completion": "30.00"
                         }
+                    }
+                }
+            }
+        },
+        "aws-bedrock": {
+            "inferenceProviderTitle": "AWS Bedrock",
+            "isCalledByThePlatform": false,
+            "reportedBySources": [
+                "litellm",
+                "models.dev",
+                "bedrock"
+            ],
+            "modelKeyAtSource": {
+                "litellm": "global.openai.gpt-5.6-sol",
+                "models.dev": "openai.gpt-5.6-sol",
+                "bedrock": "gpt-5.6-sol"
+            },
+            "contextWindow": 922000,
+            "maxCompletionSize": 128000,
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "5.50",
+                            "completion": "33.00"
+                        }
+                    }
+                }
+            },
+            "title": "GPT-5.6 Sol",
+            "providerReportedFacts": {
+                "bedrockModelIds": [
+                    "openai.gpt-5.6-sol"
+                ],
+                "modelIdToInvoke": "us.openai.gpt-5.6-sol",
+                "invokedThroughInferenceProfile": true,
+                "ratesReadFromTier": "regional",
+                "inferenceTypesSupported": [
+                    "INFERENCE_PROFILE"
+                ],
+                "inputModalities": [
+                    "TEXT",
+                    "IMAGE"
+                ],
+                "outputModalities": [
+                    "TEXT"
+                ],
+                "supportsResponseStreaming": true,
+                "customizationsSupported": [],
+                "lifecycleStatus": "ACTIVE",
+                "ratesByTier": {
+                    "global-profile": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_input_tokens_global_standard-Units",
+                            "USE1-MP:USE1_output_tokens_global_standard-Units"
+                        ],
+                        "promptPerMillionTokens": "5.00",
+                        "completionPerMillionTokens": "30.00"
+                    },
+                    "regional": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_standard-Units",
+                            "USE1-MP:USE1_input_tokens_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "33.00",
+                        "promptPerMillionTokens": "5.50"
                     }
                 }
             }

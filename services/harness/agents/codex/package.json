@@ -1,0 +1,14 @@
+{
+    "name": "lixpi-codex",
+    "private": true,
+    "type": "module",
+    "exports": {
+        "./adapter": "./adapter/codex-app-server.ts",
+        "./account-session": "./adapter/codex-account-session.ts"
+    },
+    "dependencies": {
+        "@lixpi/agent-runtime": "workspace:*",
+        "@lixpi/constants": "workspace:*",
+        "@lixpi/debug-tools": "workspace:*"
+    }
+}

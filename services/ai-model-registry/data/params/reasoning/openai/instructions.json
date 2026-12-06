@@ -37,5 +37,11 @@
     "unsupportedApis": [],
     "sources": [
         "https://developers.openai.com/api/reference/resources/responses"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "Trusted system messages attached to the built-in agent's model invocation.",
+        "what": "Sends the agent's instructions separately from user messages and source data.",
+        "code": "instructions: converted.instructions"
+    }
 }

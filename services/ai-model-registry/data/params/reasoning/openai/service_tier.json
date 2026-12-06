@@ -6,7 +6,7 @@
     "type": "enum",
     "providerDefault": "auto (which resolves to the project setting, normally `default`)",
     "lixpiValue": null,
-    "currentState": "absent",
+    "currentState": "hidden",
     "availability": "supported",
     "summary": "Latency/price tier for processing the request.",
     "combines": [
@@ -47,5 +47,11 @@
     "unsupportedApis": [],
     "sources": [
         "https://developers.openai.com/api/reference/resources/responses"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "The standard tier associated with the selected endpoint's catalog pricing.",
+        "what": "Keeps provider calls on standard rates even when a provider account defaults to another tier.",
+        "code": "service_tier: 'default'"
+    }
 }

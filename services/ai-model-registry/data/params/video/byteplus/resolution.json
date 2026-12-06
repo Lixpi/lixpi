@@ -21,7 +21,7 @@
         "Resolution affects token price: Seedance 2.0 has separate 480p/720p, 1080p, and 4k rates; Fast, Mini, and 2.5 have their documented model-specific tiers."
     ],
     "usage": {
-        "setIn": "services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts and BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts; services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts",
         "code": "...(state.videoResolution ? { resolution: state.videoResolution } : {})",
         "from": "state.videoResolution, validated from the selected Seedance model's Resolution dropdown",
         "what": "Sends only the selected profile's documented resolution tier, including Mini's 720p ceiling."

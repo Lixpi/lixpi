@@ -39,5 +39,11 @@
     "unsupportedApis": [],
     "sources": [
         "https://developers.openai.com/api/reference/resources/responses"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "The synchronized model completion limit, bounded by the allowed output budget for the run.",
+        "what": "Limits the output and reasoning tokens of each Responses invocation on either endpoint.",
+        "code": "max_output_tokens: maxTokens"
+    }
 }

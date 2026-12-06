@@ -1,6 +1,6 @@
 #!/bin/sh
-# Mirrors the read-only host bind mount of packages/lixpi into the container's own
-# writable copy, so edits on the host reach a running service without a restart.
+# Mirrors read-only host workspace sources into the container's own writable
+# copy, so edits on the host reach a running service without a restart.
 #
 # Why the copy exists at all: the service's pnpm workspace needs to write a
 # node_modules directory inside every workspace package. Bind-mounting the host
@@ -23,6 +23,8 @@ set -eu
 
 HOST_PACKAGES_DIR="${HOST_PACKAGES_DIR:-/usr/src/host-packages/lixpi}"
 SERVICE_PACKAGES_DIR="${SERVICE_PACKAGES_DIR:-/usr/src/service/packages/lixpi}"
+HOST_AGENT_RUNTIME_DIR="${HOST_AGENT_RUNTIME_DIR:-}"
+SERVICE_AGENT_RUNTIME_DIR="/usr/src/service/services/harness/agents/lixpi"
 PACKAGE_SYNC_INTERVAL="${PACKAGE_SYNC_INTERVAL:-1}"
 
 log() {
@@ -35,8 +37,17 @@ host_mount_present() {
 
 # -rlptD rather than -a: ownership is meaningless here (everything runs as root in
 # the container) and copying it from the host mount only produces churn.
+sync_workspace() {
+    mkdir -p "$2"
+    rsync -rlptD --delete --exclude 'node_modules/' --exclude '.DS_Store' "$1/" "$2/"
+}
+
 sync_once() {
-    rsync -rlptD --delete --exclude 'node_modules/' --exclude '.DS_Store' "$HOST_PACKAGES_DIR/" "$SERVICE_PACKAGES_DIR/"
+    sync_workspace "$HOST_PACKAGES_DIR" "$SERVICE_PACKAGES_DIR" || return 1
+
+    if [ -n "$HOST_AGENT_RUNTIME_DIR" ]; then
+        sync_workspace "$HOST_AGENT_RUNTIME_DIR" "$SERVICE_AGENT_RUNTIME_DIR" || return 1
+    fi
 }
 
 # inotify does not fire across bind mounts on macOS or Windows, which is the whole
@@ -88,7 +99,6 @@ case "$mode" in
             log "no host mount at $HOST_PACKAGES_DIR, nothing to sync"
             exit 0
         fi
-        mkdir -p "$SERVICE_PACKAGES_DIR"
         sync_once
         log "synced $HOST_PACKAGES_DIR into $SERVICE_PACKAGES_DIR"
         ;;
@@ -115,7 +125,6 @@ case "$mode" in
             exec "$@"
         fi
 
-        mkdir -p "$SERVICE_PACKAGES_DIR"
         sync_once
         log "synced $HOST_PACKAGES_DIR into $SERVICE_PACKAGES_DIR"
 

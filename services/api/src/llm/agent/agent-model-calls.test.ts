@@ -64,6 +64,30 @@ afterEach(() => vi.restoreAllMocks())
 // =============================================================================
 
 describe('agent model calls', () => {
+    it('uses durable local receipts and run budget without hosted metering', async () => {
+        const f = await fixture()
+        const calls = new AgentModelCalls(f.owner, f.repository, f.payloads, f.metrics as unknown as ProviderUsageClient, 0, 'allowance', 'runner-local')
+        const input = {
+            ...f.input,
+            modelId: 'local:personal/chat',
+        }
+
+        await expect(calls.execute(input)).resolves.toEqual({ text: 'Finished' })
+        await expect(calls.execute(input)).resolves.toEqual({ text: 'Finished' })
+        expect(f.invoke).toHaveBeenCalledTimes(1)
+        expect((await f.owner.read()).run?.budget.modelCalls).toBe(1)
+        expect(f.metrics.authorizeRequest).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).not.toHaveBeenCalled()
+        expect(f.metrics.completeRequest).not.toHaveBeenCalled()
+        expect([...f.database.rows.values()].find(row => String(row.sk).startsWith('MODEL#'))).toMatchObject({
+            state: 'completed',
+            modelId: input.modelId,
+            providerRequestId: 'provider_request',
+        })
+        await expect(calls.execute(f.input)).rejects.toThrow('AGENT_MODEL_BILLING_ROUTE_INVALID')
+        await expect(f.calls.execute(input)).rejects.toThrow('AGENT_MODEL_BILLING_ROUTE_INVALID')
+    })
+
     it('replays a durable response without another provider submission or budget charge', async () => {
         const {
             calls,

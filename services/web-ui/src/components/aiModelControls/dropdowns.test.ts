@@ -8,6 +8,7 @@ import {
 } from 'vitest'
 import { select } from 'd3-selection'
 
+import { createDefaultPromptControlFactories } from '$src/editor/prompt-control-factories.ts'
 import { aiModelsStore } from '$src/stores/aiModelsStore.ts'
 
 vi.mock('@lixpi/ui-kit/components/dropdown', () => ({
@@ -23,6 +24,7 @@ vi.mock('@lixpi/ui-kit/components/sliding-dropdown', () => ({
         return {
             render: vi.fn(),
             setValue: vi.fn(),
+            isOpen: vi.fn(() => false),
             destroy: vi.fn(),
         }
     }),
@@ -164,6 +166,54 @@ describe('createGenericAiModelDropdown', () => {
         })
         expect(controls.setAiModel).not.toHaveBeenCalled()
         dropdown.destroy()
+    })
+
+    it('shows account local choices only with the conversation loader and retains a saved selection when its runner leaves', async () => {
+        const modelId = 'local:runner/workstation'
+        const revision = 'a'.repeat(64)
+        const listLocalReasoningModels = vi.fn(async () => [{
+            modelId,
+            title: 'Workstation model',
+            route: `local-${revision.slice(0, 48)}`,
+            revision,
+            contextWindow: 32000,
+            maxCompletionTokens: 4000,
+            supportsImages: false,
+        }])
+        let currentModel = 'anthropic:haiku-4-5'
+        const controls = {
+            getCurrentAiModel: () => currentModel,
+            setAiModel: vi.fn((selected: string) => void (currentModel = selected)),
+        }
+        const factories = createDefaultPromptControlFactories(listLocalReasoningModels)
+        const secondary = factories.createModelDropdown(controls, 'ai-reasoning-model-1')
+        expect(listLocalReasoningModels).not.toHaveBeenCalled()
+        secondary.destroy?.()
+        const dropdown = factories.createModelDropdown(controls, 'ai-reasoning-model-0')
+        await Promise.resolve()
+
+        expect(lastModelConfig().options).toContainEqual(expect.objectContaining({
+            label: 'Local: Workstation model',
+            value: modelId,
+        }))
+        lastModelConfig().onChange(modelId)
+        expect(currentModel).toBe(modelId)
+        controls.setAiModel.mockClear()
+        listLocalReasoningModels.mockResolvedValue([])
+        lastModelConfig().onOpenChange(true)
+        await Promise.resolve()
+        vi.runAllTimers()
+
+        expect(lastModelConfig().options[0]).toMatchObject({
+            label: 'Unavailable local model',
+            value: '',
+        })
+        expect(currentModel).toBe(modelId)
+        expect(controls.setAiModel).not.toHaveBeenCalled()
+        const sharedDropdown = createGenericAiModelDropdown(controls, 'legacy-reasoning-model')
+        expect(lastModelConfig().options).not.toContainEqual(expect.objectContaining({ value: modelId }))
+        sharedDropdown.destroy()
+        dropdown.destroy?.()
     })
 
     it('renders a provider icon and separate provider and model text in every model option', () => {

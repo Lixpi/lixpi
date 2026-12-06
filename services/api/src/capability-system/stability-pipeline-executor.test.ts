@@ -5,6 +5,8 @@ import { type MediaPipelineOperationRequest } from '@lixpi/capability-system/bac
 import { StabilityPipelineExecutor } from './stability-pipeline-executor.ts'
 import { AgentExecutionScope, type AgentExecution } from '../llm/agent/agent-execution-scope.ts'
 import { createConversationExecutionFixture } from '../llm/agent/conversation-test-support.ts'
+import { type RunnerInferenceDispatcher } from '../llm/agent/runner-inference-dispatch.ts'
+import { type RunnerInferenceResult } from '@lixpi/agent-runtime/wire'
 
 const mocks = vi.hoisted(() => ({
     invoke: vi.fn(),
@@ -12,12 +14,93 @@ const mocks = vi.hoisted(() => ({
     prepareCreate: vi.fn(),
     publish: vi.fn(),
     enqueue: vi.fn(),
+    admit: vi.fn(),
+    earlyResult: vi.fn(),
+    afterResult: vi.fn(),
 }))
-vi.mock('../llm/providers/stability-bedrock-call.ts', () => ({ StabilityBedrockCall: class { invoke = mocks.invoke } }))
-vi.mock('../llm/providers/bedrock-inference.ts', () => ({ bedrockInference: {
-    isEnabledFor: () => true,
-    resolveModelId: async () => 'bedrock-model',
-} }))
+vi.mock('../llm/agent/runner-inference-dispatch.ts', async importOriginal => {
+    const original = await importOriginal<typeof import('../llm/agent/runner-inference-dispatch.ts')>()
+    const dispatchRunnerInference: RunnerInferenceDispatcher = async (manifest, scope, authority) => {
+        await authority.assertCurrent()
+        await mocks.admit(manifest.request.operation, manifest.request.input)
+        let result: RunnerInferenceResult
+
+        if (manifest.request.operation === 'bedrock-model-route')
+            result = {
+                operation: 'bedrock-model-route',
+                value: { resolvedModelId: 'bedrock-model' },
+            }
+        else if (manifest.request.operation === 'stability-image') {
+            const early = await mocks.earlyResult()
+
+            if (early) {
+                await authority.apply({
+                    operation: 'inference-result',
+                    result: early,
+                })
+
+                return early
+            }
+
+            let submitted = false
+
+            try {
+                await authority.apply({
+                    operation: 'inference-begin',
+                    callId: 'a'.repeat(48),
+                    estimatedUnits: 1,
+                })
+                scope.signal.throwIfAborted()
+                submitted = true
+                result = {
+                    operation: 'stability-image',
+                    value: {
+                        status: 'completed',
+                        output: await mocks.invoke(manifest.request.input, scope.signal),
+                    },
+                }
+            } catch (error) {
+                const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
+                result = {
+                    operation: 'stability-image',
+                    value: !submitted
+                        ? { status: 'not-submitted' }
+                        : status
+                            && [400, 401, 403, 404, 413, 422, 429].includes(status)
+                            ? {
+                                status: 'rejected',
+                                httpStatusCode: status,
+                            }
+                            : { status: 'unknown' },
+                }
+            }
+        } else
+            throw new Error('Unexpected inference operation')
+
+        const terminal = {
+            operation: 'inference-result',
+            result,
+        } as const
+
+        try {
+            await authority.apply(terminal)
+        } catch (error) {
+            if (!(error instanceof original.RunnerInferenceSettlementRetry))
+                throw error
+
+            await authority.apply(terminal)
+        }
+
+        await mocks.afterResult(result)
+
+        return result
+    }
+
+    return {
+        ...original,
+        dispatchRunnerInference,
+    }
+})
 vi.mock('../models/ai-model.ts', () => ({ default: {
     getAiModel: mocks.model,
     getAvailableAiModels: async () => ({ models: [] }),
@@ -138,6 +221,209 @@ const fixture = async () => {
 beforeEach(() => vi.resetAllMocks())
 
 describe('durable Stability pipeline executor', () => {
+    it('settles zero usage when the runner refuses before admitting provider submission', async () => {
+        const f = await fixture()
+        mocks.admit.mockImplementation(async operation => {
+            if (operation === 'stability-image')
+                throw new Error('MODEL_INFERENCE_RUNNER_UNAVAILABLE')
+        })
+        const result = await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+        expect(result).toMatchObject({
+            state: 'failed',
+            error: {
+                code: 'STABILITY_REQUEST_NOT_SUBMITTED',
+                recoverable: true,
+            },
+        })
+        expect(mocks.invoke).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 0 } }))
+    })
+
+    it('settles the returned image measurement after cancellation without publishing an output', async () => {
+        const f = await fixture()
+        mocks.invoke.mockImplementationOnce(async () => {
+            f.owner.abort.abort(new Error('Stopped'))
+
+            return {
+                imageBase64: png,
+                seed: 13,
+                providerRequestId: 'cancelled-result',
+                filtered: false,
+            }
+        })
+        await expect(AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))).rejects.toThrow()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({
+            providerRequestId: 'cancelled-result',
+            usage: { imageCount: 1 },
+        }))
+        expect(mocks.prepareCreate).not.toHaveBeenCalled()
+        expect(mocks.invoke).toHaveBeenCalledTimes(1)
+    })
+
+    it('rejects a completed runner result before the durable submission grant', async () => {
+        const f = await fixture()
+        mocks.earlyResult.mockResolvedValue({
+            operation: 'stability-image',
+            value: {
+                status: 'completed',
+                output: {
+                    imageBase64: png,
+                    seed: 42,
+                    providerRequestId: 'unadmitted',
+                    filtered: false,
+                },
+            },
+        })
+
+        const result = await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+
+        expect(result).toMatchObject({
+            state: 'failed',
+            error: { code: 'STABILITY_REQUEST_NOT_SUBMITTED' },
+        })
+        expect(mocks.invoke).not.toHaveBeenCalled()
+        expect(mocks.prepareCreate).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 0 } }))
+    })
+
+    it('fences Asset publication if the continuation changes during the final transaction', async () => {
+        const f = await fixture()
+        f.database.beforeCommit = operations => {
+            if (!operations.some(operation => operation.type === 'put' && operation.item.state === 'succeeded'))
+                return
+
+            const meta = f.database.rows.get(`${f.owner.partition}|META`)!
+            const run = meta.run as { continuationEpoch: number }
+            run.continuationEpoch++
+        }
+
+        await expect(AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))).rejects.toThrow('Conditional transaction conflict')
+        expect(mocks.prepareCreate).toHaveBeenCalledOnce()
+        expect(mocks.publish).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 1 } }))
+        expect(await f.repository.read(f.owner.partition, 'OPERATION#image-operation')).toMatchObject({
+            state: 'running',
+            continuationEpoch: 0,
+        })
+    })
+
+    it('resumes fenced output recovery using the current continuation and retains the original receipt metadata', async () => {
+        const f = await fixture()
+        mocks.prepareCreate.mockRejectedValueOnce(new Error('STORAGE_INTERRUPTED'))
+        await expect(AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))).rejects.toThrow('STORAGE_INTERRUPTED')
+        const meta = f.database.rows.get(`${f.owner.partition}|META`)!
+        const run = meta.run as { continuationEpoch: number }
+        run.continuationEpoch++
+
+        const result = await AgentExecutionScope.run({
+            ...f.scope,
+            continuationEpoch: 1,
+        }, () => f.handler.ensure(f.request))
+
+        expect(result.state).toBe('succeeded')
+        expect(mocks.invoke).toHaveBeenCalledOnce()
+        expect(await f.repository.read(f.owner.partition, 'OPERATION#image-operation')).toMatchObject({
+            state: 'succeeded',
+            continuationEpoch: 0,
+        })
+    })
+
+    it('retains a durable provider rejection after the done frame is lost', async () => {
+        const f = await fixture()
+        mocks.invoke.mockRejectedValue({ $metadata: { httpStatusCode: 429 } })
+        mocks.afterResult.mockImplementation(async result => {
+            if (result.operation === 'stability-image')
+                throw new Error('DONE_LOST')
+        })
+
+        await AgentExecutionScope.run(f.scope, async () => {
+            const result = await f.handler.ensure(f.request)
+            expect(result).toMatchObject({
+                state: 'failed',
+                error: { code: 'STABILITY_REQUEST_REJECTED' },
+            })
+            expect(await f.handler.ensure(f.request)).toEqual(result)
+        })
+        expect(mocks.invoke).toHaveBeenCalledOnce()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 0 } }))
+        expect(await f.repository.read(f.owner.partition, 'OPERATION#image-operation')).toMatchObject({
+            state: 'failed',
+            usage: { imageCount: 0 },
+        })
+    })
+
+    it('retries terminal settlement after the response is committed without reapplying the image result', async () => {
+        const f = await fixture()
+        f.metrics.recordUsage.mockRejectedValueOnce(new Error('USAGE_OUTBOX_UNAVAILABLE'))
+
+        const result = await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+
+        expect(result.state).toBe('succeeded')
+        expect(mocks.invoke).toHaveBeenCalledOnce()
+        expect(mocks.prepareCreate).toHaveBeenCalledOnce()
+        expect(f.metrics.recordUsage).toHaveBeenCalledTimes(2)
+        expect(f.metrics.completeRequest).toHaveBeenCalledOnce()
+        const runningCommits = f.database.commits.flatMap(operations => operations.filter(
+            operation => operation.type === 'put' && operation.item.sk === 'OPERATION#image-operation' && operation.item.state === 'running',
+        ))
+        expect(runningCommits).toHaveLength(1)
+    })
+
+    it('recovers the exact durable submission when its status event fails after the commit', async () => {
+        const f = await fixture()
+        const event = f.owner.event.bind(f.owner)
+        vi.spyOn(f.owner, 'event').mockImplementation(async (kind, value) => {
+            if (
+                kind === 'operation.status'
+                && (value as { state?: string }).state === 'submitted'
+            )
+                throw new Error('STATUS_EVENT_STORE_UNAVAILABLE')
+
+            return await event(kind, value)
+        })
+
+        const result = await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+
+        expect(result.state).toBe('succeeded')
+        expect(mocks.invoke).toHaveBeenCalledOnce()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 1 } }))
+        expect(await f.repository.read(f.owner.partition, 'OPERATION#image-operation')).toMatchObject({
+            providerSubmissionId: 'a'.repeat(48),
+            state: 'succeeded',
+        })
+    })
+
+    it('closes a committed grant with zero usage if cancellation stops the paid send', async () => {
+        const f = await fixture()
+        const event = f.owner.event.bind(f.owner)
+        vi.spyOn(f.owner, 'event').mockImplementation(async (kind, value) => {
+            if (
+                kind === 'operation.status'
+                && (value as { state?: string }).state === 'submitted'
+            ) {
+                f.owner.abort.abort(new Error('STOPPED_BEFORE_SEND'))
+
+                throw new Error('STATUS_EVENT_STORE_UNAVAILABLE')
+            }
+
+            return await event(kind, value)
+        })
+
+        const result = await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+
+        expect(result).toMatchObject({
+            state: 'failed',
+            error: { code: 'STABILITY_REQUEST_NOT_SUBMITTED' },
+        })
+        expect(mocks.invoke).not.toHaveBeenCalled()
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ usage: { imageCount: 0 } }))
+        expect(f.metrics.completeRequest).toHaveBeenCalledOnce()
+        expect(await f.repository.read(f.owner.partition, 'OPERATION#image-operation')).toMatchObject({
+            providerSubmissionId: 'a'.repeat(48),
+            state: 'failed',
+        })
+    })
+
     it('rejects silently changed image preferences before authorization or provider work', async () => {
         const f = await fixture()
         f.scope.turn.settings.models.imageModelIds = ['Stability:other']
@@ -245,6 +531,8 @@ describe('durable Stability pipeline executor', () => {
         })
         expect(f.metrics.authorizeRequest).toHaveBeenCalledTimes(1)
         expect(mocks.invoke).toHaveBeenCalledWith(expect.objectContaining({ modelVersion: 'stability-ultra-version' }), expect.any(AbortSignal))
+        expect(mocks.admit.mock.calls.filter(([operation]) => operation === 'bedrock-model-route').map(([, input]) => input.modelVersion))
+            .toEqual(['stability-ultra-version', 'stability-ultra-version'])
         expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ model: 'stability-ultra-version' }))
     })
 

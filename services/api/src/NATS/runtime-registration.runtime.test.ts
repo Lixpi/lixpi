@@ -20,14 +20,14 @@ vi.mock('@lixpi/debug-tools', async importOriginal => ({
 const targets = process.env.NATS_REGISTRATION_TEST_TARGETS
 const dynamodb = process.env.AGENT_SESSION_PROOF_DYNAMODB
 const graphProofEnabled = process.env.LIXPI_GRAPH_RUNTIME_TEST === 'true'
-const graphBenchmarkEnabled = process.env.LIXPI_GRAPH_RUNTIME_BENCHMARK === 'true'
 const runnerScope = (id: string): string => Buffer.from(id).toString('hex')
 describe.runIf(Boolean(targets))('application registrations on disposable Go brokers', () => {
     const connections: NatsConnection[] = []
     const runnerKeys = [createUser(), createUser()]
-    const graphKey = createUser()
-    const graphForeignKey = createUser()
-    const modelWorkerKey = createUser()
+    const graphRunners = ['proof-graph-first', 'proof-graph-replacement'].map(runnerId => ({
+        runnerId,
+        key: createUser(),
+    }))
     const enrollments = runnerKeys.map((key, index) => ({
         runnerId: `proof-runner-${index + 1}`,
         publicKey: key.getPublicKey(),
@@ -75,7 +75,19 @@ describe.runIf(Boolean(targets))('application registrations on disposable Go bro
             MOCK_AUTH0_DOMAIN: `${ip}:${address.port}`,
             MOCK_AUTH0_JWKS_URI: issuer,
             AUTH0_API_IDENTIFIER: 'proof',
-            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify(enrollments),
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([
+                ...enrollments,
+                ...(graphProofEnabled ? graphRunners.map(({
+                    runnerId,
+                    key,
+                }) => ({
+                    runnerId,
+                    publicKey: key.getPublicKey(),
+                    location: 'lixpi-hosted',
+                    profileIds: ['codex'],
+                    capabilities: ['built-in-agent'],
+                })) : []),
+            ]),
         }
 
         for (const profile of authPolicy.services) {
@@ -86,27 +98,6 @@ describe.runIf(Boolean(targets))('application registrations on disposable Go bro
                 continue
 
             env[profile.publicKeyEnv] = fromSeed(readFileSync(`${fixture}/${profile.name}.seed`)).getPublicKey()
-        }
-
-        if (
-            graphProofEnabled
-            || graphBenchmarkEnabled
-        ) {
-            const {
-                graphProofWorker,
-                graphProofForeignWorker,
-            } = await import('./agent-graph-proof.ts')
-            env.NATS_AGENT_WORKER_NKEY_PUBLIC = modelWorkerKey.getPublicKey()
-            env.NATS_GRAPH_WORKER_ENROLLMENTS = JSON.stringify([
-                {
-                    instanceId: graphProofWorker,
-                    publicKey: graphKey.getPublicKey(),
-                },
-                {
-                    instanceId: graphProofForeignWorker,
-                    publicKey: graphForeignKey.getPublicKey(),
-                },
-            ])
         }
 
         signed = signApplicationRegistration(env, readFileSync(`${fixture}/registration-authority.seed`, 'utf8'), Date.now())
@@ -292,69 +283,32 @@ describe.runIf(Boolean(targets))('application registrations on disposable Go bro
         }
     }, 12_000)
 
-    it.runIf(graphBenchmarkEnabled)('measures warm, fresh-process and concurrent graph replay latency', async () => {
-        const { runGraphBenchmark } = await import('./agent-graph-benchmark.ts')
-        const {
-            graphProofWorker,
-            graphProofForeignWorker,
-        } = await import('./agent-graph-proof.ts')
-        const api = await connect({
-            servers,
-            authenticator: nkeyAuthenticator(readFileSync(`${fixture}/API.seed`)),
-            reconnect: false,
-        })
-        connections.push(api)
-        await runGraphBenchmark(api, servers, [
-            {
-                instanceId: graphProofWorker,
-                publicKey: graphKey.getPublicKey(),
-                seed: new TextDecoder().decode(graphKey.getSeed()),
-            },
-            {
-                instanceId: graphProofForeignWorker,
-                publicKey: graphForeignKey.getPublicKey(),
-                seed: new TextDecoder().decode(graphForeignKey.getSeed()),
-            },
+    it.runIf(graphProofEnabled)('executes a signed built-in turn and reopens its checkpoint on another runner', async () => {
+        const { runAgentRunnerGraphProof } = await import('./agent-runner-graph-proof.ts')
+        const signedConnection = async (seed: Uint8Array): Promise<NatsConnection> => {
+            const connection = await connect({
+                servers,
+                authenticator: nkeyAuthenticator(seed),
+                reconnect: false,
+            })
+            connections.push(connection)
+
+            return connection
+        }
+        const [api, first, second, nativeOnly] = await Promise.all([
+            signedConnection(readFileSync(`${fixture}/API.seed`)),
+            signedConnection(graphRunners[0].key.getSeed()),
+            signedConnection(graphRunners[1].key.getSeed()),
+            signedConnection(runnerKeys[0].getSeed()),
         ])
-    }, 150_000)
-
-    it.runIf(graphProofEnabled)('runs the standalone worker with authorized callbacks and reopens its checkpoint under a new owner', async () => {
-        const {
-            runGraphOwnerProof,
-            graphProofWorker,
-        } = await import('./agent-graph-proof.ts')
-        const { activeNativeGraphWorkers } = await import('../llm/agent/native-graph-worker-options.ts')
-        const workerPublicKey = graphKey.getPublicKey()
-        const selectedWorkers = activeNativeGraphWorkers({
-            AGENT_NATIVE_GRAPH_WORKER_ENABLED: 'true',
-            NATS_APPLICATION_REGISTRATION: JSON.stringify(signed),
-            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify([{
-                instanceId: graphProofWorker,
-                publicKey: workerPublicKey,
-            }]),
-        })
-        const [api, foreignWorker, modelWorker] = await Promise.all(
-            [readFileSync(`${fixture}/API.seed`), graphForeignKey.getSeed(), modelWorkerKey.getSeed()].map(async seed => {
-                const connection = await connect({
-                    servers,
-                    authenticator: nkeyAuthenticator(seed),
-                    reconnect: false,
-                })
-                connections.push(connection)
-
-                return connection
-            }),
-        )
-        await runGraphOwnerProof(
-            api!,
-            foreignWorker!,
-            modelWorker!,
-            servers,
-            Buffer.from(graphKey.getSeed()).toString('utf8'),
-            workerPublicKey,
-            selectedWorkers,
-        )
-    }, 25_000)
+        await runAgentRunnerGraphProof(api, {
+            runnerId: graphRunners[0].runnerId,
+            connection: first,
+        }, {
+            runnerId: graphRunners[1].runnerId,
+            connection: second,
+        }, nativeOnly)
+    }, 50_000)
 
     it('rejects tampering with the approved bytes', async () => void (await expect(NatsRegistrationClient.apply({
         servers,

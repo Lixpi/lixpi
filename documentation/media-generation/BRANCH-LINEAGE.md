@@ -197,7 +197,7 @@ Request settlement removes unfinished pending Asset placements and rebalances re
 ## Relevant code
 
 - [`media-branch-lineage-planner.ts`](../../services/api/src/llm/lineage/media-branch-lineage-planner.ts)
-- [`media-generation-matrix.ts`](../../services/api/src/llm/orchestration/media-generation-matrix.ts)
+- [`media-generation-matrix.ts`](../../services/harness/agents/lixpi/src/media/orchestration/media-generation-matrix.ts)
 - [`asset-canvas-projection.ts`](../../services/api/src/services/asset-canvas-projection.ts)
 - [`generated-asset-storage.ts`](../../services/api/src/services/generated-asset-storage.ts)
 - [`asset-provenance-materializer.ts`](../../services/api/src/services/asset-provenance-materializer.ts)

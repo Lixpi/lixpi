@@ -5,6 +5,7 @@ import {
 import { getNatsSubjectPath } from '@lixpi/constants'
 import { parseAccountPreferences } from '../../services/account-preferences.ts'
 import {
+    readAccountConversationLocalModels,
     readAccountOrchestrationOptions,
     readAccountWorkspaceAgentInventory,
     validateAccountOrchestrationUpdate,
@@ -44,6 +45,7 @@ export const userSubjects: NatsSubjectSubscription[] = createNatsSubscriptions(
 
             return {
                 ...user,
+                ...(data.includeConversationLocalModels === true && { conversationLocalModels: await readAccountConversationLocalModels() }),
                 ...(data.includeAgentOrchestrationOptions === true && { agentOrchestrationOptions: await readAccountOrchestrationOptions(user.userId) }),
                 ...(data.includeWorkspaceAgentInventory === true && { workspaceAgentInventory: await readAccountWorkspaceAgentInventory() }),
             }

@@ -1,0 +1,38 @@
+name: lixpi-agent-sandboxes
+
+services:
+    lixpi-agent-sandbox-base-image:
+        scale: 0
+        image: lixpi/agent-sandbox-base:latest
+        build:
+            context: ../../../../services/harness/sandbox-base
+    lixpi-agent-sandbox-lixpi-image:
+        scale: 0
+        image: lixpi/lixpi-agent-environment:local
+        build:
+            context: ../../../..
+            dockerfile: services/harness/agents/lixpi/Dockerfile
+            args:
+                AGENT_SANDBOX_BASE: agent-sandbox-base
+            additional_contexts:
+                agent-sandbox-base: service:lixpi-agent-sandbox-base-image
+    lixpi-agent-sandbox-claude-code-image:
+        scale: 0
+        image: lixpi/agent-sandbox-claude-code:latest
+        build:
+            context: ../../../../services/harness/agents/claude-code
+            args:
+                AGENT_SANDBOX_BASE: agent-sandbox-base
+            additional_contexts:
+                agent-sandbox-base: service:lixpi-agent-sandbox-base-image
+                native-environments: ../../../../services/harness/agents/lixpi/src/native-environments
+    lixpi-agent-sandbox-codex-image:
+        scale: 0
+        image: lixpi/agent-sandbox-codex:latest
+        build:
+            context: ../../../../services/harness/agents/codex
+            args:
+                AGENT_SANDBOX_BASE: agent-sandbox-base
+            additional_contexts:
+                agent-sandbox-base: service:lixpi-agent-sandbox-base-image
+                native-environments: ../../../../services/harness/agents/lixpi/src/native-environments

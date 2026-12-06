@@ -10,7 +10,7 @@ import {
     getAiInteractionResponseSubject,
     NATS_SUBJECTS,
 } from '@lixpi/constants'
-import { MediaBranchAmbiguityError } from '../../llm/graph/media-branch-resolver.ts'
+import { MediaBranchAmbiguityError } from '@lixpi/agent-runtime/media/graph/media-branch-resolver'
 
 const mocks = vi.hoisted(() => ({
     nats: {

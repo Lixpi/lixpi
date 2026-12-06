@@ -54,8 +54,6 @@ export type MainApiServiceArgs = {
         NATS_API_NKEY_SEED: string
         NATS_APPLICATION_REGISTRATION: string
         NATS_AGENT_RUNNER_ENROLLMENTS?: string
-        NATS_GRAPH_WORKER_ENROLLMENTS?: string
-        AGENT_NATIVE_GRAPH_WORKER_ENABLED?: 'true' | 'false'
         AGENT_NATIVE_SANDBOX_RUNNER_ID?: string
         AGENT_NATIVE_SANDBOX_PROFILE_ID?: string
         NATS_REGISTRATION_PASSWORD: string
@@ -69,21 +67,11 @@ export type MainApiServiceArgs = {
         METRICS_FAIL_OPEN: 'false'
         METRICS_REQUEST_TIMEOUT_MS: string
         SAVE_LLM_RESPONSES_TO_DEBUG_DIR: string
-        AGENT_NATIVE_WORKER_ENABLED?: 'true'
         AGENT_MAX_MODEL_CALLS: string
         AGENT_MAX_TOOL_CALLS: string
         AGENT_MAX_SPECIALIST_CALLS: string
         AGENT_MAX_DELEGATION_CALLS: string
         AGENT_DELEGATION_WAIT_MS: string
-        OPENAI_API_KEY: string
-        ANTHROPIC_API_KEY: string
-        ANTHROPIC_USE_AWS_BEDROCK_INFERENCE: string
-        GOOGLE_API_KEY: string
-        GOOGLE_VEO_PERSON_GENERATION_PROFILE: string
-        STABLE_DIFFUSION_API_KEY: string
-        STABILITY_USE_AWS_BEDROCK_INFERENCE: string
-        ARK_API_KEY: string
-        LLM_TIMEOUT_SECONDS: string
     }
 
     // Docker build context
@@ -276,51 +264,6 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
         {
             role: taskRole.name,
             policyArn: ssmPolicy.arn,
-        },
-    )
-
-    // Allow the task role to run AWS Bedrock inference for the providers whose
-    // {PROVIDER}_USE_AWS_BEDROCK_INFERENCE flag is on. The list actions back the runtime
-    // catalog-id -> Bedrock-id resolution (see services/api/src/llm/providers/bedrock-inference.ts);
-    // both are harmless when every provider stays on its own API.
-    const bedrockPolicy = new aws.iam.Policy(
-        `${formattedServiceName}-bedrock-policy`,
-        {
-            policy: JSON.stringify({
-                Version: '2012-10-17',
-                Statement: [
-                    {
-                        Effect: 'Allow',
-                        Action: [
-                            'bedrock:ListFoundationModels',
-                            'bedrock:GetFoundationModel',
-                            'bedrock:ListInferenceProfiles',
-                            'bedrock:GetInferenceProfile',
-                        ],
-                        Resource: '*',
-                    },
-                    {
-                        Effect: 'Allow',
-                        Action: [
-                            'bedrock:InvokeModel',
-                            'bedrock:InvokeModelWithResponseStream',
-                        ],
-                        Resource: [
-                            `arn:aws:bedrock:*::foundation-model/anthropic.*`,
-                            `arn:aws:bedrock:*::foundation-model/stability.*`,
-                            `arn:aws:bedrock:*:${aws.config.accountId}:inference-profile/*`,
-                        ],
-                    },
-                ],
-            }),
-        },
-    )
-
-    new aws.iam.RolePolicyAttachment(
-        `${formattedServiceName}-bedrock-attachment`,
-        {
-            role: taskRole.name,
-            policyArn: bedrockPolicy.arn,
         },
     )
 

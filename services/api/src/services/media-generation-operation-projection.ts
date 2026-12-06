@@ -1,4 +1,7 @@
 import {
+    type GeneratedAssetPublicationCheck,
+} from './generated-asset-storage.ts'
+import {
     createDefaultMediaGenerationRunProgress,
     mediaGenerationLayoutSettings,
     settleMediaGenerationRunProgress,
@@ -773,10 +776,12 @@ export const rebindMediaGenerationOperationNodes = async ({
     generationRequestId,
     requestRevision,
     bindings,
+    assertCurrent,
 }: {
     workspaceId: string
     generationRequestId: string
     requestRevision: number
+    assertCurrent?: GeneratedAssetPublicationCheck
     bindings: Array<{
         previousNodeId: string
         previousOutputNodeId?: string
@@ -790,6 +795,7 @@ export const rebindMediaGenerationOperationNodes = async ({
         workspaceId,
         origin: 'MediaGenerationOperationProjection.rebindLineage',
         allowUnboundGeneratedMediaReservationMutation: true,
+        ...(assertCurrent && { assertCurrent }),
         mutate: canvasState => {
             const previousOperationIds = new Set(
                 bindings.map(binding => binding.previousNodeId),

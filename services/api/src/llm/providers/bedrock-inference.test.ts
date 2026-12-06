@@ -4,7 +4,7 @@ import {
     it,
 } from 'vitest'
 
-import { buildBedrockModelIdPattern } from './bedrock-inference.ts'
+import { buildBedrockModelIdPattern } from '@lixpi/agent-runtime/bedrock-inference'
 
 describe('Bedrock inference model-id matching', () => {
     it('matches current pinned dateless Anthropic model ids', () => {

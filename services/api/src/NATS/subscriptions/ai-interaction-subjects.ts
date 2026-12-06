@@ -68,7 +68,7 @@ import MediaGenerationRequestModel from '../../models/media-generation-request.t
 import Workspace from '../../models/workspace.ts'
 import Organization from '../../models/organization.ts'
 import { PipelineEventLog } from '../../llm/graph/pipeline-event-log.ts'
-import { MediaBranchAmbiguityError } from '../../llm/graph/media-branch-resolver.ts'
+import { MediaBranchAmbiguityError } from '@lixpi/agent-runtime/media/graph/media-branch-resolver'
 import { MediaBranchLineagePlanner } from '../../llm/lineage/media-branch-lineage-planner.ts'
 import AssetModel from '../../models/asset.ts'
 import BlobModel from '../../models/blob.ts'
@@ -77,7 +77,7 @@ import AssetDocumentService from '../../services/asset-document-service.ts'
 import {
     buildCandidateTranscriptContext,
     deduplicateMediaBranchSnapshotCandidatesByAsset,
-} from '../../llm/graph/media-branch-snapshot.ts'
+} from '@lixpi/agent-runtime/media/graph/media-branch-snapshot'
 import {
     addPromptReferenceAudioToLatestUserMessage,
     addPromptReferenceMediaToLatestUserMessage,
@@ -96,11 +96,11 @@ import {
     compileMediaReferenceIntent,
     createMediaReferenceBindings,
     sanitizeMediaReferenceText,
-} from '../../llm/media-reference/media-reference-compiler.ts'
+} from '@lixpi/agent-runtime/media/media-reference/media-reference-compiler'
 import {
     assertProviderSafeMediaIntent,
     formatProviderSafeReferenceContext,
-} from '../../llm/media-reference/provider-safe-context.ts'
+} from '@lixpi/agent-runtime/media/media-reference/provider-safe-context'
 import { MediaGenerationRequestService } from '../../services/media-generation-request-service.ts'
 import { resolveScalarMediaModelSelection } from '../../llm/orchestration/scalar-media-output-routing.ts'
 

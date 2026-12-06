@@ -15,7 +15,7 @@
         "2.0 series: 4 to 15 whole seconds or -1, default 5. 2.5: 4 to 30 whole seconds or -1, default -1."
     ],
     "usage": {
-        "setIn": "services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts and BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts; services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts",
         "code": "const duration = Number(state.videoDurationSeconds) || undefined; ...(duration ? { duration } : {})",
         "from": "state.videoDurationSeconds, validated from the selected Seedance model's Duration control",
         "what": "Sends -1 or a whole-second value from the selected model's documented range."

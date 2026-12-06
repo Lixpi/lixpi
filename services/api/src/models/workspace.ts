@@ -550,11 +550,13 @@ export default {
         mutate,
         origin = 'mutateWorkspaceCanvasState',
         allowUnboundGeneratedMediaReservationMutation = false,
+        assertCurrent,
     }: {
         workspaceId: string
         mutate: CanvasStateMutator
         origin?: string
         allowUnboundGeneratedMediaReservationMutation?: boolean
+        assertCurrent?: () => Promise<Extract<TransactOperation, { type: 'check' }> | void>
     }): Promise<{
         changed: boolean
         canvasState: CanvasState | null
@@ -604,6 +606,7 @@ export default {
                 throw new Error('CANVAS_ASSET_MEMBERSHIP_MUTATION_REJECTED')
 
             const currentDate = getNextCanvasStateUpdatedAt(workspace)
+            const publicationFence = await assertCurrent?.()
 
             try {
                 const expectedCanvasStateUpdatedAt = getCanvasStateUpdatedAt(workspace)
@@ -616,6 +619,7 @@ export default {
                 }
                 await dynamoDBService.transactWrite({
                     operations: [
+                        ...(publicationFence ? [publicationFence] : []),
                         {
                             type: 'update',
                             tableName: getDynamoDbTableStageName(

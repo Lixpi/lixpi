@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createUser } from '@nats-io/nkeys'
 import { AgentRunnerDirectory, eligibleRunnerAdvertisement } from './agent-runner-directory.ts'
 
@@ -23,7 +23,162 @@ const inventory = {
     accepting:true,
 }
 
+afterEach(() => vi.unstubAllEnvs())
+
 describe('runner directory', () => {
+    it('exposes only configured model metadata from the approved local runner', () => {
+        vi.stubEnv('ENVIRONMENT', 'local')
+        vi.stubEnv('AGENT_NATIVE_SANDBOX_RUNNER_ID', enrollment.runnerId)
+        const revision = 'a'.repeat(64)
+        const model = {
+            modelId: 'local:host-1/reasoning',
+            title: 'Local reasoning',
+            route: `local-${revision.slice(0, 48)}`,
+            revision,
+            contextWindow: 8192,
+            maxCompletionTokens: 2048,
+            supportsImages: false,
+        }
+        const localEnrollment = {
+            ...enrollment,
+            capabilities: ['built-in-agent' as const],
+        }
+        const advertised = {
+            ...inventory,
+            builtInAgent: {
+                capacity: 2,
+                active: 0,
+                routes: [model.route],
+                models: [{
+                    ...model,
+                    baseUrl: 'http://private:1234',
+                    apiKey: 'secret',
+                }],
+            },
+        }
+        expect(eligibleRunnerAdvertisement(localEnrollment, advertised)?.builtInAgent?.models).toEqual([model])
+        expect(eligibleRunnerAdvertisement(enrollment, advertised)?.builtInAgent).toBeUndefined()
+        expect(eligibleRunnerAdvertisement(localEnrollment, {
+            ...advertised,
+            builtInAgent: {
+                ...advertised.builtInAgent,
+                models: [{
+                    ...model,
+                    modelId: 'local:another/reasoning',
+                }],
+            },
+        })?.builtInAgent).toBeUndefined()
+        vi.stubEnv('ENVIRONMENT', 'production')
+        expect(eligibleRunnerAdvertisement(localEnrollment, advertised)?.builtInAgent).toBeUndefined()
+    })
+
+    it('does not read another customer runner inventory during local model discovery', async () => {
+        vi.stubEnv('ENVIRONMENT', 'local')
+        vi.stubEnv('AGENT_NATIVE_SANDBOX_RUNNER_ID', enrollment.runnerId)
+        const read = vi.fn()
+        const directory = new AgentRunnerDirectory({} as never, { read } as never, JSON.stringify([
+            {
+                ...enrollment,
+                capabilities: ['built-in-agent'],
+            },
+        ]))
+        expect(await directory.localModels('another-tenant')).toEqual([])
+        expect(read).not.toHaveBeenCalled()
+    })
+
+    it('binds local model dispatch to the designated customer runner and its advertised descriptor', async () => {
+        vi.stubEnv('ENVIRONMENT', 'local')
+        vi.stubEnv('AGENT_NATIVE_SANDBOX_RUNNER_ID', enrollment.runnerId)
+        const revision = 'b'.repeat(64)
+        const model = {
+            modelId: 'local:host-1/reasoning',
+            title: 'Local reasoning',
+            route: `local-${revision.slice(0, 48)}`,
+            revision,
+            contextWindow: 8192,
+            maxCompletionTokens: 2048,
+            supportsImages: false,
+        }
+        const customer = {
+            ...enrollment,
+            capabilities: ['built-in-agent' as const],
+        }
+        const hosted = {
+            runnerId: 'hosted-1',
+            publicKey: createUser().getPublicKey(),
+            location: 'lixpi-hosted' as const,
+            profileIds: ['claude'],
+            capabilities: ['built-in-agent' as const],
+        }
+        const advertised = {
+            ...inventory,
+            registeredAt: Date.now(),
+            builtInAgent: {
+                capacity: 2,
+                active: 1,
+                routes: [model.route, 'bedrock'],
+                models: [model],
+                environments: ['shared', 'dedicated'],
+                dedicatedFreeSlots: 1,
+            },
+        }
+        const spoofed = {
+            ...advertised,
+            runnerId: hosted.runnerId,
+            location: hosted.location,
+            profiles: [],
+            builtInAgent: {
+                ...advertised.builtInAgent,
+                active: 0,
+                environments: ['shared'],
+                dedicatedFreeSlots: 0,
+                models: [{
+                    ...model,
+                    modelId: 'local:hosted-1/reasoning',
+                }],
+            },
+        }
+        let customerAdvertisement = advertised
+        const read = vi.fn(async (partition: string) => partition === 'RUNNERS#HOSTED' ? spoofed : customerAdvertisement)
+        const directory = new AgentRunnerDirectory({} as never, { read } as never, JSON.stringify([customer, hosted]))
+
+        expect(eligibleRunnerAdvertisement(hosted, spoofed)?.builtInAgent).toEqual({
+            capacity: 2,
+            active: 0,
+            routes: ['bedrock'],
+            environments: ['shared'],
+            dedicatedFreeSlots: 0,
+        })
+        expect(await directory.localModels(customer.customerId)).toEqual([model])
+        expect(await directory.localModels('another-tenant')).toEqual([])
+        expect(await directory.builtInRunners(customer.customerId, model.route)).toEqual([customer.runnerId])
+        expect(await directory.builtInRunners('another-tenant', model.route)).toEqual([])
+        expect(await directory.builtInRunners(customer.customerId, 'bedrock')).toEqual([hosted.runnerId, customer.runnerId])
+        expect(await directory.builtInRunners(customer.customerId, 'bedrock', 'dedicated')).toEqual([customer.runnerId])
+        expect((await directory.listLiveProfiles(customer.customerId)).filter(profile => profile.harness === 'lixpi')).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                profileId: 'lixpi-shared',
+                isolation: 'shared',
+                runnerId: hosted.runnerId,
+            }),
+            expect.objectContaining({
+                profileId: 'lixpi-dedicated',
+                isolation: 'dedicated',
+                runnerId: customer.runnerId,
+            }),
+        ]))
+
+        customerAdvertisement = {
+            ...advertised,
+            builtInAgent: {
+                ...advertised.builtInAgent,
+                models: [],
+            },
+        }
+        expect(await directory.builtInRunners(customer.customerId, model.route)).toEqual([])
+        expect(await directory.localModels(customer.customerId)).toEqual([])
+    })
+
     it('publishes only logical file metadata from customer profiles', () => {
         const resource = {
             resourceId: 'project',

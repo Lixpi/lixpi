@@ -1,10 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import {
     ACCOUNT_ADMISSION_CLAIM,
-    conversationGraphScope,
-    readNativeGraphWorkerEnrollments,
     ACCOUNT_ADMISSION_CHECK_SUBJECT,
-    type NativeGraphWorkerEnrollment,
 } from '@lixpi/constants'
 import {
     createAccount,
@@ -12,7 +9,9 @@ import {
     fromSeed,
 } from '@nats-io/nkeys'
 import {
+    agentGraphOwnerPermissions,
     agentRunnerRegistration,
+    executesBuiltInAgent,
     readAgentRunnerEnrollments,
 } from './agent-runner-enrollment.ts'
 import { authPolicy } from './policy.ts'
@@ -49,39 +48,6 @@ const normalizePermissions = (permissions: Permissions) => ({
     ...(permissions.resp ? { resp: permissions.resp } : {}),
 })
 
-export const graphWorkerPermissions = (instanceId: string) => {
-    const scope = conversationGraphScope(instanceId)
-
-    return {
-        pub: { allow: [`${scope}.*.callback`, `${scope}.*.done`, `${scope}.*.exit`] },
-        sub: { allow: [`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`] },
-    }
-}
-
-export const graphOwnerPermissions = (instanceId: string) => {
-    const scope = conversationGraphScope(instanceId)
-
-    return {
-        pub: [`${scope}.dispatch`, `${scope}.*.response`],
-        sub: [`${scope}.*.callback`, `${scope}.*.done`],
-    }
-}
-
-const graphWorkerRegistration = ({
-    instanceId,
-    publicKey,
-}: NativeGraphWorkerEnrollment) => {
-    if (fromPublic(publicKey).getPublicKey() !== publicKey)
-        throw new Error('Invalid graph worker public NKey')
-
-    return {
-        userId: `svc:graph-worker-${instanceId}`,
-        publicKey,
-        account: 'AUTH',
-        permissions: graphWorkerPermissions(instanceId),
-    }
-}
-
 export const applicationManifest = (
     env: Environment,
     version: number,
@@ -92,9 +58,10 @@ export const applicationManifest = (
     )
         throw new Error('Registration version must be a positive safe integer')
 
-    const graphEnrollments = readNativeGraphWorkerEnrollments(env.NATS_GRAPH_WORKER_ENROLLMENTS)
-    const graphWorkers = graphEnrollments.map(graphWorkerRegistration)
-    const graphOwners = graphEnrollments.map(worker => graphOwnerPermissions(worker.instanceId))
+    const runnerEnrollments = readAgentRunnerEnrollments(env.NATS_AGENT_RUNNER_ENROLLMENTS)
+    const graphOwners = runnerEnrollments.filter(runner => executesBuiltInAgent(runner, env)).map(
+        runner => agentGraphOwnerPermissions(runner.runnerId),
+    )
     const services = authPolicy.services.flatMap(profile => {
         const publicKey = env[profile.publicKeyEnv]
 
@@ -109,7 +76,7 @@ export const applicationManifest = (
             throw new Error(`Service registration requires a public user key: ${profile.publicKeyEnv}`)
 
         const permissions = profile.name === 'API'
-            && graphWorkers.length
+            && graphOwners.length
             ? {
                 ...profile.permissions,
                 pub: {
@@ -141,8 +108,8 @@ export const applicationManifest = (
             permissions: normalizePermissions(service.permissions),
         })
 
-    for (const enrollment of readAgentRunnerEnrollments(env.NATS_AGENT_RUNNER_ENROLLMENTS)) {
-        const runner = agentRunnerRegistration(enrollment)
+    for (const enrollment of runnerEnrollments) {
+        const runner = agentRunnerRegistration(enrollment, env)
 
         if (services.some(service => service.publicKey === runner.publicKey || service.userId === runner.userId))
             throw new Error('Runner identity already has a service registration')
@@ -150,16 +117,6 @@ export const applicationManifest = (
         services.push({
             ...runner,
             permissions: normalizePermissions(runner.permissions),
-        })
-    }
-
-    for (const worker of graphWorkers) {
-        if (services.some(service => service.publicKey === worker.publicKey || service.userId === worker.userId))
-            throw new Error('Graph worker identity already has a service registration')
-
-        services.push({
-            ...worker,
-            permissions: normalizePermissions(worker.permissions),
         })
     }
 

@@ -1,3 +1,4 @@
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import {
     AGENT_DISPATCH_RETRY_MS,
     AGENT_DISPATCH_SHARDS,
@@ -88,21 +89,21 @@ export class ConversationDispatcher {
 
     // Publishes every due row and returns the earliest due time still waiting.
     private async publishDue(): Promise<number | undefined> {
+        const sweeps = await Promise.allSettled(
+            Array.from({ length: AGENT_DISPATCH_SHARDS }, (_, shard) => this.publishShard(`DISPATCH#${shard}`)),
+        )
         let next: number | undefined
 
-        for (
-            let shard = 0;
-            shard < AGENT_DISPATCH_SHARDS
-            && !this.stopped;
-            shard++
-        ) {
-            const waiting = await this.publishShard(`DISPATCH#${shard}`)
+        // Wait for all shard work to finish before a failed attempt can retry.
+        for (const sweep of sweeps) {
+            if (sweep.status === 'rejected')
+                throw sweep.reason
 
             if (
-                waiting !== undefined
-                && (next === undefined || waiting < next)
+                sweep.value !== undefined
+                && (next === undefined || sweep.value < next)
             )
-                next = waiting
+                next = sweep.value
         }
 
         return next
@@ -123,6 +124,9 @@ export class ConversationDispatcher {
 
             // Sort keys start with the due time, so the first future row ends the shard.
             for (const job of page.items) {
+                if (this.stopped)
+                    return undefined
+
                 if (job.dueAt > Date.now())
                     return job.dueAt
 
@@ -159,6 +163,16 @@ export class ConversationDispatcher {
 
                         if (!stored)
                             return
+
+                        if (
+                            !stored.purpose
+                            || stored.purpose === 'session-intent'
+                        )
+                            logAgentTurnTiming(
+                                'dispatch-picked-up',
+                                { turnId: stored.turnId },
+                                Date.now() - stored.dueAt,
+                            )
 
                         // Ignore message-carried scope after looking up the trusted
                         // accepted command. Only stored API metadata is resumable.

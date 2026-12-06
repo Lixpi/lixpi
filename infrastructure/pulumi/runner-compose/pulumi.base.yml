@@ -7,12 +7,8 @@ services:
             dockerfile: infrastructure/pulumi/Dockerfile
         environment:
             FORCE_COLOR: 1
-            AGENT_NATIVE_WORKER_CONFIG: ${AGENT_NATIVE_WORKER_CONFIG:-}
-            AGENT_NATIVE_GRAPH_WORKER_CONFIG: ${AGENT_NATIVE_GRAPH_WORKER_CONFIG:-}
-            AGENT_NATIVE_GRAPH_WORKER_ENABLED: ${AGENT_NATIVE_GRAPH_WORKER_ENABLED:-false}
             AGENT_NATIVE_SANDBOX_RUNNER_ID: ${AGENT_NATIVE_SANDBOX_RUNNER_ID:-}
             AGENT_NATIVE_SANDBOX_PROFILE_ID: ${AGENT_NATIVE_SANDBOX_PROFILE_ID:-}
-            NATS_GRAPH_WORKER_ENROLLMENTS: ${NATS_GRAPH_WORKER_ENROLLMENTS:-[]}
             AGENT_RUNNER_HOSTED_CONFIG: ${AGENT_RUNNER_HOSTED_CONFIG:-}
             NATS_AGENT_RUNNER_ENROLLMENTS: ${NATS_AGENT_RUNNER_ENROLLMENTS:-}
             NODE_OPTIONS: '--trace-deprecation --abort-on-uncaught-exception --trace-warnings --disable-warning=ExperimentalWarning --experimental-transform-types'

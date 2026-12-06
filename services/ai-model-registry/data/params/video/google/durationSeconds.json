@@ -19,7 +19,7 @@
         "Veo extension adds roughly seven seconds of new material even though the request must carry durationSeconds=8."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts, GoogleProvider.runVeoGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "if (state.videoDurationSeconds) veoConfig.durationSeconds = state.videoDurationSeconds; if (requiresEightSeconds) veoConfig.durationSeconds = 8",
         "from": "state.videoDurationSeconds, validated from the selected Veo model's Duration control",
         "what": "Sends the selected duration and normalizes frame-conditioned, extension, 1080p, and 4k requests to eight seconds."

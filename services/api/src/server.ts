@@ -92,11 +92,13 @@ import { ConversationParticipantExecutionEndpoint } from './llm/agent/conversati
 import { ConversationAdapters } from './llm/agent/conversation-adapters.ts'
 import { ConversationNatsParticipantCaller } from './llm/agent/conversation-participant-nats.ts'
 import {
-    createEnrolledConversationGraphDriver,
+    createConversationAgentDriver,
     stopConversationGraphHost,
-    type ConversationGraphExit,
 } from './llm/agent/conversation-graph-worker.ts'
-import { activeNativeGraphWorkers } from './llm/agent/native-graph-worker-options.ts'
+import { setRunnerInferenceDriver } from './llm/agent/runner-inference-dispatch.ts'
+import {
+    type AgentGraphExit,
+} from '@lixpi/agent-runtime/wire'
 import { AccountDatabaseService } from './services/account-database-service.ts'
 import {
     AGENT_CAPABILITY_TIERS,
@@ -113,7 +115,6 @@ import {
 } from '@lixpi/usage-reporter'
 
 const env = process.env
-const graphWorkerInstances = activeNativeGraphWorkers(env)
 
 // Production safety check: Prevent LocalAuth0 from being used in non-local environments
 if (
@@ -294,8 +295,21 @@ const providerUsage = new ProviderUsageClient(
 )
 ProviderCallAccounting.configure(providerUsage)
 
-// Initialize the in-process LLM module. The LangGraph workflow that previously
-// ran in the standalone services/llm-api Python service now runs here directly.
+const agentConfiguration = new AgentConfiguration(process.env)
+const conversationRepository = new ConversationRepository()
+const runnerDirectory = new AgentRunnerDirectory(
+    providerUsageConnection,
+    conversationRepository,
+    env.NATS_AGENT_RUNNER_ENROLLMENTS,
+)
+const agentConnection = apiNatsService.getConnection()
+
+if (!agentConnection)
+    throw new Error('Agent execution requires the API NATS connection')
+
+const agentDriver = createConversationAgentDriver(agentConnection, runnerDirectory.builtInRunners)
+setRunnerInferenceDriver(agentDriver.inference)
+
 const llmModule = createLlmModule({
     natsService: await NATS_Service.getInstance(),
     providerUsage,
@@ -322,13 +336,6 @@ setCapabilityRunDispatcher({
 })
 setLlmModule(llmModule)
 
-const agentConfiguration = new AgentConfiguration(process.env)
-const conversationRepository = new ConversationRepository()
-const runnerDirectory = new AgentRunnerDirectory(
-    providerUsageConnection,
-    conversationRepository,
-    env.NATS_AGENT_RUNNER_ENROLLMENTS,
-)
 runnerDirectory.start()
 const runnerBindings = new AgentRunnerBindings(conversationRepository, runnerDirectory.enrollment)
 const participantAdapters = new ConversationAdapters(conversationRepository)
@@ -344,6 +351,7 @@ const claudeTerminal = new RunnerBrowserClaudeTerminal({
     requester: apiNatsService,
 })
 configureAccountOrchestrationOptions({
+    listLocalModels: runnerDirectory.localModels,
     listProfiles: runnerDirectory.listEnrolledProfiles,
     listLiveProfiles: runnerDirectory.listLiveProfiles,
     readWorkspaceAgentInventory: createWorkspaceAgentInventory({
@@ -461,58 +469,56 @@ if (runnerDirectory.enabled)
     runnerExecution.start()
 
 const mediaOperations = llmModule.capabilityModuleCatalog.getExtension<ConversationMediaOperations>('media-pipeline', 'operations')
-const graphWorkerConnection = graphWorkerInstances.length ? apiNatsService.getConnection() : undefined
-
-if (
-    graphWorkerInstances.length
-    && !graphWorkerConnection
-)
-    throw new Error('Native graph worker execution requires the API NATS connection')
-
-const graphDriver = graphWorkerConnection
-    ? createEnrolledConversationGraphDriver(graphWorkerConnection, graphWorkerInstances)
-    : undefined
-
-if (graphWorkerConnection)
-    await apiNatsService.ensureJetStreamStream({
-        name: CONVERSATION_GRAPH_EXIT_STREAM,
-        subjects: [CONVERSATION_GRAPH_EXIT_SUBJECT],
-        storage: 'file',
-        retention: 'limits',
-        max_msgs_per_subject: 1,
-        max_age: 30 * 24 * 60 * 60 * 1_000_000_000,
-        num_replicas: Number(process.env.NATS_STREAM_REPLICAS || 3),
-    })
+await apiNatsService.ensureJetStreamStream({
+    name: CONVERSATION_GRAPH_EXIT_STREAM,
+    subjects: [CONVERSATION_GRAPH_EXIT_SUBJECT],
+    storage: 'file',
+    retention: 'limits',
+    max_msgs_per_subject: 1,
+    max_age: 30 * 24 * 60 * 60 * 1_000_000_000,
+    num_replicas: Number(process.env.NATS_STREAM_REPLICAS || 3),
+})
 
 const conversationRuntime: ConversationRuntime = new ConversationRuntime(
     conversationRepository,
     agentConfiguration,
     llmModule.capabilityModuleCatalog,
     providerUsage,
+    agentDriver,
     mediaOperations,
     undefined,
     new ConversationNatsParticipantCaller(providerUsageConnection, runnerBindings.resolve),
     runnerLifecycle,
     sessionMaintenance,
-    graphDriver,
-    graphWorkerConnection && {
-        read: async (scope, nonce) => {
-            const receipt = await apiNatsService.getJetStreamMessage<ConversationGraphExit>(
+    {
+        read: async (
+            scope,
+            nonce,
+            executionNonce,
+        ) => {
+            const receipt = await apiNatsService.getJetStreamMessage<AgentGraphExit>(
                 CONVERSATION_GRAPH_EXIT_STREAM,
                 { last_by_subj: `${scope}.${nonce}.exit` },
             )
 
             return receipt?.data.nonce === nonce
+                && (executionNonce === undefined || receipt.data.executionNonce === executionNonce)
                 && Number.isSafeInteger(receipt.data.exitedAt)
                 ? receipt.data.exitedAt
                 : undefined
         },
-        stop: (scope, nonce) => stopConversationGraphHost(
-            graphWorkerConnection,
+        stop: (
             scope,
             nonce,
+            executionNonce,
+        ) => stopConversationGraphHost(
+            agentConnection,
+            scope,
+            nonce,
+            executionNonce,
         ),
     },
+    runnerDirectory.localModels,
 )
 const conversationDispatcher = new ConversationDispatcher(
     providerUsageConnection,

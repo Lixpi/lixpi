@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import {
     type ConversationEvent,
     type ConversationFailure,
@@ -90,6 +91,7 @@ export class ConversationProjector {
             previousNodes.map(node => [String(node.attrs?.id ?? ''), node]),
         )
         const content: ConversationMessageNode[] = []
+        const firstNativeText: ConversationTurn[] = []
         let failures: Map<string, ConversationFailure> | undefined
         let after: string | undefined
 
@@ -171,6 +173,13 @@ export class ConversationProjector {
                         },
                     })
                 } else {
+                    if (
+                        !existing
+                        && message.nativeResponseAttemptId
+                        && message.text.trim()
+                    )
+                        firstNativeText.push(turn)
+
                     const assembler = new AiChatProseMirrorStreamAssembler({
                         organizationId: meta.organizationId,
                         workspaceId: meta.workspaceId,
@@ -275,6 +284,13 @@ export class ConversationProjector {
             },
         })
         await this.drain(owner)
+
+        for (const turn of firstNativeText)
+            logAgentTurnTiming(
+                'native-first-text-projected',
+                { turnId: turn.turnId },
+                Date.now() - turn.createdAt,
+            )
     }
 
     private async readFailures(

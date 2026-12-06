@@ -2,6 +2,7 @@ import {
     type ParticipantMcp,
 } from '../../capability-system/participant-mcp.ts'
 import {
+    CONVERSATION_NATIVE_REPLY_MAX_BYTES,
     isConversationApprovalPreview,
     type AgentRunnerBillingAttribution,
     type ConversationAttemptIdentity,
@@ -152,6 +153,17 @@ const validRequest = (input: unknown): input is ConversationParticipantExecution
             )
         case 'late-result':
             return positiveInteger(request.ownershipEpoch) && validLateEvidence(request.evidence)
+        case 'text':
+            return (
+                positiveInteger(request.ownershipEpoch)
+                    && boundedText(request.nativeTurnId, 512)
+                    && typeof request.byteOffset === 'number'
+                    && Number.isSafeInteger(request.byteOffset)
+                    && request.byteOffset >= 0
+                    && typeof request.delta === 'string'
+                    && request.delta.length > 0
+                    && request.byteOffset + Buffer.byteLength(request.delta) <= CONVERSATION_NATIVE_REPLY_MAX_BYTES
+            )
         case 'finish':
             if (request.providerQuota !== undefined) {
                 const quota = request.providerQuota as Partial<Record<string, unknown>>
@@ -582,6 +594,16 @@ export class ConversationParticipantExecutionEndpoint {
                 request.nativeThreadId,
                 request,
             )
+
+        if (request.kind === 'text')
+            return intent.kind === 'deliver-message' ? await this.ledger.appendNativeText(
+                scope,
+                {
+                    ...identity,
+                    taskId,
+                },
+                request,
+            ) : unavailable()
 
         if (request.kind === 'finish')
             return await this.ledger.finish(

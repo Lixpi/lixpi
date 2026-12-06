@@ -9,6 +9,7 @@ import {
     type ConversationSourceSnapshot,
     type ConversationTurn,
 } from '@lixpi/constants'
+import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
 import AssetModel, { buildAssetScopeAndOwnerKey } from '../../models/asset.ts'
 import { getContentAddressedBlob } from '../../services/blob-storage.ts'
 import { capabilityArtifactBackendRegistry } from '../../capability-system/capability-artifacts.ts'
@@ -43,6 +44,8 @@ type MessageContext = {
     sources?: ConversationSourceSnapshot[]
     payload?: AgentPayload
 }
+const historyReadBatchSize = 8
+
 const sourceKey = (source: ConversationSourceSnapshot): string =>
     JSON.stringify(
         // Reference resolution uses original when a media rendition is omitted.
@@ -468,17 +471,32 @@ export class AgentContext {
             && recent.length < 100
         )
 
-        const messages: BaseMessage[] = []
-
-        for (const message of recent.reverse()) {
-            const turn = await this.repository.read<ConversationTurn>(this.owner.partition, `TURN#${message.turnId}`)
+        const turns = await this.readHistoryRows<ConversationTurn>(
+            recent.map(message => `TURN#${message.turnId}`),
+        )
+        const history = recent.reverse().flatMap(message => {
+            const turn = turns.get(`TURN#${message.turnId}`)
 
             if (
                 !turn
                 || turn.commandSeq > this.turn.commandSeq
             )
-                continue
+                return []
 
+            return [{
+                message,
+                turn,
+            }]
+        })
+        const attributions = await this.readHistoryRows<MessageContext>(
+            history.flatMap(({ message }) => message.role === 'user' ? [] : [`MESSAGE_CONTEXT#${message.messageId}`]),
+        )
+        const messages: BaseMessage[] = []
+
+        for (const {
+            message,
+            turn,
+        } of history) {
             if (message.role === 'user') {
                 const references: ConversationSourceSnapshot[] = []
 
@@ -527,7 +545,7 @@ export class AgentContext {
             // assistant answer may embed discovered private material, so it is
             // excluded unless its source scope still fits this turn.
             if (message.role !== 'user') {
-                const attribution = await this.repository.read<MessageContext>(this.owner.partition, `MESSAGE_CONTEXT#${message.messageId}`)
+                const attribution = attributions.get(`MESSAGE_CONTEXT#${message.messageId}`)
 
                 // Explicit-only messages have an attributable accepted source
                 // list. Older discovery messages without attribution are omitted.
@@ -601,50 +619,84 @@ export class AgentContext {
         return messages
     }
 
-    async recordMessageSources(messageId: string): Promise<void> {
-        const key = `MESSAGE_CONTEXT#${messageId}`
-        const previous = await this.repository.read<MessageContext>(this.owner.partition, key)
-        const priorSources = previous ? await this.attributionSources(previous) : []
-        const sources = new Map(
-            priorSources.map(source => [sourceKey(source), source]),
-        )
+    private async readHistoryRows<T>(keys: string[]): Promise<Map<string, T | undefined>> {
+        const unique = [...new Set(keys)]
+        const rows = new Map<string, T | undefined>()
 
-        for (const source of this.attributable.values())
-            sources.set(
-                sourceKey(source),
-                source,
+        for (let offset = 0; offset < unique.length; offset += historyReadBatchSize) {
+            const batch = unique.slice(offset, offset + historyReadBatchSize)
+            const values = await Promise.all(
+                batch.map(async key => await this.repository.read<T>(this.owner.partition, key)),
             )
 
-        if (
-            previous
-            && JSON.stringify(priorSources) === JSON.stringify([...sources.values()])
-        )
-            return
+            for (const [index, key] of batch.entries())
+                rows.set(key, values[index])
+        }
 
-        const revision = (previous?.revision ?? 0) + 1
-        const prepared = await this.payloads.prepare(
-            'json',
-            Buffer.from(
-                JSON.stringify([...sources.values()]),
-            ),
-            `message-context#${messageId}#${revision}`,
-        )
-        const released = previous?.payload ? await this.payloads.release(previous.payload, `message-context#${messageId}#${previous.revision}`) : undefined
-        await this.repository.commit([
-            ...await this.owner.fences(),
-            this.repository.put(
-                this.owner.partition,
-                key,
-                {
-                    revision,
-                    turnId: this.turn.turnId,
-                    payload: prepared.payload,
-                },
-                previous?.revision,
-            ),
-            ...prepared.operations, ...released?.operations ?? [],
-        ])
-        await released?.afterCommit()
+        return rows
+    }
+
+    async recordMessageSources(messageId: string): Promise<void> {
+        const key = `MESSAGE_CONTEXT#${messageId}`
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const previous = await this.repository.read<MessageContext>(this.owner.partition, key)
+            const priorSources = previous ? await this.attributionSources(previous) : []
+            const sources = new Map(
+                priorSources.map(source => [sourceKey(source), source]),
+            )
+
+            for (const source of this.attributable.values())
+                sources.set(
+                    sourceKey(source),
+                    source,
+                )
+
+            const serialized = JSON.stringify([...sources.values()])
+
+            if (
+                previous
+                && JSON.stringify(priorSources) === serialized
+            )
+                return
+
+            const revision = (previous?.revision ?? 0) + 1
+            const prepared = await this.payloads.prepare(
+                'json',
+                Buffer.from(serialized),
+                `message-context#${messageId}#${revision}`,
+            )
+            const released = previous?.payload ? await this.payloads.release(previous.payload, `message-context#${messageId}#${previous.revision}`) : undefined
+
+            try {
+                await this.repository.commit([
+                    ...await this.owner.fences(),
+                    this.repository.put(
+                        this.owner.partition,
+                        key,
+                        {
+                            revision,
+                            turnId: this.turn.turnId,
+                            payload: prepared.payload,
+                        },
+                        previous?.revision,
+                    ),
+                    ...prepared.operations, ...released?.operations ?? [],
+                ])
+            } catch (error) {
+                if (
+                    !isTransactionConditionalCheckFailure(error)
+                    || attempt === 4
+                )
+                    throw error
+
+                continue
+            }
+
+            await released?.afterCommit()
+
+            return
+        }
     }
 
     async modelMessages(

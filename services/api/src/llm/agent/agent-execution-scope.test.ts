@@ -1,8 +1,72 @@
 import { describe, expect, it, vi } from 'vitest'
+import { CapabilityAgentRegistry } from '@lixpi/capability-system/backend'
 import { AgentExecutionScope, type AgentExecution } from './agent-execution-scope.ts'
+import { AgentRegistry } from './agent-registry.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 describe('agent read authority', () => {
+    it('checks one live scope for tool advertisement and rechecks scope and availability on use', async () => {
+        const fixture = await createConversationExecutionFixture()
+        const available = vi.fn(async (input: Readonly<Record<string, unknown>>) => input.allowed !== false)
+        const unavailable = vi.fn(async () => false)
+        const base = {
+            kind: 'tool' as const,
+            owner: { kind: 'platform' as const },
+            description: 'Fixture tool',
+            schema: {},
+            operationFamilies: [],
+            execute: async () => '',
+        }
+        const registry = new AgentRegistry(new CapabilityAgentRegistry([
+            {
+                ...base,
+                name: 'read',
+                intent: 'inspect',
+                available,
+            },
+            {
+                ...base,
+                name: 'unavailable',
+                intent: 'inspect',
+                available: unavailable,
+            },
+            {
+                ...base,
+                name: 'write',
+                intent: 'execute',
+                available,
+            },
+        ]), fixture.owner)
+        const assertContextCurrent = vi.fn(async () => {})
+        const fences = vi.spyOn(fixture.owner, 'fences')
+        const execution: AgentExecution = {
+            owner: fixture.owner,
+            turn: fixture.turn,
+            permissions: {
+                readOnly: true,
+                allowedOperationFamilies: [],
+            },
+            responseMessageId: 'response',
+            continuationEpoch: 0,
+            createdAssetIds: new Set(),
+            assertContextCurrent,
+        }
+
+        await AgentExecutionScope.run(execution, async () => {
+            await expect(registry.authorizeTools(['read', 'write', 'unavailable', 'unregistered'])).resolves.toEqual(['read'])
+            expect(assertContextCurrent).toHaveBeenCalledOnce()
+            expect(fences).toHaveBeenCalledOnce()
+            expect(available.mock.calls).toEqual([[{}]])
+            expect(unavailable).toHaveBeenCalledOnce()
+
+            await expect(registry.authorize('read', { allowed: false })).resolves.toBe(false)
+            expect(available.mock.calls).toEqual([[{}], [{ allowed: false }]])
+            assertContextCurrent.mockRejectedValueOnce(new Error('SOURCE_REVOKED'))
+            await expect(registry.authorize('read', {})).resolves.toBe(false)
+            expect(available).toHaveBeenCalledTimes(2)
+        })
+    })
+
     it('restricts inspect to accepted sources and created Assets without a discovery resolver', async () => {
         const f = await createConversationExecutionFixture()
         const scope: AgentExecution = {

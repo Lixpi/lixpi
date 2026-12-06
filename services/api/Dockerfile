@@ -17,6 +17,7 @@ WORKDIR /usr/src/service
 # Copy the rest of app's source code
 COPY ./services/api .
 COPY ./packages ./packages
+COPY ./services/harness/agents/lixpi ./services/harness/agents/lixpi
 COPY ./services/api/pnpm-workspace.yaml ./pnpm-workspace.yaml
 
 # Install dependencies, redundant when running locally because starting service each time will install deps, but needed for deployment

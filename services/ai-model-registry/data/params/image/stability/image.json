@@ -44,7 +44,7 @@
         "https://docs.aws.amazon.com/bedrock/latest/userguide/stable-image-services.html"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:312, :319, :412",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "formData.set('image', refBlob, ...) or body.image = primaryRef.bytes.toString('base64')",
         "from": "the first resolved provider-neutral image reference",
         "what": "Supplies the input image for direct style or structure control and for the Bedrock image-to-image fallback."

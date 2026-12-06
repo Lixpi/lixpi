@@ -4,6 +4,7 @@ import {
     AGENT_CAPABILITY_TIERS,
     authorizesAgentHelperProfile,
     resolveAccountAgentOrchestration,
+    type AgentLocalModelDescriptor,
     type ConversationLaunchChoice,
     type AgentHarnessInventoryEntry,
     type AgentOrchestrationSessionScope,
@@ -17,8 +18,12 @@ import {
 import { AccountRequestContext } from './account-request-context.ts'
 
 type AccountOrchestrationOptionsPorts = {
+    listLocalModels?: (customerId: string) => Promise<AgentLocalModelDescriptor[]>
     readWorkspaceAgentInventory?: (identityKey: string) => Promise<AgentHarnessInventoryEntry[]>
-    listLiveProfiles?: (customerId:string) => Promise<Array<Omit<ConversationLaunchChoice, "authMode"> & {authModes?: ConversationLaunchChoice["authMode"][]}>>
+    listLiveProfiles?: (customerId: string) => Promise<Array<Omit<ConversationLaunchChoice, 'authMode'> & {
+        authModes?: ConversationLaunchChoice['authMode'][]
+        atCapacity?: true
+    }>>
     listProfiles: (customerId: string) => AgentOrchestrationOptions['profiles'] | Promise<AgentOrchestrationOptions['profiles']>
     listTiers: () => Promise<AgentOrchestrationOptions['tiers']>
     // The classes of the account's default model profile. Recovery tier
@@ -52,6 +57,21 @@ const currentCustomerId = (): string | undefined => {
     const account = AccountRequestContext.current()?.account
 
     return account ? getAgentRunnerCustomerId(account.identityKey) : undefined
+}
+
+export const readAccountConversationLocalModels = async (): Promise<AgentLocalModelDescriptor[]> => {
+    const customerId = currentCustomerId()
+
+    if (
+        !customerId
+        || !configuredPorts?.listLocalModels
+    )
+        return []
+
+    const models = await configuredPorts.listLocalModels(customerId)
+    AccountRequestContext.assertActive()
+
+    return models
 }
 
 export const readAccountWorkspaceAgentInventory = async (): Promise<AgentHarnessInventoryEntry[]> => {
@@ -290,6 +310,7 @@ export const validateAccountOrchestrationUpdate = async (
 export const readConversationLaunchChoices = async (
     scope:AgentOrchestrationSessionScope,
     userId:string,
+    includeBusyBuiltInProfiles = false,
 ):Promise<ConversationLaunchChoice[]> => {
     const customerId = currentCustomerId()
 
@@ -307,9 +328,6 @@ export const readConversationLaunchChoices = async (
     const { default: User } = await import('../models/user.ts')
     const preferences = (await User.get(userId))?.preferences?.orchestration
 
-    if (!preferences)
-        return []
-
     return profiles.flatMap(({
         runnerId,
         profileId,
@@ -317,15 +335,24 @@ export const readConversationLaunchChoices = async (
         location,
         authModes,
         fileResources,
+        isolation,
+        atCapacity,
     }) => {
-        const {authMode} = resolveAccountAgentOrchestration(
+        if (
+            atCapacity
+            && !includeBusyBuiltInProfiles
+        )
+            return []
+
+        const builtIn = harness === 'lixpi' && isolation
+        const authMode = builtIn ? 'lixpi-metered' : resolveAccountAgentOrchestration(
             preferences,
             {
                 ...scope,
                 runnerId,
                 profileId,
             },
-        )
+        ).authMode
 
         return authMode
             && authModes?.includes(authMode)
@@ -335,6 +362,7 @@ export const readConversationLaunchChoices = async (
                 harness,
                 location,
                 authMode,
+                ...(isolation && { isolation }),
                 ...(fileResources?.length && { fileResources }),
             }]
             : []

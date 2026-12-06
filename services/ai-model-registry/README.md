@@ -90,7 +90,7 @@ A price-list failure downgrades the source instead of stopping the run, because 
 
 What Bedrock reports that no model field holds sits in `sourceOnlyFacts` on the route: the model ids behind the family, the id Lixpi would actually invoke and whether that is an inference profile, which price tier the rates were read from, the supported inference types and modalities, streaming support, the lifecycle status and end-of-life date, and every price-list tier with the usage types each rate came from. The merge ignores that block, so reading the file answers more than the merged record can carry.
 
-Both aggregators publish rates for both endpoints, and they differ: Claude Haiku 4.5 is 1.00/5.00 per million direct against 1.10/5.50 in a Bedrock region. The `*_USE_AWS_BEDROCK_INFERENCE` flags decide which one the top-level fields describe, and the meta file names it. Only rates are endpoint-specific: limits and names merge from whichever endpoint a source knows. A source that reports a model on an endpoint `catalog-settings.json` does not list for that directory is ignored, which is how LiteLLM's Bedrock rates for OpenAI models stay out of a tree whose adapters cannot route them.
+Both aggregators publish rates for both endpoints, and they differ: Claude Haiku 4.5 is 1.00/5.00 per million direct against 1.10/5.50 in a Bedrock region. The `*_USE_AWS_BEDROCK_INFERENCE` flags decide which endpoint the top-level fields describe. Limits and names merge from the sources that have them. A model-scoped entry limits endpoint coverage and activation to the named families. GPT-5.6 Luna, Terra, and Sol keep native OpenAI as the default and carry Bedrock's own price for their exact AWS profile.
 
 LiteLLM leads because it names each cost family separately, so an image model's image-token rate and its text rate are different fields. models.dev publishes one `cost` per model and cannot say which family it belongs to, so it only claims a rate when the model's output modalities make the family unambiguous. The provider endpoints answer what Lixpi's own account can reach, and they publish more than availability: Anthropic gives each model's display name and both token limits, Google gives the display name, both limits, and the default temperature. OpenAI's listing carries an id and a timestamp and nothing else.
 
@@ -118,6 +118,12 @@ docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.y
 ```
 
 `--no-write` skips DynamoDB, `--no-fetch` merges the tree as it stands without asking any source. Over HTTP, `GET /api/models` returns the merged catalog, `GET /api/models/drift` returns the disagreements, and `POST /api/models/sync` runs one.
+
+To refresh a set of existing model families without affecting other catalog files, pass `--provider` and one `--model` per family to the same command. Scoped runs require `--no-write` and leave the full-catalog sync outcome in place.
+
+```bash
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml exec -T lixpi-ai-model-registry node --experimental-transform-types ./src/catalog/cli.ts --no-write --provider openai --model gpt-5.6-luna --model gpt-5.6-sol --model gpt-5.6-terra
+```
 
 The scheduled loop is off unless `MODEL_CATALOG_SYNC_ENABLED=true`, so starting a container locally never writes DynamoDB on its own. On AWS the loop is on, the catalog tree ships read-only in the image, and each finished run publishes `aiModels.syncCompleted` with the run totals and drift counts. That NATS connection needs `NATS_AI_MODEL_REGISTRY_NKEY_SEED` here and the matching `NATS_AI_MODEL_REGISTRY_NKEY_PUBLIC` registered with the embedded Go broker; without the seed the sync still runs and only the event is skipped.
 

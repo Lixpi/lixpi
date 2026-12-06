@@ -1,11 +1,62 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type default as NatsService } from '@lixpi/nats-service'
+import {
+    afterEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from 'vitest'
+import {
+    type default as NatsService,
+} from '@lixpi/nats-service'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
 import { ConversationDispatcher } from './conversation-dispatcher.ts'
-import { conversationDueKey, conversationDuePartition, type ConversationDispatch } from './conversation-repository.ts'
+import {
+    conversationDueKey,
+    conversationDuePartition,
+    type ConversationDispatch,
+} from './conversation-repository.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('dispatch publication', () => {
+    it('publishes a due job while an unrelated shard query is pending', async () => {
+        const fixture = await createConversationExecutionFixture()
+        const job = fixture.job
+        const partition = conversationDuePartition(job.conversationAssetId)
+        const key = conversationDueKey(job)
+        await fixture.repository.commit([fixture.repository.put(partition, key, job)])
+        const earlierShard = Promise.withResolvers<void>()
+        const consumer = Promise.withResolvers<void>()
+        const query = fixture.repository.query.bind(fixture.repository)
+        vi.spyOn(fixture.repository, 'query').mockImplementation(async (partition, prefix, options) => {
+            if (partition === 'DISPATCH#0')
+                await earlierShard.promise
+
+            return await query(partition, prefix, options)
+        })
+        const publishJetStream = vi.fn(async () => {})
+        const nats = {
+            ensureJetStreamStream: async () => {},
+            ensureJetStreamConsumer: async () => {},
+            publishJetStream,
+            processJetStreamMessages: async () => await consumer.promise,
+        } as unknown as NatsService
+        const dispatcher = new ConversationDispatcher(nats, fixture.repository, async () => 'done')
+
+        await dispatcher.start()
+
+        try {
+            await vi.waitFor(() => expect(publishJetStream).toHaveBeenCalledWith(expect.any(String), expect.objectContaining(job)))
+            await vi.waitFor(async () => expect(await fixture.repository.read(partition, key)).toBeUndefined())
+        } finally {
+            dispatcher.stop()
+            earlierShard.resolve()
+            consumer.resolve()
+            await dispatcher.drain()
+        }
+    })
+})
 
 describe('timed recovery dispatch', () => {
     it('keeps the same durable job and asks JetStream to redeliver at the retry time', async () => {

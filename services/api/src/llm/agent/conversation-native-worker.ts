@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import {
     agentIntentAllows,
     type LegacyAgentIntent,
@@ -34,6 +35,8 @@ import {
     conversationSessionKeys,
     isConversationParticipantTreeOpen,
     nativeWorkerRuns,
+    retryFreshConversationDispatch,
+    type ConversationDispatchResult,
     type ConversationMeta,
     type ConversationRepository,
     type ConversationStoredSessionIntent,
@@ -49,6 +52,14 @@ import {
     type ConversationAccess,
     type ConversationService,
 } from './conversation-service.ts'
+import {
+    getAgentRunnerCustomerId,
+    readConversationLaunchChoices,
+} from '../../services/account-orchestration-options.ts'
+import {
+    controlBuiltInEnvironment,
+    environmentParticipantKey,
+} from './conversation-built-in-environment.ts'
 
 type NativeWorkerPorts = {
     authorize: (
@@ -73,6 +84,8 @@ const taskFragment = (text: string): ConversationMessageNode => ({
         }],
     }],
 })
+
+const freshWorkerSubmissionRetryWindowMs = 2_000
 
 export class ConversationNativeWorker {
     private readonly outbox: ConversationSessionOutbox
@@ -167,7 +180,7 @@ export class ConversationNativeWorker {
         reason?: string
     }> {
         if (participant.state === 'available')
-            return { status: 'delivered' }
+            return await this.confirmEnvironment(participant)
 
         if (
             !intent.actorUserId
@@ -203,8 +216,7 @@ export class ConversationNativeWorker {
             || !selection
             || selection.harness !== 'lixpi'
             || selection.childParticipantId !== participant.participantId
-            || selection.runnerId
-            || selection.profileId
+            || Boolean(selection.runnerId) !== Boolean(selection.profileId)
             || selection.fileGrants?.length
             || (selection.expectedAuthMode && selection.expectedAuthMode !== 'lixpi-metered')
         )
@@ -299,11 +311,76 @@ export class ConversationNativeWorker {
                 reason: 'CONVERSATION_LAUNCH_PRINCIPAL_MISMATCH',
             }
 
+        let builtInEnvironment: ConversationParticipant['builtInEnvironment']
+
+        if (
+            selection.runnerId
+            && selection.profileId
+        ) {
+            const choices = await readConversationLaunchChoices(
+                {
+                    conversationAssetId: meta.conversationAssetId,
+                    organizationId: meta.organizationId,
+                    workspaceId: meta.workspaceId,
+                    sessionGeneration: intent.sessionGeneration,
+                },
+                intent.actorUserId,
+                true,
+            )
+            const placement = choices.find(
+                choice => choice.harness === 'lixpi'
+                    && choice.runnerId === selection.runnerId
+                    && choice.profileId === selection.profileId
+                    && choice.isolation,
+            )
+
+            if (!placement?.isolation)
+                return {
+                    status: 'waiting',
+                    reason: 'CONVERSATION_RUNNER_PROFILE_UNAVAILABLE',
+                }
+
+            if (intent.account?.subject !== intent.actorUserId)
+                return {
+                    status: 'waiting',
+                    reason: 'CONVERSATION_LAUNCH_PRINCIPAL_MISMATCH',
+                }
+
+            builtInEnvironment = {
+                runnerId: placement.runnerId,
+                profileId: placement.profileId,
+                isolation: placement.isolation,
+                participantKey: environmentParticipantKey(
+                    getAgentRunnerCustomerId(intent.account.identityKey),
+                    {
+                        organizationId: meta.organizationId,
+                        workspaceId: meta.workspaceId,
+                        conversationAssetId: meta.conversationAssetId,
+                        sessionGeneration: intent.sessionGeneration,
+                        participantId: participant.participantId,
+                    },
+                ),
+            }
+
+            if (!(await controlBuiltInEnvironment(
+                placement.runnerId,
+                {
+                    kind: 'agent-environment-prepare',
+                    environment: builtInEnvironment,
+                },
+            )))
+                return {
+                    status: 'waiting',
+                    reason: 'CONVERSATION_RUNNER_CAPACITY_UNAVAILABLE',
+                }
+        }
+
         const now = this.ports.now()
         const available: ConversationParticipant = {
             ...participant,
             state: 'available',
             updatedAt: now,
+            ...(builtInEnvironment && { builtInEnvironment }),
         }
         const event: ConversationEvent = {
             protocolVersion: 1,
@@ -380,6 +457,30 @@ export class ConversationNativeWorker {
         }
 
         await this.ports.publish(event)
+
+        return await this.confirmEnvironment(available)
+    }
+
+    private async confirmEnvironment(participant: ConversationParticipant): Promise<{
+        status: 'delivered' | 'unknown'
+        reason?: string
+    }> {
+        const placement = participant.builtInEnvironment
+
+        if (
+            placement?.isolation === 'dedicated'
+            && !(await controlBuiltInEnvironment(
+                placement.runnerId,
+                {
+                    kind: 'agent-environment-confirm',
+                    environment: placement,
+                },
+            ))
+        )
+            return {
+                status: 'unknown',
+                reason: 'CONVERSATION_LAUNCH_COMMIT_RETRY',
+            }
 
         return { status: 'delivered' }
     }
@@ -609,7 +710,7 @@ export class ConversationNativeWorker {
         pk: string,
         meta: ConversationMeta,
         intent: ConversationStoredSessionIntent,
-    ): Promise<'done' | 'defer'> {
+    ): Promise<ConversationDispatchResult> {
         if (
             !intent.participantId
             || !intent.actorUserId
@@ -617,7 +718,10 @@ export class ConversationNativeWorker {
             return 'done'
 
         if (!(await this.outbox.isFirst(pk, intent)))
-            return 'defer'
+            return retryFreshConversationDispatch(
+                intent.createdAt,
+                this.ports.now(),
+            )
 
         const [task, sourceTurn, participant] = await Promise.all([
             intent.taskId ? this.repository.read<ConversationTask>(
@@ -737,6 +841,7 @@ export class ConversationNativeWorker {
             return 'defer'
 
         const worker = {
+            ...(participant?.builtInEnvironment && { builtInEnvironment: participant.builtInEnvironment }),
             conversationAssetId: meta.conversationAssetId,
             sessionGeneration: intent.sessionGeneration,
             participantId: intent.participantId,
@@ -929,6 +1034,25 @@ export class ConversationNativeWorker {
             },
         )
 
-        return result.status === 'rejected' ? 'defer' : 'done'
+        if (result.status !== 'rejected')
+            return 'done'
+
+        if (result.error.code !== 'CONVERSATION_BUSY')
+            return 'defer'
+
+        const now = this.ports.now()
+
+        if (intent.turnId)
+            logAgentTurnTiming(
+                'addressed-delivery-contended',
+                { turnId: intent.turnId },
+                now - intent.createdAt,
+            )
+
+        return retryFreshConversationDispatch(
+            intent.createdAt,
+            now,
+            freshWorkerSubmissionRetryWindowMs,
+        )
     }
 }

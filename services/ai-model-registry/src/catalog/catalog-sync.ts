@@ -34,6 +34,7 @@ import {
     LAST_SYNC_FILE,
     PROVIDER_DIRECTORIES,
     type LastSyncOutcome,
+    type CatalogSelection,
     type MergedModel,
     type ModelFile,
     type ProviderDirectory,
@@ -50,6 +51,7 @@ export type CatalogSyncOptions = {
     // only. A production run merges what shipped and writes DynamoDB.
     writeCatalogFiles: boolean
     writeDynamoDb: boolean
+    selection?: CatalogSelection
 }
 
 export type ModelStatusSummary = {
@@ -84,6 +86,12 @@ export class CatalogSync {
     private readonly lastSyncPath: string
 
     constructor(private readonly options: CatalogSyncOptions) {
+        if (
+            options.selection
+            && options.writeDynamoDb
+        )
+            throw new Error('A scoped catalog sync cannot write DynamoDB.')
+
         this.store = new ModelCatalogStore(options.catalogDir)
         this.lastSyncPath = join(
             options.catalogDir,
@@ -116,7 +124,10 @@ export class CatalogSync {
         const merger = new ModelMerger(schema)
         const merged: MergedModel[] = []
 
-        for (const provider of this.store.listProviders()) {
+        const { selection } = this.options
+        const providers = selection ? [selection.provider] : this.store.listProviders()
+
+        for (const provider of providers) {
             const index = await ProviderCatalogIndex.load(this.store.rootDir, provider)
 
             onProgress?.({
@@ -125,6 +136,12 @@ export class CatalogSync {
             })
 
             for (const modelId of await this.store.listModels(provider)) {
+                if (
+                    selection
+                    && !selection.models.has(modelId)
+                )
+                    continue
+
                 onProgress?.({
                     type: 'model-started',
                     provider,
@@ -150,6 +167,12 @@ export class CatalogSync {
                 provider,
             })
         }
+
+        if (
+            selection
+            && merged.length !== selection.models.size
+        )
+            throw new Error(`One or more selected model families are absent from the ${selection.provider} catalog.`)
 
         return merged
     }
@@ -221,6 +244,9 @@ export class CatalogSync {
     // loop, or over HTTP all land in the same file, so the answer does not depend on
     // which process happened to run it.
     private async recordOutcome(outcome: LastSyncOutcome): Promise<void> {
+        if (this.options.selection)
+            return
+
         // Redacted here as well as at each source. This file is served to the page, so
         // it is the last point at which something identifying can be caught, and it
         // catches whatever a message picked up on its way through.
@@ -315,7 +341,7 @@ export class CatalogSync {
                 this.store,
                 schema,
                 baseIndex,
-            ).run(onProgress)
+            ).run(onProgress, this.options.selection)
         }
 
         onProgress?.({

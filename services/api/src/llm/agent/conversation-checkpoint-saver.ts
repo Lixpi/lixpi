@@ -290,43 +290,63 @@ export class ConversationCheckpointSaver extends BaseCheckpointSaver {
         for (const [offset, [channel, value]] of writes.entries()) {
             const index = WRITES_IDX_MAP[channel] ?? offset
             const sk = `WRITE#${prefix}#${component(checkpointId)}#${component(taskId)}#${String(index).padStart(8, '0')}`
-            const existing = await this.repository.read<WriteRow>(this.authority.partition, sk)
+            let prepared: Awaited<ReturnType<AgentPayloadPort['prepare']>> | undefined
 
-            if (
-                existing
-                && index >= 0
-            )
-                continue
+            for (let attempt = 0; attempt < 5; attempt++) {
+                const existing = await this.repository.read<WriteRow>(this.authority.partition, sk)
 
-            const [type, bytes] = await this.serde.dumpsTyped(value)
-            const prepared = await this.payloads.prepare(
-                type,
-                bytes,
-                sk,
-            )
+                if (
+                    existing
+                    && index >= 0
+                )
+                    break
 
-            if (existing?.payload.hash === prepared.payload.hash)
-                continue
+                if (!prepared) {
+                    const [type, bytes] = await this.serde.dumpsTyped(value)
+                    prepared = await this.payloads.prepare(
+                        type,
+                        bytes,
+                        sk,
+                    )
+                }
 
-            const released = existing ? await this.payloads.release(existing.payload, sk) : undefined
-            await this.repository.commit([
-                ...await this.authority.writeFences(),
-                this.repository.put(
-                    this.authority.partition,
-                    sk,
-                    {
-                        taskId,
-                        channel,
-                        index,
-                        revision: (existing?.revision ?? 0) + 1,
-                        payload: prepared.payload,
-                    },
-                    existing?.revision,
-                ),
-                ...prepared.operations,
-                ...released?.operations ?? [],
-            ])
-            await released?.afterCommit()
+                if (existing?.payload.hash === prepared.payload.hash)
+                    break
+
+                const released = existing ? await this.payloads.release(existing.payload, sk) : undefined
+
+                try {
+                    await this.repository.commit([
+                        ...await this.authority.writeFences(),
+                        this.repository.put(
+                            this.authority.partition,
+                            sk,
+                            {
+                                taskId,
+                                channel,
+                                index,
+                                revision: (existing?.revision ?? 0) + 1,
+                                payload: prepared.payload,
+                            },
+                            existing?.revision,
+                        ),
+                        ...prepared.operations,
+                        ...released?.operations ?? [],
+                    ])
+                } catch (error) {
+                    if (
+                        !isTransactionConditionalCheckFailure(error)
+                        || attempt === 4
+                    )
+                        throw error
+
+                    continue
+                }
+
+                await released?.afterCommit()
+
+                break
+            }
         }
     }
 

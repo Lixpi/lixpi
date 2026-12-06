@@ -29,7 +29,7 @@
         "Our matrix lists ten of these plus Auto and omits the extremes (1:8, 8:1, 1:4, 4:1)."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:277-285",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "config.imageConfig includes aspectRatio when state.imageSize is set and is not 'auto'",
         "from": "the selected image aspect-ratio control, carried in state.imageSize",
         "what": "Sets imageConfig.aspectRatio. It can be sent together with imageConfig.imageSize when the model also exposes a resolution control."

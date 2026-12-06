@@ -14,34 +14,50 @@ const fixture = (): Record<string, string> => ({
 })
 
 describe('deployment registration signing', () => {
-    it('grants each graph worker its own lane and extends only the API owner', () => {
+    it('grants graph subjects only to the API and individually enrolled execution runners', () => {
         const env = fixture()
-        const workers = [
-            {
-                instanceId: 'worker-1',
-                publicKey: createUser().getPublicKey(),
-            },
-            {
-                instanceId: 'worker-2',
-                publicKey: createUser().getPublicKey(),
-            },
-        ]
+        const runner = (runnerId: string, options: object = {}) => ({
+            runnerId,
+            publicKey: createUser().getPublicKey(),
+            location: 'lixpi-hosted',
+            profileIds: ['codex'],
+            ...options,
+        })
+        const hosted = runner('hosted:zone-a@runner.v1', { capabilities: ['built-in-agent'] })
+        const local = runner('native-local', {
+            location: 'customer',
+            customerId: 'local-owner',
+            capabilities: ['built-in-agent', 'codex-customer-sign-in'],
+        })
+        const external = runner('native-customer', {
+            location: 'customer',
+            customerId: 'external-owner',
+            capabilities: ['built-in-agent'],
+        })
+        const nativeOnly = runner('native-only')
         const baseline = applicationManifest(env, 1)
         const signed = applicationManifest({
             ...env,
-            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify(workers),
+            AGENT_NATIVE_SANDBOX_RUNNER_ID: local.runnerId,
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([hosted, local, external, nativeOnly]),
         }, 2)
-        const first = conversationGraphScope(workers[0].instanceId)
-        const second = conversationGraphScope(workers[1].instanceId)
-        expect(signed.services.find(service => service.userId === 'svc:graph-worker-worker-1')).toEqual({
-            userId: 'svc:graph-worker-worker-1',
-            publicKey: workers[0].publicKey,
-            account: 'AUTH',
-            permissions: {
-                pub: { allow: [`${first}.*.callback`, `${first}.*.done`, `${first}.*.exit`] },
-                sub: { allow: [`${first}.dispatch`, `${first}.*.response`, `${first}.*.exit-ack`] },
-            },
-        })
+        const first = conversationGraphScope(hosted.runnerId)
+        const second = conversationGraphScope(local.runnerId)
+        const serviceFor = (runnerId: string) => signed.services.find(service => service.userId === `svc:agent-runner:${Buffer.from(runnerId).toString('hex')}`)!
+        const graphSubjects = (allow: string[] | undefined) => allow?.filter(subject => subject.startsWith('conversation.internal.graph.'))
+
+        for (const [entry, scope] of [[hosted, first], [local, second]] as const) {
+            const service = serviceFor(entry.runnerId)
+            expect(graphSubjects(service.permissions.pub.allow)).toEqual([`${scope}.*.callback`, `${scope}.*.done`, `${scope}.*.exit`])
+            expect(graphSubjects(service.permissions.sub.allow)).toEqual([`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`])
+        }
+
+        for (const entry of [external, nativeOnly]) {
+            const service = serviceFor(entry.runnerId)
+            expect(graphSubjects(service.permissions.pub.allow)).toEqual([])
+            expect(graphSubjects(service.permissions.sub.allow)).toEqual([])
+        }
+
         const api = signed.services.find(service => service.userId === 'svc:api')!
         expect(api.permissions.pub.allow?.slice(-4)).toEqual([
             `${first}.dispatch`, `${first}.*.response`, `${second}.dispatch`, `${second}.*.response`,
@@ -49,23 +65,35 @@ describe('deployment registration signing', () => {
         expect(api.permissions.sub.allow?.slice(-4)).toEqual([
             `${first}.*.callback`, `${first}.*.done`, `${second}.*.callback`, `${second}.*.done`,
         ])
-        expect(signed.services.find(service => service.userId === 'svc:agent-worker'))
-            .toEqual(baseline.services.find(service => service.userId === 'svc:agent-worker'))
+        expect(signed.services.find(service => service.userId === 'svc:file-conversion'))
+            .toEqual(baseline.services.find(service => service.userId === 'svc:file-conversion'))
         expect(signed.browsers).toEqual(baseline.browsers)
         expect(() => applicationManifest({
             ...env,
-            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify([{
-                ...workers[0],
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([{
+                ...hosted,
                 publicKey: env.NATS_API_NKEY_PUBLIC,
             }]),
         }, 2)).toThrow('already has a service registration')
         expect(() => applicationManifest({
             ...env,
-            NATS_GRAPH_WORKER_ENROLLMENTS: JSON.stringify([workers[0], {
-                ...workers[1],
-                instanceId: workers[0].instanceId,
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([hosted, {
+                ...local,
+                runnerId: hosted.runnerId,
             }]),
         }, 2)).toThrow('duplicate')
+
+        const production = applicationManifest({
+            ...env,
+            AUTH0_DOMAIN: 'https://tenant.example.com',
+            MOCK_AUTH0: 'false',
+            ENVIRONMENT: 'production',
+            AGENT_NATIVE_SANDBOX_RUNNER_ID: local.runnerId,
+            NATS_AGENT_RUNNER_ENROLLMENTS: JSON.stringify([local]),
+        }, 2)
+        const customer = production.services.find(service => service.publicKey === local.publicKey)!
+        expect(graphSubjects(customer.permissions.pub.allow)).toEqual([])
+        expect(graphSubjects(customer.permissions.sub.allow)).toEqual([])
     })
 
     it('binds admission to the signed browser profile only for the coordinated release', () => {

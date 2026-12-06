@@ -387,6 +387,39 @@ describe('Asset.replaceCanvasPlacement', () => {
 })
 
 describe('Asset.attachWorkspaceReference', () => {
+    it.each([false, true])('rechecks the generation before the canvas transaction with an existing reference of %s', async existing => {
+        const abort = new AbortController()
+        dynamo.getItem
+            .mockResolvedValueOnce(asset)
+            .mockResolvedValueOnce({ organizationId: 'organization-1' })
+            .mockResolvedValueOnce(existing ? reference : undefined)
+            .mockImplementationOnce(async () => {
+                abort.abort(new Error('MEDIA_OUTPUT_CANCELLED'))
+
+                return {
+                    canvasStateUpdatedAt: 100,
+                    canvasState: existing ? canvasState(10) : {
+                        ...canvasState(10),
+                        nodes: [],
+                    },
+                }
+            })
+
+        await expect(AssetModel.attachWorkspaceReference({
+            assetId: asset.assetId,
+            workspaceId: 'workspace-1',
+            requester,
+            nodeId: 'node-1',
+            workspaceMutation: {
+                expectedCanvasStateUpdatedAt: 100,
+                canvasStateUpdatedAt: 101,
+                canvasState: canvasState(500),
+            },
+            assertCurrent: async () => abort.signal.throwIfAborted(),
+        })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
+        expect(dynamo.transactWrite).not.toHaveBeenCalled()
+    })
+
     it('rebuilds the attachment from the latest Asset when rendition completion races the first commit', async () => {
         const completed: Asset = {
             ...asset,

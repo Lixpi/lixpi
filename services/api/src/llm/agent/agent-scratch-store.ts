@@ -1,4 +1,8 @@
 import {
+    type AgentScratchFile,
+    type AgentScopedBackendPorts,
+} from '@lixpi/agent-runtime/wire'
+import {
     type ConversationRepository,
 } from './conversation-repository.ts'
 import {
@@ -8,10 +12,6 @@ import {
     type AgentPayload,
     type AgentPayloadPort,
 } from './agent-payload-store.ts'
-import {
-    type AgentScratchFile,
-    type AgentScopedBackendPorts,
-} from './agent-harness.ts'
 
 type ScratchRow = Omit<AgentScratchFile, 'content'> & { payload: AgentPayload }
 

@@ -92,6 +92,40 @@ describe('conversation checkpoint saver', () => {
         expect(tuple?.pendingWrites).toContainEqual(['error-task', special, 'second'])
     })
 
+    it('refreshes a pending write fence when the parent transcript advances', async () => {
+        const {
+            database,
+            repository,
+            partition,
+            payloads,
+            owner,
+        } = await fixture()
+        const parent = 'parent-conversation'
+        await repository.commit([repository.put(parent, 'META', { revision: 1 })])
+        const saver = new ConversationCheckpointSaver(repository, payloads, {
+            partition,
+            threadId: 'conversation',
+            assertRead: async () => void (await owner.read()),
+            writeFences: async () => {
+                const meta = (await repository.read<{ revision: number }>(parent, 'META'))!
+
+                return [...await owner.fences(0), repository.revisionFence(parent, meta.revision)]
+            },
+        })
+        const saved = await saver.put(config, checkpoint('001'), metadata, {})
+        database.beforeCommit = operations => {
+            if (!operations.some(operation => operation.type === 'put' && String(operation.item.sk).startsWith('WRITE#')))
+                return
+
+            database.rows.get(`${parent}|META`)!.revision = 2
+            database.beforeCommit = undefined
+        }
+
+        await saver.putWrites(saved, [['messages', 'answer']], 'task')
+        expect((await saver.getTuple(saved))?.pendingWrites).toEqual([['task', 'messages', 'answer']])
+        expect([...database.rows.values()].filter(row => String(row.sk).startsWith('WRITE#'))).toHaveLength(1)
+    })
+
     it('lists across namespaces with before/filter/limit and deletes all paginated payload owners', async () => {
         const {
             saver,

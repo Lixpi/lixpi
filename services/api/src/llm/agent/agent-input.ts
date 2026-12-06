@@ -1,20 +1,11 @@
-import {
-    Annotation,
-    Command,
-    END,
-    START,
-    StateGraph,
-    interrupt,
-} from '@langchain/langgraph'
-import {
-    type BaseCheckpointSaver,
-} from '@langchain/langgraph-checkpoint'
 import { createHash } from 'node:crypto'
+import {
+    type AgentInputOutcome,
+} from '@lixpi/agent-runtime/wire'
 import {
     ToolMessage,
     type BaseMessage,
 } from '@langchain/core/messages'
-import { AsyncLocalStorageProviderSingleton } from '@langchain/core/singletons'
 import {
     type ConversationTurn,
     type ConversationHumanAction,
@@ -30,16 +21,20 @@ import {
     type AgentPayloadPort,
 } from './agent-payload-store.ts'
 import { conversationMessageText } from './conversation-protocol.ts'
+import {
+    type ConversationAgentDriver,
+    type ConversationAgentRunScope,
+    type ConversationInputOwnerPorts,
+} from './conversation-graph-driver.ts'
 
-const inputState = Annotation.Root({
-    question: Annotation<string>,
-    answer: Annotation<string>,
-})
-
-// This graph persists the input boundary independently of model inference.
-// Resuming it never replays a provider request or a workspace mutation.
+// The runner executes the question graph. Its checkpoint, the boundary between
+// the question and its answer, stays with the application.
 export class AgentInput {
-    constructor(private readonly checkpointer: BaseCheckpointSaver) {}
+    constructor(
+        private readonly driver: ConversationAgentDriver,
+        private readonly scope: ConversationAgentRunScope,
+        private readonly ports: ConversationInputOwnerPorts,
+    ) {}
 
     async ask(input: {
         threadId: string
@@ -48,50 +43,15 @@ export class AgentInput {
             interruptId: string
             text: string
         }
-        signal?: AbortSignal
-    }): Promise<{
-        interruptId?: string
-        answer?: string
-    }> {
-        // A question graph owns a separate saver. Inheriting a parent harness
-        // runnable would replace it with that graph's thread/checkpointer.
-        return await AsyncLocalStorageProviderSingleton.runWithConfig(
-            {},
-            async () => {
-                const graph = new StateGraph(inputState)
-                .addNode('await_input', state => ({ answer: interrupt({ question: state.question }) as string }))
-                .addEdge(START, 'await_input')
-                .addEdge('await_input', END)
-                .compile({ checkpointer: this.checkpointer })
-                const config = {
-                    configurable: { thread_id: input.threadId },
-                    signal: input.signal,
-                }
-                const checkpoint = await this.checkpointer.getTuple(config)
-
-                if (checkpoint) {
-                    const saved = await graph.getState(config)
-
-                    if (
-                        !saved.next.length
-                        && typeof saved.values.answer === 'string'
-                    )
-                        return { answer: saved.values.answer }
-                }
-
-                const state = await graph.invoke(
-                    input.answer
-                        ? new Command({ resume: { [input.answer.interruptId]: input.answer.text } })
-                        : checkpoint
-                            ? null
-                            : { question: input.question },
-                    config,
-                )
-                const pending = (state as typeof state & { __interrupt__?: Array<{ id?: string }> }).__interrupt__?.[0]
-
-                return pending ? { interruptId: pending.id } : { answer: state.answer }
+    }): Promise<AgentInputOutcome> {
+        return await this.driver.input(
+            {
+                ...this.scope,
+                checkpointThreadId: input.threadId,
+                question: input.question,
+                ...(input.answer && { answer: input.answer }),
             },
-            true,
+            this.ports,
         )
     }
 }
@@ -166,7 +126,6 @@ export class AgentInputTools {
                 let state = await graph.ask({
                     threadId,
                     question,
-                    signal: this.owner.abort.signal,
                 })
                 const answer = state.interruptId ? await this.ports.answer(state.interruptId) : undefined
 
@@ -183,7 +142,6 @@ export class AgentInputTools {
                     state = await graph.ask({
                         threadId,
                         question,
-                        signal: this.owner.abort.signal,
                         answer: {
                             interruptId: answer.interruptId!,
                             text: answer.humanActionAnswer ? JSON.stringify(answer.humanActionAnswer) : conversationMessageText(answer.fragment),

@@ -38,13 +38,14 @@ graph LR
 
 ## Asynchronous Execution
 
-VEO does not stream pixels. `client.models.generateVideos(...)` returns an **operation**; the provider polls `client.operations.getVideosOperation(...)` until `operation.done`, then downloads the MP4. This submit-and-poll loop runs **synchronously inside the existing LangGraph request** — it reuses the in-process model, the shared `AbortController`, and the request circuit breaker (`LLM_TIMEOUT_MS`, default 20 min; see [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md)). Because the request now occupies a worker for minutes with **no token traffic**, the poll loop publishes a `VIDEO_GENERATING` keepalive every `VEO_POLL_INTERVAL_MS` (default `10000` ms) so the browser never looks frozen.
+VEO does not stream pixels. `client.models.generateVideos(...)` returns an **operation**; the provider polls `client.operations.getVideosOperation(...)` until `operation.done`, then downloads the MP4. The submit-and-poll loop runs in the admitted runner's LangGraph media workflow and receives the job's cancellation signal. The runner reports `VIDEO_GENERATING` progress during polling, and the API publishes the keepalive to the browser. [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md)
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'noteBkgColor': '#82B2C0', 'noteTextColor': '#1a3a47', 'noteBorderColor': '#5a9aad', 'actorBkg': '#F6C7B3', 'actorBorder': '#d4956a', 'actorTextColor': '#5a3a2a', 'actorLineColor': '#d4956a', 'signalColor': '#d4956a', 'signalTextColor': '#5a3a2a', 'labelBoxBkgColor': '#F6C7B3', 'labelBoxBorderColor': '#d4956a', 'labelTextColor': '#5a3a2a', 'loopTextColor': '#5a3a2a', 'activationBorderColor': '#9DC49D', 'activationBkgColor': '#9DC49D', 'sequenceNumberColor': '#5a3a2a'}}}%%
 sequenceDiagram
     participant Canvas as WorkspaceCanvas
-    participant Graph as LangGraph Workflow
+    participant API as Lixpi API
+    participant Graph as Runner Media Workflow
     participant Router as VideoRouter
     participant VEO as GoogleProvider (VEO)
     participant VeoApi as Google VEO API
@@ -59,7 +60,10 @@ sequenceDiagram
         activate Router
         Router->>VEO: transient provider, enableVideoGeneration
         activate VEO
-        VEO->>Canvas: VIDEO_PENDING (placeholder node + traveling outline)
+        VEO->>API: Report VIDEO_PENDING through signed callback
+        activate API
+        API->>Canvas: Publish placeholder progress
+        deactivate API
     end
 
     %% ═══════════════════════════════════════════════════════════════
@@ -71,7 +75,10 @@ sequenceDiagram
         activate VeoApi
         loop every VEO_POLL_INTERVAL_MS until operation.done
             VEO->>VeoApi: operations.getVideosOperation
-            VEO->>Canvas: VIDEO_GENERATING (keepalive)
+            VEO->>API: Report VIDEO_GENERATING through signed callback
+            activate API
+            API->>Canvas: Publish keepalive
+            deactivate API
         end
         VeoApi-->>VEO: operation.done → generatedVideos[0].video
         deactivate VeoApi
@@ -81,13 +88,16 @@ sequenceDiagram
     %% PHASE 3: STORE + COMPLETE
     %% ═══════════════════════════════════════════════════════════════
     rect rgb(242, 234, 224)
-        Note over Canvas, Store: PHASE 3 - STORE + COMPLETE — Download, validate ftyp, ffmpeg frames, store, finalize
-        VEO->>VEO: fetchVideoBytes, validate ftyp, ffmpeg poster + mid-frame
-        VEO->>Store: store MP4 + poster (content-hash dedup)
+        Note over Canvas, Store: PHASE 3 - STORE AND COMPLETE
+        VEO->>VEO: Download MP4
+        VEO->>API: Return output through signed callback
+        activate API
+        API->>Store: Store validated original Blob
         activate Store
-        Store-->>VEO: file IDs
+        Store-->>API: Blob identity
         deactivate Store
-        VEO->>Canvas: VIDEO_COMPLETE { videoUrl, posterUrl, frameUrl, … }
+        API->>Canvas: Publish VIDEO_COMPLETE for the settled Asset
+        deactivate API
         deactivate VEO
         deactivate Router
         Canvas->>Canvas: upgrade node → poster + MP4, remove outline
@@ -96,7 +106,7 @@ sequenceDiagram
 
 ## Video `ProviderState` Fields
 
-The video fields mirror the image fields and use the same **"keep if undefined"** channel reducers in [`state.ts`](../../services/api/src/llm/graph/state.ts). VLM branch resolution is **shared** with image generation, so there is no separate video resolution field. The VLM assigns roles within the explicit reference set, and the resolved first/stop frames are written onto the video conditioning fields below. For multi-model matrix requests the branch resolver runs once in shared preflight, so these conditioning fields reach each fanout child only through the complete resolved patch the orchestrator forwards. Children run with `preflightResolved` and never re-resolve, so omitting a resolved conditioning field from fanout would leave the video model running text-to-video (see [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md)). The shared fields (`workspaceContextSnapshot`, `workspaceContextResolution`, `mediaBranchCandidateSnapshot`, `messages`, `model_version`) are documented in [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md); only the modality-specific fields are listed here.
+The video fields mirror the image fields and use the same **"keep if undefined"** channel reducers in [`state.ts`](../../services/harness/agents/lixpi/src/media/graph/state.ts). VLM branch resolution is **shared** with image generation, so there is no separate video resolution field. The VLM assigns roles within the explicit reference set, and the resolved first/stop frames are written onto the video conditioning fields below. For multi-model matrix requests the branch resolver runs once in shared preflight, so these conditioning fields reach each fanout child only through the complete resolved patch the orchestrator forwards. Children run with `preflightResolved` and never re-resolve, so omitting a resolved conditioning field from fanout would leave the video model running text-to-video (see [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md)). The shared fields (`workspaceContextSnapshot`, `workspaceContextResolution`, `mediaBranchCandidateSnapshot`, `messages`, `model_version`) are documented in [AI Generation Pipeline](../platform/AI-GENERATION-PIPELINE.md); only the modality-specific fields are listed here.
 
 | Field | Type | Purpose |
 |-------|------|---------|
@@ -119,7 +129,7 @@ The video fields mirror the image fields and use the same **"keep if undefined"*
 
 ## The VEO Provider Path
 
-`GoogleProvider.runVeoGeneration` ([`google-provider.ts`](../../services/api/src/llm/providers/google-provider.ts)) runs **only** when `enableVideoGeneration && modelNameImpliesVideoOutput` — a non-VEO Google model never enters this path, and the existing Gemini image branch is untouched.
+`GoogleProvider.runVeoGeneration` ([`google-provider.ts`](../../services/harness/agents/lixpi/src/media/providers/google-provider.ts)) runs **only** when `enableVideoGeneration && modelNameImpliesVideoOutput` — a non-VEO Google model never enters this path, and the existing Gemini image branch is untouched.
 
 **Config.** The synchronized Veo 3.1 profiles expose visual `aspectRatio`, per-model `resolution`, and per-model `durationSeconds`. `numberOfVideos` remains fixed at one and output remains MP4. The reasoning model can populate Veo's native `negativePrompt`; an explicit user negative prompt is preserved by the Tool contract, while the shared Veo prompt wrapper still appends its fixed temporal-quality exclusions inline. Veo 3.1 and 3.1 Fast support 720p, 1080p, and 4K while 3.1 Lite omits 4K. The provider forces 8 seconds for frame/reference conditioning and 1080p/4K, forces 720p for extension, and selects `personGeneration` through the registered moderation profile rather than exposing a user safety bypass. The Gemini Developer API generates audio for all active Veo models but rejects both `generateAudio` and `seed`, so the provider does not send either field.
 
@@ -138,7 +148,7 @@ The video fields mirror the image fields and use the same **"keep if undefined"*
 
 ## Seedance 2.x via BytePlus ModelArk
 
-`BytePlusProvider` ([`byteplus-provider.ts`](../../services/api/src/llm/providers/byteplus-provider.ts)) is a first-party peer of `GoogleProvider` that produces video through **BytePlus ModelArk's** official Seedance 2.x API. It is **video-only**: text streaming throws a capability error. It runs **only** when `enableVideoGeneration && /seedance/i.test(modelVersion)`. Everything else is reused unchanged: the same `generate_video` tool, post-stream router, VLM resolver, generated Asset settlement, NEX rendition processing, and `VideoCanvasNode`. The router selects it exactly like VEO (`createTransient(instanceKey, 'BytePlus')`).
+`BytePlusProvider` ([`byteplus-provider.ts`](../../services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts)) is a first-party peer of `GoogleProvider` that produces video through **BytePlus ModelArk's** official Seedance 2.x API. It is **video-only**: text streaming throws a capability error. It runs **only** when `enableVideoGeneration && /seedance/i.test(modelVersion)`. Everything else is reused unchanged: the same `generate_video` tool, post-stream router, VLM resolver, generated Asset settlement, NEX rendition processing, and `VideoCanvasNode`. The router selects it exactly like VEO (`createTransient(instanceKey, 'BytePlus')`).
 
 **Official route** (overridable via `BYTEPLUS_ARK_BASE_URL`):
 
@@ -147,7 +157,7 @@ The video fields mirror the image fields and use the same **"keep if undefined"*
 - Auth: `Authorization: Bearer $ARK_API_KEY` (or `BYTEPLUS_ARK_API_KEY`)
 - Model ids: `dreamina-seedance-2-0-260128`, `dreamina-seedance-2-0-fast-260128`, `dreamina-seedance-2-0-mini-260615`, and `dreamina-seedance-2-5-260628` (China/Volcengine Ark uses `doubao-*` ids instead).
 
-The typed REST client lives in [`byteplus-video-types.ts`](../../services/api/src/llm/providers/byteplus-video-types.ts) (`createVideoGenerationTask` / `retrieveVideoGenerationTask` / `downloadVideo` over `fetch` + `AbortSignal`, preserving ModelArk `error.code`), with pure `buildSeedanceContent` and an injectable `pollVideoGenerationTask`.
+The typed REST client lives in [`byteplus-video-types.ts`](../../services/harness/agents/lixpi/src/media/providers/byteplus-video-types.ts) (`createVideoGenerationTask` / `retrieveVideoGenerationTask` / `downloadVideo` over `fetch` + `AbortSignal`, preserving ModelArk `error.code`), with pure `buildSeedanceContent` and an injectable `pollVideoGenerationTask`.
 
 **Config.** Every synchronized Seedance profile exposes adaptive plus the six fixed aspect ratios, generated audio, watermark, and return-last-frame. Seedance 2.0 Standard, Fast, and Mini support 4 through 15 seconds; Standard supports 480p/720p/1080p/4K, while Fast and Mini support 480p/720p. Seedance 2.5 supports 4 through 30 seconds, 480p/720p/1080p, up to 30 reference images, and an MP4/MOV output-format dropdown; frame-conditioned 2.5 requests force `ratio: adaptive` as required by ModelArk. All four models support intelligent `-1` duration. The provider serializes the validated values to `ratio`, `resolution`, `duration`, `generate_audio`, `output_format` where supported, `watermark`, and `return_last_frame`. Current Seedance 2.x models do not accept `seed`, `camera_fixed`, draft mode, or `service_tier=flex`, so the provider sends none of those fields. If ModelArk reports a generated seed in the completed task, Lixpi stores it on the Asset as `lineage.generationSeed`.
 
@@ -320,30 +330,20 @@ Branch lineage, branch-root provenance, balanced branch-tree layout, canvas posi
 ## File Structure
 
 ```text
+services/harness/agents/lixpi/src/media/
+├── providers/
+│   ├── base-provider.ts          # provider graph
+│   ├── google-provider.ts        # Veo submission, polling, and download
+│   ├── byteplus-provider.ts      # Seedance submission, polling, and download
+│   ├── byteplus-video-types.ts   # ModelArk request and response types
+│   ├── anthropic-provider.ts     # Claude media tool integration
+│   ├── openai-provider.ts        # OpenAI media tool integration
+│   └── provider-registry.ts      # provider constructor map
+├── tools/video-router.ts         # routes to the selected video provider
+└── graph/state.ts                # ProviderState video fields and VideoUsage
+
 services/api/src/
-├── llm/
-│   ├── providers/
-│   │   ├── base-provider.ts          # routeAfterStream, executeVideoGeneration, VideoPublisher wiring
-│   │   ├── google-provider.ts        # runVeoGeneration (submit/poll/download), VEO config + input precedence
-│   │   ├── byteplus-provider.ts      # runSeedanceGeneration (ModelArk create/poll/download), video-only
-│   │   ├── byteplus-video-types.ts   # typed ModelArk REST client + buildSeedanceContent + pollVideoGenerationTask
-│   │   ├── anthropic-provider.ts     # generate_video injection + extraction
-│   │   ├── openai-provider.ts        # generate_video injection + extraction
-│   │   └── provider-registry.ts      # runVideoRouter dependency and provider constructor map
-│   ├── tools/
-│   │   ├── video-generation.ts       # generate_video tool def + per-provider extractors
-│   │   ├── video-router.ts           # VideoRouter — text model → transient VEO provider
-│   │   └── video-generation-trace.ts # VIDEO_GENERATION_TRACE builder
-│   ├── graph/
-│   │   ├── state.ts                  # ProviderState video fields + VideoUsage
-│   │   ├── video-publisher.ts        # VIDEO_PENDING/GENERATING/COMPLETE/ERROR, MP4/MOV validation
-│   │   ├── media-branch-resolver.ts  # VLM gate generalized to video; VEO ref mapping
-│   │   └── stream-publisher.ts       # videoGenerationTrace()
-│   ├── usage/provider-usage-estimate.ts # graph run to @lixpi/usage-reporter's authorization estimate
-│   ├── config.ts                     # VEO_POLL_INTERVAL_MS, BYTEPLUS_ARK_BASE_URL, BYTEPLUS_VIDEO_POLL_INTERVAL_MS
-│   └── prompts/
-│       ├── load-prompts.ts           # getSystemPrompt(includeVideoGeneration)
-│       └── video_generation_instructions.txt
+├── llm/graph/video-publisher.ts   # authorized progress and final Asset settlement
 ├── services/
 │   ├── generated-asset-storage.ts    # settle bytes and attach API-owned canvas projection
 │   ├── asset-rendition-service.ts    # request and apply required renditions

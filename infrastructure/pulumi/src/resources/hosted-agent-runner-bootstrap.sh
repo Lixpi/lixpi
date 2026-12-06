@@ -8,7 +8,7 @@ install -d /etc/systemd/system/ecs.service.d
 printf '%s' "$RUNNER_CONFIG_JSON" > /etc/lixpi-agent-runner/runner-template.json
 printf '%s' "$RUNNER_EGRESS_JSON" > /etc/lixpi-agent-runner/egress.json
 printf '%s\n' "AWS_DEFAULT_REGION=$RUNNER_REGION" "RUNNER_GROUP=$RUNNER_GROUP" "DRAIN_HOOK=$DRAIN_HOOK" > /etc/lixpi-agent-runner/host.env
-printf '%s\n' "ECS_CLUSTER=$RUNNER_CLUSTER" "ECS_RESERVED_MEMORY=$RUNNER_RESERVED_MEMORY_MIB" "ECS_IMAGE_PULL_BEHAVIOR=prefer-cached" "ECS_AVAILABLE_LOGGING_DRIVERS=[\"awslogs\"]" >> /etc/ecs/ecs.config
+printf '%s\n' "ECS_CLUSTER=$RUNNER_CLUSTER" "ECS_RESERVED_MEMORY=$RUNNER_RESERVED_MEMORY_MIB" "ECS_IMAGE_PULL_BEHAVIOR=prefer-cached" "ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=$RUNNER_BEDROCK_ENABLED" "ECS_AVAILABLE_LOGGING_DRIVERS=[\"awslogs\"]" >> /etc/ecs/ecs.config
 
 # A named bridge gets Docker's embedded resolver. In egress mode it may
 # forward queries only to the operator's approved public resolver.
@@ -112,7 +112,7 @@ cache_profiles() (
     local docker_config images image registry registry_region password
     docker_config=$(mktemp -d "$runtime_dir/docker.XXXXXX")
     trap 'rm -rf "$docker_config"' EXIT
-    images=$(jq -er '.profiles | map(.image) | unique[]' "$runtime_dir/runner.json")
+    images=$(jq -er '[.profiles[].image, .graphEnvironmentImage] | unique[]' "$runtime_dir/runner.json")
     while IFS= read -r image; do
         if docker image inspect "$image" >/dev/null 2>&1; then
             continue

@@ -33,9 +33,39 @@ services:
             - ../../../../dev-tools/config-utils:/usr/src/init-config-source:ro,cached
 
             # --- agent-runner domain ---
-            - ../../../../services/agent-runner/package.json:/usr/src/service/agent-runner/package.json:ro,cached
-            - ../../../../services/agent-runner/vitest.config.ts:/usr/src/service/agent-runner/vitest.config.ts:ro,cached
-            - ../../../../services/agent-runner/src:/usr/src/service/agent-runner/src:ro,cached
+            - ../../../../services/harness/runner/package.json:/usr/src/service/agent-runner/package.json:ro,cached
+            - ../../../../services/harness/runner/vitest.config.ts:/usr/src/service/agent-runner/vitest.config.ts:ro,cached
+            - ../../../../services/harness/runner/src:/usr/src/service/agent-runner/src:ro,cached
+            - ../../../../services/harness/agents/lixpi/package.json:/usr/src/service/agent-runner/services/harness/agents/lixpi/package.json:ro,cached
+            - ../../../../services/harness/agents/lixpi/src:/usr/src/service/agent-runner/services/harness/agents/lixpi/src:ro,cached
+            - ../../../../services/harness/agents/claude-code/package.json:/usr/src/service/agent-runner/services/harness/agents/claude-code/package.json:ro,cached
+            - ../../../../services/harness/agents/claude-code/adapter:/usr/src/service/agent-runner/services/harness/agents/claude-code/adapter:ro,cached
+            - ../../../../services/harness/agents/codex/package.json:/usr/src/service/agent-runner/services/harness/agents/codex/package.json:ro,cached
+            - ../../../../services/harness/agents/codex/adapter:/usr/src/service/agent-runner/services/harness/agents/codex/adapter:ro,cached
+            - ../../../../packages/lixpi/capability-system/package.json:/usr/src/service/agent-runner/packages/lixpi/capability-system/package.json:ro,cached
+            - ../../../../packages/lixpi/capability-system/src:/usr/src/service/agent-runner/packages/lixpi/capability-system/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-capability-system:/usr/src/service/agent-runner/packages/lixpi/capability-system/node_modules
+            - ../../../../packages/lixpi/usage-reporter/package.json:/usr/src/service/agent-runner/packages/lixpi/usage-reporter/package.json:ro,cached
+            - ../../../../packages/lixpi/usage-reporter/src:/usr/src/service/agent-runner/packages/lixpi/usage-reporter/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-usage-reporter:/usr/src/service/agent-runner/packages/lixpi/usage-reporter/node_modules
+            - ../../../../packages/lixpi/prosemirror/package.json:/usr/src/service/agent-runner/packages/lixpi/prosemirror/package.json:ro,cached
+            - ../../../../packages/lixpi/prosemirror/src:/usr/src/service/agent-runner/packages/lixpi/prosemirror/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-prosemirror:/usr/src/service/agent-runner/packages/lixpi/prosemirror/node_modules
+            - ../../../../packages/lixpi/prosemirror-themes/package.json:/usr/src/service/agent-runner/packages/lixpi/prosemirror-themes/package.json:ro,cached
+            - ../../../../packages/lixpi/prosemirror-themes/src:/usr/src/service/agent-runner/packages/lixpi/prosemirror-themes/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-prosemirror-themes:/usr/src/service/agent-runner/packages/lixpi/prosemirror-themes/node_modules
+            - ../../../../packages/lixpi/themes/package.json:/usr/src/service/agent-runner/packages/lixpi/themes/package.json:ro,cached
+            - ../../../../packages/lixpi/themes/src:/usr/src/service/agent-runner/packages/lixpi/themes/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-themes:/usr/src/service/agent-runner/packages/lixpi/themes/node_modules
+            - ../../../../packages/lixpi/ui-kit/package.json:/usr/src/service/agent-runner/packages/lixpi/ui-kit/package.json:ro,cached
+            - ../../../../packages/lixpi/ui-kit/src:/usr/src/service/agent-runner/packages/lixpi/ui-kit/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-ui-kit:/usr/src/service/agent-runner/packages/lixpi/ui-kit/node_modules
+            - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-ui-primitives:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/node_modules
+            - ../../../../packages/lixpi/test-utils/package.json:/usr/src/service/agent-runner/packages/lixpi/test-utils/package.json:ro,cached
+            - ../../../../packages/lixpi/test-utils/src:/usr/src/service/agent-runner/packages/lixpi/test-utils/src:ro,cached
+            - typescript-test-runner-node-modules-agent-runner-test-utils:/usr/src/service/agent-runner/packages/lixpi/test-utils/node_modules
             - ../../../../packages/lixpi/constants/ai-interaction-constants.json:/usr/src/service/agent-runner/packages/lixpi/constants/ai-interaction-constants.json:ro,cached
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/agent-runner/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/package.json:/usr/src/service/agent-runner/packages/lixpi/constants/ts/package.json:ro,cached
@@ -47,6 +77,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -61,8 +92,11 @@ services:
             - ../../../../packages/lixpi/nats-service/ts/registration.ts:/usr/src/service/agent-runner/packages/lixpi/nats-service/ts/registration.ts:ro,cached
             - ../../../../packages/lixpi/nats-service/ts/synadia-scope.ts:/usr/src/service/agent-runner/packages/lixpi/nats-service/ts/synadia-scope.ts:ro,cached
             - ../../../../packages/lixpi/nats-service/patches:/usr/src/service/agent-runner/packages/lixpi/nats-service/patches:ro,cached
-            - ../../../../services/agent-runner/pnpm-workspace.yaml:/usr/src/service/workspace-manifests/agent-runner/pnpm-workspace.yaml:ro,cached
+            - ../../../../services/harness/runner/pnpm-workspace.yaml:/usr/src/service/workspace-manifests/agent-runner/pnpm-workspace.yaml:ro,cached
             - typescript-test-runner-node-modules-agent-runner:/usr/src/service/agent-runner/node_modules
+            - typescript-test-runner-node-modules-agent-runner-agent-runtime:/usr/src/service/agent-runner/services/harness/agents/lixpi/node_modules
+            - typescript-test-runner-node-modules-agent-runner-claude-code:/usr/src/service/agent-runner/services/harness/agents/claude-code/node_modules
+            - typescript-test-runner-node-modules-agent-runner-codex:/usr/src/service/agent-runner/services/harness/agents/codex/node_modules
             - typescript-test-runner-node-modules-agent-runner-constants-ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/node_modules
             - typescript-test-runner-node-modules-agent-runner-debug-tools-ts:/usr/src/service/agent-runner/packages/lixpi/debug-tools/ts/node_modules
             - typescript-test-runner-node-modules-agent-runner-nats-service-ts:/usr/src/service/agent-runner/packages/lixpi/nats-service/ts/node_modules
@@ -77,6 +111,9 @@ services:
             - ../../../../services/api/vitest.config.ts:/usr/src/service/api/vitest.config.ts:cached
             - ../../../../services/api/src:/usr/src/service/api/src:cached
             - ../../../../services/api/config:/usr/src/service/api/config:cached
+            - ../../../../services/harness/agents/lixpi/package.json:/usr/src/service/api/services/harness/agents/lixpi/package.json:ro,cached
+            - ../../../../services/harness/agents/lixpi/src:/usr/src/service/api/services/harness/agents/lixpi/src:ro,cached
+            - typescript-test-runner-node-modules-api-agent-runtime:/usr/src/service/api/services/harness/agents/lixpi/node_modules
             - ../../../../packages/lixpi/auth-service/package.json:/usr/src/service/api/packages/lixpi/auth-service/package.json:ro,cached
             - ../../../../packages/lixpi/auth-service/src:/usr/src/service/api/packages/lixpi/auth-service/src:ro,cached
             - ../../../../packages/lixpi/capability-system/package.json:/usr/src/service/api/packages/lixpi/capability-system/package.json:ro,cached
@@ -108,6 +145,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/api/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/api/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/api/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/api/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/api/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/api/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/api/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -184,6 +222,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -267,6 +306,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -331,6 +371,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -400,6 +441,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/nex/packages/lixpi/constants/ts/agent-conversation.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/nex/packages/lixpi/constants/ts/agent-session.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/nex/packages/lixpi/constants/ts/agent-model-configuration.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/nex/packages/lixpi/constants/ts/agent-local-model.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/nex/packages/lixpi/constants/ts/account-model-profiles.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/nex/packages/lixpi/constants/ts/agent-private-sandbox.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/nex/packages/lixpi/constants/ts/codex-account.ts:ro,cached
@@ -486,6 +528,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/agent-conversation.ts:/usr/src/service/shared/constants/ts/agent-conversation.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/service/shared/constants/ts/agent-session.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/service/shared/constants/ts/agent-model-configuration.ts:cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/service/shared/constants/ts/agent-local-model.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/service/shared/constants/ts/account-model-profiles.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/service/shared/constants/ts/agent-private-sandbox.ts:cached
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/service/shared/constants/ts/codex-account.ts:cached
@@ -568,6 +611,18 @@ services:
 
 volumes:
     typescript-test-runner-node-modules-agent-runner:
+    typescript-test-runner-node-modules-agent-runner-capability-system:
+    typescript-test-runner-node-modules-agent-runner-usage-reporter:
+    typescript-test-runner-node-modules-agent-runner-prosemirror:
+    typescript-test-runner-node-modules-agent-runner-prosemirror-themes:
+    typescript-test-runner-node-modules-agent-runner-themes:
+    typescript-test-runner-node-modules-agent-runner-ui-kit:
+    typescript-test-runner-node-modules-agent-runner-ui-primitives:
+    typescript-test-runner-node-modules-agent-runner-test-utils:
+    typescript-test-runner-node-modules-agent-runner-agent-runtime:
+    typescript-test-runner-node-modules-agent-runner-claude-code:
+    typescript-test-runner-node-modules-agent-runner-codex:
+    typescript-test-runner-node-modules-api-agent-runtime:
     typescript-test-runner-node-modules-agent-runner-constants-ts:
     typescript-test-runner-node-modules-agent-runner-debug-tools-ts:
     typescript-test-runner-node-modules-agent-runner-nats-service-ts:

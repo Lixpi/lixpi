@@ -40,7 +40,7 @@
         "https://ai.google.dev/gemini-api/docs/image-generation"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:279-284",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "config.imageConfig includes imageSize when state.imageGenerationConfig.resolution is set",
         "from": "the selected resolution control, carried in state.imageGenerationConfig.resolution",
         "what": "Sets imageConfig.imageSize independently of aspectRatio, so supported models can receive both output shape and output resolution."

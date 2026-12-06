@@ -1,0 +1,27 @@
+packages:
+  - "services/harness/agents/lixpi"
+  - "services/harness/agents/claude-code"
+  - "services/harness/agents/codex"
+  - "packages/lixpi/capability-system"
+  - "packages/lixpi/usage-reporter"
+  - "packages/lixpi/prosemirror"
+  - "packages/lixpi/prosemirror-themes"
+  - "packages/lixpi/themes"
+  - "packages/lixpi/ui-kit"
+  - "packages/lixpi/ui-primitives"
+  - "packages/lixpi/test-utils"
+  - "packages/lixpi/constants/ts"
+  - "packages/lixpi/debug-tools/ts"
+  - "packages/lixpi/nats-service/ts"
+
+allowBuilds:
+  "@google/genai": true
+  "@parcel/watcher": false
+  protobufjs: true
+  sharp: true
+
+overrides:
+  prosemirror-model: 1.25.12
+
+patchedDependencies:
+  '@nats-io/obj@3.4.0': packages/lixpi/nats-service/patches/@nats-io__obj@3.4.0.patch

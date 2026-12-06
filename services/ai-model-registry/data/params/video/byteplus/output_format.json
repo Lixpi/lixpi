@@ -41,7 +41,7 @@
         "https://docs.byteplus.com/en/docs/ModelArk/1330310"
     ],
     "usage": {
-        "setIn": "services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts and BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts; services/nex/workloads/ai-models-synchronization/ai-models-synchronization.ts",
         "code": "const outputFormat = isSeedance25 && (generationConfig.outputFormat === 'mp4' || generationConfig.outputFormat === 'mov') ? generationConfig.outputFormat : undefined",
         "from": "state.videoGenerationConfig.outputFormat, validated from Seedance 2.5's Output format dropdown",
         "what": "Sends MP4 or MOV only for Seedance 2.5 and omits the rejected field from every Seedance 2.0 request."

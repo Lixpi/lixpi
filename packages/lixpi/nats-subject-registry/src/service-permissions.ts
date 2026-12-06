@@ -79,8 +79,6 @@ export const builtInPermissions = {
                 'conversation.synadia.*.*.agents.prompt.>',
                 'conversation.synadia.*.*.$SRV.>',
                 CONVERSATION_SUBJECTS.DISPATCH,
-                CONVERSATION_SUBJECTS.NATIVE_MODEL_INVOKE,
-                CONVERSATION_SUBJECTS.NATIVE_MODEL_CANCEL,
                 CONVERSATION_SUBJECTS.OPERATION_COMPLETED,
                 BLOB_PROCESSING_SUBJECTS.GENERATE_RENDITIONS,
                 CHARACTER_FIDELITY_SUBJECTS.ASSESS_PANEL,
@@ -99,7 +97,6 @@ export const builtInPermissions = {
                 'conversation.synadia.*.*.agents.hb.>',
                 ACCOUNT_WORK_ADMISSION_SUBJECT,
                 ...storageSubscribe,
-                `${CONVERSATION_SUBJECTS.NATIVE_MODEL_REPLY}.*`,
                 CONVERSATION_SUBJECTS.DISPATCH,
                 CONVERSATION_SUBJECTS.OPERATION_COMPLETED,
                 ...activeContracts.map(contract => contract.subject),
@@ -111,10 +108,6 @@ export const builtInPermissions = {
                 ...Object.values(ASSET_MAINTENANCE_SUBJECTS),
             ],
         },
-    },
-    AGENT_WORKER: {
-        pub: { allow: [`${CONVERSATION_SUBJECTS.NATIVE_MODEL_REPLY}.*`] },
-        sub: { allow: [CONVERSATION_SUBJECTS.NATIVE_MODEL_INVOKE, CONVERSATION_SUBJECTS.NATIVE_MODEL_CANCEL] },
     },
     MEDIA_RENDER: {
         pub: { allow: [...storagePublish, ACCOUNT_WORK_ADMISSION_SUBJECT, MEDIA_RENDER_SUBJECTS.PROGRESS, MEDIA_RENDER_SUBJECTS.COMPLETE] },

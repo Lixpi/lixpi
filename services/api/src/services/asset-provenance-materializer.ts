@@ -378,6 +378,7 @@ const materializeAssetProvenanceAttempt = async ({
     terminalStatus,
     revisionRetryAttempt,
     allowMinimalCompletedProjection,
+    assertCurrent,
 }: {
     assetId: string
     workspaceId: string
@@ -386,6 +387,7 @@ const materializeAssetProvenanceAttempt = async ({
     terminalStatus: 'completed' | 'failed' | 'cancelled'
     revisionRetryAttempt: number
     allowMinimalCompletedProjection: boolean
+    assertCurrent?: () => Promise<void>
 }): Promise<void> => {
     const asset = await getAssetRecord(assetId)
 
@@ -553,6 +555,7 @@ const materializeAssetProvenanceAttempt = async ({
         JSON.stringify(provenanceDocument),
         'utf8',
     )
+    await assertCurrent?.()
     const blob = await BlobModel.store({
         organizationId: asset.organizationId,
         bytes,
@@ -622,6 +625,9 @@ const materializeAssetProvenanceAttempt = async ({
         previousBlobDeletionRequired = removal.deletionRequired
     }
 
+    const projectionOperations = await buildAssetProjectionOperations(next)
+    await assertCurrent?.()
+
     try {
         await dynamoDBService.transactWrite({
             operations: [
@@ -644,7 +650,7 @@ const materializeAssetProvenanceAttempt = async ({
                     expressionAttributeNames: { '#revision': 'revision' },
                     expressionAttributeValues: { ':expectedRevision': asset.revision },
                 },
-                ...await buildAssetProjectionOperations(next),
+                ...projectionOperations,
             ],
             logConditionalCheckFailures: false,
             origin: 'materializeAssetProvenance',
@@ -662,6 +668,7 @@ const materializeAssetProvenanceAttempt = async ({
                 terminalStatus,
                 revisionRetryAttempt: revisionRetryAttempt + 1,
                 allowMinimalCompletedProjection,
+                assertCurrent,
             })
         }
 
@@ -687,6 +694,7 @@ export const materializeAssetProvenance = async (payload: {
     generationRun: MediaGenerationRunMeta
     terminalStatus: 'completed' | 'failed' | 'cancelled'
     allowMinimalCompletedProjection?: boolean
+    assertCurrent?: () => Promise<void>
 }): Promise<void> =>
     await materializeAssetProvenanceAttempt({
         ...payload,

@@ -12,6 +12,30 @@ export type ProviderUsageIdentity = {
     workspaceId?: string
 }
 
+export type ProviderCallOutcome = 'succeeded' | 'failed' | 'not-submitted'
+
+export type ScopedProviderCall = {
+    callId: string
+    observe: (
+        usage: MeasuredUsage,
+        providerRequestId?: string,
+    ) => void
+    finish: (
+        outcome: ProviderCallOutcome,
+        status?: number,
+    ) => Promise<void>
+}
+
+const definiteRejections = new Set([
+    400,
+    401,
+    403,
+    404,
+    413,
+    422,
+    429,
+])
+
 // Infrastructure scope shared by chat, detached capabilities and auxiliary calls.
 // Identity comes from the authorized caller, never from model-generated input.
 export class ProviderCallAccounting {
@@ -19,6 +43,8 @@ export class ProviderCallAccounting {
     private static client?: ProviderUsageClient
     private usage?: MeasuredUsage
     private providerRequestId: string
+    private usageRecorded = false
+    private readonly occurredAt = new Date().toISOString()
 
     private constructor(
         private readonly workflowId: string,
@@ -43,15 +69,47 @@ export class ProviderCallAccounting {
     static async run<T>(
         model: string,
         estimatedUnits: number,
-        operation: (accounting: ProviderCallAccounting) => Promise<T>,
+        operation: (accounting: Pick<ScopedProviderCall, 'observe'>) => Promise<T>,
         identity = this.identities.getStore(),
     ): Promise<T> {
+        const accounting = await this.begin(
+            model,
+            estimatedUnits,
+            identity,
+        )
+        let outcome: ProviderCallOutcome = 'not-submitted'
+        let status: number | undefined
+
+        try {
+            AccountRequestContext.assertActive()
+            outcome = 'failed'
+            const result = await operation(accounting)
+            outcome = 'succeeded'
+
+            return result
+        } catch (error) {
+            status = (error as { status?: number })?.status
+
+            throw error
+        } finally {
+            await accounting.finish(outcome, status)
+        }
+    }
+
+    static currentIdentity(): ProviderUsageIdentity | undefined {
+        return this.identities.getStore()
+    }
+
+    static async begin(
+        model: string,
+        estimatedUnits: number,
+        identity = this.currentIdentity(),
+    ): Promise<ScopedProviderCall> {
         const client = this.client
         const workflowId = randomUUID()
         let authorizationId: string | undefined
         let accounting: ProviderCallAccounting | undefined
         let terminal = false
-        let started = false
         const settle = AccountRequestContext.prepareCleanup(async () => await accounting?.settle(terminal))
 
         if (client?.enabled) {
@@ -87,30 +145,24 @@ export class ProviderCallAccounting {
             authorizationId,
         )
 
-        try {
-            AccountRequestContext.assertActive()
-            started = true
-            const result = await operation(accounting)
-            terminal = true
+        const authorizedCall = accounting
 
-            return result
-        } catch (error) {
-            const status = (error as { status?: number })?.status
+        return {
+            callId: workflowId,
+            observe: (usage, requestId) => authorizedCall.observe(usage, requestId),
+            finish: async (outcome, status) => {
+                const rejected = outcome === 'not-submitted'
+                    || (!authorizedCall.usage && status !== undefined && definiteRejections.has(status))
 
-            if (
-                !started
-                || (status && [400, 401, 403, 404, 413, 422, 429].includes(status))
-            ) {
-                accounting.observe({
-                    promptTokens: 0,
-                    completionTokens: 0,
-                })
-                terminal = true
-            }
+                if (rejected)
+                    authorizedCall.observe({
+                        promptTokens: 0,
+                        completionTokens: 0,
+                    })
 
-            throw error
-        } finally {
-            await settle()
+                terminal = rejected || outcome === 'succeeded'
+                await settle()
+            },
         }
     }
 
@@ -138,20 +190,23 @@ export class ProviderCallAccounting {
         )
             return
 
-        await client.recordUsage({
-            providerRequestId: this.providerRequestId,
-            authorizationId: this.authorizationId,
-            orgId: this.identity.organizationId,
-            userId: this.identity.userId,
-            workspaceId: this.identity.workspaceId,
-            workflowId: this.workflowId,
-            workflowSeq: 1,
-            model: this.model,
-            modality: 'tokens',
-            measuringUnit: 'tokens',
-            usage: this.usage,
-            occurredAt: new Date().toISOString(),
-        })
+        if (!this.usageRecorded) {
+            await client.recordUsage({
+                providerRequestId: this.providerRequestId,
+                authorizationId: this.authorizationId,
+                orgId: this.identity.organizationId,
+                userId: this.identity.userId,
+                workspaceId: this.identity.workspaceId,
+                workflowId: this.workflowId,
+                workflowSeq: 1,
+                model: this.model,
+                modality: 'tokens',
+                measuringUnit: 'tokens',
+                usage: this.usage,
+                occurredAt: this.occurredAt,
+            })
+            this.usageRecorded = true
+        }
 
         if (!terminal)
             return

@@ -5,7 +5,7 @@ import {
 import {
     type PendingCapabilityOutputFinalization,
     type ProviderState,
-} from '../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 export type FinalizedCapabilityOutput = {
     canvasGeometry: CanvasGeometryUpdate

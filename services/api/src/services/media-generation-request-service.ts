@@ -27,10 +27,13 @@ import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
 import BlobModel from '../models/blob.ts'
 import AssetModel from '../models/asset.ts'
 import MediaGenerationRequestModel from '../models/media-generation-request.ts'
-import { createMediaReferenceBindings } from '../llm/media-reference/media-reference-compiler.ts'
+import { createMediaReferenceBindings } from '@lixpi/agent-runtime/media/media-reference/media-reference-compiler'
 import { enqueueAssetSurfaceCleanup } from './asset-maintenance-queue.ts'
 import { getContentAddressedBlob } from './blob-storage.ts'
 import { MediaGenerationRequestEventLog } from './media-generation-request-event-log.ts'
+import {
+    type GeneratedAssetPublicationCheck,
+} from './generated-asset-storage.ts'
 import {
     settleFailedGeneratedMediaRunOnCanvas,
     upsertMediaLineagePlanToCanvas,
@@ -478,10 +481,12 @@ export class MediaGenerationRequestService {
         generationRequestId,
         workspaceId,
         lineagePlan,
+        assertCurrent,
     }: {
         generationRequestId: string
         workspaceId: string
         lineagePlan: MediaBranchLineagePlan
+        assertCurrent?: GeneratedAssetPublicationCheck
     }): Promise<MediaGenerationRequest> {
         for (let attempt = 0; attempt < 8; attempt += 1) {
             const request = await MediaGenerationRequestModel.get({
@@ -492,6 +497,10 @@ export class MediaGenerationRequestService {
             if (!request)
                 throw new Error('MEDIA_REQUEST_NOT_FOUND')
 
+            if (request.status === 'cancelled')
+                throw new Error('MEDIA_REQUEST_CANCELLED')
+
+            await assertCurrent?.()
             const runsWereDeferred = request.runs.length === 0
             const runs = runsWereDeferred
                 ? createDurableRunsFromLineagePlan(lineagePlan)
@@ -582,6 +591,7 @@ export class MediaGenerationRequestService {
                 generationRequestId,
                 requestRevision: next.revision,
                 bindings,
+                ...(assertCurrent && { assertCurrent }),
             })
 
             return next

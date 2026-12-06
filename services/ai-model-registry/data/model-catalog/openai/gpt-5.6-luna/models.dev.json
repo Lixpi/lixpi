@@ -10,9 +10,10 @@
         ],
         "hasDataForThisModel": true,
         "inferenceProvidersWithData": [
-            "openai"
+            "openai",
+            "aws-bedrock"
         ],
-        "fetchedAt": "2026-09-08T00:55:53.253Z"
+        "fetchedAt": "2026-12-06T00:06:58.877Z"
     },
     "byInferenceProvider": {
         "openai": {
@@ -32,6 +33,24 @@
                 }
             },
             "modelKeyAtSource": "gpt-5.6-luna"
+        },
+        "aws-bedrock": {
+            "contextWindow": 1050000,
+            "maxCompletionSize": 128000,
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "0.22",
+                            "completion": "1.32"
+                        }
+                    }
+                }
+            },
+            "modelKeyAtSource": "openai.gpt-5.6-luna"
         }
     }
 }

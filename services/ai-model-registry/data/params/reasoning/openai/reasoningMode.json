@@ -4,10 +4,10 @@
     "apiField": "reasoning.mode",
     "controlKey": "reasoningMode",
     "type": "enum (open string)",
-    "providerDefault": null,
+    "providerDefault": "standard for GPT-5.6 models",
     "lixpiValue": null,
     "currentState": "exposed",
-    "availability": "supported",
+    "availability": "The built-in agent supports standard and pro mode on native OpenAI Responses. The Bedrock profile uses standard model execution and omits reasoning.mode.",
     "summary": "Selects standard or pro execution for GPT-5.6 Responses requests. Pro performs additional internal work before returning the final answer, which can help on difficult tasks but increases latency and billed token use. It does not change the selected model ID and is independent of reasoning effort.",
     "combines": [
         "Supported only by GPT-5.6 Sol, Terra, and Luna through the Responses API.",
@@ -32,7 +32,7 @@
     "status": "approved",
     "irrelevant": false,
     "fixedValue": "",
-    "defaultValue": "",
+    "defaultValue": "standard",
     "note": "Exposed only on GPT-5.6 Sol, Terra, and Luna.",
     "unsupportedModels": [
         "gpt-5.5",
@@ -46,5 +46,11 @@
     "sources": [
         "https://developers.openai.com/api/docs/guides/latest-model",
         "https://developers.openai.com/api/reference/resources/responses"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "The native model's accepted reasoningMode setting or synchronized default.",
+        "what": "Chooses native standard or pro model execution. The Bedrock catalog profile excludes this control because its Responses API does not support pro mode.",
+        "code": "reasoning.mode = reasoningMode"
+    }
 }

@@ -31,6 +31,7 @@ import {
     isConversationParticipantTreeOpen,
     nativeWorkerFundingCurrent,
     type ConversationDispatch,
+    type ConversationDispatchResult,
     type ConversationMeta,
     type ConversationStoredSessionIntent,
     type ConversationRepository,
@@ -171,7 +172,7 @@ export class ConversationParticipantRouter {
         this.failures = new ConversationDeliveryFailures(repository)
     }
 
-    async deliver(job: ConversationDispatch): Promise<'done' | 'defer'> {
+    async deliver(job: ConversationDispatch): Promise<ConversationDispatchResult> {
         if (
             job.purpose !== 'session-intent'
             || job.intentSeq === undefined
@@ -179,11 +180,13 @@ export class ConversationParticipantRouter {
             return 'done'
 
         const pk = conversationPartition(job.organizationId, job.conversationAssetId)
-        const intent = await this.read<ConversationStoredSessionIntent>(
-            pk,
-            conversationSessionKeys.intent(job.intentSeq),
-        )
-        const meta = await this.read<ConversationMeta>(pk, 'META')
+        const [intent, meta] = await Promise.all([
+            this.read<ConversationStoredSessionIntent>(
+                pk,
+                conversationSessionKeys.intent(job.intentSeq),
+            ),
+            this.read<ConversationMeta>(pk, 'META'),
+        ])
 
         if (
             !intent

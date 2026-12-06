@@ -8,8 +8,36 @@ import {
 
 import AiModelModel from './ai-model.ts'
 
+const defaultFixtures = {
+    reasoning: {
+        provider: 'Anthropic',
+        model: 'fixture-reasoning',
+        modelVersion: 'fixture-reasoning',
+        sortingPosition: 100,
+        modalities: [{ modality: 'text' }],
+        isDefaultFor: ['reasoning'],
+    },
+    image: {
+        provider: 'Google',
+        model: 'fixture-image',
+        modelVersion: 'fixture-image',
+        sortingPosition: 101,
+        modalities: [{ modality: 'image_generation' }],
+        isDefaultFor: ['image'],
+    },
+    video: {
+        provider: 'Google',
+        model: 'fixture-video',
+        modelVersion: 'fixture-video',
+        sortingPosition: 102,
+        modalities: [{ modality: 'video_generation' }],
+        isDefaultFor: ['video'],
+    },
+}
+
 const dynamoDBService = {
     scanItems: vi.fn(),
+    queryItems: vi.fn(),
     getItem: vi.fn(),
     putItem: vi.fn(),
     updateItem: vi.fn(),
@@ -34,6 +62,7 @@ describe('AiModel.getAvailableAiModels', () => {
                     providerTitle: 'Anthropic',
                     sortingPosition: 2,
                     modalities: [{ modality: 'text' }],
+                    isDefaultFor: ['reasoning'],
                     reasoningGenerationControls: [{
                         key: 'reasoningEffort',
                         label: 'Reasoning effort',
@@ -60,6 +89,7 @@ describe('AiModel.getAvailableAiModels', () => {
                     providerTitle: 'Google',
                     sortingPosition: 1,
                     modalities: [{ modality: 'image_generation' }],
+                    isDefaultFor: ['image'],
                     imageSizeMode: 'resolution',
                     imageSizes: [{ value: '768x768' }],
                     inferenceProviderCalledByThePlatform: 'google',
@@ -78,6 +108,7 @@ describe('AiModel.getAvailableAiModels', () => {
                     providerTitle: 'Google',
                     sortingPosition: 3,
                     modalities: [{ modality: 'video_generation' }],
+                    isDefaultFor: ['video'],
                     videoGenerationControls: [
                         {
                             key: 'aspectRatio',
@@ -166,8 +197,6 @@ describe('AiModel.getAvailableAiModels', () => {
             }],
             defaultValue: '768x768',
         }])
-        // With no model flagged via isDefaultFor, defaults fall back to the first
-        // available model of each capability (reasoning = first non-generation model).
         expect(result.defaultModels).toEqual({
             reasoning: 'Anthropic:claude-3-opus-20240229',
             image: 'Google:gemini-image-1',
@@ -209,13 +238,14 @@ describe('AiModel.getAvailableAiModels', () => {
 
     it('publishes synchronized image controls instead of deriving only an image-size control', async () => {
         dynamoDBService.scanItems.mockResolvedValue({
-            items: [{
+            items: [defaultFixtures.reasoning, defaultFixtures.video, {
                 provider: 'OpenAI',
                 providerTitle: 'OpenAI',
                 model: 'gpt-image-2',
                 modelVersion: 'gpt-image-2',
                 sortingPosition: 1,
                 modalities: [{ modality: 'image_generation' }],
+                isDefaultFor: ['image'],
                 imageSizes: [{
                     value: '1024x1024',
                     label: '1:1',
@@ -280,6 +310,8 @@ describe('AiModel.getAvailableAiModels', () => {
         ]
         dynamoDBService.scanItems.mockResolvedValue({
             items: [
+                defaultFixtures.reasoning,
+                defaultFixtures.video,
                 {
                     provider: 'OpenAI',
                     providerTitle: 'OpenAI',
@@ -287,6 +319,7 @@ describe('AiModel.getAvailableAiModels', () => {
                     modelVersion: 'gpt-image-equivalent-fixture',
                     sortingPosition: 1,
                     modalities: [{ modality: 'image_generation' }],
+                    isDefaultFor: ['image'],
                     imageSizeMode: 'resolution',
                     imageSizes: matchingImageSizes,
                 },
@@ -371,7 +404,12 @@ describe('AiModel.getAvailableAiModels', () => {
         })
         dynamoDBService.scanItems.mockResolvedValue({
             items: [
-                videoModel('veo-a', '1080p requires an 8 second duration.'),
+                defaultFixtures.reasoning,
+                defaultFixtures.image,
+                {
+                    ...videoModel('veo-a', '1080p requires an 8 second duration.'),
+                    isDefaultFor: ['video'],
+                },
                 videoModel('veo-b', 'This model has a different 1080p constraint.'),
             ],
         })
@@ -433,7 +471,12 @@ describe('AiModel.getAvailableAiModels', () => {
         })
         dynamoDBService.scanItems.mockResolvedValue({
             items: [
-                videoModel('seedance-default-mp4', 'mp4'),
+                defaultFixtures.reasoning,
+                defaultFixtures.image,
+                {
+                    ...videoModel('seedance-default-mp4', 'mp4'),
+                    isDefaultFor: ['video'],
+                },
                 videoModel('seedance-default-mov', 'mov'),
             ],
         })
@@ -454,6 +497,7 @@ describe('AiModel.getAvailableAiModels', () => {
                     modelVersion: 'claude-sonnet',
                     sortingPosition: 1,
                     modalities: [{ modality: 'text' }],
+                    isDefaultFor: ['reasoning'],
                 },
                 {
                     provider: 'Anthropic',
@@ -461,7 +505,13 @@ describe('AiModel.getAvailableAiModels', () => {
                     modelVersion: 'claude-haiku-4-5',
                     sortingPosition: 2,
                     modalities: [{ modality: 'text' }],
-                    isDefaultFor: ['reasoning'],
+                },
+                {
+                    provider: 'Stability',
+                    model: 'sd3.5-large',
+                    modelVersion: 'sd3.5-large',
+                    sortingPosition: 2,
+                    modalities: [{ modality: 'image_generation' }],
                 },
                 {
                     provider: 'Google',
@@ -485,85 +535,69 @@ describe('AiModel.getAvailableAiModels', () => {
         const result = await AiModelModel.getAvailableAiModels()
 
         expect(result.defaultModels).toEqual({
-            reasoning: 'Anthropic:claude-haiku-4-5',
+            reasoning: 'Anthropic:claude-sonnet',
             image: 'Google:gemini-3.1-flash-image',
             video: 'Google:veo-3.1-lite-generate-preview',
         })
     })
 })
 
-describe('AiModel.getAvailableAiModels — settings-configured defaults', () => {
-    it('prefers the API-configured default model id over an isDefaultFor flag on a different model', async () => {
-        dynamoDBService.scanItems.mockResolvedValue({
-            items: [
-                {
-                    provider: 'Anthropic',
-                    model: 'claude-sonnet',
-                    modelVersion: 'claude-sonnet',
-                    sortingPosition: 1,
-                    modalities: [{ modality: 'text' }],
-                    isDefaultFor: ['reasoning'],
-                },
-                {
-                    // Matches settings.aiModels.defaultReasoningModelId exactly.
-                    provider: 'Anthropic',
-                    model: 'claude-haiku-4-5',
-                    modelVersion: 'claude-haiku-4-5',
-                    sortingPosition: 2,
-                    modalities: [{ modality: 'text' }],
-                        },
-            ],
-        })
+describe('AiModel.getDefaultAiModel', () => {
+    it('resolves the descriptor role independently of the reasoning default', async () => {
+        const descriptor = {
+            ...defaultFixtures.reasoning,
+            model: 'fixture-descriptor',
+            modelVersion: 'fixture-descriptor-20261101',
+            isDefaultFor: ['media-descriptor'],
+            inferenceCapabilities: { supportedInputKinds: ['image'] },
+        }
+        dynamoDBService.scanItems.mockResolvedValue({ items: [defaultFixtures.reasoning, descriptor] })
 
-        const result = await AiModelModel.getAvailableAiModels()
-
-        expect(result.defaultModels.reasoning).toBe('Anthropic:claude-haiku-4-5')
+        await expect(AiModelModel.getDefaultAiModel('media-descriptor')).resolves.toMatchObject(descriptor)
     })
 
-    it('matches a dated snapshot alias against the configured default when no exact id is in the catalog', async () => {
-        dynamoDBService.scanItems.mockResolvedValue({
-            items: [
-                {
-                    // No exact "Anthropic:claude-haiku-4-5" entry, but a dated snapshot of it exists.
-                    provider: 'Anthropic',
-                    model: 'claude-haiku-4-5-20250815',
-                    modelVersion: 'claude-haiku-4-5-20250815',
-                    sortingPosition: 1,
-                    modalities: [{ modality: 'text' }],
-                        },
-                {
-                    provider: 'Anthropic',
-                    model: 'claude-haiku-4-5-20250601',
-                    modelVersion: 'claude-haiku-4-5-20250601',
-                    sortingPosition: 2,
-                    modalities: [{ modality: 'text' }],
-                },
-            ],
-        })
+    it.each([
+        ['MISSING', [{
+            ...defaultFixtures.reasoning,
+            isDefaultFor: [],
+        }]],
+        ['AMBIGUOUS', [defaultFixtures.reasoning, {
+            ...defaultFixtures.reasoning,
+            model: 'second-reasoning-default',
+        }]],
+        ['INCOMPATIBLE', [{
+            ...defaultFixtures.image,
+            isDefaultFor: ['reasoning'],
+        }]],
+    ])('reports a %s reasoning default without substituting another model', async (reason, items) => {
+        dynamoDBService.scanItems.mockResolvedValue({ items })
 
-        const result = await AiModelModel.getAvailableAiModels()
-
-        // Picks the most recent dated snapshot, not just any match.
-        expect(result.defaultModels.reasoning).toBe('Anthropic:claude-haiku-4-5-20250815')
+        await expect(AiModelModel.getDefaultAiModel('reasoning')).rejects.toThrow(`AI_MODEL_CATALOG_DEFAULT_${reason}:reasoning`)
     })
+})
 
-    it('falls back to the isDefaultFor flag when the configured default id is absent from the catalog', async () => {
-        dynamoDBService.scanItems.mockResolvedValue({
-            items: [
-                {
-                    provider: 'Anthropic',
-                    model: 'claude-sonnet',
-                    modelVersion: 'claude-sonnet',
-                    sortingPosition: 1,
-                    modalities: [{ modality: 'text' }],
-                    isDefaultFor: ['reasoning'],
-                },
-            ],
-        })
+describe('AiModel.getAiModelByVersion', () => {
+    it('reads the exact version rather than the canonical family key', async () => {
+        const exact = {
+            provider: 'OpenAI',
+            model: 'fixture-model',
+            modelVersion: 'fixture-model-20261101',
+            inferenceProviderCalledByThePlatform: 'aws-bedrock',
+        }
+        dynamoDBService.queryItems.mockResolvedValue({ items: [exact, {
+            ...exact,
+            modelVersion: 'fixture-model-20261001',
+        }] })
 
-        const result = await AiModelModel.getAvailableAiModels()
-
-        expect(result.defaultModels.reasoning).toBe('Anthropic:claude-sonnet')
+        await expect(AiModelModel.getAiModelByVersion({
+            provider: 'OpenAI',
+            modelVersion: exact.modelVersion,
+        })).resolves.toMatchObject(exact)
+        expect(dynamoDBService.queryItems).toHaveBeenCalledWith(expect.objectContaining({
+            keyConditions: { provider: 'OpenAI' },
+            consistentRead: true,
+            fetchAllItems: true,
+        }))
     })
 })
 

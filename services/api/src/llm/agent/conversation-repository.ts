@@ -5,6 +5,7 @@ import {
     CONVERSATION_INITIAL_SESSION_GENERATION,
     getDynamoDbTableStageName,
     type AccountWorkContext,
+    type ConversationBuiltInEnvironment,
     type ConversationDelegation,
     type ConversationNativeWorkerFunding,
     type ConversationRun,
@@ -26,6 +27,7 @@ import {
 export const NATIVE_WORKER_ASSET_PREFIX = 'agent-worker-'
 
 export type NativeSessionWorker = {
+    builtInEnvironment?: ConversationBuiltInEnvironment
     funding?: ConversationNativeWorkerFunding
     conversationAssetId: string
     sessionGeneration: number
@@ -61,10 +63,10 @@ export type ConversationMeta = {
     // Set on a conversation a parent workspace's agent started.
     delegatedBy?: ConversationDelegation
     checkpointNamespace: string
-    nativeExecutionPlacement?: 'worker'
     nativeSessionWorker?: NativeSessionWorker
     graphInvocation?: {
         nonce: string
+        executionNonce?: string
         workerScope?: string
         localProcess?: LocalGraphProcess
         turnId: string
@@ -279,6 +281,12 @@ export type ConversationDispatch = {
 }
 
 export type ConversationDispatchResult = 'done' | 'defer' | { retryAt: number }
+
+export const retryFreshConversationDispatch = (
+    dueAt: number,
+    now: number,
+    windowMs = 500,
+): ConversationDispatchResult => (now - dueAt < windowMs ? { retryAt: now + 100 } : 'defer')
 
 type ConversationDatabase = Pick<DynamoDBService, 'getItem' | 'queryItems' | 'transactWrite'>
 

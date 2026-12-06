@@ -299,7 +299,50 @@ describe('resolveInheritedGenerationSeed', () => {
 })
 
 describe('settleGeneratedAssetOriginal', () => {
+    it('does not settle or start renditions when the request stops while storing the original Blob', async () => {
+        const abort = new AbortController()
+        const assertCurrent = async (): Promise<void> => abort.signal.throwIfAborted()
+        mocks.getAssetRecord.mockResolvedValue(asset(false))
+        mocks.blobStore.mockImplementationOnce(async () => {
+            abort.abort(new Error('MEDIA_OUTPUT_CANCELLED'))
+
+            return {
+                blobKey: 'organization-1:image-hash',
+                blobHash: 'a'.repeat(64),
+                organizationId: 'organization-1',
+                referenceCount: 0,
+                status: 'staging',
+            }
+        })
+
+        await expect(settleGeneratedAssetOriginal({
+            generationRun,
+            workspaceId: 'workspace-1',
+            buffer: Buffer.from('image-bytes'),
+            originalName: 'generated-image.png',
+            mimeType: 'image/png',
+            kind: 'image',
+            assertCurrent,
+        })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
+
+        expect(mocks.blobStore).toHaveBeenCalledOnce()
+        expect(mocks.transactWrite).not.toHaveBeenCalled()
+        expect(mocks.publishAssetEvent).not.toHaveBeenCalled()
+        expect(mocks.renditionProcess).not.toHaveBeenCalled()
+    })
+
     it('marks MOV as non-model-safe and stores the returned last frame as the representative frame', async () => {
+        const fence = {
+            type: 'check' as const,
+            tableName: 'MediaRequests',
+            key: {
+                generationRequestId: generationRun.generationRequestId,
+                workspaceId: 'workspace-1',
+            },
+            conditionExpression: '#status <> :cancelled',
+            expressionAttributeNames: { '#status': 'status' },
+            expressionAttributeValues: { ':cancelled': 'cancelled' },
+        }
         mocks.getAssetRecord.mockResolvedValue(asset(false))
         mocks.blobStore
             .mockResolvedValueOnce({
@@ -325,9 +368,11 @@ describe('settleGeneratedAssetOriginal', () => {
             mimeType: 'video/quicktime',
             kind: 'video',
             representativeFrameBuffer: Buffer.from('png-bytes'),
+            assertCurrent: async () => fence,
         })
 
         const transaction = mocks.transactWrite.mock.calls[0]?.[0]
+        expect(transaction.operations).toContain(fence)
         const assetUpdate = transaction.operations.find((operation: any) => operation.updates?.media)
         expect(assetUpdate.updates.media).toMatchObject({
             kind: 'video',
@@ -355,6 +400,15 @@ describe('settleGeneratedAssetOriginal', () => {
 
 describe('settleGeneratedAssetComposition', () => {
     it('stores isolated panel blobs and atomically attaches their references to the pending Asset', async () => {
+        const fence = {
+            type: 'check' as const,
+            tableName: 'MediaRequests',
+            key: {
+                generationRequestId: generationRun.generationRequestId,
+                workspaceId: 'workspace-1',
+            },
+            conditionExpression: '#status <> :cancelled',
+        }
         const pending = asset(false)
         mocks.getAssetRecord.mockResolvedValue(pending)
         mocks.blobStore
@@ -375,6 +429,7 @@ describe('settleGeneratedAssetComposition', () => {
 
         const composition = await settleGeneratedAssetComposition({
             generationRun,
+            assertCurrent: async () => fence,
             composition: {
                 kind: 'character-sheet',
                 capabilityId: 'global.character-creator',
@@ -415,7 +470,7 @@ describe('settleGeneratedAssetComposition', () => {
         }))
         expect(mocks.transactWrite).toHaveBeenCalledWith(expect.objectContaining({
             origin: 'settleGeneratedAssetComposition',
-            operations: [expect.objectContaining({
+            operations: [fence, expect.objectContaining({
                 updates: expect.objectContaining({ composition }),
             })],
         }))

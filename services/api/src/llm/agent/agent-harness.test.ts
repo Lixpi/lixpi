@@ -5,7 +5,7 @@ import {
     vi,
 } from 'vitest'
 import { createFilesystemMiddleware } from 'deepagents'
-import { AgentScopedBackend } from './agent-harness.ts'
+import { AgentScopedBackend } from '@lixpi/agent-runtime/scoped-backend'
 
 const skillPath = '/skills/global.media-pipeline-planning/media-pipeline-planning/SKILL.md'
 const createBackend = (lineCount = 750) => {

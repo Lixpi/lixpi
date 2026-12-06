@@ -1,10 +1,13 @@
 import {
+    afterEach,
     describe,
     expect,
     it,
+    vi,
 } from 'vitest'
 
 import {
+    type Asset,
     type MediaGenerationProgressState,
     type MediaGenerationRunMeta,
 } from '@lixpi/constants'
@@ -12,7 +15,17 @@ import {
 import {
     getReasoningPreambleSummary,
     includeLineageProgressInAssetProvenance,
+    materializeAssetProvenance,
 } from './asset-provenance-materializer.ts'
+import * as assetModel from '../models/asset.ts'
+import BlobModel from '../models/blob.ts'
+import MediaGenerationRequestModel from '../models/media-generation-request.ts'
+import AssetDocumentService from './asset-document-service.ts'
+
+afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+})
 
 const makeProgress = (): MediaGenerationProgressState => {
     return {
@@ -46,6 +59,56 @@ const makeGenerationRun = (overrides: Partial<MediaGenerationRunMeta> = {}): Med
         ...overrides,
     }
 }
+
+it('does not seal provenance after the media request stops during the provenance Blob write', async () => {
+    const abort = new AbortController()
+    const generationRun = makeGenerationRun()
+    const asset = {
+        assetId: 'asset-1',
+        organizationId: 'org-1',
+        documents: {},
+        revision: 1,
+        states: {
+            lifecycle: 'active',
+            provenance: 'building',
+        },
+        lineage: {
+            sourceConversationAssetId: 'conversation-1',
+            reasoningRunId: generationRun.reasoningRunId,
+            mediaRunId: generationRun.mediaRunId,
+        },
+    } as Asset
+    vi.spyOn(assetModel, 'getAssetRecord').mockResolvedValue(asset)
+    vi.spyOn(assetModel, 'buildAssetProjectionOperations').mockResolvedValue([])
+    const publish = vi.spyOn(assetModel, 'publishAssetEvent').mockImplementation(() => {})
+    vi.spyOn(AssetDocumentService, 'loadCurrentSnapshot').mockResolvedValue(null)
+    vi.spyOn(MediaGenerationRequestModel, 'get').mockResolvedValue(undefined)
+    vi.spyOn(BlobModel, 'getReference').mockResolvedValue(undefined)
+    vi.spyOn(BlobModel, 'store').mockImplementationOnce(async () => {
+        abort.abort(new Error('MEDIA_OUTPUT_CANCELLED'))
+
+        return {
+            blobKey: 'org-1:provenance',
+            blobHash: 'a'.repeat(64),
+            organizationId: 'org-1',
+            status: 'staging',
+        } as Awaited<ReturnType<typeof BlobModel.store>>
+    })
+    const transactWrite = vi.fn()
+    vi.stubGlobal('dynamoDBService', { transactWrite })
+
+    await expect(materializeAssetProvenance({
+        assetId: asset.assetId,
+        workspaceId: 'workspace-1',
+        conversationAssetId: 'conversation-1',
+        generationRun,
+        terminalStatus: 'completed',
+        allowMinimalCompletedProjection: true,
+        assertCurrent: async () => abort.signal.throwIfAborted(),
+    })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
+    expect(transactWrite).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+})
 
 describe('asset provenance generation progress', () => {
     it('seals the shared lineage prefix before the media-run-specific timeline', () => {

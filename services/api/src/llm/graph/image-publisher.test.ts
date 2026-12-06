@@ -172,6 +172,43 @@ describe('ImagePublisher', () => {
         }))
     })
 
+    it('does not send IMAGE_COMPLETE after the request stops during canvas attachment', async () => {
+        const abort = new AbortController()
+        const assertCurrent = async (): Promise<void> => abort.signal.throwIfAborted()
+        const {
+            publisher,
+            published,
+        } = makePublisher(
+            baseGenerationRun,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            assertCurrent,
+        )
+        generatedAssetStorageMocks.attachGeneratedAssetNode.mockImplementationOnce(async () => {
+            abort.abort(new Error('MEDIA_OUTPUT_CANCELLED'))
+
+            return {
+                layoutRevision: 1,
+                nodes: [],
+            }
+        })
+
+        await expect(publisher.complete({
+            imageBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64'),
+            responseId: 'response-1',
+            revisedPrompt: 'draw it',
+            imageModelId: 'gemini-2.5-flash-image',
+        })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
+        expect(generatedAssetStorageMocks.settleGeneratedAssetOriginal).toHaveBeenCalledWith(expect.objectContaining({ assertCurrent }))
+        expect(generatedAssetStorageMocks.attachGeneratedAssetNode).toHaveBeenCalledWith(expect.objectContaining({ assertCurrent }))
+        expect(published).toEqual([])
+        expect(assetMaintenanceQueueMocks.enqueueProvenanceRebuild).not.toHaveBeenCalled()
+    })
+
     it('publishes partial image metadata for non-empty base64 payloads', async () => {
         const {
             publisher,

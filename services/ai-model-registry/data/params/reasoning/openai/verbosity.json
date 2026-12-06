@@ -45,5 +45,11 @@
         "https://developers.openai.com/api/docs/guides/latest-model",
         "https://developers.openai.com/api/reference/resources/responses",
         "https://cdn.jsdelivr.net/npm/openai/resources/chat/completions/completions.d.ts"
-    ]
+    ],
+    "usage": {
+        "setIn": "services/harness/agents/lixpi/src/openai-model.ts",
+        "from": "The selected catalog model's reasoningVerbosity setting or synchronized default.",
+        "what": "Sets the expected amount of visible detail on native OpenAI and Bedrock Responses requests.",
+        "code": "text: { verbosity: reasoningVerbosity }"
+    }
 }

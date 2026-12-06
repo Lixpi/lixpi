@@ -10,15 +10,14 @@ import * as debugTools from '@lixpi/debug-tools'
 
 import * as AiModelModelModule from '../../models/ai-model.ts'
 import * as capabilityStateResolver from '../../capability-system/capability-state-resolver.ts'
-import * as mediaBranchResolver from '../graph/media-branch-resolver.ts'
+import * as mediaBranchResolver from '@lixpi/agent-runtime/media/graph/media-branch-resolver'
 import * as workspaceContextResolver from '../graph/workspace-context-resolver.ts'
-import { StreamPublisher } from '../graph/stream-publisher.ts'
+import { createMediaTestApplication } from '../testing/media-application.ts'
 import {
     buildMediaGenerationRequestGroupKey,
-    buildMediaGenerationThreadGroupPrefix,
     MediaGenerationMatrixOrchestrator,
     type MatrixRequestData,
-} from './media-generation-matrix.ts'
+} from '@lixpi/agent-runtime/media/orchestration/media-generation-matrix'
 
 const generatedAssetStorageMocks = vi.hoisted(() => ({
     ensurePendingGeneratedAssets: vi.fn(),
@@ -58,6 +57,13 @@ vi.mock('../../services/media-generation-request-service.ts', () => ({
 
 const natsService = { publish: vi.fn() } as any
 
+const createApplication = () => createMediaTestApplication(natsService, { organizationId: 'organization-1' })
+
+const createOrchestrator = (
+    registry: ReturnType<typeof createRegistry>,
+    application = createApplication(),
+): MediaGenerationMatrixOrchestrator => new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, application)
+
 const createRegistry = () => {
     const process = vi.fn(async () => ({}))
     const preflightProviderRequestAuthorization = vi.fn(async () => ({ providerRequestAuthorized: true }))
@@ -67,9 +73,6 @@ const createRegistry = () => {
         releaseUnusedUsageAuthorizations,
     }))
     const remove = vi.fn()
-    const stopGroup = vi.fn(async () => undefined)
-    const stopGroupsWithPrefix = vi.fn(async () => undefined)
-    const shutdown = vi.fn(async () => undefined)
 
     return {
         process,
@@ -77,16 +80,10 @@ const createRegistry = () => {
         releaseUnusedUsageAuthorizations,
         getOrCreate,
         remove,
-        stopGroup,
-        stopGroupsWithPrefix,
-        shutdown,
         asRegistry: {
             process,
             getOrCreate,
             remove,
-            stopGroup,
-            stopGroupsWithPrefix,
-            shutdown,
         },
     }
 }
@@ -100,6 +97,7 @@ const createRequest = (overrides: Partial<MatrixRequestData> = {}): MatrixReques
     eventMeta: {
         organizationId: 'organization-1',
         userId: 'user-1',
+        generationRequestId: 'request-matrix-1',
     },
     imageSize: '1024x1024',
     videoAspectRatio: '16:9',
@@ -146,13 +144,12 @@ describe('MediaGenerationMatrixOrchestrator key helpers', () => {
             .toBe('ws-1:thread-1:request-1')
     })
 
-    it('builds deterministic thread-scoped stop prefixes', () => void expect(buildMediaGenerationThreadGroupPrefix('ws-1', 'thread-1')).toBe('ws-1:thread-1:'))
 })
 
 describe('MediaGenerationMatrixOrchestrator', () => {
     it('dispatches one child per reasoning model and propagates shared lineage assignments', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -245,7 +242,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('does not create video fanout assignments from stale scalar video defaults in structured image matrices', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -308,7 +305,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('uses the latest structured image model selection when multiple-image mode stays enabled', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -394,7 +391,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('rejects requests that resolve to neither image nor video generation models', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
 
         await expect(
             orchestrator.process(
@@ -420,7 +417,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('dispatches a reasoning child for Capability-only output so the assistant response is persisted', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         vi.spyOn(AiModelModelModule.default, 'getAiModel').mockResolvedValue({
             provider: 'Anthropic',
             model: 'claude-sonnet-4-6',
@@ -484,11 +481,8 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('rejects requests with no reasoning model ids', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
-        const request = {
-            workspaceId: 'ws-1',
-            aiChatThreadId: 'thread-1',
-        } as MatrixRequestData
+        const orchestrator = createOrchestrator(registry)
+        const request = createRequest({ aiReasoningModels: [] })
 
         await expect(orchestrator.process(request)).rejects.toThrow('at least one reasoning model')
         expect(registry.process).not.toHaveBeenCalled()
@@ -496,7 +490,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('rejects non-reasoning models returned by model registry', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockResolvedValue({
@@ -514,7 +508,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('resolves model metadata, runs shared preflight, and dispatches one reasoning child', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -609,7 +603,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
         // (and image references would depend on a single fragile path). This asserts
         // the whole resolved patch — video AND image side — rides along to the child.
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -698,7 +692,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('keeps existing media-field values when preflight resolvers return undefined for those fields', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -781,7 +775,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('projects one preassigned Tool output through standard lineage without selected-model fanout', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
         const resolveMediaBranchSpy = vi.spyOn(mediaBranchResolver, 'resolveMediaBranch')
 
@@ -887,7 +881,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('rejects matrix requests when shared preflight fails and does not dispatch child processes', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
         const workspaceContextSpy = vi.spyOn(workspaceContextResolver, 'resolveWorkspaceContext')
         const resolveCapabilitiesSpy = vi.spyOn(capabilityStateResolver, 'executeRequiredCapabilitiesForState')
@@ -962,13 +956,11 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it.each([undefined, 'denied-request'])('settles an unauthorized request before shared preflight (durable ID: %s)', async durableGenerationRequestId => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const application = createApplication()
+        const send = vi.spyOn(application, 'call')
+        const orchestrator = createOrchestrator(registry, application)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
         const workspaceContextSpy = vi.spyOn(workspaceContextResolver, 'resolveWorkspaceContext')
-        const errorSpy = vi.spyOn(StreamPublisher.prototype, 'error').mockImplementation(() => undefined)
-        const completeSpy = vi.spyOn(StreamPublisher.prototype, 'mediaGenerationRequestComplete').mockImplementation(() => undefined)
-        const drainSpy = vi.spyOn(StreamPublisher.prototype, 'drainPendingWrites').mockResolvedValue(undefined)
-        const finishSpy = vi.spyOn(StreamPublisher.prototype, 'finishProseMirrorStream').mockResolvedValue(undefined)
 
         getAiModel.mockImplementation(async ({ model }: {
             provider: string
@@ -1042,10 +1034,25 @@ describe('MediaGenerationMatrixOrchestrator', () => {
         else
             expect(mediaGenerationRequestServiceMocks.failUnfinishedRuns).not.toHaveBeenCalled()
 
-        expect(errorSpy).toHaveBeenCalledWith(detail)
-        expect(completeSpy).toHaveBeenCalledWith(expect.any(String))
-        expect(drainSpy).toHaveBeenCalledOnce()
-        expect(finishSpy).toHaveBeenCalledOnce()
+        const actions = send.mock.calls.flatMap(([callback]) => callback.operation === 'media-stream-action' ? [callback.action] : [])
+        expect(actions).toEqual([
+            {
+                method: 'error',
+                args: [detail],
+            },
+            {
+                method: 'mediaGenerationRequestComplete',
+                args: ['request-matrix-1'],
+            },
+            {
+                method: 'drainPendingWrites',
+                args: [],
+            },
+            {
+                method: 'finishProseMirrorStream',
+                args: [],
+            },
+        ])
     })
 
     it('propagates every preflight-resolved field — including a future media field — to every fanout child', async () => {
@@ -1057,7 +1064,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
         // allow-list and a media reference will be silently dropped (the text-to-video
         // regression). This guards images, video, AND future media uniformly.
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -1135,7 +1142,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('normalizes malformed model identifiers and deduplicates model ids before lookup', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -1208,7 +1215,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
         // config-group fanout cannot be exercised in the same process() call —
         // this test covers the image axis, the next covers the video axis.
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -1359,7 +1366,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('applies model-specific video config groups and normalizes invalid option values', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockImplementation(async ({ model }: {
@@ -1476,7 +1483,7 @@ describe('MediaGenerationMatrixOrchestrator', () => {
 
     it('throws on malformed model ids before any model metadata fetch', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         await expect(
@@ -1499,84 +1506,9 @@ describe('MediaGenerationMatrixOrchestrator', () => {
         expect(registry.process).not.toHaveBeenCalled()
     })
 
-    it('marks the request as cancelling before stopping providers and then removes its projection', async () => {
-        const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
-        const callOrder: string[] = []
-        const publisher = {
-            beginMediaGenerationRequestCancellation: vi.fn(() => callOrder.push('begin-cancellation')),
-            cancelProseMirrorGenerationRequest: vi.fn(async () => void callOrder.push('cancel-transcript')),
-            mediaGenerationRequestComplete: vi.fn(() => callOrder.push('complete-request')),
-            drainPendingWrites: vi.fn(async () => undefined),
-            finishProseMirrorStream: vi.fn(async () => undefined),
-        }
-        const requestGroupKey = buildMediaGenerationRequestGroupKey('ws-1', 'thread-1', 'request-1')
-        registry.stopGroup.mockImplementationOnce(async () => void callOrder.push('stop-providers'))
-        ;(orchestrator as any).requestPublishers.set(requestGroupKey, publisher)
-
-        await orchestrator.stop({
-            workspaceId: 'ws-1',
-            aiChatThreadId: 'thread-1',
-            generationRequestId: 'request-1',
-        })
-
-        expect(registry.stopGroup).toHaveBeenCalledWith(requestGroupKey)
-        expect(registry.stopGroupsWithPrefix).not.toHaveBeenCalled()
-        expect(callOrder).toEqual([
-            'begin-cancellation',
-            'stop-providers',
-            'cancel-transcript',
-            'complete-request',
-        ])
-        expect(publisher.mediaGenerationRequestComplete).toHaveBeenCalledWith('request-1', {
-            removeProjectedPendingNodes: true,
-        })
-    })
-
-    it('continues cancellation cleanup when live transcript settlement rejects', async () => {
-        const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
-        const publisher = {
-            beginMediaGenerationRequestCancellation: vi.fn(),
-            cancelProseMirrorGenerationRequest: vi.fn(async () => {
-                throw new Error('transcript settlement failed')
-            }),
-            mediaGenerationRequestComplete: vi.fn(),
-            drainPendingWrites: vi.fn(async () => undefined),
-            finishProseMirrorStream: vi.fn(async () => undefined),
-        }
-        const requestGroupKey = buildMediaGenerationRequestGroupKey('ws-1', 'thread-1', 'request-1')
-        ;(orchestrator as any).requestPublishers.set(requestGroupKey, publisher)
-
-        await expect(orchestrator.stop({
-            workspaceId: 'ws-1',
-            aiChatThreadId: 'thread-1',
-            generationRequestId: 'request-1',
-        })).resolves.toBeUndefined()
-
-        expect(publisher.mediaGenerationRequestComplete).toHaveBeenCalledWith('request-1', {
-            removeProjectedPendingNodes: true,
-        })
-        expect(publisher.drainPendingWrites).toHaveBeenCalledOnce()
-        expect(publisher.finishProseMirrorStream).toHaveBeenCalledOnce()
-    })
-
-    it('forwards stop-all-thread to the provider registry when no generation request id is present', async () => {
-        const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
-
-        await orchestrator.stop({
-            workspaceId: 'ws-1',
-            aiChatThreadId: 'thread-1',
-        })
-
-        expect(registry.stopGroupsWithPrefix).toHaveBeenCalledWith('ws-1:thread-1:')
-        expect(registry.stopGroup).not.toHaveBeenCalled()
-    })
-
     it('bubbles an AI-model-not-found error during model resolution', async () => {
         const registry = createRegistry()
-        const orchestrator = new MediaGenerationMatrixOrchestrator(registry.asRegistry as any, natsService)
+        const orchestrator = createOrchestrator(registry)
         const getAiModel = vi.spyOn(AiModelModelModule.default, 'getAiModel')
 
         getAiModel.mockResolvedValue(undefined)

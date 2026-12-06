@@ -4,7 +4,7 @@ services:
         image: lixpi/agent-runner:local
         build:
             context: ../../../..
-            dockerfile: services/agent-runner/Dockerfile
+            dockerfile: services/harness/runner/Dockerfile
         restart: unless-stopped
         init: true
         read_only: true
@@ -14,35 +14,45 @@ services:
         # The controller assigns each private MCP socket to its participant UID.
         cap_add: [CHOWN]
         environment:
+            ENVIRONMENT: ${ENVIRONMENT}
+            AGENT_TURN_TIMING_DEBUG: ${AGENT_TURN_TIMING_DEBUG:-false}
             NATS_SERVERS: ${NATS_SERVERS}
             NATS_AGENT_RUNNER_NKEY_SEED_FILE: /var/lib/lixpi-runner/config/runner.seed
             AGENT_RUNNER_CONFIG_FILE: /var/lib/lixpi-runner/config/runner.json
             AGENT_RUNNER_STATE_DIRECTORY: /var/lib/lixpi-runner/state
             AGENT_RUNNER_DOCKER_SOCKET: /var/run/docker.sock
+            AGENT_RUNNER_NATIVE_ENVIRONMENT_DIRECTORY: /run/lixpi-native-environments
+            AGENT_RUNNER_GRAPH_ENVIRONMENT_IMAGE: lixpi/lixpi-agent-environment:local
+            AGENT_RUNNER_GRAPH_ENVIRONMENT_SOCKET: /run/lixpi-agent-environment/agent.sock
             AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE: ${AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE:-}
+            AWS_REGION: ${AWS_REGION:-}
+            AWS_PROFILE: ${AWS_PROFILE:-}
+            ANTHROPIC_USE_AWS_BEDROCK_INFERENCE: ${ANTHROPIC_USE_AWS_BEDROCK_INFERENCE:-false}
+            OPENAI_USE_AWS_BEDROCK_INFERENCE:
+            STABILITY_USE_AWS_BEDROCK_INFERENCE: ${STABILITY_USE_AWS_BEDROCK_INFERENCE:-false}
+            STABLE_DIFFUSION_USE_AWS_BEDROCK_INFERENCE: ${STABLE_DIFFUSION_USE_AWS_BEDROCK_INFERENCE:-false}
+            ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+            OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+            GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+            STABLE_DIFFUSION_API_KEY: ${STABLE_DIFFUSION_API_KEY:-}
+            ARK_API_KEY: ${ARK_API_KEY:-}
+            BYTEPLUS_ARK_API_KEY: ${BYTEPLUS_ARK_API_KEY:-}
+            # The Google media profile requires a regional person-generation policy.
+            GOOGLE_VEO_PERSON_GENERATION_PROFILE: ${GOOGLE_VEO_PERSON_GENERATION_PROFILE:-}
+            LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-1200}
+            BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL: ${BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL:-${BYTEPLUS_IDENTITY_VERIFICATION_URL:-}}
+            BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL: ${BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL:-}
+            BYTEPLUS_PROJECT_NAME: ${BYTEPLUS_PROJECT_NAME:-default}
         tmpfs:
             - /tmp:rw,nosuid,nodev,size=16m
         volumes:
             - /var/run/docker.sock:/var/run/docker.sock
             - agent-runner-config:/var/lib/lixpi-runner/config:ro
             - agent-runner-state:/var/lib/lixpi-runner/state
+            - agent-environment-control:/run/lixpi-native-environments:ro
+            - lixpi-agent-environment-control:/run/lixpi-agent-environment:ro
+            - agent-environment-relays:/run/lixpi-native-relays
             - browser-terminal-control:/run/lixpi-claude:ro
+            - aws-config:/root/.aws:ro,cached
+            - ../../../../.aws/config:/root/.aws/config:ro,cached
         networks: [nats]
-
-    # Build inputs for the runner. The runner creates each workload on demand.
-    lixpi-claude-workload-base:
-        profiles: ["agent-runner-build"]
-        scale: 0
-        image: lixpi/claude-code-interactive:latest
-        build:
-            context: ../../../../dev-tools/dev-console/claude-code
-    lixpi-agent-sandbox-image:
-        profiles: ["agent-runner-build"]
-        scale: 0
-        image: lixpi/agent-sandbox
-        build:
-            context: ../../../../services/agent-runner/workloads/agent-sandbox
-            args:
-                CLAUDE_WORKLOAD_BASE: claude-workload
-            additional_contexts:
-                claude-workload: service:lixpi-claude-workload-base

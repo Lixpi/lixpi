@@ -6,7 +6,7 @@ import {
     type AiModelMetaInfo,
     type ChatMessage,
     type ProviderState,
-} from '../../../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 export type ReferenceImage = {
     imageRef: string

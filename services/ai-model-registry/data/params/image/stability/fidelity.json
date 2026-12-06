@@ -16,7 +16,7 @@
         "Lixpi fixes it inside provider-neutral reference adaptation, so it is not exposed independently from the selected conditioning mode."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:316",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "formData.set('fidelity', String(STYLE_CONTROL_FIDELITY))",
         "from": "the pipeline-owned STYLE_CONTROL_FIDELITY constant, fixed at 0.7",
         "what": "Controls how closely a direct Stability style-control result follows the reference style. Bedrock does not receive this field and instead uses image-to-image strength."

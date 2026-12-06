@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => {
         unsubscribe: vi.fn(),
     })) }
     const natsInstance = {
+        ensureJetStreamStream: vi.fn(async () => undefined),
         getConnection: vi.fn(() => natsConnection),
         drain: vi.fn(async () => undefined),
         request: vi.fn(async () => undefined),
@@ -284,7 +285,7 @@ vi.mock('./llm/agent/conversation-dispatcher.ts', () => ({ ConversationDispatche
     stop = mocks.conversationDispatcher.stop
 } }))
 vi.mock('./llm/agent/conversation-graph-worker.ts', () => ({
-    createEnrolledConversationGraphDriver: vi.fn(),
+    createConversationAgentDriver: vi.fn(() => ({ inference: vi.fn() })),
     stopConversationGraphHost: vi.fn(),
 }))
 vi.mock('./capability-system/capability-runtime.ts', () => ({

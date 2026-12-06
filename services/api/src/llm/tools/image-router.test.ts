@@ -8,21 +8,19 @@ import {
 } from 'vitest'
 
 import * as debugTools from '@lixpi/debug-tools'
+import {
+    CapabilityMediaStrategyRegistry,
+    type CapabilityMediaExecutionPlan,
+} from '@lixpi/capability-system/backend'
 
-const generatedAssetStorageMocks = vi.hoisted(() => ({
-    settleGeneratedAssetComposition: vi.fn(async () => undefined),
-}))
-
-vi.mock('../../services/generated-asset-storage.ts', async (importOriginal) => ({
-    ...await importOriginal<typeof import('../../services/generated-asset-storage.ts')>(),
-    settleGeneratedAssetComposition: generatedAssetStorageMocks.settleGeneratedAssetComposition,
-}))
-
-import { ImageRouter } from './image-router.ts'
-import { ImagePublisher } from '../graph/image-publisher.ts'
+import { ImageRouter } from '@lixpi/agent-runtime/media/tools/image-router'
+import { ImagePublisher } from '@lixpi/agent-runtime/media/publishing'
+import { providerTestApplication } from '../providers/provider-test-deps.ts'
 import {
     type ProviderState,
-} from '../graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
+
+const settleComposition = vi.fn(async (_input: unknown) => undefined)
 
 const createState = (overrides: Partial<ProviderState> = {}): ProviderState => {
     return {
@@ -90,7 +88,11 @@ const createRouter = (
     const results = Array.isArray(processResult) ? processResult : [processResult]
     const process = vi.fn(async () => results[Math.min(process.mock.calls.length - 1, results.length - 1)] as ProviderState)
     const createTransient = vi.fn(() => ({ process }))
-    const router = new ImageRouter({ createTransient } as any)
+    const router = new ImageRouter(
+        { createTransient } as any,
+        providerTestApplication(),
+        new CapabilityMediaStrategyRegistry(),
+    )
 
     return {
         router,
@@ -99,12 +101,38 @@ const createRouter = (
     }
 }
 
+const capabilityApplication = (plan: CapabilityMediaExecutionPlan) =>
+    providerTestApplication(async callback => {
+        switch (callback.operation) {
+            case 'media-capability-strategy-plan':
+                return plan as never
+            case 'media-capability-composition':
+                await settleComposition({
+                    generationRun: callback.run,
+                    composition: callback.composition,
+                })
+
+                return undefined as never
+            case 'media-output-open':
+                return undefined as never
+            default:
+                throw new Error(`Unexpected image router test callback ${callback.operation}`)
+        }
+    })
+
+const characterSheet = {
+    handle: 'character-sheet-plan',
+    toolDefinitions: [],
+    requiredOnlyOutputIds: [],
+    mediaKind: 'character-sheet',
+}
+
 let debugInfoSpy: ReturnType<typeof vi.spyOn> | null = null
 let debugWarnSpy: ReturnType<typeof vi.spyOn> | null = null
 let debugErrSpy: ReturnType<typeof vi.spyOn> | null = null
 
 beforeEach(() => {
-    generatedAssetStorageMocks.settleGeneratedAssetComposition.mockClear()
+    settleComposition.mockClear()
     debugInfoSpy = vi.spyOn(debugTools, 'info').mockImplementation(() => undefined)
     debugWarnSpy = vi.spyOn(debugTools, 'warn').mockImplementation(() => undefined)
     debugErrSpy = vi.spyOn(debugTools, 'err').mockImplementation(() => undefined)
@@ -136,19 +164,19 @@ describe('ImageRouter', () => {
         expect(createTransient).not.toHaveBeenCalled()
     })
 
-    it('passes onProseMirrorContent through to the transient image provider request', async () => {
+    it('passes the owning stream ID through to the transient image provider request', async () => {
         const {
             router,
             process,
         } = createRouter()
         const state = createState()
-        const onProseMirrorContent = vi.fn()
+        const streamId = 'owning-stream'
 
-        await router.execute(state, { onProseMirrorContent })
+        await router.execute(state, { streamId })
 
         const requestData = process.mock.calls[0]?.[0]
         expect(requestData).toMatchObject({
-            proseMirrorContentHandler: onProseMirrorContent,
+            streamId,
         })
     })
 
@@ -303,7 +331,7 @@ describe('ImageRouter', () => {
         const router = new ImageRouter({
             createTransient,
             remove,
-        } as any)
+        } as any, providerTestApplication(), new CapabilityMediaStrategyRegistry())
 
         const result = await router.execute(createState())
 
@@ -323,7 +351,7 @@ describe('ImageRouter', () => {
         const router = new ImageRouter({
             createTransient,
             stop,
-        } as any)
+        } as any, providerTestApplication(), new CapabilityMediaStrategyRegistry())
 
         const execution = router.execute(createState(), { signal: controller.signal })
         await vi.waitFor(() => expect(process).toHaveBeenCalledOnce())
@@ -379,7 +407,7 @@ describe('ImageRouter', () => {
         } as any
         const state = createState({
             capabilityUsageMode: 'character-creator',
-            capabilityMediaExecutionPlan: plan,
+            mediaCapability: characterSheet,
             generatedImagePrompt: 'Create an adorable chibi cartoon with a large head and small body.',
             providerSafeMediaIntent: { safePrompt: 'Create a combie character out of this photo.' } as any,
             mediaReferenceBindings: [{
@@ -441,7 +469,7 @@ describe('ImageRouter', () => {
             },
             imageSize: '1024x1024',
         })
-        const router = new ImageRouter({ createTransient } as any, { get } as any, {} as any)
+        const router = new ImageRouter({ createTransient } as any, capabilityApplication(plan), { get } as any)
 
         try {
             const result = await router.execute(state)
@@ -488,7 +516,7 @@ describe('ImageRouter', () => {
             expect(complete).toHaveBeenCalledWith(expect.objectContaining({
                 revisedPrompt: 'Create a combie character out of this photo.',
             }))
-            expect(generatedAssetStorageMocks.settleGeneratedAssetComposition).toHaveBeenCalledWith({
+            expect(settleComposition).toHaveBeenCalledWith({
                 generationRun: expect.objectContaining({
                     lineageAssignment: expect.objectContaining({ assetId: 'output-asset-1' }),
                 }),
@@ -497,7 +525,7 @@ describe('ImageRouter', () => {
                     components: [expect.objectContaining({ componentId: 'body-back' })],
                 }),
             })
-            expect(generatedAssetStorageMocks.settleGeneratedAssetComposition.mock.invocationCallOrder[0])
+            expect(settleComposition.mock.invocationCallOrder[0])
                 .toBeLessThan(complete.mock.invocationCallOrder[0]!)
             expect(createTransient).not.toHaveBeenCalled()
             expect(result).toMatchObject({
@@ -538,18 +566,18 @@ describe('ImageRouter', () => {
             layoutId: 'character-sheet-3840x2560',
             semanticRetryLimit: 1,
         } as any
-        const router = new ImageRouter({ createTransient: vi.fn() } as any, {
+        const router = new ImageRouter({ createTransient: vi.fn() } as any, capabilityApplication(plan), {
             get: vi.fn(() => ({ execute })),
-        } as any, {} as any)
+        } as any)
 
         const result = await router.execute(createState({
             capabilityUsageMode: 'character-creator',
-            capabilityMediaExecutionPlan: plan,
+            mediaCapability: characterSheet,
             providerSafeMediaIntent: { safePrompt: 'Fix this character sheet.' } as any,
         }))
 
         expect(result.error).toBe('CAPABILITY_MEDIA_COMPOSITION_ASSET_REQUIRED')
-        expect(generatedAssetStorageMocks.settleGeneratedAssetComposition).not.toHaveBeenCalled()
+        expect(settleComposition).not.toHaveBeenCalled()
     })
 
     it('returns a strategy preflight failure without calling an image provider', async () => {
@@ -557,12 +585,12 @@ describe('ImageRouter', () => {
             throw new Error('CHARACTER_CREATOR_IDENTITY_CONDITIONING_UNSUPPORTED')
         })
         const createTransient = vi.fn()
-        const router = new ImageRouter({ createTransient } as any, {
+        const router = new ImageRouter({ createTransient } as any, capabilityApplication({ kind: 'character-sheet' } as any), {
             get: vi.fn(() => ({ execute })),
         } as any)
 
         const result = await router.execute(createState({
-            capabilityMediaExecutionPlan: { kind: 'character-sheet' } as any,
+            mediaCapability: characterSheet,
         }))
 
         expect(result.error).toBe('CHARACTER_CREATOR_IDENTITY_CONDITIONING_UNSUPPORTED')

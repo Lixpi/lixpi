@@ -15,7 +15,7 @@
         "The current @google/genai converter maps negativePrompt on both Gemini Developer API and Vertex video paths."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/tools/video-generation.ts, services/api/src/llm/tools/video-router.ts, and GoogleProvider.runVeoGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts; services/harness/agents/lixpi/src/media/tools/video-generation.ts; services/harness/agents/lixpi/src/media/tools/video-router.ts",
         "code": "if (generationConfig.negativePrompt) veoConfig.negativePrompt = generationConfig.negativePrompt",
         "from": "the explicit generate_video negativePrompt or the reasoning model's provider-neutral video tool result",
         "what": "Carries a sanitized native negative prompt through routing and sends it only to providers with a native field."

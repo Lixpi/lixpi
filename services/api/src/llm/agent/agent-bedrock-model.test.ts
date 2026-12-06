@@ -7,17 +7,18 @@ import { type Message, type RawMessageStreamEvent } from '@anthropic-ai/sdk/reso
 import { MediaSequencePipelineOperations, MediaSequenceService, mediaPipelineSaveInputSchema, type MediaPipelineSaveInput } from '@lixpi/capability-system/backend'
 import { defaultSequenceAudio, defaultSequenceTransform, ticksToSeconds, type MediaSequence } from '@lixpi/capability-system/shared'
 
-import { AgentBedrockModel, convertAgentMessages, resolveAgentReasoningOptions, type AgentBedrockModelProfile, type AgentBedrockTransport } from './agent-bedrock-model.ts'
+import { AgentBedrockModel, convertAgentMessages } from '@lixpi/agent-runtime/bedrock-model'
+import { type AgentBedrockTransport } from '@lixpi/agent-runtime/bedrock-transport'
+import { type AgentModelProfile as AgentBedrockModelProfile, type AgentScratchFile, type AgentScopedBackendPorts } from '@lixpi/agent-runtime/wire'
+import { resolveAgentReasoningOptions } from './agent-reasoning-options.ts'
+import { AgentScopedBackend } from '@lixpi/agent-runtime/scoped-backend'
 import {
-    AgentScopedBackend,
     createAgentHarness,
-    type AgentScratchFile,
-    type AgentScopedBackendPorts,
-} from './agent-harness.ts'
+} from '@lixpi/agent-runtime/harness'
 import { AgentPendingTools } from './agent-pending-tools.ts'
 import { AgentToolResults } from './agent-tool-results.ts'
 import { ConversationCheckpointSaver } from './conversation-checkpoint-saver.ts'
-import { prepareConversationGraph } from './conversation-graph-driver.ts'
+import { prepareAgentGraph } from '@lixpi/agent-runtime/graph'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 const profile: AgentBedrockModelProfile = {
@@ -612,7 +613,7 @@ describe('scoped DeepAgents harness', () => {
             id: 'completed-response',
         })
         const seed = vi.fn(async () => [new HumanMessage('Do not seed an existing thread.')])
-        const resume = await prepareConversationGraph({
+        const resume = await prepareAgentGraph({
             ...invocation,
             checkpointThreadId: config.configurable.thread_id,
             signal: new AbortController().signal,

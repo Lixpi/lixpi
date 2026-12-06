@@ -53,6 +53,7 @@ A script runs from the repository root. It receives the selected services or pru
 | Action | What it does |
 |---|---|
 | Start services | Asks for an environment file, then shows one page with the container and service choices above the service tree, then starts them |
+| Build agent sandbox images | Builds the shared sandbox base and the Lixpi, Claude Code, and Codex workload images |
 | Build the macOS desktop app | Asks for an environment file, the Mac's processor, whether to include hot reload (on by default, off for a release), whether to enable debug logs, whether to include profiling (off by default), and whether to use cached builder layers or rebuild them, then builds `gui/tauri/dist/Lixpi.app` in Docker. See [Desktop App](../../documentation/platform/DESKTOP-APP.md) |
 | Sign in to AWS SSO | Asks for an environment file, then signs in as that file's `AWS_PROFILE` |
 | Create or edit a configuration | Opens the [configuration wizard](../config-utils/README.md) |
@@ -155,10 +156,13 @@ infrastructure/docker/
 
 `services/` holds what the application runs: the frontends, the API, the brokers, the databases, and developer apps such as the documentation service. `utilities/` holds what runs on demand from its own file: Pulumi, the local certificate generator, the AWS CLI, the test and quality runners, the configuration wizard and the console itself.
 
+The **Agent Environments** group starts persistent Lixpi, Claude Code, and Codex services. All three images inherit the same sandbox base. **Start services** builds missing images for the selected local environments and rebuilds them when **Rebuild** is selected. The **Build agent sandbox images** action builds all three without starting containers. [Agent runner setup](../../services/harness/runner/README.md#shared-and-dedicated-lixpi-environments)
+
 [`docker-layout.ts`](src/docker-layout.ts) reads the directory and enforces these rules, reporting every broken one at once before the tree is drawn:
 
 - Every directory has a `docker-group.json` with a `label`. `order` sorts sibling groups, and groups without one come last, sorted by label. `description` says what the group holds.
 - Only the top `docker-group.json` sets `baseProfile`, the profile that makes up **Base services**. Only `services/` and `utilities/` set `kind`, which must match their name.
+- The top `docker-group.json` can set `startPreparation` to a local action script for **Start services**. An explicit `prepare` action parameter takes precedence.
 - Partials are named `docker-compose.<name>.yml` and live in group directories. The top directory holds only `docker-group.json`, `docker-compose.yml` and an optional `README.md`. So do `services/` and `utilities/`, apart from their group directories.
 - `docker-compose.yml` declares no services of its own. It includes every partial under `services/` and nothing else, because a missing partial couldn't start and an included utility would start with every `up`.
 

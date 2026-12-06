@@ -14,7 +14,7 @@ import { SealedResolvedCapabilityPlan } from '@lixpi/capability-system/backend'
 
 import {
     type ProviderState,
-} from '../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import {
     collectExplicitReferenceAssetIds,
     defaultToolInput,

@@ -5,7 +5,7 @@ description: How Lixpi resolves authoritative context, runs Capabilities, execut
 
 # AI Generation Pipeline
 
-The enabled conversation workspace uses Deep Agents for discussion and planning, with typed media tools backed by durable domain executors. The API owns authorization, model selection, lineage, provider usage, cancellation, and Asset settlement. Providers receive only the context and references authorized for their concrete operation.
+The enabled conversation workspace uses Deep Agents for discussion and planning, with typed media tools backed by durable domain executors. The API owns authorization, model selection, lineage, provider usage receipts, cancellation, and Asset settlement. An enrolled `lixpi-agent-runner` executes the built-in graph and provider calls through `@lixpi/agent-runtime`. It receives the context and references the API authorized for the concrete operation.
 
 ## Conversational execution
 
@@ -13,9 +13,9 @@ An accepted message enters the main Deep Agents loop without allocating media no
 
 The installed `media-pipeline` Capability owns validated dependency plans and exposes only its installed operation handlers. Media Sequence editing and export are unplugged; their module, integration and render-worker source are retained for later work. The canvas image/video switch and generation controls remain available. Unsupported generation routes fail before media admission.
 
-Each actual model call has an individual provider-usage authorization and durable response/usage receipt. Checkpoint recovery reuses saved responses. An uncertain paid submission is not automatically repeated. Pending media tools yield the conversation owner and resume from persisted completion data with the original native tool-call identity. Input questions use checkpointed interrupt IDs, and execution limits require a human follow-up before allocating another budget.
+Each metered model call has an individual provider-usage authorization and durable response and usage receipts. Checkpoint recovery reuses saved responses. Uncertain paid submissions require reconciliation before the same operation can proceed. A configured local reasoning model is selectable for authorized accounts when their designated runner advertises it. The runner owns the endpoint and credentials, and a turn uses the advertised revision it was admitted with. The local route has no hosted fallback. Pending media tools yield the conversation owner and resume from persisted completion data with the original native tool-call identity. Input questions use checkpointed interrupt IDs, and execution limits require a human follow-up before allocating another budget.
 
-The sections below describe the explicit media-generation path used outside conversational rollout and by existing output controls. That path retains its own provider graph and selected model axes.
+The explicit media-generation path used by existing output controls has its own provider graph and selected model axes. The API prepares the authorized inputs and dispatches that workflow to an enrolled runner.
 
 ## Request flow
 
@@ -24,9 +24,10 @@ validate request
   → resolve authoritative Workspace and prompt context
   → resolve and execute required Capabilities
   → resolve provider-safe media references
-  → run selected reasoning models
-  → plan concrete media lineage
-  → execute image, video, or Capability media strategy
+  → dispatch the authorized workflow to an enrolled runner
+  → run selected reasoning models on the runner
+  → plan concrete media lineage through API callbacks
+  → execute image, video, or Capability media strategy on the runner
   → settle output into preassigned Assets
   → report usage and clean up transient state
 ```
@@ -51,7 +52,7 @@ Capability policies can constrain the selected axes through their registered con
 
 ## Capability media strategies
 
-`ProviderState.capabilityMediaExecutionPlan` carries a provider-neutral plan from Capability preflight to `ImageRouter`. The Capability package owns `CapabilityMediaStrategyRegistry`, the shared media DAG executor, and each concrete module strategy. A module publishes its strategies through `CapabilityModuleDefinition`; the API installs them through the catalog and never imports a concrete strategy. Common strategy and DAG layers contain no provider-name checks.
+`ProviderState.capabilityMediaExecutionPlan` carries a provider-neutral plan from Capability preflight to `ImageRouter`. The Capability package owns `CapabilityMediaStrategyRegistry`, the shared media DAG executor, and each concrete module strategy. A module publishes its strategies through `CapabilityModuleDefinition`; the runner installs them through the catalog. Common strategy and DAG layers contain no provider-name checks.
 
 Media DAG nodes declare ordering dependencies and optional named output bindings. An output binding identifies an earlier node, assigns its result a consumer-facing binding key, and states whether the result is required. The runner releases only dependency-ready nodes, supplies dependency and bound outputs to the execution callback, and marks a node blocked without invoking it when a required producer completed without an output. This separates reusable sequencing/output-flow mechanics from module-owned decisions about what an output means or how a provider consumes it.
 
@@ -104,7 +105,7 @@ Sibling matrix failures remain independent. A failed run detaches only its own p
 
 ## Cancellation and cleanup
 
-Every provider and Capability-media run receives an `AbortSignal`. Cancellation stops active transient providers, cancels pending DAG nodes, settles unfinished planned Assets, drains conversation and projection writes, and releases the conversation lease.
+Every provider and Capability media run receives an `AbortSignal` on the runner. Cancellation stops active providers and pending DAG nodes. The API fences output commits, settles unfinished planned Assets, drains outstanding writes, and releases the conversation lease. The runner drains accepted terminal callbacks so the API can account for completed provider work.
 
 Generated partials and Character Creator panel intermediates use organization-scoped transient Object Store entries. They never appear in durable conversation payloads or final Asset renditions and are deleted at terminal cleanup.
 

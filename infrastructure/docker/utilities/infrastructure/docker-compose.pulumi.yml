@@ -110,10 +110,14 @@ services:
             STABLE_DIFFUSION_API_KEY: ${STABLE_DIFFUSION_API_KEY}
             # When true, STABLE_DIFFUSION_API_KEY is ignored and inference goes through AWS Bedrock.
             STABILITY_USE_AWS_BEDROCK_INFERENCE: ${STABILITY_USE_AWS_BEDROCK_INFERENCE}
-            # BytePlus ModelArk (Seedance) — passed through so Pulumi can put it on the
-            # deployed API task definition (see pulumiProgram.ts). Both names forwarded.
+            # Pulumi protects the runner's provider keys with ECS secret references.
             ARK_API_KEY: ${ARK_API_KEY}
             BYTEPLUS_ARK_API_KEY: ${BYTEPLUS_ARK_API_KEY}
+            STABLE_DIFFUSION_USE_AWS_BEDROCK_INFERENCE: ${STABLE_DIFFUSION_USE_AWS_BEDROCK_INFERENCE:-false}
+            LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-1200}
+            BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL: ${BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL:-${BYTEPLUS_IDENTITY_VERIFICATION_URL:-}}
+            BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL: ${BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL:-}
+            BYTEPLUS_PROJECT_NAME: ${BYTEPLUS_PROJECT_NAME:-default}
 
             # Web-UI config
             VITE_API_URL: ${VITE_API_URL}

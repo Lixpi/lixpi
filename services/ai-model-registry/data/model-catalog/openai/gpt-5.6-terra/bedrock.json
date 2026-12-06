@@ -2,11 +2,99 @@
     "_meta": {
         "sourceName": "AWS Bedrock",
         "sourceId": "bedrock",
-        "queriedEndpoints": [],
-        "hasDataForThisModel": false,
-        "inferenceProvidersWithData": [],
-        "fetchedAt": "2026-09-08T00:55:53.269Z",
-        "note": "This source is not consulted for this provider, so nothing was asked."
+        "queriedEndpoints": [
+            {
+                "endpoint": "bedrock:ListFoundationModels",
+                "params": {
+                    "region": "us-east-1",
+                    "byProvider": "OpenAI"
+                }
+            },
+            {
+                "endpoint": "bedrock:ListInferenceProfiles",
+                "params": {
+                    "region": "us-east-1"
+                },
+                "note": "Fetched once per run for every vendor, and read here to resolve the id an on-demand-less model is invoked through."
+            },
+            {
+                "endpoint": "pricing:GetProducts",
+                "params": {
+                    "region": "us-east-1",
+                    "serviceCodes": [
+                        "AmazonBedrock",
+                        "AmazonBedrockService",
+                        "AmazonBedrockFoundationModels"
+                    ],
+                    "filters": {
+                        "regionCode": "us-east-1"
+                    }
+                },
+                "note": "Rates read from the AWS price list for that region."
+            }
+        ],
+        "hasDataForThisModel": true,
+        "inferenceProvidersWithData": [
+            "aws-bedrock"
+        ],
+        "fetchedAt": "2026-12-06T00:06:58.886Z"
     },
-    "byInferenceProvider": {}
+    "byInferenceProvider": {
+        "aws-bedrock": {
+            "title": "GPT-5.6 Terra",
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "2.20",
+                            "completion": "13.20"
+                        }
+                    }
+                }
+            },
+            "modelKeyAtSource": "gpt-5.6-terra",
+            "sourceOnlyFacts": {
+                "bedrockModelIds": [
+                    "openai.gpt-5.6-terra"
+                ],
+                "modelIdToInvoke": "us.openai.gpt-5.6-terra",
+                "invokedThroughInferenceProfile": true,
+                "ratesReadFromTier": "regional",
+                "inferenceTypesSupported": [
+                    "INFERENCE_PROFILE"
+                ],
+                "inputModalities": [
+                    "TEXT",
+                    "IMAGE"
+                ],
+                "outputModalities": [
+                    "TEXT"
+                ],
+                "supportsResponseStreaming": true,
+                "customizationsSupported": [],
+                "lifecycleStatus": "ACTIVE",
+                "ratesByTier": {
+                    "regional": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_standard-Units",
+                            "USE1-MP:USE1_input_tokens_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "13.20",
+                        "promptPerMillionTokens": "2.20"
+                    },
+                    "global-profile": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_global_standard-Units",
+                            "USE1-MP:USE1_input_tokens_global_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "12.00",
+                        "promptPerMillionTokens": "2.00"
+                    }
+                }
+            }
+        }
+    }
 }

@@ -13,6 +13,7 @@ export type HostedAgentRunnerConfig = {
     desiredCapacity: number
     maxCapacity: number
     runnerImage: string
+    graphEnvironmentImage: string
     runnerCpuUnits: number
     runnerMemoryMiB: number
     hostMemoryHeadroomMiB: number
@@ -121,8 +122,9 @@ export const getHostedAgentRunnerConfig = (setting: string | undefined): HostedA
         || !/^ami-[a-f0-9]+$/.test(config.amiId)
         || !/^[a-z0-9]+[.][a-z0-9]+$/.test(config.instanceType)
         || !digestPinned.test(config.runnerImage)
+        || !digestPinned.test(config.graphEnvironmentImage)
     )
-        invalidConfig('requires an ECS-optimized AL2023 AMI ID, an EC2 instance type and a digest-pinned runner image')
+        invalidConfig('requires an ECS-optimized AL2023 AMI ID, an EC2 instance type, and digest-pinned runner and graph environment images')
 
     if (
         ![config.rootVolumeGiB, config.minCapacity, config.desiredCapacity, config.maxCapacity, config.runnerCpuUnits, config.runnerMemoryMiB, config.hostMemoryHeadroomMiB, config.hostCpuHeadroomUnits, config.drainTimeoutSeconds, config.scaleOutQueueAgeSeconds, config.instanceWarmupSeconds]

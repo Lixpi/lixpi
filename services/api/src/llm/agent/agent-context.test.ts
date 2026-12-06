@@ -158,6 +158,63 @@ const historicalImage = async (mode: ConversationTurn['settings']['contextMode']
 }
 
 describe('attributable conversation context', () => {
+    it('reads each history turn once and preserves message order while omitting missing and later turns', async () => {
+        const f = await fixture('explicit')
+        await f.repository.commit([
+            f.repository.replace(f.owner.partition, 'TURN#prior', {
+                ...f.turn,
+                turnId: 'prior',
+                commandSeq: 1,
+            }),
+            f.repository.put(f.owner.partition, 'TURN#future', {
+                ...f.turn,
+                turnId: 'future',
+                commandSeq: f.turn.commandSeq + 1,
+            }),
+            ...[
+                {
+                    id: '01-user',
+                    turnId: 'prior',
+                    role: 'user',
+                },
+                {
+                    id: '02-reply',
+                    turnId: 'prior',
+                    role: 'assistant',
+                },
+                {
+                    id: '03-later',
+                    turnId: 'future',
+                    role: 'assistant',
+                },
+                {
+                    id: '04-missing',
+                    turnId: 'deleted',
+                    role: 'assistant',
+                },
+            ].map(({
+                id,
+                turnId,
+                role,
+            }) => f.repository.put(f.owner.partition, `MESSAGE#${id}`, {
+                messageId: id,
+                turnId,
+                role,
+                text: id,
+                complete: true,
+                createdAt: 1,
+            })),
+        ])
+        const read = vi.spyOn(f.repository, 'read')
+
+        await f.context.initialize()
+
+        expect((await f.context.history()).map(message => message.id)).toEqual(['01-user', '02-reply', f.turn.clientMessageId])
+        const keys = read.mock.calls.map(([, sk]) => sk)
+        expect(keys.filter(key => key === 'TURN#prior')).toHaveLength(1)
+        expect(keys.filter(key => key.startsWith('MESSAGE_CONTEXT#'))).toEqual(['MESSAGE_CONTEXT#02-reply'])
+    })
+
     it.each(['explicit', 'mixed', 'discovery'] as const)('restores accepted image identities before pinned context without relying on an assistant reply in %s mode', async mode => {
         const f = await historicalImage(mode)
         await f.context.initialize()

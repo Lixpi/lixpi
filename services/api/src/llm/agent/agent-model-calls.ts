@@ -1,3 +1,4 @@
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import {
     type MeasuredUsage,
     type ProviderUsageClient,
@@ -31,16 +32,49 @@ type ModelCall = {
     occurredAt: string
 }
 
-export type AgentModelCallInput<T> = {
+export type AgentModelCallRequest = {
     invocationId?: string
     requestKey: string
     modelId: string
     estimatedUnits: number
+}
+
+export type AgentModelCallInput<T> = AgentModelCallRequest & {
     invoke: (observe: (
         usage: MeasuredUsage,
         providerRequestId: string,
     ) => void) => Promise<T>
 }
+
+// A request this owner allowed to leave. Whoever sends it reports back through
+// the same object, so a lost report leaves a submitted receipt.
+export type AgentSubmittedModelCall = {
+    callId: string
+    receipt: ModelCall
+    usage?: MeasuredUsage
+    providerRequestId?: string
+    settle: () => Promise<void>
+}
+
+export type AgentModelCallBegin =
+    | {
+        status: 'submitted'
+        call: AgentSubmittedModelCall
+    }
+    | {
+        status: 'completed'
+        response: unknown
+    }
+
+const rejectedStatuses = new Set([
+    400,
+    401,
+    403,
+    404,
+    413,
+    422,
+    429,
+])
 
 // The call receipt precedes the network request. A submitted call without a
 // recorded response is ambiguous and must never be paid for a second time.
@@ -52,9 +86,136 @@ export class AgentModelCalls {
         private readonly metrics: ProviderUsageClient,
         private readonly continuationEpoch: number,
         private readonly waitForAuthorization: false | true | 'allowance' = false,
+        private readonly billing: 'hosted' | 'runner-local' = 'hosted',
     ) {}
 
     async execute<T>(input: AgentModelCallInput<T>): Promise<T> {
+        const begun = await this.begin(input)
+
+        if (begun.status === 'completed')
+            return begun.response as T
+
+        const { call } = begun
+        let result: T
+
+        try {
+            result = await input.invoke(
+                (usage, providerRequestId) => this.observe(
+                    call,
+                    usage,
+                    providerRequestId,
+                ),
+            )
+        } catch (error) {
+            await this.fail(call, (error as { status?: number })?.status)
+
+            throw error
+        }
+
+        await this.complete(call, result)
+
+        return result
+    }
+
+    observe(
+        call: AgentSubmittedModelCall,
+        usage: MeasuredUsage,
+        providerRequestId: string,
+    ): void {
+        call.usage = usage
+        call.providerRequestId = providerRequestId
+    }
+
+    async complete(
+        call: AgentSubmittedModelCall,
+        response: unknown,
+    ): Promise<void> {
+        const sk = `MODEL#${call.callId}`
+
+        try {
+            const prepared = await this.payloads.prepare(
+                'json',
+                Buffer.from(
+                    JSON.stringify(response),
+                ),
+                sk,
+            )
+            call.receipt = await this.update(
+                call.receipt,
+                {
+                    state: 'completed',
+                    response: prepared.payload,
+                    ...this.measurement(call),
+                },
+                prepared.operations,
+            )
+        } catch (error) {
+            await this.recordFailure(
+                call,
+                'unknown',
+                'AGENT_MODEL_CALL_OUTCOME_UNKNOWN',
+            )
+
+            throw error
+        } finally {
+            await call.settle()
+        }
+    }
+
+    // Returns the saved outcome. Only a definitive provider rejection proves
+    // that the request cost nothing.
+    async fail(
+        call: AgentSubmittedModelCall,
+        status?: number,
+    ): Promise<'AGENT_MODEL_REQUEST_REJECTED' | 'AGENT_MODEL_CALL_OUTCOME_UNKNOWN'> {
+        const rejected = !call.usage
+            && status !== undefined
+            && rejectedStatuses.has(status)
+        const code = rejected ? 'AGENT_MODEL_REQUEST_REJECTED' : 'AGENT_MODEL_CALL_OUTCOME_UNKNOWN'
+
+        if (rejected)
+            call.usage = {
+                promptTokens: 0,
+                completionTokens: 0,
+            }
+
+        try {
+            await this.recordFailure(
+                call,
+                rejected ? 'failed' : 'unknown',
+                code,
+            )
+        } finally {
+            await call.settle()
+        }
+
+        return code
+    }
+
+    // An admitted request that nobody was told to send.
+    async withdraw(call: AgentSubmittedModelCall): Promise<void> {
+        call.usage = {
+            promptTokens: 0,
+            completionTokens: 0,
+        }
+
+        try {
+            await this.recordFailure(
+                call,
+                'failed',
+                'AGENT_MODEL_CALL_NOT_SUBMITTED',
+            )
+        } finally {
+            await call.settle()
+        }
+    }
+
+    async begin(input: AgentModelCallRequest): Promise<AgentModelCallBegin> {
+        const startedAt = performance.now()
+
+        if ((this.billing === 'runner-local') !== input.modelId.startsWith('local:'))
+            throw new Error('AGENT_MODEL_BILLING_ROUTE_INVALID')
+
         const meta = await this.owner.read()
 
         if (!meta.run)
@@ -74,9 +235,12 @@ export class AgentModelCalls {
         if (receipt?.response) {
             await this.settle(receipt)
 
-            return JSON.parse(
-                Buffer.from(await this.payloads.read(receipt.response)).toString('utf8'),
-            ) as T
+            return {
+                status: 'completed',
+                response: JSON.parse(
+                    Buffer.from(await this.payloads.read(receipt.response)).toString('utf8'),
+                ),
+            }
         }
 
         if (
@@ -126,30 +290,33 @@ export class AgentModelCalls {
                 if (committed?.inputHash !== inputHash)
                     throw error
 
-                return await this.execute<T>(input)
+                return await this.begin(input)
             }
         }
 
-        let usage: MeasuredUsage | undefined
-        let providerRequestId: string | undefined
         let authorizationId = receipt.authorizationId
         let authorizationError: string | undefined
-        let invokeStarted = false
-        let nonSubmissionRecorded = false
-        const settle = AccountRequestContext.prepareCleanup(async () => {
-            if (
-                usage
-                && (invokeStarted || nonSubmissionRecorded)
-            )
-                await this.settle({
-                    ...receipt!,
-                    ...(authorizationId ? { authorizationId } : {}),
-                    usage,
-                    providerRequestId: providerRequestId ?? `agent:${callId}`,
-                })
-        })
+        const call: AgentSubmittedModelCall = {
+            callId,
+            receipt,
+            settle: AccountRequestContext.prepareCleanup(async () => {
+                if (call.usage)
+                    await this.settle({
+                        ...call.receipt,
+                        ...(authorizationId ? { authorizationId } : {}),
+                        usage: call.usage,
+                        providerRequestId: call.providerRequestId ?? `agent:${callId}`,
+                    })
+            }),
+        }
 
         try {
+            if (
+                receipt.state === 'prepared'
+                && this.billing === 'runner-local'
+            )
+                receipt = await this.update(receipt, { state: 'authorized' })
+
             if (receipt.state === 'prepared') {
                 const authorization = await this.metrics.authorizeRequest({
                     orgId: this.owner.job.organizationId,
@@ -199,30 +366,20 @@ export class AgentModelCalls {
             // Check again after authorization, immediately before submission.
             await this.owner.fences(this.continuationEpoch)
             AccountRequestContext.assertActive()
-            invokeStarted = true
-            const result = await input.invoke((observed, requestId) => {
-                usage = observed
-                providerRequestId = requestId
-            })
-            const prepared = await this.payloads.prepare(
-                'json',
-                Buffer.from(
-                    JSON.stringify(result),
-                ),
-                sk,
-            )
-            receipt = await this.update(
-                receipt,
+            call.receipt = receipt
+            logAgentTurnTiming(
+                'model-admitted',
                 {
-                    state: 'completed',
-                    response: prepared.payload,
-                    ...(usage ? { usage } : {}),
-                    ...(providerRequestId ? { providerRequestId } : {}),
+                    turnId: meta.run.turnId,
+                    callId,
                 },
-                prepared.operations,
+                performance.now() - startedAt,
             )
 
-            return result
+            return {
+                status: 'submitted',
+                call,
+            }
         } catch (error) {
             if (
                 error instanceof Error
@@ -230,66 +387,68 @@ export class AgentModelCalls {
             )
                 throw error
 
-            const status = (error as { status?: number })?.status
-            const knownRejection = Boolean(status && [400, 401, 403, 404, 413, 422, 429].includes(status))
-            const notSubmitted = !invokeStarted
-
-            if (
-                knownRejection
-                || notSubmitted
-            )
-                usage = {
-                    promptTokens: 0,
-                    completionTokens: 0,
-                }
+            const usage = {
+                promptTokens: 0,
+                completionTokens: 0,
+            }
 
             try {
-                if (notSubmitted) {
-                    // A lost storage acknowledgement may have committed the
-                    // authorization or submission marker. Read its revision
-                    // before fencing a definitive non-submission receipt.
-                    const latest = await this.repository.read<ModelCall>(this.owner.partition, sk)
-
-                    if (latest)
-                        receipt = latest
-                }
-
-                receipt = await this.update(
-                    receipt,
+                // A lost storage acknowledgement may have committed the
+                // authorization or submission marker. Read its revision
+                // before fencing a definitive non-submission receipt.
+                const latest = await this.repository.read<ModelCall>(this.owner.partition, sk)
+                call.receipt = await this.update(
+                    latest ?? receipt,
                     {
-                        state: knownRejection
-                            || notSubmitted
-                            ? 'failed'
-                            : 'unknown',
-                        error: authorizationError ?? (notSubmitted
-                            ? 'AGENT_MODEL_CALL_NOT_SUBMITTED'
-                            : knownRejection
-                                ? 'AGENT_MODEL_REQUEST_REJECTED'
-                                : 'AGENT_MODEL_CALL_OUTCOME_UNKNOWN'),
+                        state: 'failed',
+                        error: authorizationError ?? 'AGENT_MODEL_CALL_NOT_SUBMITTED',
                         ...(authorizationId ? { authorizationId } : {}),
-                        ...(usage ? { usage } : {}),
-                        ...(providerRequestId ? { providerRequestId } : {}),
+                        usage,
                     },
                 )
-                nonSubmissionRecorded = notSubmitted
+                call.usage = usage
             } catch {
-                // An expired owner cannot write a response, but measured usage
-                // still goes to the durable usage outbox through cleanup scope.
-                if (notSubmitted) {
-                    const latest = await this.repository.read<ModelCall>(this.owner.partition, sk)
-                    nonSubmissionRecorded = latest?.state === 'failed' && latest.error === 'AGENT_MODEL_CALL_NOT_SUBMITTED'
+                const latest = await this.repository.read<ModelCall>(this.owner.partition, sk)
 
-                    if (
-                        nonSubmissionRecorded
-                        && latest
-                    )
-                        receipt = latest
+                if (
+                    latest?.state === 'failed'
+                    && latest.error === 'AGENT_MODEL_CALL_NOT_SUBMITTED'
+                ) {
+                    call.receipt = latest
+                    call.usage = usage
                 }
             }
 
+            await call.settle()
+
             throw error
-        } finally {
-            await settle()
+        }
+    }
+
+    private measurement(call: AgentSubmittedModelCall): Pick<ModelCall, 'usage' | 'providerRequestId'> {
+        return {
+            ...(call.usage ? { usage: call.usage } : {}),
+            ...(call.providerRequestId ? { providerRequestId: call.providerRequestId } : {}),
+        }
+    }
+
+    private async recordFailure(
+        call: AgentSubmittedModelCall,
+        state: 'failed' | 'unknown',
+        error: string,
+    ): Promise<void> {
+        try {
+            call.receipt = await this.update(
+                call.receipt,
+                {
+                    state,
+                    error,
+                    ...this.measurement(call),
+                },
+            )
+        } catch {
+            // An expired owner cannot write a response, but measured usage
+            // still goes to the durable usage outbox through cleanup scope.
         }
     }
 

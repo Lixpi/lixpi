@@ -1,6 +1,10 @@
+import {
+    conversationGraphScope,
+    isAgentRunnerId,
+} from '@lixpi/constants'
 import { fromPublic } from '@nats-io/nkeys'
 
-const runnerCapabilities = ['direct-terminal', 'claude-customer-sign-in', 'codex-customer-sign-in'] as const
+const runnerCapabilities = ['direct-terminal', 'claude-customer-sign-in', 'codex-customer-sign-in', 'built-in-agent'] as const
 export type AgentRunnerCapability = typeof runnerCapabilities[number]
 
 export type AgentRunnerEnrollment = {
@@ -27,7 +31,7 @@ export const readAgentRunnerEnrollments = (serialized: string | undefined): Agen
         if (
             !entry
             || typeof entry !== 'object'
-            || !identifier(entry.runnerId)
+            || !isAgentRunnerId(entry.runnerId)
             || typeof entry.publicKey !== 'string'
             || !entry.publicKey.startsWith('U')
             || fromPublic(entry.publicKey).getPublicKey() !== entry.publicKey
@@ -37,9 +41,9 @@ export const readAgentRunnerEnrollments = (serialized: string | undefined): Agen
             || !entry.profileIds.length
             || !entry.profileIds.every(identifier)
             || new Set(entry.profileIds).size !== entry.profileIds.length
-            || (entry.capabilities !== undefined && (entry.location !== 'customer'
-                || !Array.isArray(entry.capabilities)
+            || (entry.capabilities !== undefined && (!Array.isArray(entry.capabilities)
                 || !entry.capabilities.every(capability => runnerCapabilities.includes(capability))
+                || (entry.location !== 'customer' && entry.capabilities.some(capability => capability !== 'built-in-agent'))
                 || new Set(entry.capabilities).size !== entry.capabilities.length))
             || runnerIds.has(entry.runnerId)
             || keys.has(entry.publicKey)
@@ -60,18 +64,50 @@ export const readAgentRunnerEnrollments = (serialized: string | undefined): Agen
     })
 }
 
-export const agentRunnerRegistration = (enrollment: AgentRunnerEnrollment) => {
+export const executesBuiltInAgent = (
+    enrollment: AgentRunnerEnrollment,
+    environment: Record<string, string | undefined>,
+): boolean =>
+    enrollment.capabilities?.includes('built-in-agent') === true
+        && (enrollment.location === 'lixpi-hosted'
+            || (environment.ENVIRONMENT === 'local' && enrollment.runnerId === environment.AGENT_NATIVE_SANDBOX_RUNNER_ID))
+
+// A runner reaches only its own runs: it answers dispatches sent to it and
+// publishes callbacks, outcomes and exit receipts under its own scope.
+export const agentGraphRunnerPermissions = (runnerId: string) => {
+    const scope = conversationGraphScope(runnerId)
+
+    return {
+        pub: [`${scope}.*.callback`, `${scope}.*.done`, `${scope}.*.exit`],
+        sub: [`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`],
+    }
+}
+
+export const agentGraphOwnerPermissions = (runnerId: string) => {
+    const scope = conversationGraphScope(runnerId)
+
+    return {
+        pub: [`${scope}.dispatch`, `${scope}.*.response`],
+        sub: [`${scope}.*.callback`, `${scope}.*.done`],
+    }
+}
+
+export const agentRunnerRegistration = (
+    enrollment: AgentRunnerEnrollment,
+    environment: Record<string, string | undefined> = {},
+) => {
     const token = Buffer.from(enrollment.runnerId).toString('hex')
     const prefix = `conversation.runner.${token}`
     const synadia = `conversation.synadia.${token}.*`
+    const graph = executesBuiltInAgent(enrollment, environment) ? agentGraphRunnerPermissions(enrollment.runnerId) : undefined
 
     return {
         userId: `svc:agent-runner:${token}`,
         publicKey: enrollment.publicKey,
         account: 'AUTH',
         permissions: {
-            pub: { allow: [`${prefix}.register`, `conversation.participant.${token}.*.execution`, `${synadia}.agents.hb.>`] },
-            sub: { allow: [`${prefix}.control`, `conversation.participant.${token}.*.deliver`, `_INBOX.runner.${token}.>`, `${synadia}.agents.prompt.>`, `${synadia}.agents.status.>`, `${synadia}.$SRV.>`] },
+            pub: { allow: [`${prefix}.register`, `conversation.participant.${token}.*.execution`, `${synadia}.agents.hb.>`, ...(graph?.pub ?? [])] },
+            sub: { allow: [`${prefix}.control`, `conversation.participant.${token}.*.deliver`, `_INBOX.runner.${token}.>`, `${synadia}.agents.prompt.>`, `${synadia}.agents.status.>`, `${synadia}.$SRV.>`, ...(graph?.sub ?? [])] },
             resp: {
                 max: 4,
                 ttl: 10_000_000_000,

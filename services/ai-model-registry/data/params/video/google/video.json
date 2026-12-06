@@ -41,7 +41,7 @@
         "https://ai.google.dev/gemini-api/docs/veo"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:758-852",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "source.video = extensionVideo; veoConfig.resolution = '720p'; veoConfig.durationSeconds = 8",
         "from": "state.videoSourceForExtension, resolved to bytes from an authorized stored Asset",
         "what": "Loads the selected source Asset, sends it through source.video, suppresses frame inputs, and applies Veo's 720p and eight-second extension constraints."

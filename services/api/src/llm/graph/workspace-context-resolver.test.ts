@@ -52,7 +52,7 @@ vi.mock('../../services/asset-requester-context.ts', () => ({
 import { resolveWorkspaceContext } from './workspace-context-resolver.ts'
 import {
     type ProviderState,
-} from './state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import {
     type VlmCallArgs,
     type VlmCallResult,

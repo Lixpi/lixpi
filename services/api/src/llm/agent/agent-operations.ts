@@ -21,6 +21,7 @@ import {
 
 export type AgentOperationRecord = AgentOperation & {
     providerModelVersion: string
+    providerSubmissionId?: string
     revision: number
     request: AgentPayload
     response?: AgentPayload
@@ -75,7 +76,7 @@ export class AgentOperations {
         record: AgentOperationRecord,
         patch: Partial<AgentOperationRecord>,
         operations: TransactOperation[] = [],
-        requireContinuation = true,
+        requireContinuation: boolean | number = true,
     ): Promise<AgentOperationRecord> {
         const next = {
             ...record,
@@ -84,7 +85,13 @@ export class AgentOperations {
             updatedAt: Date.now(),
         }
         await this.repository.commit([
-            ...await this.owner.fences(requireContinuation ? record.continuationEpoch : undefined),
+            ...await this.owner.fences(
+                typeof requireContinuation === 'number'
+                    ? requireContinuation
+                    : requireContinuation
+                        ? record.continuationEpoch
+                        : undefined,
+            ),
             this.repository.put(
                 this.owner.partition,
                 `OPERATION#${record.operationId}`,
@@ -99,6 +106,7 @@ export class AgentOperations {
             outputSources: _outputSources,
             usage: _usage,
             providerModelVersion: _providerModelVersion,
+            providerSubmissionId: _providerSubmissionId,
             ...status
         } = next
         await this.owner.event('operation.status', status)

@@ -1,6 +1,7 @@
 import {
     getNatsUserSubjectToken,
     NATS_SUBJECTS,
+    type User,
     type AgentHarnessInventoryEntry,
     type AgentOrchestrationOptions,
     type ConversationEvent,
@@ -95,6 +96,14 @@ export class ConversationWorkspaceClient {
                     includeAgentOrchestrationOptions: true,
                 },
             )).agentOrchestrationOptions,
+            listLocalReasoningModels: async () => {
+                const { conversationLocalModels } = await this.request<Pick<User, 'conversationLocalModels'>>(
+                    NATS_SUBJECTS.USER_SUBJECTS.GET_USER,
+                    { includeConversationLocalModels: true },
+                )
+
+                return conversationLocalModels ?? []
+            },
             subscribe: (
                 workspaceId,
                 conversationAssetId,

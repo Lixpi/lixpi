@@ -76,9 +76,12 @@ export type InferenceProviderEntry = {
     // The name this provider lists a directory's models under, when it uses one of
     // its own. Bedrock files Stability's models under "Stability AI".
     listedUnderProviderName?: Partial<Record<ProviderDirectory, string>>
-    // Per directory, the environment flag that hands it to this provider. Absent on a
-    // vendor API, which is a directory's default.
-    selectedForDirectoryWhenEnvFlagIsTrue?: Partial<Record<ProviderDirectory, string>>
+    // A cloud endpoint can take over a directory or a named set of model families
+    // within it. The vendor API remains the default when the flag is unset.
+    selectedForDirectoryWhenEnvFlagIsTrue?: Partial<Record<ProviderDirectory, string | {
+        flag: string
+        models: string[]
+    }>>
 }
 
 export type CatalogBaseIndexFile = {
@@ -114,6 +117,11 @@ export type ModelFile = {
     // False when the file is on disk but does not parse, so the page can say so
     // instead of rendering `null` as though that were the content.
     readable: boolean
+}
+
+export type CatalogSelection = {
+    provider: ProviderDirectory
+    models: ReadonlySet<string>
 }
 
 export type FieldOwner = 'lixpi' | 'source' | 'derived'
@@ -196,9 +204,8 @@ export type InferenceProviderFacts = Partial<Omit<LixpiModelRecord, 'byInference
     // rarely the Lixpi model id.
     modelKeyAtSource: string
     // What this source reports that no model field holds: Bedrock's lifecycle status,
-    // the id to invoke, the price-list tiers behind the rates. Recorded here and
-    // ignored by the merge, so reading a source file answers more than the merged
-    // record can carry.
+    // the id to invoke and the price-list tiers behind the rates. The merge keeps
+    // these under the endpoint's providerReportedFacts.
     sourceOnlyFacts?: Record<string, unknown>
 }
 

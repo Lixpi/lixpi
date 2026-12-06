@@ -18,6 +18,7 @@ const state = (expiresAt: number) => ({
     generationRequestId: 'request-1',
     workspaceId: 'workspace-1',
     userId: 'user-1',
+    runnerCustomerId: 'a'.repeat(64),
     provider: 'BytePlus' as const,
     assetId: 'asset-1',
     assetRevision: 3,
@@ -49,6 +50,15 @@ describe('provider verification state', () => {
 
         expect(() => verifyProviderVerificationState(`${payload}x.${signature}`))
             .toThrow('PROVIDER_VERIFICATION_STATE_INVALID')
+    })
+
+    it('requires the signed runner customer identity on callback state', () => {
+        const token = createProviderVerificationState({
+            ...state(2_000),
+            runnerCustomerId: '',
+        })
+
+        expect(() => verifyProviderVerificationState(token)).toThrow('PROVIDER_VERIFICATION_STATE_INVALID')
     })
 
     it('rejects expired callback state', () => {

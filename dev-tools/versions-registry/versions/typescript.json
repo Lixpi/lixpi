@@ -159,6 +159,7 @@
         "yargs": "18.2.0"
     },
     "workspacePackages": {
+        "@lixpi/agent-runtime": "0.0.1",
         "@lixpi/auth-client": "0.0.1",
         "@lixpi/auth-service": "0.0.1",
         "@lixpi/canvas-components": "0.0.1",

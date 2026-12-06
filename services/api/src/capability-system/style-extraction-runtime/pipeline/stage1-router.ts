@@ -13,7 +13,7 @@ import {
 import { getExtractors } from './extractors/registry.ts'
 import {
     type ChatMessage,
-} from '../../../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 const SYSTEM_PROMPT = `You are a senior visual-analysis router. Inspect the attached reference image(s) and produce a structured scene assessment for downstream specialist extractors.
 

@@ -8,6 +8,9 @@ import {
     type MediaGenerationRequestMeta,
 } from '@lixpi/constants'
 import Workspace from './workspace.ts'
+import {
+    type TransactOperation,
+} from '@lixpi/dynamodb-service'
 
 const {
     ORG_NAME,
@@ -134,6 +137,26 @@ export const getMediaGenerationRequest = async ({
         consistentRead: true,
         origin: 'MediaGenerationRequest.get',
     })) as MediaGenerationRequest | undefined
+
+export const buildMediaGenerationPublicationFence = (request: Pick<MediaGenerationRequest, 'generationRequestId' | 'workspaceId' | 'organizationId' | 'conversationAssetId'>): Extract<TransactOperation, { type: 'check' }> => ({
+    type: 'check',
+    tableName: requestsTableName(),
+    key: {
+        generationRequestId: request.generationRequestId,
+        workspaceId: request.workspaceId,
+    },
+    conditionExpression: 'attribute_exists(#status) AND #status <> :cancelled AND #organizationId = :organizationId AND #conversationAssetId = :conversationAssetId',
+    expressionAttributeNames: {
+        '#status': 'status',
+        '#organizationId': 'organizationId',
+        '#conversationAssetId': 'conversationAssetId',
+    },
+    expressionAttributeValues: {
+        ':cancelled': 'cancelled',
+        ':organizationId': request.organizationId,
+        ':conversationAssetId': request.conversationAssetId,
+    },
+})
 
 export const getAuthorizedMediaGenerationRequest = async ({
     generationRequestId,

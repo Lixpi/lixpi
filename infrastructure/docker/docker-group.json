@@ -1,5 +1,6 @@
 {
     "label": "Lixpi",
     "description": "Docker Compose files for Lixpi. docker-compose.yml is the application stack and includes every partial under services/. utilities/ holds tools that run from their own files.",
-    "baseProfile": "main"
+    "baseProfile": "main",
+    "startPreparation": "local:prepare-agent-sandbox-images"
 }

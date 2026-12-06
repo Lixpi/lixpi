@@ -8,6 +8,7 @@ export const STACK_FILE = 'docker-compose.yml'
 
 const KINDS = ['services', 'utilities'] as const
 const COMPOSE_FILE_PATTERN = /^docker-compose\.[a-z0-9]+(?:-[a-z0-9]+)*\.yml$/u
+const START_PREPARATION_PATTERN = /^local:[a-z0-9]+(?:-[a-z0-9]+)*$/u
 const README_FILE = 'README.md'
 
 export type GroupKind = typeof KINDS[number]
@@ -18,6 +19,7 @@ type GroupMeta = {
     order?: unknown
     kind?: unknown
     baseProfile?: unknown
+    startPreparation?: unknown
 }
 
 export type DockerGroup = {
@@ -58,6 +60,7 @@ export class DockerLayout {
     readonly stackFile = `${DOCKER_ROOT}/${STACK_FILE}`
     readonly label: string
     readonly baseProfile?: string
+    readonly startPreparation?: string
     readonly services?: DockerGroup
     readonly utilities?: DockerGroup
 
@@ -68,6 +71,7 @@ export class DockerLayout {
 
         this.label = this.labelOf(DOCKER_ROOT, meta)
         this.baseProfile = this.baseProfileOf(meta)
+        this.startPreparation = this.startPreparationOf(meta)
 
         const groups = new Map<GroupKind, DockerGroup>()
 
@@ -140,6 +144,9 @@ export class DockerLayout {
         // Without its docker-group.json a directory is still walked, so the partials
         // in it don't also show up as unknown files in the stack check.
         const settings = meta ?? {}
+
+        if (settings.startPreparation !== undefined)
+            this.problems.push(`${directory}/${GROUP_FILE} can't set "startPreparation". Set it in ${DOCKER_ROOT}/${GROUP_FILE}.`)
 
         if (
             directory.split('/').length > DOCKER_ROOT.split('/').length + 1
@@ -283,6 +290,33 @@ export class DockerLayout {
         this.problems.push(`${DOCKER_ROOT}/${GROUP_FILE} must give "baseProfile" as text.`)
 
         return undefined
+    }
+
+    private startPreparationOf(meta: GroupMeta | undefined): string | undefined {
+        const preparation = meta?.startPreparation
+
+        if (preparation === undefined)
+            return undefined
+
+        if (
+            typeof preparation !== 'string'
+            || !START_PREPARATION_PATTERN.test(preparation)
+        ) {
+            this.problems.push(`${DOCKER_ROOT}/${GROUP_FILE} must give "startPreparation" as local:<script-name>.`)
+
+            return undefined
+        }
+
+        const script = `dev-tools/dev-console/actions/${preparation.slice('local:'.length)}.sh`
+        const absoluteScript = path.join(this.workspacePath, script)
+
+        if (!fs.lstatSync(absoluteScript, { throwIfNoEntry: false })?.isFile()) {
+            this.problems.push(`${DOCKER_ROOT}/${GROUP_FILE} refers to missing or non-regular start preparation script ${script}.`)
+
+            return undefined
+        }
+
+        return preparation
     }
 
     private entries(directory: string): fs.Dirent[] {

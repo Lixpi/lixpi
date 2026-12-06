@@ -15,7 +15,6 @@ services:
             - ../../../../dev-tools/config-utils/setup-env.test.ts:/usr/src/repository/dev-tools/config-utils/setup-env.test.ts:cached
 
             # Application and library source. Package manifests are not mounted
-            - ../../../../services/agent-runner/workloads/agent-sandbox:/usr/src/repository/services/agent-runner/workloads/agent-sandbox:cached
             # into this writable tree, so dependency artifacts cannot leak.
             - ../../../../dev-tools/versions-registry/src:/usr/src/repository/dev-tools/versions-registry/src:cached
             - ../../../../dev-tools/dev-console/src:/usr/src/repository/dev-tools/dev-console/src:cached
@@ -30,8 +29,13 @@ services:
             - ../../../../services/web-ui-user-portal/vitest.config.ts:/usr/src/repository/services/web-ui-user-portal/vitest.config.ts:cached
             - ../../../../services/api/src:/usr/src/repository/services/api/src:cached
             - ../../../../services/api/vitest.config.ts:/usr/src/repository/services/api/vitest.config.ts:cached
-            - ../../../../services/agent-runner/src:/usr/src/repository/services/agent-runner/src:cached
-            - ../../../../services/agent-runner/vitest.config.ts:/usr/src/repository/services/agent-runner/vitest.config.ts:cached
+            - ../../../../services/harness/runner/src:/usr/src/repository/services/harness/runner/src:cached
+            - ../../../../services/harness/runner/vitest.config.ts:/usr/src/repository/services/harness/runner/vitest.config.ts:cached
+            - ../../../../services/harness/agents/claude-code/scripts:/usr/src/repository/services/harness/agents/claude-code/scripts:cached
+            - ../../../../services/harness/agents/claude-code/src:/usr/src/repository/services/harness/agents/claude-code/src:cached
+            - ../../../../services/harness/agents/claude-code/adapter:/usr/src/repository/services/harness/agents/claude-code/adapter:cached
+            - ../../../../services/harness/agents/codex/src:/usr/src/repository/services/harness/agents/codex/src:cached
+            - ../../../../services/harness/agents/codex/adapter:/usr/src/repository/services/harness/agents/codex/adapter:cached
             - ../../../../services/nex/workloads:/usr/src/repository/services/nex/workloads:cached
             - ../../../../services/nex/vitest.config.ts:/usr/src/repository/services/nex/vitest.config.ts:cached
             - ../../../../services/ai-model-registry/src:/usr/src/repository/services/ai-model-registry/src:cached
@@ -46,6 +50,7 @@ services:
             - ../../../../random-useful-things:/usr/src/repository/random-useful-things:cached
             - ../../../../packages/lixpi/auth-service/src:/usr/src/repository/packages/lixpi/auth-service/src:cached
             - ../../../../packages/lixpi/capability-system/src:/usr/src/repository/packages/lixpi/capability-system/src:cached
+            - ../../../../services/harness/agents/lixpi/src:/usr/src/repository/services/harness/agents/lixpi/src:cached
             - ../../../../packages/lixpi/canvas-engine/src:/usr/src/repository/packages/lixpi/canvas-engine/src:cached
             - ../../../../packages/lixpi/canvas-engine/examples:/usr/src/repository/packages/lixpi/canvas-engine/examples:cached
             - ../../../../packages/lixpi/canvas-components/src:/usr/src/repository/packages/lixpi/canvas-components/src:cached
@@ -59,6 +64,7 @@ services:
             - ../../../../packages/lixpi/constants/ts/codex-account.ts:/usr/src/repository/packages/lixpi/constants/ts/codex-account.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-session.ts:/usr/src/repository/packages/lixpi/constants/ts/agent-session.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-model-configuration.ts:/usr/src/repository/packages/lixpi/constants/ts/agent-model-configuration.ts:cached
+            - ../../../../packages/lixpi/constants/ts/agent-local-model.ts:/usr/src/repository/packages/lixpi/constants/ts/agent-local-model.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-model-profiles.ts:/usr/src/repository/packages/lixpi/constants/ts/account-model-profiles.ts:cached
             - ../../../../packages/lixpi/constants/ts/agent-private-sandbox.ts:/usr/src/repository/packages/lixpi/constants/ts/agent-private-sandbox.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-admission.test.ts:/usr/src/repository/packages/lixpi/constants/ts/account-admission.test.ts:cached

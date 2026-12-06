@@ -109,6 +109,9 @@ case "$domain" in
         cp -R /usr/src/service/shared/constants /usr/src/service/shared/debug-tools /usr/src/nats-infrastructure/packages/lixpi/
         (cd /usr/src/nats-infrastructure/infrastructure/pulumi && pnpm install && pnpm exec vitest run "$@")
         ;;
+    agent-lixpi)
+        run_domain agent-runner --root services/harness/agents/lixpi "$@"
+        ;;
     init-config)
         mkdir -p /usr/src/service
         cp -R /usr/src/init-config-source /usr/src/service/init-config
@@ -131,6 +134,7 @@ case "$domain" in
         run_domain ai-model-registry
         run_domain nex
         run_domain agent-runner
+        run_domain agent-runner --root services/harness/agents/lixpi
         run_shared
         ;;
     *)

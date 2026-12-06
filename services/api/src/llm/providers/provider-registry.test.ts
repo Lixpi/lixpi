@@ -13,13 +13,13 @@ import {
     type ProviderName,
 } from '@lixpi/constants'
 
-import { ProviderRegistry } from './provider-registry.ts'
+import { ProviderRegistry } from '@lixpi/agent-runtime/media/providers/provider-registry'
 import {
     compileProviderSafeIntent,
     normalizeProviderProblem,
     type MediaProviderDefinition,
-} from './media-provider-definition.ts'
-import { OPENAI_IMAGE_REFERENCE_ADAPTER } from './image-reference-adapters.ts'
+} from '@lixpi/agent-runtime/media/providers/media-provider-definition'
+import { OPENAI_IMAGE_REFERENCE_ADAPTER } from '@lixpi/agent-runtime/media/providers/image-reference-adapters'
 
 let debugInfoSpy: ReturnType<typeof vi.spyOn> | null = null
 let debugWarnSpy: ReturnType<typeof vi.spyOn> | null = null

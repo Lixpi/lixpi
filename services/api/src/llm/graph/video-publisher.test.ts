@@ -108,7 +108,10 @@ const pngSample = Buffer.from([
     0x0a,
 ])
 
-const createPublisher = (options: { onPipelineContent?: (content: Record<string, unknown>) => void } = {}) => {
+const createPublisher = (options: {
+    onPipelineContent?: (content: Record<string, unknown>) => void
+    assertCurrent?: () => Promise<void>
+} = {}) => {
     const published: Published[] = []
     const nats = {
         publish: (subject: string, payload: Published['payload']) => published.push({
@@ -125,6 +128,9 @@ const createPublisher = (options: { onPipelineContent?: (content: Record<string,
         generationRun,
         undefined,
         options.onPipelineContent as any,
+        undefined,
+        undefined,
+        options.assertCurrent,
     )
 
     return {
@@ -169,6 +175,35 @@ describe('VideoPublisher', () => {
             canvasGeometry,
             generationRun,
         })
+    })
+
+    it('does not send VIDEO_COMPLETE after the request stops during canvas attachment', async () => {
+        const abort = new AbortController()
+        const assertCurrent = async (): Promise<void> => abort.signal.throwIfAborted()
+        const {
+            publisher,
+            published,
+        } = createPublisher({ assertCurrent })
+        assetStorageMocks.attachGeneratedAssetNode.mockImplementationOnce(async () => {
+            abort.abort(new Error('MEDIA_OUTPUT_CANCELLED'))
+
+            return canvasGeometry
+        })
+
+        await expect(publisher.complete({
+            videoBuffer: mp4Sample,
+            posterBuffer: null,
+            durationSeconds: 8,
+            aspectRatio: '16:9',
+            hasAudio: true,
+            responseId: 'response-1',
+            revisedPrompt: 'animate the subject',
+            videoModelId: 'veo-3.1-generate-preview',
+        })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
+        expect(assetStorageMocks.settleGeneratedAssetOriginal).toHaveBeenCalledWith(expect.objectContaining({ assertCurrent }))
+        expect(assetStorageMocks.attachGeneratedAssetNode).toHaveBeenCalledWith(expect.objectContaining({ assertCurrent }))
+        expect(published).toEqual([])
+        expect(maintenanceMocks.enqueueProvenanceRebuild).not.toHaveBeenCalled()
     })
 
     it('routes pending geometry through the durable pipeline publisher without publishing NATS directly', async () => {

@@ -44,7 +44,7 @@
         "https://ai.google.dev/gemini-api/docs/veo"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:782-852",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "source.image = firstFrameImage",
         "from": "state.videoFirstFrameImage, resolved from the selected canvas reference",
         "what": "Converts the selected image data URL to Gemini image bytes and sends it as the source image unless video extension takes precedence."

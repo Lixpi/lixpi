@@ -12,7 +12,7 @@ import {
 import {
     channels,
     type ProviderState,
-} from './state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 // Phase 0 spike: prove three non-negotiable behaviors of @langchain/langgraph TS:
 //   1. Channel reducer with `keep` semantics preserves unset fields on partial returns.

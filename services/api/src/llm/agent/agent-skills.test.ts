@@ -8,7 +8,7 @@ import {
 } from '@lixpi/capability-system/backend'
 import { AgentSkills } from './agent-skills.ts'
 import { AgentRegistry } from './agent-registry.ts'
-import { AgentScopedBackend } from './agent-harness.ts'
+import { AgentScopedBackend } from '@lixpi/agent-runtime/scoped-backend'
 import { AgentScratchStore } from './agent-scratch-store.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
