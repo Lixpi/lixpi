@@ -28,11 +28,14 @@ import {
     AGENT_PRIVATE_SANDBOX_EXECUTION_MS,
     agentPrivateSandboxOperation,
     allowsAgentFileGrant,
+    paidCodexAccount,
     type ClaudeAccountStatus,
     type ClaudeAccountStatusRequest,
     type ClaudeAccountStatusReply,
     type AgentRunnerTerminalControlReply,
     type AgentRunnerTerminalControlRequest,
+    type CodexAccountControl,
+    type CodexAccountReply,
 } from '@lixpi/constants'
 import {
     type RunnerCancellation,
@@ -74,11 +77,16 @@ import {
     CodexAccountSessions,
     CodexAccountStorageFull,
 } from 'lixpi-codex/account-session'
-import { paidCodexAccount } from '@lixpi/constants'
-import { codexAccountRuntime, type CodexParticipantAccount } from './native/codex-account-process.ts'
-import { type CodexAccountControl, type CodexAccountReply } from '@lixpi/constants'
-import { type WorkspaceFilesystem } from './sandbox/workspace-filesystem.ts'
-import { type SharedNativeWorkload } from './native/shared-native-environments.ts'
+import {
+    codexAccountRuntime,
+    type CodexParticipantAccount,
+} from './native/codex-account-process.ts'
+import {
+    type WorkspaceFilesystem,
+} from './sandbox/workspace-filesystem.ts'
+import {
+    type SharedNativeWorkload,
+} from './native/shared-native-environments.ts'
 
 type PendingLaunch = {
     target: RunnerTarget
@@ -170,9 +178,20 @@ export class AgentRunner {
     ) {
         validateSandboxRunnerConfig(config)
         this.now = dependencies.now ?? Date.now
-        if (config.codexSettings && dependencies.engine.openCodexAccount) {
+
+        if (
+            config.codexSettings
+            && dependencies.engine.openCodexAccount
+        ) {
             const open = dependencies.engine.openCodexAccount
-            this.codexAccounts = new CodexAccountSessions((actor,forLogin) => open(config,actor,forLogin), this.now)
+            this.codexAccounts = new CodexAccountSessions(
+                (actor, forLogin) => open(
+                    config,
+                    actor,
+                    forLogin,
+                ),
+                this.now,
+            )
         }
 
         if (dependencies.terminalState)
@@ -268,7 +287,9 @@ export class AgentRunner {
 
     shutdown = async (): Promise<void> => {
         this.drain()
-        await Promise.allSettled([...this.pendingLaunches.values()].map(launch => launch.result))
+        await Promise.allSettled(
+            [...this.pendingLaunches.values()].map(launch => launch.result),
+        )
         await this.serialize(async () => {
             let failed = false
 
@@ -323,7 +344,16 @@ export class AgentRunner {
                         customAdapter: profile?.customAdapter,
                         authMode: lease.authMode,
                         ...(lease.harness === 'codex' && lease.profileScope && {
-                            codexAccount: { ...codexAccountRuntime(this.config,{ customerId:lease.target.customerId, profileScope:lease.profileScope }), relay:lease.mcpRelay },
+                            codexAccount: {
+                                ...codexAccountRuntime(
+                                    this.config,
+                                    {
+                                        customerId:lease.target.customerId,
+                                        profileScope:lease.profileScope,
+                                    },
+                                ),
+                                relay:lease.mcpRelay,
+                            },
                         }),
                         sandboxUser: lease.sandboxUser,
                         sharedNative: container.sharedNative,
@@ -406,6 +436,7 @@ export class AgentRunner {
         const activeInstances = this.occupiedSlots()
         const accepting = this.acceptsLaunch(proposedEnrollment)
         const dedicatedFreeSlots = this.builtInInventory?.readDedicatedFreeSlots?.()
+
         return {
             runnerId: this.config.runnerId,
             location: this.config.location,
@@ -465,24 +496,59 @@ export class AgentRunner {
 
     controlClaudeAccount = async (request: ClaudeAccountStatusRequest): Promise<ClaudeAccountStatusReply> => {
         try {
-            if (!this.accepting || !this.healthy || !request || request.kind !== 'claude-account' || typeof request.requestId !== 'string' || !/^[a-f0-9]{64}$/u.test(request.requestId))
-                return { ok: false, code: 'unavailable' }
+            if (
+                !this.accepting
+                || !this.healthy
+                || !request
+                || request.kind !== 'claude-account'
+                || typeof request.requestId !== 'string'
+                || !/^[a-f0-9]{64}$/u.test(request.requestId)
+            )
+                return {
+                    ok: false,
+                    code: 'unavailable',
+                }
 
-            const { customerId, profileScope, requestId } = request
-            const settings = authorizeSettingsProfile(this.config, customerId, profileScope)
-            const { claudeProfile, probeClaudeProfile } = this.dependencies.engine
+            const {
+                customerId,
+                profileScope,
+                requestId,
+            } = request
+            const settings = authorizeSettingsProfile(
+                this.config,
+                customerId,
+                profileScope,
+            )
+            const {
+                claudeProfile,
+                probeClaudeProfile,
+            } = this.dependencies.engine
 
-            if (!claudeProfile || !probeClaudeProfile)
-                return { ok: false, code: 'unavailable' }
+            if (
+                !claudeProfile
+                || !probeClaudeProfile
+            )
+                return {
+                    ok: false,
+                    code: 'unavailable',
+                }
 
             // A runner has one configured Claude account scope. Every caller is checked before sharing its probe.
             this.claudeAccountProbe ??= (async (): Promise<ClaudeAccountStatus> => {
                 try {
                     const profile = await claudeProfile(settings, 'existing')
-                    await probeClaudeProfile(settings, profile, this.config.limits)
+                    await probeClaudeProfile(
+                        settings,
+                        profile,
+                        this.config.limits,
+                    )
+
                     return 'signed-in'
                 } catch (error) {
-                    if (error instanceof SandboxLaunchError && error.code === 'claude-sign-in-required')
+                    if (
+                        error instanceof SandboxLaunchError
+                        && error.code === 'claude-sign-in-required'
+                    )
                         return 'signed-out'
 
                     throw error
@@ -492,9 +558,19 @@ export class AgentRunner {
             })()
 
             const state = await this.claudeAccountProbe
-            return { ok: true, requestId, customerId, profileScope, state }
+
+            return {
+                ok: true,
+                requestId,
+                customerId,
+                profileScope,
+                state,
+            }
         } catch {
-            return { ok: false, code: 'unavailable' }
+            return {
+                ok: false,
+                code: 'unavailable',
+            }
         }
     }
 
@@ -506,6 +582,7 @@ export class AgentRunner {
                 ok: false,
                 code: 'unavailable',
             }
+
         try {
             return await this.serialize(async () => {
                 await this.expire()
@@ -571,16 +648,26 @@ export class AgentRunner {
 
     control = async (request: RunnerControlRequest): Promise<RunnerControlReply> => {
         try {
-            if (!request || typeof request !== 'object')
+            if (
+                !request
+                || typeof request !== 'object'
+            )
                 throw new SandboxLaunchError('invalid-request', 'A runner operation is required.')
 
             if (request.kind === 'inventory')
-                return { ok: true, inventory: this.inventory() }
+                return {
+                    ok: true,
+                    inventory: this.inventory(),
+                }
 
             if (request.kind === 'launch')
                 return {
                     ok: true,
-                    instance: await this.launch(request.request, request.leaseExpiresAt, request.launchExpiresAt),
+                    instance: await this.launch(
+                        request.request,
+                        request.leaseExpiresAt,
+                        request.launchExpiresAt,
+                    ),
                 }
 
             if (request.kind === 'stop')
@@ -592,16 +679,38 @@ export class AgentRunner {
 
                 switch (request.kind) {
                     case 'file-lock': {
-                        if (!this.dependencies.workspaceFilesystem || !this.healthy || !this.accepting || (request.action !== 'list' && (lease.phase !== 'bound' || lease.leaseExpiresAt <= this.now())))
+                        if (
+                            !this.dependencies.workspaceFilesystem
+                            || !this.healthy
+                            || !this.accepting
+                            || (request.action !== 'list' && (lease.phase !== 'bound' || lease.leaseExpiresAt <= this.now()))
+                        )
                             throw unavailable()
 
                         const rows = await this.dependencies.workspaceFilesystem.control(lease.target, request)
-                        if (request.action !== 'list') return { ok: true, fileLocks: rows }
-                        if (request.cursor !== undefined && !/^[a-f0-9]{64}$/u.test(request.cursor))
+
+                        if (request.action !== 'list')
+                            return {
+                                ok: true,
+                                fileLocks: rows,
+                            }
+
+                        if (
+                            request.cursor !== undefined
+                            && !/^[a-f0-9]{64}$/u.test(request.cursor)
+                        )
                             throw new SandboxLaunchError('invalid-request', 'The file lock cursor is invalid.')
-                        const ordered = rows.filter(row => !request.cursor || row.claimId > request.cursor).sort((a,b) => a.claimId.localeCompare(b.claimId))
+
+                        const ordered = rows.filter(row => !request.cursor || row.claimId > request.cursor).sort(
+                            (a, b) => a.claimId.localeCompare(b.claimId),
+                        )
                         const fileLocks = ordered.slice(0, 32)
-                        return { ok: true, fileLocks, ...(ordered.length > fileLocks.length && { nextCursor: fileLocks.at(-1)!.claimId }) }
+
+                        return {
+                            ok: true,
+                            fileLocks,
+                            ...(ordered.length > fileLocks.length && { nextCursor: fileLocks.at(-1)!.claimId }),
+                        }
                     }
                     case 'private-tool':
                         return {
@@ -720,7 +829,10 @@ export class AgentRunner {
     private currentContainer = async (lease: RunnerLease): Promise<SandboxEngineContainer | null> => {
         const container = await this.dependencies.engine.inspect(
             sandboxContainerName(lease.target.instanceId),
-            lease.sharedWorkload ?? (lease.sharedNative && isManaged(lease.harness) ? { harness: lease.harness } : undefined),
+            lease.sharedWorkload ?? (lease.sharedNative
+                && isManaged(lease.harness)
+                ? { harness: lease.harness }
+                : undefined),
         )
 
         if (
@@ -814,7 +926,10 @@ export class AgentRunner {
         return identities
     }
 
-    private parentLease(target: RunnerTarget, parentInstanceId: string): RunnerLease {
+    private parentLease(
+        target: RunnerTarget,
+        parentInstanceId: string,
+    ): RunnerLease {
         const parent = this.leases.get(parentInstanceId)
 
         if (
@@ -863,7 +978,10 @@ export class AgentRunner {
         const existing = this.pendingLaunches.get(target.instanceId)
 
         if (existing) {
-            if (existing.requestHash !== requestHash || existing.launchExpiresAt !== launchExpiresAt)
+            if (
+                existing.requestHash !== requestHash
+                || existing.launchExpiresAt !== launchExpiresAt
+            )
                 throw new SandboxLaunchError('launch-request-conflict', 'The launch request ID already has different inputs.')
 
             if (existing.cancelled)
@@ -903,7 +1021,9 @@ export class AgentRunner {
                     this.pendingLaunches.delete(target.instanceId)
             }
         }
-        completion.resolve(prepare())
+        completion.resolve(
+            prepare(),
+        )
 
         return await pending.result
     }
@@ -919,11 +1039,23 @@ export class AgentRunner {
             throw unavailable()
     }
 
-    private async prepareLaunch(request: SandboxLaunchRequest, leaseExpiresAt: number, pending: PendingLaunch): Promise<RunnerInstance> {
-        const { target, requestHash, launchExpiresAt } = pending
+    private async prepareLaunch(
+        request: SandboxLaunchRequest,
+        leaseExpiresAt: number,
+        pending: PendingLaunch,
+    ): Promise<RunnerInstance> {
+        const {
+            target,
+            requestHash,
+            launchExpiresAt,
+        } = pending
         const admission = await this.serialize(async () => {
             await this.expire()
-            if (pending.cancelled || this.cancellations.has(target.instanceId))
+
+            if (
+                pending.cancelled
+                || this.cancellations.has(target.instanceId)
+            )
                 throw new SandboxLaunchError('launch-cancelled', 'The launch request was cancelled.')
 
             const previous = this.leases.get(target.instanceId)
@@ -935,8 +1067,15 @@ export class AgentRunner {
             )
                 throw new SandboxLaunchError('launch-request-conflict', 'The launch request ID already has different inputs.')
 
-            if (previous && previous.phase !== 'reserved')
-                return { kind: 'replay', replay: previous, profile } as const
+            if (
+                previous
+                && previous.phase !== 'reserved'
+            )
+                return {
+                    kind: 'replay',
+                    replay: previous,
+                    profile,
+                } as const
 
             this.assertLaunchOpen(pending)
             this.authorizeLaunchDeadline(launchExpiresAt)
@@ -979,11 +1118,18 @@ export class AgentRunner {
             // second launch cannot take its slot while Docker or auth is slow.
             this.launchReservations.add(target.instanceId)
 
-            return { kind: 'prepare', previous, profile } as const
+            return {
+                kind: 'prepare',
+                previous,
+                profile,
+            } as const
         })
 
         if (admission.kind === 'replay') {
-            const { replay, profile } = admission
+            const {
+                replay,
+                profile,
+            } = admission
 
             if (
                 request.grants.length
@@ -995,31 +1141,57 @@ export class AgentRunner {
             return this.describe(replay)
         }
 
-        const { previous, profile } = admission
+        const {
+            previous,
+            profile,
+        } = admission
         const containers = await this.dependencies.engine.list()
 
         if (containers.some(
             container => SANDBOX_LIVE_STATES.has(container.state) && container.labels[SANDBOX_LABELS.runnerId] !== this.config.runnerId,
         ))
             throw unavailable()
+
         const grants = await this.authorizeGrants(
             request,
             target,
             profile,
         )
         const grantSources = await this.grantSourceIdentities(grants)
-        const sharedNative = previous ? previous.sharedNative === true : await this.selectSharedNative(profile, request, grants)
+        const sharedNative = previous ? previous.sharedNative === true : await this.selectSharedNative(
+            profile,
+            request,
+            grants,
+        )
         const claudeProfile = await this.resolveClaudeProfile(
             profile,
             request,
             !sharedNative,
         )
-        const codexSubscription = profile.harness === 'codex' && request.authMode === 'customer-sign-in' && (request.profileScope !== undefined || profile.image === this.config.codexSettings?.image)
+        const codexSubscription = profile.harness === 'codex'
+            && request.authMode === 'customer-sign-in'
+            && (request.profileScope !== undefined || profile.image === this.config.codexSettings?.image)
+
         if (codexSubscription) {
-            if (!request.profileScope || !this.codexAccounts || this.config.codexSettings?.image !== profile.image || profile.owner !== 'customer' || this.config.codexSettings.accountScope !== request.profileScope) throw unavailable()
-            const account = await this.codexAccounts.account({ customerId:request.customerId, profileScope:request.profileScope })
-            if (account.state !== 'signed-in' || !paidCodexAccount(account.planType))
-                throw new SandboxLaunchError('codex-sign-in-required','Connect a paid ChatGPT account in Settings.')
+            if (
+                !request.profileScope
+                || !this.codexAccounts
+                || this.config.codexSettings?.image !== profile.image
+                || profile.owner !== 'customer'
+                || this.config.codexSettings.accountScope !== request.profileScope
+            )
+                throw unavailable()
+
+            const account = await this.codexAccounts.account({
+                customerId:request.customerId,
+                profileScope:request.profileScope,
+            })
+
+            if (
+                account.state !== 'signed-in'
+                || !paidCodexAccount(account.planType)
+            )
+                throw new SandboxLaunchError('codex-sign-in-required', 'Connect a paid ChatGPT account in Settings.')
         }
 
         const credential = claudeProfile ? undefined : await this.resolveCredential(profile, request)
@@ -1046,7 +1218,11 @@ export class AgentRunner {
             claudeProfile,
             mcpRelayDirectory,
         })
-        if (sharedNative && isManaged(profile.harness)) {
+
+        if (
+            sharedNative
+            && isManaged(profile.harness)
+        ) {
             spec.sharedNative = {
                 harness: profile.harness,
                 name: spec.name,
@@ -1116,7 +1292,11 @@ export class AgentRunner {
             if (mounted !== workspaceSocket)
                 throw unavailable()
 
-            await this.dependencies.workspaceFilesystem!.lease(target.instanceId, this.findLease(target).leaseExpiresAt, false)
+            await this.dependencies.workspaceFilesystem!.lease(
+                target.instanceId,
+                this.findLease(target).leaseExpiresAt,
+                false,
+            )
         }
 
         const existing = await this.currentContainer(lease)
@@ -1171,7 +1351,11 @@ export class AgentRunner {
                 await this.replace({
                     ...current,
                     phase: 'starting',
-                    ...(workload && isManaged(profile.harness) && { sharedWorkload: { harness: profile.harness, id: workload.id, host: workload.host } }),
+                    ...(workload && isManaged(profile.harness) && { sharedWorkload: {
+                        harness: profile.harness,
+                        id: workload.id,
+                        host: workload.host,
+                    } }),
                 })
             } catch (error) {
                 pending.cancelled = true
@@ -1201,7 +1385,9 @@ export class AgentRunner {
             throw error
         }
 
-        return this.describe(this.findLease(target))
+        return this.describe(
+            this.findLease(target),
+        )
     }
 
     private async selectSharedNative(
@@ -1222,7 +1408,11 @@ export class AgentRunner {
 
         const settings = profile.harness === 'claude-code' ? this.config.claudeSettings : this.config.codexSettings
 
-        if (!settings || profile.image !== settings.image || request.profileScope !== settings.accountScope)
+        if (
+            !settings
+            || profile.image !== settings.image
+            || request.profileScope !== settings.accountScope
+        )
             return false
 
         const available = await this.dependencies.engine.supportsSharedNative?.(
@@ -1231,7 +1421,10 @@ export class AgentRunner {
             profile.harness === 'claude-code' ? this.config.claudeSettings?.profilesVolume : undefined,
         )
 
-        if (!available && profile.isolation === 'shared')
+        if (
+            !available
+            && profile.isolation === 'shared'
+        )
             throw new SandboxLaunchError('unavailable', 'Start the shared native environment before launching this profile.')
 
         return available === true
@@ -1240,14 +1433,14 @@ export class AgentRunner {
     private cleanupCancelledLaunch = async (pending: PendingLaunch): Promise<void> => {
         const lease = this.leases.get(pending.target.instanceId)
 
-        if (!lease || lease.phase === 'stopped')
+        if (
+            !lease
+            || lease.phase === 'stopped'
+        )
             return
 
         try {
-            await this.stop(
-                lease,
-                lease.privateTools === true,
-            )
+            await this.stop(lease, lease.privateTools === true)
         } catch {
             pending.cleanupFailed = true
 
@@ -1273,7 +1466,10 @@ export class AgentRunner {
         probe: boolean,
     ): Promise<ClaudeSettingsProfile | undefined> => {
         if (!isClaudeSettingsLaunch(profile, request.authMode)) {
-            if (request.profileScope !== undefined && !(profile.harness === 'codex' && request.authMode === 'customer-sign-in'))
+            if (
+                request.profileScope !== undefined
+                && !(profile.harness === 'codex' && request.authMode === 'customer-sign-in')
+            )
                 throw new SandboxLaunchError('invalid-request', 'This launch cannot use a Claude account scope.')
 
             return undefined
@@ -1469,20 +1665,31 @@ export class AgentRunner {
             ...lease,
             leaseExpiresAt: Math.max(leaseExpiresAt, lease.leaseExpiresAt),
         }
+
         if (lease.sharedNative) {
             const workload = await this.currentContainer(lease)
 
-            if (!workload && lease.sharedWorkload)
+            if (
+                !workload
+                && lease.sharedWorkload
+            )
                 return this.stop(lease)
 
-            if (!workload?.sharedNative || !this.dependencies.engine.renewSharedNative)
+            if (
+                !workload?.sharedNative
+                || !this.dependencies.engine.renewSharedNative
+            )
                 throw unavailable()
 
             await this.dependencies.engine.renewSharedNative(workload.id, renewed.leaseExpiresAt)
         }
 
         await this.replace(renewed)
-        await this.dependencies.workspaceFilesystem?.lease(lease.target.instanceId, renewed.leaseExpiresAt, renewed.phase === 'suspended')
+        await this.dependencies.workspaceFilesystem?.lease(
+            lease.target.instanceId,
+            renewed.leaseExpiresAt,
+            renewed.phase === 'suspended',
+        )
 
         return this.describe(renewed)
     }
@@ -1515,7 +1722,11 @@ export class AgentRunner {
             ...lease,
             phase: 'suspended',
         }
-        await this.dependencies.workspaceFilesystem?.lease(lease.target.instanceId, lease.leaseExpiresAt, true)
+        await this.dependencies.workspaceFilesystem?.lease(
+            lease.target.instanceId,
+            lease.leaseExpiresAt,
+            true,
+        )
         await this.replace(suspended)
 
         return this.describe(suspended)
@@ -1533,7 +1744,11 @@ export class AgentRunner {
     }
 
     private async cancelPendingLaunch(request: Extract<RunnerControlRequest, { kind: 'stop' }>): Promise<RunnerControlReply> {
-        const { target, cancellation, clearState } = request
+        const {
+            target,
+            cancellation,
+            clearState,
+        } = request
         const pending = target && this.pendingLaunches.get(target.instanceId)
 
         if (pending) {
@@ -1555,7 +1770,9 @@ export class AgentRunner {
             this.stoppingInstances.add(target.instanceId)
             const children = this.invalidateDependentLaunches(target.instanceId)
 
-            await Promise.allSettled(children.map(child => child.result))
+            await Promise.allSettled(
+                children.map(child => child.result),
+            )
 
             if (children.some(child => child.cleanupFailed))
                 throw unavailable()
@@ -1571,20 +1788,30 @@ export class AgentRunner {
             const reply = await this.serialize(async () => {
                 await this.expire()
 
-                return await this.cancel(target, clearState === true, cancellation ?? (pending && {
-                    launchRequestId: pending.launchRequestId,
-                    launchExpiresAt: pending.launchExpiresAt,
-                }))
+                return await this.cancel(
+                    target,
+                    clearState === true,
+                    cancellation ?? (pending && {
+                        launchRequestId: pending.launchRequestId,
+                        launchExpiresAt: pending.launchExpiresAt,
+                    }),
+                )
             })
 
             stopped = Boolean(reply.ok && reply.instance?.availability === 'stopped')
 
             return reply
         } finally {
-            if (pending && this.pendingLaunches.get(target.instanceId) === pending)
+            if (
+                pending
+                && this.pendingLaunches.get(target.instanceId) === pending
+            )
                 this.pendingLaunches.delete(target.instanceId)
 
-            if (stoppingParent && stopped)
+            if (
+                stoppingParent
+                && stopped
+            )
                 this.stoppingInstances.delete(target.instanceId)
         }
     }
@@ -1598,6 +1825,7 @@ export class AgentRunner {
         },
     ): Promise<RunnerControlReply> => {
         const lease = target && this.leases.get(target.instanceId)
+
         if (lease)
             return {
                 ok: true,
@@ -1617,6 +1845,7 @@ export class AgentRunner {
             || receipt.launchExpiresAt > this.now() + 10 * AGENT_OWNER_LEASE_MS
         )
             throw new SandboxLaunchError('instance-unknown', 'The instance is not recorded in this session.')
+
         if (
             this.config.location === 'customer'
             && !this.config.allowedCustomerIds.includes(target.customerId)
@@ -1696,11 +1925,22 @@ export class AgentRunner {
             await this.dependencies.engine.removePrivateTools?.(this.config.runnerId, stopping.target.instanceId)
 
         if (stopping.grants.some(grant => grant.access === 'read-write'))
-            await this.dependencies.workspaceFilesystem?.lease(stopping.target.instanceId, stopping.leaseExpiresAt, true)
-        if (stopping.profileScope || stopping.grants.some(grant => grant.access === 'read-write'))
+            await this.dependencies.workspaceFilesystem?.lease(
+                stopping.target.instanceId,
+                stopping.leaseExpiresAt,
+                true,
+            )
+
+        if (
+            stopping.profileScope
+            || stopping.grants.some(grant => grant.access === 'read-write')
+        )
             await this.dependencies.engine.removeCompanions?.(this.config.runnerId, stopping.target.instanceId)
 
-        if (stopping.sharedNative && stopping.mcpRelay)
+        if (
+            stopping.sharedNative
+            && stopping.mcpRelay
+        )
             await this.dependencies.sharedMcpRelays?.cleanup(stopping.target.instanceId)
 
         const container = await this.currentContainer(stopping)
@@ -1711,17 +1951,25 @@ export class AgentRunner {
         if (await this.currentContainer(stopping))
             throw unavailable()
 
-        if (stopping.profileScope || stopping.grants.some(grant => grant.access === 'read-write'))
+        if (
+            stopping.profileScope
+            || stopping.grants.some(grant => grant.access === 'read-write')
+        )
             await this.dependencies.engine.removeCompanions?.(this.config.runnerId, stopping.target.instanceId)
 
         if (stopping.grants.some(grant => grant.access === 'read-write'))
             await this.dependencies.workspaceFilesystem?.stop(stopping.target.instanceId)
 
         const scratch = sandboxVolumeNames(stopping.target.instanceId).scratch
-        const volumes = stopping.clearState ? stopping.volumes : stopping.volumes.filter(volume => volume.name === scratch || volume.options?.type === '9p')
+        const volumes = stopping.clearState ? stopping.volumes : stopping.volumes.filter(
+            volume => volume.name === scratch || volume.options?.type === '9p',
+        )
         await this.dependencies.engine.removeVolumes(volumes)
 
-        if (stopping.mcpRelay && !stopping.sharedNative)
+        if (
+            stopping.mcpRelay
+            && !stopping.sharedNative
+        )
             await this.dependencies.mcpRelays?.cleanup(stopping.target.instanceId)
 
         if (!saved)
@@ -1741,9 +1989,7 @@ export class AgentRunner {
     }
 
     private invalidateDependentLaunches = (parentInstanceId: string): PendingLaunch[] => {
-        const children = [...this.pendingLaunches.values()].filter(
-            launch => launch.parentInstanceId === parentInstanceId,
-        )
+        const children = [...this.pendingLaunches.values()].filter(launch => launch.parentInstanceId === parentInstanceId)
 
         for (const child of children) {
             child.cancelled = true
@@ -1765,9 +2011,21 @@ export class AgentRunner {
                 lease.phase !== 'stopping'
                 && lease.leaseExpiresAt > this.now()
                 && (lease.privateTools ||
-                    (isClaudeSettingsLaunch(lease, lease.authMode) ? Boolean(
-                        lease.sandboxUser && lease.profileScope && lease.profileScope === this.config.claudeSettings?.accountScope && this.config.allowedCustomerIds.includes(lease.target.customerId),
-                    ) : lease.harness === 'codex' && lease.profileScope ? Boolean(this.config.codexSettings?.accountScope === lease.profileScope && this.config.allowedCustomerIds.includes(lease.target.customerId) && this.config.profiles.some(profile => profile.profileId === lease.profileId && profile.image === this.config.codexSettings?.image && canonicalHash(profile) === lease.profileHash)) : supportsManagedAuthMode(lease, lease.authMode)))
+                    (isClaudeSettingsLaunch(lease, lease.authMode)
+                        ? Boolean(
+                            lease.sandboxUser && lease.profileScope && lease.profileScope === this.config.claudeSettings?.accountScope && this.config.allowedCustomerIds.includes(lease.target.customerId),
+                        )
+                        : lease.harness === 'codex'
+                            && lease.profileScope
+                            ? Boolean(
+                                this.config.codexSettings?.accountScope === lease.profileScope &&
+                                this.config.allowedCustomerIds.includes(lease.target.customerId) &&
+                                this.config.profiles.some(
+                                    profile =>
+                                        profile.profileId === lease.profileId && profile.image === this.config.codexSettings?.image && canonicalHash(profile) === lease.profileHash,
+                                ),
+                            )
+                            : supportsManagedAuthMode(lease, lease.authMode)))
             )
                 continue
 

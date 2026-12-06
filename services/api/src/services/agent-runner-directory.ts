@@ -78,13 +78,9 @@ const readBuiltInAgent = (
         || !Array.isArray(data.routes)
         || data.routes.length > 32
         || !data.routes.every(route => typeof route === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/u.test(route))
-        || (data.environments !== undefined && (!Array.isArray(data.environments)
-            || data.environments.length > 2
-            || new Set(data.environments).size !== data.environments.length
-            || !data.environments.every(mode => mode === 'shared' || mode === 'dedicated')))
-        || (data.dedicatedFreeSlots !== undefined && (!Number.isSafeInteger(data.dedicatedFreeSlots)
-            || data.dedicatedFreeSlots < 0
-            || data.dedicatedFreeSlots > data.capacity!))
+        || (data.environments !== undefined && (!Array.isArray(data.environments) || data.environments.length > 2 || new Set(data.environments).size !== data.environments.length || !data.environments
+            .every(mode => mode === 'shared' || mode === 'dedicated')))
+        || (data.dedicatedFreeSlots !== undefined && (!Number.isSafeInteger(data.dedicatedFreeSlots) || data.dedicatedFreeSlots < 0 || data.dedicatedFreeSlots > data.capacity!))
         || (models !== undefined &&
             (!Array.isArray(models) ||
                 models.length > 16 ||
@@ -382,11 +378,13 @@ export class AgentRunnerDirectory {
                     }),
                 )
 
-                return [...live.profiles, ...builtInProfiles].map(profile => ({
-                    ...profile,
-                    runnerId,
-                    location,
-                }))
+                return [...live.profiles, ...builtInProfiles].map(
+                    profile => ({
+                        ...profile,
+                        runnerId,
+                        location,
+                    }),
+                )
             }),
         )
 

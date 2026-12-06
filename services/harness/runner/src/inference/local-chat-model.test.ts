@@ -45,7 +45,10 @@ afterEach(() => vi.unstubAllGlobals())
 describe('LocalChatModel', () => {
     it('keeps the local response identity when the server omits token usage', async () => {
         const response = completion({ content: 'Local answer.' })
-        const { usage: _usage, ...withoutUsage } = response
+        const {
+            usage: _usage,
+            ...withoutUsage
+        } = response
         vi.stubGlobal('fetch', vi.fn(async () => Response.json(withoutUsage)))
         const observe = vi.fn()
         const model = new LocalChatModel({

@@ -1,7 +1,11 @@
 import { createConnection } from 'node:net'
 import { fileURLToPath } from 'node:url'
 
-const connection = createConnection(fileURLToPath(new URL('./relay.sock', import.meta.url)))
+const connection = createConnection(
+    fileURLToPath(
+        new URL('./relay.sock', import.meta.url),
+    ),
+)
 
 connection.once('connect', () => {
     process.stdin.pipe(connection)

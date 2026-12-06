@@ -295,8 +295,7 @@ export class AgentRuntimeHost {
             this.retired.size >= maxRetired
             || (frame.manifest.kind === 'inference' && !this.options.inferenceRoutes?.has(frame.manifest.route))
             || (frame.parentNonce === undefined ? this.occupied() >= this.options.capacity : !parent)
-            || (parent?.environment && environment
-                && (parent.environment.participantKey !== environment.participantKey || parent.environment.isolation !== environment.isolation))
+            || (parent?.environment && environment && (parent.environment.participantKey !== environment.participantKey || parent.environment.isolation !== environment.isolation))
         ) {
             await this.publishOutcome(nonce, 'unavailable')
 

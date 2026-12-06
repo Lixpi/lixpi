@@ -67,7 +67,9 @@ const launchConfigurationErrors = new Set([
     'CONVERSATION_CODEX_SIGN_IN_REQUIRED',
 ])
 const caseTitle = localSmoke ? '%s answers two prompts with %s also ready'
-    : localProof && !localLive ? 'prepares and cleans up the disposable workspace for %s leading %s'
+    : localProof
+        && !localLive
+        ? 'prepares and cleans up the disposable workspace for %s leading %s'
         : '%s leads %s through delegation, correction and report-driven continuation'
 
 const until = async <T>(
@@ -211,7 +213,10 @@ describe.skipIf(!source && !localProof)('live authenticated mixed agent sessions
                     y: 100,
                 })
 
-                if (!localLive && !localSmoke)
+                if (
+                    !localLive
+                    && !localSmoke
+                )
                     return
             }
 
@@ -294,7 +299,10 @@ describe.skipIf(!source && !localProof)('live authenticated mixed agent sessions
                             type: 'aiUserMessage',
                             content: [{
                                 type: 'paragraph',
-                                content: [{ type: 'text', text: `Start your reply with exactly ${marker}, then list twenty common colors in plain text. Do not call tools.` }],
+                                content: [{
+                                    type: 'text',
+                                    text: `Start your reply with exactly ${marker}, then list twenty common colors in plain text. Do not call tools.`,
+                                }],
                             }],
                         },
                     })

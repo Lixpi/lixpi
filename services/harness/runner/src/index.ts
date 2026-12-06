@@ -3,7 +3,10 @@ import {
     mkdir,
     readFile,
 } from 'node:fs/promises'
-import { WorkspaceFilesystem, launchWorkspaceWorker } from './sandbox/workspace-filesystem.ts'
+import {
+    WorkspaceFilesystem,
+    launchWorkspaceWorker,
+} from './sandbox/workspace-filesystem.ts'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import {
@@ -36,7 +39,10 @@ import { CLAUDE_TERMINAL_SOCKET_DIRECTORY } from './native/claude-settings-profi
 import { NativeRunnerParticipants } from './native/native-runner-participants.ts'
 import { SandboxCredentialFiles } from './native/sandbox-credential-files.ts'
 import { SandboxMcpRelays } from './native/sandbox-mcp-relay.ts'
-import { SHARED_RELAY_DIRECTORY, SharedNativeEnvironments } from './native/shared-native-environments.ts'
+import {
+    SHARED_RELAY_DIRECTORY,
+    SharedNativeEnvironments,
+} from './native/shared-native-environments.ts'
 import {
     runnerControlSubject,
     runnerRegistrationSubject,
@@ -118,12 +124,22 @@ const inferenceRoutes = (scratchDirectory: string) => {
     const verification = new BytePlusVerificationAdapter(process.env)
 
     if (verification.configured)
-        routes.set('provider-verification-byteplus', async (request, _call, signal) => {
+        routes.set('provider-verification-byteplus', async (
+            request,
+            _call,
+            signal,
+        ) => {
             if (request.operation === 'provider-verification-start')
-                return { operation: request.operation, value: await verification.start(request.input, signal) }
+                return {
+                    operation: request.operation,
+                    value: await verification.start(request.input, signal),
+                }
 
             if (request.operation === 'provider-verification-exchange')
-                return { operation: request.operation, value: await verification.exchange(request.input, signal) }
+                return {
+                    operation: request.operation,
+                    value: await verification.exchange(request.input, signal),
+                }
 
             throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
         })
@@ -149,15 +165,39 @@ const main = async (): Promise<void> => {
     const state = new FileRunnerState(directory)
     const sharedDirectory = process.env.AGENT_RUNNER_NATIVE_ENVIRONMENT_DIRECTORY?.trim()
     const shared = sharedDirectory ? new SharedNativeEnvironments(sharedDirectory) : undefined
-    const engine = new DockerSandboxEngine(socketPath, requiredEnvironment('AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE'), shared)
+    const engine = new DockerSandboxEngine(
+        socketPath,
+        requiredEnvironment('AGENT_RUNNER_VOLUME_INITIALIZER_IMAGE'),
+        shared,
+    )
     let filesystem: WorkspaceFilesystem | undefined
     const writes = config.profiles.some(profile => profile.fileResources?.some(resource => resource.accessModes.includes('read-write')))
-    const runtime = writes || config.profiles.some(profile => profile.mcpRelay) ? await engine.workspaceFilesystemRuntime(directory) : undefined
-    if (writes && runtime) {
-        filesystem = new WorkspaceFilesystem(directory, runtime.engineDirectory, launchWorkspaceWorker(socketPath, runtime.image, runnerId))
+    const runtime = writes
+        || config.profiles.some(profile => profile.mcpRelay)
+        ? await engine.workspaceFilesystemRuntime(directory)
+        : undefined
+
+    if (
+        writes
+        && runtime
+    ) {
+        filesystem = new WorkspaceFilesystem(
+            directory,
+            runtime.engineDirectory,
+            launchWorkspaceWorker(
+                socketPath,
+                runtime.image,
+                runnerId,
+            ),
+        )
         await filesystem.initialize()
     }
-    const mcpRelays = new SandboxMcpRelays(directory, config.sandboxUser, runtime?.engineDirectory)
+
+    const mcpRelays = new SandboxMcpRelays(
+        directory,
+        config.sandboxUser,
+        runtime?.engineDirectory,
+    )
     const sharedMcpRelays = shared ? new SandboxMcpRelays(SHARED_RELAY_DIRECTORY, config.sandboxUser) : undefined
     const runner = new AgentRunner(
         {
@@ -226,7 +266,9 @@ const main = async (): Promise<void> => {
 
             await runner.maintain()
             await nativeParticipants?.maintain()
-            await graphEnvironments?.maintain(runner.inventory().accepting).catch(() => err('A Lixpi agent environment lease could not be reconciled.'))
+            await graphEnvironments?.maintain(runner.inventory().accepting).catch(
+                () => err('A Lixpi agent environment lease could not be reconciled.'),
+            )
             await state.saveStatus(
                 runner.inventory(),
             )
@@ -327,7 +369,11 @@ const main = async (): Promise<void> => {
                             break
 
                         err('Lixpi agent environment is unavailable on this runner.')
-                        await setTimeout(1000, undefined, { signal: stopping.signal })
+                        await setTimeout(
+                            1000,
+                            undefined,
+                            { signal: stopping.signal },
+                        )
 
                         continue
                     }
@@ -364,7 +410,13 @@ const main = async (): Promise<void> => {
 
                     const runtimeStop = new AbortController()
                     const scratchDirectory = join(directory, 'media-scratch')
-                    await mkdir(scratchDirectory, { recursive: true, mode: 0o700 })
+                    await mkdir(
+                        scratchDirectory,
+                        {
+                            recursive: true,
+                            mode: 0o700,
+                        },
+                    )
                     const host = await AgentRuntimeHost.open({
                         connection: transport,
                         runnerId,

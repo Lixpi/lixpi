@@ -480,10 +480,12 @@ it('streams only the captured clip through exact, nonreplayable offsets and vali
         offset,
     }) as string
     await expect(part(1)).rejects.toThrow('MEDIA_WORKFLOW_APPLICATION_SCOPE_DENIED')
-    const first = await part(0)
+    const first = Buffer.from(await part(0), 'base64')
     await expect(part(0)).rejects.toThrow('MEDIA_WORKFLOW_APPLICATION_SCOPE_DENIED')
-    const last = await part(MEDIA_TRANSFER_CHUNK_BYTES)
-    expect(Buffer.concat([Buffer.from(first, 'base64'), Buffer.from(last, 'base64')])).toEqual(Buffer.from(bytes))
+    const last = Buffer.from(await part(MEDIA_TRANSFER_CHUNK_BYTES), 'base64')
+    expect(first.length).toBe(MEDIA_TRANSFER_CHUNK_BYTES)
+    expect(last.length).toBe(bytes.length - MEDIA_TRANSFER_CHUNK_BYTES)
+    expect(Buffer.concat([first, last]).equals(bytes)).toBe(true)
     await expect(part(bytes.length)).rejects.toThrow('MEDIA_WORKFLOW_APPLICATION_SCOPE_DENIED')
 
     getObjectInfo.mockResolvedValueOnce({

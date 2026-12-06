@@ -1,4 +1,7 @@
-import { type WorkspaceLockOperation, type WorkspaceLockRow } from './sandbox/workspace-filesystem.ts'
+import {
+    type WorkspaceLockOperation,
+    type WorkspaceLockRow,
+} from './sandbox/workspace-filesystem.ts'
 import {
     type AgentFileResource,
     type AgentLocalModelDescriptor,
@@ -14,7 +17,10 @@ import {
 } from './sandbox/sandbox-types.ts'
 
 export type RunnerProfile = Pick<SandboxProfile, 'profileId' | 'harness' | 'owner' | 'authModes'>
-    & { fileResources?: AgentFileResource[], codexSettingsSignIn?: true }
+    & {
+        fileResources?: AgentFileResource[]
+        codexSettingsSignIn?: true
+    }
 export type RunnerTarget = Pick<
     SandboxInstance,
     'customerId' | 'organizationId' | 'workspaceId' | 'conversationId' | 'sessionGeneration' | 'participantId' | 'instanceId'
@@ -59,7 +65,10 @@ export type RunnerInventory = {
 
 export type RunnerControlRequest =
     | { kind: 'inventory' }
-    | ({ kind: 'file-lock', target: RunnerTarget } & WorkspaceLockOperation)
+    | ({
+        kind: 'file-lock'
+        target: RunnerTarget
+    } & WorkspaceLockOperation)
     | {
         kind: 'private-tool'
         target: RunnerTarget
@@ -98,7 +107,11 @@ export type RunnerControlRequest =
     }
 
 export type RunnerControlReply =
-    | { ok: true, fileLocks: WorkspaceLockRow[], nextCursor?: string }
+    | {
+        ok: true
+        fileLocks: WorkspaceLockRow[]
+        nextCursor?: string
+    }
     | {
         ok: true
         privateTool: AgentPrivateSandboxResult

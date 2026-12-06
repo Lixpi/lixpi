@@ -109,13 +109,19 @@ export class NativeRunnerParticipants {
         try {
             candidates = await this.runner.nativeCandidates()
         } catch {
-            if (!this.closed && !this.pollWarning) {
+            if (
+                !this.closed
+                && !this.pollWarning
+            ) {
                 this.pollWarning = true
-                warn('Native participant readiness failed', {
-                    harness: 'all',
-                    stage: 'poll',
-                    reason: 'candidates-unavailable',
-                })
+                warn(
+                    'Native participant readiness failed',
+                    {
+                        harness: 'all',
+                        stage: 'poll',
+                        reason: 'candidates-unavailable',
+                    },
+                )
             }
 
             return
@@ -248,13 +254,21 @@ export class NativeRunnerParticipants {
 
             return new ClaudeCodeCli(
                 (args, format) => {
-                    const acceptsExit = args[0] === 'auth' && args[1] === 'status' ? acceptsClaudeSignedOutExit : undefined
+                    const acceptsExit = args[0] === 'auth'
+                        && args[1] === 'status'
+                        ? acceptsClaudeSignedOutExit
+                        : undefined
 
                     if (shared) {
                         if (!this.shared)
                             throw new Error('The shared Claude environment is unavailable.')
 
-                        return this.shared.openClaude(shared.id, args, format, acceptsExit)
+                        return this.shared.openClaude(
+                            shared.id,
+                            args,
+                            format,
+                            acceptsExit,
+                        )
                     }
 
                     const nativeOptions = args[0] === '-p' ? [
@@ -308,11 +322,14 @@ export class NativeRunnerParticipants {
             return
 
         this.preparationWarnings.set(instanceId, key)
-        warn('Native participant readiness failed', {
-            harness: candidate.harness,
-            stage,
-            reason,
-        })
+        warn(
+            'Native participant readiness failed',
+            {
+                harness: candidate.harness,
+                stage,
+                reason,
+            },
+        )
     }
 
     private attach = async (candidate: NativeRunnerCandidate): Promise<void> => {
@@ -359,10 +376,7 @@ export class NativeRunnerParticipants {
             )
             attached.harness = harness
             stage = 'handshake'
-            const session = await harness.prepare(
-                candidate.resumeHandle,
-                reported => { stage = reported },
-            )
+            const session = await harness.prepare(candidate.resumeHandle, reported => void (stage = reported))
 
             if (
                 candidate.harness === 'custom'
@@ -473,7 +487,10 @@ export class NativeRunnerParticipants {
             this.retryAfter.set(instanceId, Date.now() + 5000)
             this.detach(instanceId)
 
-            if (signedOut && !this.closed) {
+            if (
+                signedOut
+                && !this.closed
+            ) {
                 // Keep the launch unconfirmed if the lease closed or the observation could not be saved.
                 await this.runner.recordClaudeSignInRequired(candidate.target).catch(() => undefined)
             }
@@ -518,10 +535,7 @@ export class NativeRunnerParticipants {
             try {
                 this.subscribe(attached)
             } catch {
-                this.reportPreparationFailure(
-                    attached.candidate,
-                    'subscribe',
-                )
+                this.reportPreparationFailure(attached.candidate, 'subscribe')
                 this.detach(instanceId)
             }
         }

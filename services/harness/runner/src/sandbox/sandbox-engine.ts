@@ -2,9 +2,20 @@ import {
     execFile,
     type ExecFileException,
 } from 'node:child_process'
-import { codexAccountVolume, codexAccountRuntime, codexAccountArguments, startCodexAccountProcess } from '../native/codex-account-process.ts'
+import {
+    codexAccountVolume,
+    codexAccountRuntime,
+    codexAccountArguments,
+    startCodexAccountProcess,
+} from '../native/codex-account-process.ts'
 import { CodexAccountStorageFull } from 'lixpi-codex/account-session'
-import { type CodexAccountActor } from '@lixpi/constants'
+import {
+    AGENT_PRIVATE_SANDBOX_EXECUTION_MS,
+    AGENT_PRIVATE_SANDBOX_OUTPUT_BYTES,
+    type CodexAccountActor,
+    type AgentPrivateSandboxOperation,
+    type AgentPrivateSandboxResult,
+} from '@lixpi/constants'
 import {
     type NativeJsonLines,
 } from '@lixpi/agent-runtime/native-harness'
@@ -15,7 +26,10 @@ import {
     type SharedNativeWorkload,
 } from '../native/shared-native-environments.ts'
 import { hostname } from 'node:os'
-import { join, relative } from 'node:path'
+import {
+    join,
+    relative,
+} from 'node:path'
 import { promisify } from 'node:util'
 import {
     CLAUDE_HOME_PATH,
@@ -25,12 +39,6 @@ import {
     claudeSettingsMount,
     type ClaudeSettingsProfile,
 } from '../native/claude-settings-profile.ts'
-import {
-    AGENT_PRIVATE_SANDBOX_EXECUTION_MS,
-    AGENT_PRIVATE_SANDBOX_OUTPUT_BYTES,
-    type AgentPrivateSandboxOperation,
-    type AgentPrivateSandboxResult,
-} from '@lixpi/constants'
 import { privateToolCommand } from './private-tool-command.ts'
 import {
     SANDBOX_LABELS,
@@ -58,8 +66,17 @@ type EngineVolume = {
     Options: Record<string, string> | null
 }
 
-type EngineMount = { Source: string; Destination: string; Name?: string }
-type SharedDockerService = { Id: string; State: { Running: boolean }; Image: string; Mounts: EngineMount[] }
+type EngineMount = {
+    Source: string
+    Destination: string
+    Name?: string
+}
+type SharedDockerService = {
+    Id: string
+    State: { Running: boolean }
+    Image: string
+    Mounts: EngineMount[]
+}
 type GraphEnvironmentContainer = SharedDockerService & {
     Config: { Labels: Record<string, string> | null }
 }
@@ -103,12 +120,29 @@ export type DirectTerminalSpec = {
 }
 
 export type SandboxEngine = {
-    supportsSharedNative?: (harness: SharedNativeHarness, image: string, profilesVolume?: string) => Promise<boolean>
-    renewSharedNative?: (id: string, expiresAt: number) => Promise<void>
-    openCodexAccount?: (config: SandboxRunnerConfig, actor: CodexAccountActor, forLogin:boolean) => Promise<NativeJsonLines>
-    removeCompanions?: (runnerId: string, instanceId: string) => Promise<void>
+    supportsSharedNative?: (
+        harness: SharedNativeHarness,
+        image: string,
+        profilesVolume?: string,
+    ) => Promise<boolean>
+    renewSharedNative?: (
+        id: string,
+        expiresAt: number,
+    ) => Promise<void>
+    openCodexAccount?: (
+        config: SandboxRunnerConfig,
+        actor: CodexAccountActor,
+        forLogin:boolean,
+    ) => Promise<NativeJsonLines>
+    removeCompanions?: (
+        runnerId: string,
+        instanceId: string,
+    ) => Promise<void>
     list: () => Promise<SandboxEngineContainer[]>
-    inspect: (name: string, locator?: Partial<SharedNativeLocator>) => Promise<SandboxEngineContainer | null>
+    inspect: (
+        name: string,
+        locator?: Partial<SharedNativeLocator>,
+    ) => Promise<SandboxEngineContainer | null>
     create: (
         spec: SandboxContainerSpec,
         image: string,
@@ -187,17 +221,43 @@ export class DockerSandboxEngine implements SandboxEngine {
         }
     }
 
-    workspaceFilesystemRuntime = async (directory: string): Promise<{ image: string, engineDirectory: string }> => {
+    workspaceFilesystemRuntime = async (directory: string): Promise<{
+        image: string
+        engineDirectory: string
+    }> => {
         const self = hostname()
-        if (!/^[a-f0-9]{12,64}$/u.test(self)) throw engineFailure()
+
+        if (!/^[a-f0-9]{12,64}$/u.test(self))
+            throw engineFailure()
+
         const raw = await this.execute(['container', 'inspect', '--format', '{{.Image}} {{json .Mounts}}', self])
         const separator = raw.indexOf(' ')
         const image = raw.slice(0, separator)
-        if (!/^sha256:[a-f0-9]{64}$/u.test(image)) throw engineFailure()
-        const mounts: Array<{ Source: string, Destination: string, RW: boolean }> = JSON.parse(raw.slice(separator + 1))
-        const mount = mounts.filter(m => m.RW && (directory === m.Destination || directory.startsWith(`${m.Destination}/`))).sort((a,b) => b.Destination.length - a.Destination.length)[0]
-        if (!mount) throw engineFailure()
-        return { image, engineDirectory: join(mount.Source, relative(mount.Destination, directory)) }
+
+        if (!/^sha256:[a-f0-9]{64}$/u.test(image))
+            throw engineFailure()
+
+        const mounts: Array<{
+            Source: string
+            Destination: string
+            RW: boolean
+        }> = JSON.parse(
+            raw.slice(separator + 1),
+        )
+        const mount = mounts.filter(m => m.RW && (directory === m.Destination || directory.startsWith(`${m.Destination}/`))).sort(
+            (a, b) => b.Destination.length - a.Destination.length,
+        )[0]
+
+        if (!mount)
+            throw engineFailure()
+
+        return {
+            image,
+            engineDirectory: join(
+                mount.Source,
+                relative(mount.Destination, directory),
+            ),
+        }
     }
 
     graphEnvironmentImage = async (image: string): Promise<string> => {
@@ -209,12 +269,15 @@ export class DockerSandboxEngine implements SandboxEngine {
         return id
     }
 
-    private graphEnvironmentContainers = async (runnerId: string, key: string): Promise<GraphEnvironmentContainer[]> => {
+    private graphEnvironmentContainers = async (
+        runnerId: string,
+        key: string,
+    ): Promise<GraphEnvironmentContainer[]> => {
         const found = await this.findIds(`label=io.lixpi.graph-environment.runner=${runnerId}`)
 
-        return (await Promise.all(found.map(async id => JSON.parse(
-            await this.execute(['container', 'inspect', '--format', '{{json .}}', id]),
-        ) as GraphEnvironmentContainer))).filter(container => container.Config.Labels?.['io.lixpi.graph-environment.key'] === key)
+        return (await Promise.all(
+            found.map(async id => JSON.parse(await this.execute(['container', 'inspect', '--format', '{{json .}}', id])) as GraphEnvironmentContainer),
+        )).filter(container => container.Config.Labels?.['io.lixpi.graph-environment.key'] === key)
     }
 
     launchGraphEnvironment = async (spec: GraphEnvironmentLaunch): Promise<void> => {
@@ -256,7 +319,10 @@ export class DockerSandboxEngine implements SandboxEngine {
         ])
     }
 
-    removeGraphEnvironment = async (runnerId: string, key: string): Promise<void> => {
+    removeGraphEnvironment = async (
+        runnerId: string,
+        key: string,
+    ): Promise<void> => {
         for (const container of await this.graphEnvironmentContainers(runnerId, key))
             await this.execute(['container', 'rm', '--force', container.Id])
     }
@@ -284,8 +350,19 @@ export class DockerSandboxEngine implements SandboxEngine {
         }
     }
 
-    private sharedEntry = (harness: SharedNativeHarness, workload: SharedNativeWorkload): SandboxEngineContainer => {
-        this.sharedByName.set(workload.name, { harness, id: workload.id, host: workload.host })
+    private sharedEntry = (
+        harness: SharedNativeHarness,
+        workload: SharedNativeWorkload,
+    ): SandboxEngineContainer => {
+        this.sharedByName.set(
+            workload.name,
+            {
+                harness,
+                id: workload.id,
+                host: workload.host,
+            },
+        )
+
         return {
             id: workload.id,
             state: workload.state,
@@ -296,6 +373,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 
     private async sharedDockerServices(harness: SharedNativeHarness): Promise<SharedDockerService[]> {
         const directory = this.shared?.directory
+
         if (!directory)
             return []
 
@@ -309,27 +387,41 @@ export class DockerSandboxEngine implements SandboxEngine {
         if (!controlMount)
             return []
 
-        const candidates = await Promise.all(ids.map(async id => JSON.parse(
-            await this.execute(['container', 'inspect', '--format', '{{json .}}', id]),
-        ) as SharedDockerService))
+        const candidates = await Promise.all(
+            ids.map(async id => JSON.parse(await this.execute(['container', 'inspect', '--format', '{{json .}}', id])) as SharedDockerService),
+        )
 
-        return candidates.filter(container => container.State.Running
-            && container.Mounts.some(mount => mount.Destination === directory && mount.Source === controlMount.Source))
+        return candidates.filter(
+            container => container.State.Running
+                && container.Mounts.some(mount => mount.Destination === directory && mount.Source === controlMount.Source),
+        )
     }
 
-    supportsSharedNative = async (harness: SharedNativeHarness, image: string, profilesVolume?: string): Promise<boolean> => {
+    supportsSharedNative = async (
+        harness: SharedNativeHarness,
+        image: string,
+        profilesVolume?: string,
+    ): Promise<boolean> => {
         const status = await this.shared?.status(harness)
-        if (!status || !/^[a-f0-9]{12,64}$/u.test(status.host))
+
+        if (
+            !status
+            || !/^[a-f0-9]{12,64}$/u.test(status.host)
+        )
             return false
 
         const [candidates, pinned] = await Promise.all([
             this.sharedDockerServices(harness),
             this.execute(['image', 'inspect', '--format', '{{.Id}}', image]),
         ])
-        const matching = candidates.filter(container => container.Id.startsWith(status.host)
-            && container.Image === pinned
-            && (harness !== 'claude-code' || container.Mounts.some(mount => mount.Name === profilesVolume
-                && mount.Destination === '/var/lib/lixpi-shared-claude-profiles')))
+        const matching = candidates.filter(
+            container => container.Id.startsWith(status.host)
+                && container.Image === pinned
+                && (harness !== 'claude-code' || container.Mounts.some(
+                    mount => mount.Name === profilesVolume
+                        && mount.Destination === '/var/lib/lixpi-shared-claude-profiles',
+                )),
+        )
 
         return matching.length === 1
     }
@@ -350,12 +442,22 @@ export class DockerSandboxEngine implements SandboxEngine {
         return containers
     }
 
-    inspect = async (name: string, locator?: Partial<SharedNativeLocator>): Promise<SandboxEngineContainer | null> => {
+    inspect = async (
+        name: string,
+        locator?: Partial<SharedNativeLocator>,
+    ): Promise<SandboxEngineContainer | null> => {
         if (this.shared) {
-            const shared = locator?.id && locator.host && locator.harness ? locator as SharedNativeLocator : this.sharedByName.get(name)
+            const shared = locator?.id
+                && locator.host
+                && locator.harness
+                ? locator as SharedNativeLocator
+                : this.sharedByName.get(name)
 
             if (shared) {
-                if (!/^[a-f0-9]{12,64}$/u.test(shared.host) || !/^[a-f0-9]{64}$/u.test(shared.id))
+                if (
+                    !/^[a-f0-9]{12,64}$/u.test(shared.host)
+                    || !/^[a-f0-9]{64}$/u.test(shared.id)
+                )
                     throw engineFailure()
 
                 const status = await this.shared.status(shared.harness)
@@ -363,12 +465,18 @@ export class DockerSandboxEngine implements SandboxEngine {
                 if (status?.host !== shared.host) {
                     const previous = await this.findIds(`id=${shared.host}`)
 
-                    if (previous[0] && SANDBOX_LIVE_STATES.has((await this.inspectId(previous[0])).state))
+                    if (
+                        previous[0]
+                        && SANDBOX_LIVE_STATES.has((await this.inspectId(previous[0])).state)
+                    )
                         throw engineFailure()
                 } else {
                     const workload = await this.shared.inspect(shared.harness, shared.id)
 
-                    if (workload?.host === shared.host && workload.name === name)
+                    if (
+                        workload?.host === shared.host
+                        && workload.name === name
+                    )
                         return this.sharedEntry(shared.harness, workload)
 
                     if (workload)
@@ -379,16 +487,21 @@ export class DockerSandboxEngine implements SandboxEngine {
                 }
 
                 this.sharedByName.delete(name)
+
                 return null
             }
 
             if (locator?.harness) {
                 const workloads = await this.shared.list(locator.harness)
 
-                if (!workloads && (await this.sharedDockerServices(locator.harness)).length)
+                if (
+                    !workloads
+                    && (await this.sharedDockerServices(locator.harness)).length
+                )
                     throw engineFailure()
 
                 const workload = workloads?.find(candidate => candidate.name === name)
+
                 return workload ? this.sharedEntry(locator.harness, workload) : null
             }
         }
@@ -401,7 +514,10 @@ export class DockerSandboxEngine implements SandboxEngine {
         if (ids[0])
             return this.inspectId(ids[0])
 
-        if (this.shared && name.startsWith('lixpi-sbx-')) {
+        if (
+            this.shared
+            && name.startsWith('lixpi-sbx-')
+        ) {
             for (const harness of this.shared.harnesses) {
                 const workloads = await this.shared.list(harness)
                 const workload = workloads?.find(candidate => candidate.name === name)
@@ -451,7 +567,14 @@ export class DockerSandboxEngine implements SandboxEngine {
         spec: SandboxContainerSpec,
         image: string,
     ): Promise<void> => {
-        if (spec.sharedNative && !await this.supportsSharedNative(spec.sharedNative.harness, image, spec.sharedNative.profilesVolume))
+        if (
+            spec.sharedNative
+            && !(await this.supportsSharedNative(
+                spec.sharedNative.harness,
+                image,
+                spec.sharedNative.profilesVolume,
+            ))
+        )
             throw engineFailure()
 
         const imageVolumes = await this.execute([
@@ -513,34 +636,72 @@ export class DockerSandboxEngine implements SandboxEngine {
             "--entrypoint","/bin/chown",image,spec.sandboxUser,...paths])
     }
 
-    openCodexAccount = async (config: SandboxRunnerConfig, actor: CodexAccountActor, forLogin:boolean): Promise<NativeJsonLines> => {
-        const runtime = codexAccountRuntime(config,actor)
-        const imageVolumes = await this.execute(['image','inspect','--format','{{json .Config.Volumes}}',runtime.image])
-        if (Object.keys(JSON.parse(imageVolumes) ?? {}).length > 0) throw engineFailure()
-        const volume = codexAccountVolume(config.runnerId,actor)
+    openCodexAccount = async (
+        config: SandboxRunnerConfig,
+        actor: CodexAccountActor,
+        forLogin:boolean,
+    ): Promise<NativeJsonLines> => {
+        const runtime = codexAccountRuntime(config, actor)
+        const imageVolumes = await this.execute(['image', 'inspect', '--format', '{{json .Config.Volumes}}', runtime.image])
+
+        if (Object.keys(JSON.parse(imageVolumes) ?? {}).length > 0)
+            throw engineFailure()
+
+        const volume = codexAccountVolume(config.runnerId, actor)
         const existing = await this.inspectVolume(volume.name)
+
         if (!existing)
-            await this.execute(['volume','create', ...Object.entries(volume.labels).flatMap(([key,value])=>['--label',`${key}=${value}`]),volume.name])
+            await this.execute(
+                ['volume', 'create', ...Object.entries(volume.labels).flatMap(([key, value]) => ['--label', `${key}=${value}`]), volume.name],
+            )
+
         const record = await this.inspectVolume(volume.name)
-        if (!record || record.Driver !== 'local' || Object.keys(record.Options ?? {}).length) throw engineFailure()
-        this.verifyVolume(volume,record)
-        await this.prepareVolumeOwners({ sandboxUser:config.sandboxUser,name:volume.name,volumes:[volume],createArguments:[] })
+
+        if (
+            !record
+            || record.Driver !== 'local'
+            || Object.keys(record.Options ?? {}).length
+        )
+            throw engineFailure()
+
+        this.verifyVolume(volume, record)
+        await this.prepareVolumeOwners({
+            sandboxUser:config.sandboxUser,
+            name:volume.name,
+            volumes:[volume],
+            createArguments:[],
+        })
+
         if (forLogin) {
             // statfs reports blocks and inodes available to the native CLI user,
             // excluding the filesystem's root reserve. No account contents are read.
             const capacity = await this.execute(['run','--rm','--pull','never','--network','none','--read-only','--no-healthcheck','--cap-drop','ALL','--security-opt','no-new-privileges','--user',runtime.sandboxUser,'--pids-limit','32','--memory','64m','--log-driver','none',
                 '--mount',`type=volume,source=${volume.name},target=/account,volume-nocopy,readonly`,'--entrypoint','/usr/local/bin/node',runtime.image,'-e',
                 "const fs=require('node:fs').statfsSync('/account',{bigint:true});process.stdout.write(fs.bavail===0n || (fs.files>0n && fs.ffree===0n) ? 'full':'available')"])
-            if (capacity === 'full') throw new CodexAccountStorageFull()
-            if (capacity !== 'available') throw engineFailure()
+
+            if (capacity === 'full')
+                throw new CodexAccountStorageFull()
+
+            if (capacity !== 'available')
+                throw engineFailure()
         }
-        return startCodexAccountProcess(this.socketPath, codexAccountArguments(runtime,config.network))
+
+        return startCodexAccountProcess(
+            this.socketPath,
+            codexAccountArguments(runtime, config.network),
+        )
     }
 
-    removeCompanions = async (runnerId: string, instanceId: string) => {
+    removeCompanions = async (
+        runnerId: string,
+        instanceId: string,
+    ) => {
         for (const container of await this.list()) {
-            if (container.labels[SANDBOX_LABELS.runnerId] === runnerId && container.labels[SANDBOX_LABELS.instanceId] === instanceId &&
-                (container.labels['lixpi.sandbox.codex-account'] === 'true' || container.labels['lixpi.sandbox.file-worker'] === 'true'))
+            if (
+                container.labels[SANDBOX_LABELS.runnerId] === runnerId
+                && container.labels[SANDBOX_LABELS.instanceId] === instanceId
+                && (container.labels['lixpi.sandbox.codex-account'] === 'true' || container.labels['lixpi.sandbox.file-worker'] === 'true')
+            )
                 await this.remove(container.id)
         }
     }
@@ -820,7 +981,12 @@ export class DockerSandboxEngine implements SandboxEngine {
             if (shared.id !== id)
                 continue
 
-            await this.shared!.control(shared.harness, id, kind, expiresAt)
+            await this.shared!.control(
+                shared.harness,
+                id,
+                kind,
+                expiresAt,
+            )
 
             if (kind === 'remove')
                 this.sharedByName.delete(name)
@@ -832,17 +998,24 @@ export class DockerSandboxEngine implements SandboxEngine {
     }
 
     start = async (id: string): Promise<void> => {
-        if (!await this.controlNative(id, 'start'))
+        if (!(await this.controlNative(id, 'start')))
             await this.execute(['container', 'start', id])
     }
 
     pause = async (id: string): Promise<void> => {
-        if (!await this.controlNative(id, 'pause'))
+        if (!(await this.controlNative(id, 'pause')))
             await this.execute(['container', 'pause', id])
     }
 
-    renewSharedNative = async (id: string, expiresAt: number): Promise<void> => {
-        if (!await this.controlNative(id, 'renew', expiresAt))
+    renewSharedNative = async (
+        id: string,
+        expiresAt: number,
+    ): Promise<void> => {
+        if (!(await this.controlNative(
+            id,
+            'renew',
+            expiresAt,
+        )))
             throw engineFailure()
     }
 
@@ -852,12 +1025,12 @@ export class DockerSandboxEngine implements SandboxEngine {
     ): Promise<void> => void (await this.execute(['container', 'stop', '--time', String(timeoutSeconds), id]))
 
     interrupt = async (id: string): Promise<void> => {
-        if (!await this.controlNative(id, 'interrupt'))
+        if (!(await this.controlNative(id, 'interrupt')))
             await this.execute(['container', 'kill', '--signal', 'INT', id])
     }
 
     remove = async (id: string): Promise<void> => {
-        if (!await this.controlNative(id, 'remove'))
+        if (!(await this.controlNative(id, 'remove')))
             await this.execute(['container', 'rm', '--force', id])
     }
 

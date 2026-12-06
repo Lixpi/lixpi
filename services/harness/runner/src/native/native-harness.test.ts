@@ -186,7 +186,10 @@ describe('customer custom participant adapter', () => {
             await expect(finish.promise).resolves.toMatchObject({
                 outcome: quotaExhausted ? 'failed' : 'completed',
                 ...(quotaExhausted
-                    ? { providerQuota: { nativeTurnId: expect.any(String), resetsAt } }
+                    ? { providerQuota: {
+                        nativeTurnId: expect.any(String),
+                        resetsAt,
+                    } }
                     : { assistantText: 'Custom answer' }),
                 participantId: target.participantId,
                 sessionGeneration: 7,
@@ -283,6 +286,7 @@ describe('Codex App Server', () => {
                 },
             },
         })
+
         if (willRetry) {
             transport.response({
                 method: 'error',
@@ -293,9 +297,7 @@ describe('Codex App Server', () => {
                     error: { codexErrorInfo: 'usageLimitExceeded' },
                 },
             })
-            await vi.waitFor(() => {
-                expect(transport.requests.filter(request => request.method === 'turn/interrupt')).toHaveLength(1)
-            })
+            await vi.waitFor(() => void expect(transport.requests.filter(request => request.method === 'turn/interrupt')).toHaveLength(1))
         }
 
         transport.response({
@@ -360,7 +362,10 @@ describe('Codex App Server', () => {
         const replies = {
             initialize: {},
             'account/read': {
-                account: { type: 'chatgpt', planType: 'pro' },
+                account: {
+                    type: 'chatgpt',
+                    planType: 'pro',
+                },
                 requiresOpenaiAuth: true,
             },
             'environment/info': {
@@ -368,7 +373,10 @@ describe('Codex App Server', () => {
                 shell: { name: 'sh' },
             },
             'thread/start': {
-                thread: { id: 'native-thread', modelProvider: 'openai' },
+                thread: {
+                    id: 'native-thread',
+                    modelProvider: 'openai',
+                },
                 model: 'fixture-codex',
             },
             'turn/start': {
@@ -410,7 +418,10 @@ describe('Codex App Server', () => {
                 return
             }
 
-            if (typeof message.method === 'string' && message.method in replies)
+            if (
+                typeof message.method === 'string'
+                && message.method in replies
+            )
                 transport.response({
                     id: message.id,
                     result: replies[message.method as keyof typeof replies],
@@ -795,7 +806,10 @@ const readinessFixture = () => {
 describe('native participant readiness diagnostics', () => {
     it('reports a failed candidate poll once and resets after a successful poll', async () => {
         const warning = vi.spyOn(debugTools, 'warn').mockImplementation(() => {})
-        const { participants, nativeCandidates } = readinessFixture()
+        const {
+            participants,
+            nativeCandidates,
+        } = readinessFixture()
 
         try {
             nativeCandidates.mockRejectedValue(new Error('sensitive engine data'))
@@ -803,7 +817,11 @@ describe('native participant readiness diagnostics', () => {
             await participants.maintain()
             expect(warning).toHaveBeenCalledExactlyOnceWith(
                 'Native participant readiness failed',
-                { harness: 'all', stage: 'poll', reason: 'candidates-unavailable' },
+                {
+                    harness: 'all',
+                    stage: 'poll',
+                    reason: 'candidates-unavailable',
+                },
             )
 
             nativeCandidates.mockResolvedValueOnce([])
@@ -843,7 +861,11 @@ describe('native participant readiness diagnostics', () => {
             await vi.advanceTimersByTimeAsync(5_000)
             expect(warning).toHaveBeenCalledExactlyOnceWith(
                 'Native participant readiness failed',
-                { harness: 'claude-code', stage: 'authentication', reason: 'authentication-unverified' },
+                {
+                    harness: 'claude-code',
+                    stage: 'authentication',
+                    reason: 'authentication-unverified',
+                },
             )
 
             authenticated = true
@@ -852,7 +874,11 @@ describe('native participant readiness diagnostics', () => {
             expect(warning).toHaveBeenCalledTimes(2)
             expect(warning).toHaveBeenLastCalledWith(
                 'Native participant readiness failed',
-                { harness: 'claude-code', stage: 'handshake', reason: 'native-state-unverified' },
+                {
+                    harness: 'claude-code',
+                    stage: 'handshake',
+                    reason: 'native-state-unverified',
+                },
             )
         } finally {
             participants.close()
@@ -877,7 +903,7 @@ const respondToClaudeControl = (
     response: NativeMessage,
     subtype = 'success',
     requestId = message.request_id,
-): void => fixture.response({
+): void => void fixture.response({
     type: 'control_response',
     response: {
         subtype,
@@ -896,12 +922,14 @@ const claudeStreamFixture = ({
     const fixture = new NativeFixture(message => {
         if (message.type === 'user') {
             onTurn?.(message, fixture)
+
             return
         }
 
         switch ((message.request as NativeMessage).subtype) {
             case 'initialize':
                 respondToClaudeControl(message, fixture, { capabilities })
+
                 break
             case 'get_settings':
                 respondToClaudeControl(
@@ -914,6 +942,7 @@ const claudeStreamFixture = ({
 
                 if (settingsReply === 'unrelated')
                     fixture.close()
+
                 break
             default:
                 onControl?.(message, fixture)
@@ -931,6 +960,7 @@ const claudeAuthFixture = (authMethod = 'api_key'): NativeFixture => {
         apiProvider: 'firstParty',
     })
     fixture.close()
+
     return fixture
 }
 
@@ -998,13 +1028,25 @@ describe('Claude Code CLI', () => {
                     type: 'stream_event',
                     session_id: message.session_id,
                     parent_tool_use_id: 'child-agent',
-                    event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Child' } },
+                    event: {
+                        type: 'content_block_delta',
+                        delta: {
+                            type: 'text_delta',
+                            text: 'Child',
+                        },
+                    },
                 })
                 fixture.response({
                     type: 'stream_event',
                     session_id: message.session_id,
                     parent_tool_use_id: null,
-                    event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Finished' } },
+                    event: {
+                        type: 'content_block_delta',
+                        delta: {
+                            type: 'text_delta',
+                            text: 'Finished',
+                        },
+                    },
                 })
                 completeClaudeTurn(message, fixture)
             },
@@ -1019,8 +1061,14 @@ describe('Claude Code CLI', () => {
                 operations: ['prompt'],
             })
             expect(stream.requests).toMatchObject([
-                { type: 'control_request', request: { subtype: 'initialize' } },
-                { type: 'control_request', request: { subtype: 'get_settings' } },
+                {
+                    type: 'control_request',
+                    request: { subtype: 'initialize' },
+                },
+                {
+                    type: 'control_request',
+                    request: { subtype: 'get_settings' },
+                },
             ])
             expect(stream.requests[0].request_id).not.toEqual(stream.requests[1].request_id)
             expect(opens.mock.calls[1][0]).toEqual(expect.arrayContaining([
@@ -1128,8 +1176,13 @@ describe('Claude Code CLI', () => {
             onControl: (message, fixture) => {
                 expect(disconnect).toHaveBeenCalledTimes(1)
                 expect(prompt).not.toHaveBeenCalled()
+
                 if ((message.request as NativeMessage).subtype === 'mcp_status') {
-                    respondToClaudeControl(message, fixture, { mcpServers: [{ name: 'lixpi', status: 'connected' }] })
+                    respondToClaudeControl(message, fixture, { mcpServers: [{
+                        name: 'lixpi',
+                        status: 'connected',
+                    }] })
+
                     return
                 }
 
@@ -1167,7 +1220,10 @@ describe('Claude Code CLI', () => {
         [{ model: 'fixture-claude' }, 'error', 'did not confirm the requested native state'],
         [{}, 'matching', 'did not return a verified model'],
     ] as const)('fails preparation when the settings reply is invalid: %j %s', async (applied, settingsReply, error) => {
-        const stream = claudeStreamFixture({ applied, settingsReply })
+        const stream = claudeStreamFixture({
+            applied,
+            settingsReply,
+        })
         const harness = new ClaudeCodeCli(args => args[0] === 'auth' ? claudeAuthFixture() : stream)
 
         await expect(harness.prepare()).rejects.toThrow(error)
@@ -1182,7 +1238,10 @@ describe('Claude Code CLI', () => {
                     fixture.close()
                 else
                     acknowledgeClaudeTurn(
-                        mismatch === 'session' ? { ...message, session_id: 'another-session' } : message,
+                        mismatch === 'session' ? {
+                            ...message,
+                            session_id: 'another-session',
+                        } : message,
                         fixture,
                         mismatch === 'model' ? 'another-model' : undefined,
                     )
@@ -1193,6 +1252,7 @@ describe('Claude Code CLI', () => {
                 return claudeAuthFixture()
 
             expect(args.slice(-2)).toEqual(['--resume', resumeHandle])
+
             return stream
         })
 

@@ -46,6 +46,10 @@ jobs:
                       command: web-ui-user-portal validate
                     - name: api
                       command: api validate
+                    - name: agent-lixpi
+                      command: agent-lixpi validate
+                    - name: agent-runner
+                      command: agent-runner validate
                     - name: nex
                       command: nex validate
                     - name: ai-model-registry
@@ -80,6 +84,8 @@ jobs:
             matrix:
                 domain:
                     - api
+                    - agent-lixpi
+                    - agent-runner
                     - web-ui
                     - web-ui-user-portal
                     - ai-model-registry

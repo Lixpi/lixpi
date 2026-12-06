@@ -159,9 +159,9 @@ export class LocalChatModel extends BaseChatModel<LocalModelCallOptions> {
 
                 observe(
                     result.usage ? {
-                            promptTokens: result.usage.prompt_tokens,
-                            completionTokens: result.usage.completion_tokens,
-                        } : {},
+                        promptTokens: result.usage.prompt_tokens,
+                        completionTokens: result.usage.completion_tokens,
+                    } : {},
                     result.id,
                 )
 

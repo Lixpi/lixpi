@@ -84,7 +84,10 @@ export const createInProcessAgentDriver = (transport: AgentBedrockTransport = un
         }
         const manifest = (await carry({ manifest: incoming })).manifest as AgentManifest
         await host?.assigned(nonce, 'conversation.internal.graph.test')
-        await host?.admit(nonce, createAgentGraphNonce())
+        await host?.admit(
+            nonce,
+            createAgentGraphNonce(),
+        )
 
         try {
             return await withoutGraphContext(
@@ -103,10 +106,7 @@ export const createInProcessAgentDriver = (transport: AgentBedrockTransport = un
                                 ...graph,
                                 signal,
                             },
-                            connectCallbackPorts(
-                                graph,
-                                async callback => await withoutGraphContext(async () => await graphCall(callback)),
-                            ),
+                            connectCallbackPorts(graph, async callback => await withoutGraphContext(async () => await graphCall(callback))),
                         )
 
                         return await invoke()

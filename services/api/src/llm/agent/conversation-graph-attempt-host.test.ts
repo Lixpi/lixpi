@@ -50,7 +50,10 @@ describe('built-in session attempt host', () => {
     it.each([false, true])('terminates an isolated graph with a pending callback (warm: %s)', async warm => {
         const manifest: AgentGraphManifest = {
             kind: 'agent',
-            environment: { participantKey: 'a'.repeat(64), isolation: 'shared' },
+            environment: {
+                participantKey: 'a'.repeat(64),
+                isolation: 'shared',
+            },
             checkpointThreadId: 'graph-thread',
             pinnedContext: '',
             systemPrompt: 'Continue the task.',

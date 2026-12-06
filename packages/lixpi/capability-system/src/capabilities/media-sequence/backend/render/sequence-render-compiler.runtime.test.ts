@@ -388,11 +388,20 @@ describe('media sequence render compiler', () => {
             cwd: directory,
             maxBuffer: 1024 * 1024,
         })
-        const visible = await frame(join(directory, plan.outputFilename), 0.25)
-        const ended = await frame(join(directory, plan.outputFilename), 0.75)
+        const output = join(directory, plan.outputFilename)
+        const initial = await frame(output, 0)
+        const visible = await frame(output, 0.25)
+        const ended = await frame(output, 0.75)
         const center = (32 * 64 + 32) * 3
+        const initialRightEdge = (32 * 64 + 50) * 3
+        const rotatedLowerEdge = (52 * 64 + 40) * 3
+        const outsideRotatedRightEdge = (32 * 64 + 59) * 3
+        expect(initial[initialRightEdge]).toBeGreaterThan(96)
+        expect(initial[center]).toBeLessThan(160)
         expect(visible[center]).toBeGreaterThan(150)
         expect(visible[center + 2]).toBeLessThan(20)
+        expect(visible[rotatedLowerEdge]).toBeGreaterThan(150)
+        expect(visible[outsideRotatedRightEdge]).toBeLessThan(20)
         expect(ended[center]).toBeLessThan(20)
     }, 20000)
 })

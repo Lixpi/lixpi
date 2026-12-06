@@ -321,7 +321,10 @@ const validateProfiles = (profiles: readonly SandboxProfile[]): void => {
         )
             throw invalidConfig('Profile isolation must be shared or dedicated.')
 
-        if (profile.isolation === 'shared' && (profile.owner !== 'customer' || (profile.harness !== 'claude-code' && profile.harness !== 'codex') || !profile.authModes?.includes('customer-sign-in')))
+        if (
+            profile.isolation === 'shared'
+            && (profile.owner !== 'customer' || (profile.harness !== 'claude-code' && profile.harness !== 'codex') || !profile.authModes?.includes('customer-sign-in'))
+        )
             throw invalidConfig('Shared environments require a customer subscription profile.')
 
         if (!DIGEST_PINNED_IMAGE.test(profile.image))
@@ -483,8 +486,18 @@ export const validateSandboxRunnerConfig = (config: SandboxRunnerConfig): void =
     )
         throw invalidConfig('Claude Settings requires a customer runner, a pinned coding sandbox image and separate local volumes.')
 
-    if (config.codexSettings && (config.location !== 'customer' || !CLAUDE_SCOPE.test(config.codexSettings.accountScope) || !DIGEST_PINNED_IMAGE.test(config.codexSettings.image) || !config.profiles.some(profile => profile.image === config.codexSettings!.image && profile.harness === 'codex' && profile.owner === 'customer' && profile.authModes?.includes('customer-sign-in'))))
+    if (
+        config.codexSettings
+        && (config.location !== 'customer' ||
+            !CLAUDE_SCOPE.test(config.codexSettings.accountScope) ||
+            !DIGEST_PINNED_IMAGE.test(config.codexSettings.image) ||
+            !config.profiles.some(
+                profile =>
+                    profile.image === config.codexSettings!.image && profile.harness === 'codex' && profile.owner === 'customer' && profile.authModes?.includes('customer-sign-in'),
+            ))
+    )
         throw invalidConfig('Codex Settings requires a customer-owned Codex subscription profile pinned to the configured workload image.')
+
     validateProfiles(config.profiles)
 
     if (
@@ -549,11 +562,17 @@ export const buildSandboxContainerSpec = ({
         [SANDBOX_LABELS.specHash]: sandboxSpecHash(request),
     }
 
-    if (grants.some(grant => grant.access === 'read-write') && !workspaceSocket)
+    if (
+        grants.some(grant => grant.access === 'read-write')
+        && !workspaceSocket
+    )
         throw new SandboxLaunchError('grant-invalid', 'Writable file grants require the runner filesystem service.')
 
-    const codexSubscription = profile.harness === 'codex' && request.authMode === 'customer-sign-in' && !!request.profileScope
+    const codexSubscription = profile.harness === 'codex'
+        && request.authMode === 'customer-sign-in'
+        && !!request.profileScope
     const filesystemVolume = `lixpi-${instanceId}-files`
+
     return {
         name,
         labels,
@@ -572,10 +591,25 @@ export const buildSandboxContainerSpec = ({
                     [SANDBOX_LABELS.instanceId]: instanceId,
                 },
             }),
-        ), ...(codexSubscription ? [{ name:codexTranscriptVolume(instanceId), labels:{ [SANDBOX_LABELS.marker]:'true', [SANDBOX_LABELS.runnerId]:config.runnerId, [SANDBOX_LABELS.instanceId]:instanceId } }] : []), ...(workspaceSocket ? [{
+        ), ...(codexSubscription ? [{
+            name:codexTranscriptVolume(instanceId),
+            labels:{
+                [SANDBOX_LABELS.marker]:'true',
+                [SANDBOX_LABELS.runnerId]:config.runnerId,
+                [SANDBOX_LABELS.instanceId]:instanceId,
+            },
+        }] : []), ...(workspaceSocket ? [{
             name: filesystemVolume,
-            labels: { [SANDBOX_LABELS.marker]: 'true', [SANDBOX_LABELS.runnerId]: config.runnerId, [SANDBOX_LABELS.instanceId]: instanceId },
-            options: { type: '9p' as const, device: workspaceSocket, o: 'trans=unix,version=9p2000.L,cache=none,directio,access=any,msize=131072,nodev,nosuid' },
+            labels: {
+                [SANDBOX_LABELS.marker]: 'true',
+                [SANDBOX_LABELS.runnerId]: config.runnerId,
+                [SANDBOX_LABELS.instanceId]: instanceId,
+            },
+            options: {
+                type: '9p' as const,
+                device: workspaceSocket,
+                o: 'trans=unix,version=9p2000.L,cache=none,directio,access=any,msize=131072,nodev,nosuid',
+            },
         }] : [])],
         createArguments: [
             '--name', name,
@@ -614,37 +648,41 @@ export const buildSandboxContainerSpec = ({
             ...(workspaceSocket
                 ? ['--mount', `${volumeMount(filesystemVolume, '/workspace/resources')},volume-nocopy`]
                 : grants.flatMap(
-                grant => [
-                    '--mount',
-                    [
-                        'type=bind',
-                        `source=${grant.hostPath}`,
-                        `target=${grant.containerPath}`,
-                        'bind-recursive=disabled',
-                        'bind-propagation=rprivate',
-                        'readonly',
-                    ].join(','),
-                ],
-            )),
+                    grant => [
+                        '--mount',
+                        [
+                            'type=bind',
+                            `source=${grant.hostPath}`,
+                            `target=${grant.containerPath}`,
+                            'bind-recursive=disabled',
+                            'bind-propagation=rprivate',
+                            'readonly',
+                        ].join(','),
+                    ],
+                )),
             ...Object.entries(labels).flatMap(([key, value]) => ['--label', `${key}=${value}`]),
-            ...(codexSubscription ? [
-                '--env', 'HOME=/home/agent', '--no-healthcheck', '--entrypoint', '/usr/local/bin/codex', profile.image,
-                'exec-server', '--listen', `ws://127.0.0.1:${CODEX_EXEC_PORT}`,
-            ] : claudeProfile ? [
-                '--env', `HOME=${CLAUDE_HOME_PATH}`,
-                '--env', `CLAUDE_CONFIG_DIR=${CLAUDE_ACCOUNT_PATH}`,
-                '--env', `LIXPI_SANDBOX_INSTANCE_ID=${instanceId}`,
-                '--env', `LIXPI_SANDBOX_SCRATCH=${SANDBOX_SCRATCH_PATH}`,
-                '--no-healthcheck',
-                '--entrypoint', '/usr/local/bin/node',
-                profile.image,
-                `${CLAUDE_SANDBOX_SOURCE}/hold-participant-profile.ts`,
-            ] : [
-                ...buildEnvironment(profile, instanceId),
-                ...(profile.privateTools ? ['--no-healthcheck', '--entrypoint', '/bin/sleep'] : []),
-                profile.image,
-                ...(profile.privateTools ? ['infinity'] : profile.command),
-            ]),
+            ...(codexSubscription
+                ? [
+                    '--env', 'HOME=/home/agent', '--no-healthcheck', '--entrypoint', '/usr/local/bin/codex', profile.image,
+                    'exec-server', '--listen', `ws://127.0.0.1:${CODEX_EXEC_PORT}`,
+                ]
+                : claudeProfile
+                    ? [
+                        '--env', `HOME=${CLAUDE_HOME_PATH}`,
+                        '--env', `CLAUDE_CONFIG_DIR=${CLAUDE_ACCOUNT_PATH}`,
+                        '--env', `LIXPI_SANDBOX_INSTANCE_ID=${instanceId}`,
+                        '--env', `LIXPI_SANDBOX_SCRATCH=${SANDBOX_SCRATCH_PATH}`,
+                        '--no-healthcheck',
+                        '--entrypoint', '/usr/local/bin/node',
+                        profile.image,
+                        `${CLAUDE_SANDBOX_SOURCE}/hold-participant-profile.ts`,
+                    ]
+                    : [
+                        ...buildEnvironment(profile, instanceId),
+                        ...(profile.privateTools ? ['--no-healthcheck', '--entrypoint', '/bin/sleep'] : []),
+                        profile.image,
+                        ...(profile.privateTools ? ['infinity'] : profile.command),
+                    ]),
         ],
     }
 }

@@ -129,7 +129,7 @@ run_shared() {
     fi
 
     selected_paths=""
-    for package_path in agent-runtime auth-service capability-system canvas-engine canvas-components constants/ts debug-tools/ts dynamodb-service nats-subject-registry nats-service/ts prosemirror prosemirror-themes/src cli-ui test-utils ui-kit ui-kit-gentelella ui-primitives auth-client user-portal web-client-service-factory usage-reporter
+    for package_path in auth-service capability-system canvas-engine canvas-components constants/ts debug-tools/ts dynamodb-service nats-subject-registry nats-service/ts prosemirror prosemirror-themes/src cli-ui test-utils ui-kit ui-kit-gentelella ui-primitives auth-client user-portal web-client-service-factory usage-reporter
     do
         package_name=${package_path%%/*}
         if [ -n "$package_filter" ] && [ "$package_filter" != "$package_name" ] && [ "$package_filter" != "$package_path" ]; then

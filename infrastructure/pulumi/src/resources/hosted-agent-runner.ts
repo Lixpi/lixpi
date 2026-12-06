@@ -46,7 +46,7 @@ const getReservedMemory = (
 ): number => {
     const sandboxCapacity = config.sandbox.capacity
     // Idle dedicated graphs stay warm alongside the active slot budget and shared graph daemon.
-    const reservedMemory = config.hostMemoryHeadroomMiB + Math.ceil(config.sandbox.limits.memoryBytes * (sandboxCapacity * 2 + 1) / (1024 * 1024))
+    const reservedMemory = config.hostMemoryHeadroomMiB + Math.ceil((config.sandbox.limits.memoryBytes * (sandboxCapacity * 2 + 1)) / (1024 * 1024))
     const requiredCpuUnits = config.hostCpuHeadroomUnits + Math.ceil(config.sandbox.limits.cpus * (sandboxCapacity + 1) * 1024) + config.runnerCpuUnits
 
     if (

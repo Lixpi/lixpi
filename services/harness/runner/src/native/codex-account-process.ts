@@ -86,7 +86,10 @@ export const codexAccountArguments = (
     )
         throw new Error('Invalid participant container.')
 
-    if (shared && (!instanceId || !/^[a-f0-9]{12,64}$/u.test(shared.host) || !shared.port || !shared.token))
+    if (
+        shared
+        && (!instanceId || !/^[a-f0-9]{12,64}$/u.test(shared.host) || !shared.port || !shared.token)
+    )
         throw new Error('Invalid shared Codex executor.')
 
     const [uid, gid] = runtime.sandboxUser.split(':')
@@ -96,7 +99,11 @@ export const codexAccountArguments = (
         '--label','lixpi.sandbox.codex-account=true', ...(instanceId ? ['--label',`lixpi.sandbox.instance-id=${instanceId}`] : []),
         '--user',runtime.sandboxUser,'--cap-drop','ALL','--security-opt','no-new-privileges','--ipc','private','--cgroupns','private',
         '--memory',String(runtime.memoryBytes),'--memory-swap',String(runtime.memoryBytes),'--cpus',String(runtime.cpus),'--pids-limit',String(runtime.pids),
-        '--network',shared ? `container:${shared.host}` : containerId ? `container:${containerId}` : network,'--workdir','/tmp',
+        '--network',shared
+            ? `container:${shared.host}`
+            : containerId
+                ? `container:${containerId}`
+                : network,'--workdir','/tmp',
         '--tmpfs',`/tmp:rw,nosuid,nodev,noexec,size=${runtime.tmpBytes},mode=1777`,
         ...(instanceId ? ['--mount',`type=volume,source=${codexTranscriptVolume(instanceId)},target=/home/agent,volume-nocopy`] : ['--tmpfs',`/home/agent:rw,nosuid,nodev,size=${runtime.tmpBytes},uid=${uid},gid=${gid},mode=0700`]),
         '--mount',`type=volume,source=${runtime.volume},target=${CODEX_ACCOUNT_PATH},volume-nocopy`,

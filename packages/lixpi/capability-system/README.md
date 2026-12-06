@@ -96,6 +96,8 @@ The retained, disabled `media-sequence` module owns the `media-sequence-v1` Arti
 
 `createMediaSequenceModule` publishes the service and render compiler through module extensions. Supplying pipeline ports also installs `sequence.create` and `sequence.revise` handlers; an injected export executor installs `sequence.export`. A pipeline node can bind completed image, video, or audio inputs by source ID; the injected source resolver verifies their immutable metadata before the handler submits the shared patch. Worker composition can register the compiler without supplying editing infrastructure.
 
+The render compiler pads clips with scale keyframes to a fixed transparent frame before applying rotation and opacity. Rotated clips stay centered on their scaled bounds as those bounds change.
+
 The conversational `resolve_sequence_source` tool reads source metadata during inspection or planning. An omitted rendition selects `original`; an explicit rendition is resolved exactly. Invalid or unavailable source selections return a recoverable tool result, while context and ownership failures still stop execution. Resolving a source does not create a sequence or start an export.
 
 Pipeline draft creation uses `baseRevision: 0` without a `pipelineId`; the server assigns that identity. The optional `patch.name` supplies the Artifact title independently of its requested outcome. Revisions require the exact saved ID and current revision, and still check target authority. Draft saves never execute their sequence or media nodes.

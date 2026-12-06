@@ -255,12 +255,7 @@ export class CustomAgentAdapter implements NativeHarness {
             || (outcome !== 'completed' && outcome !== 'failed' && outcome !== 'interrupted')
             || typeof text !== 'string'
             || text.length > MAX_TEXT_SIZE
-            || (frame.providerQuota !== undefined
-                && (!quota
-                    || outcome === 'completed'
-                    || Object.keys(quota).some(key => key !== 'resetsAt')
-                    || (resetsAt !== undefined
-                        && (typeof resetsAt !== 'number' || !Number.isSafeInteger(resetsAt) || resetsAt <= 0))))
+            || (frame.providerQuota !== undefined && (!quota || outcome === 'completed' || Object.keys(quota).some(key => key !== 'resetsAt') || (resetsAt !== undefined && (typeof resetsAt !== 'number' || !Number.isSafeInteger(resetsAt) || resetsAt <= 0))))
         )
             return false
 

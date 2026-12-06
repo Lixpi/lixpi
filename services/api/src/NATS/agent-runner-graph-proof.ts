@@ -264,7 +264,10 @@ export const runAgentRunnerGraphProof = async (
                     key: `${owner.partition}:${owner.epoch}`,
                     customerId: 'proof-tenant-1',
                 },
-                environment: { participantKey: 'a'.repeat(64), isolation: 'shared' },
+                environment: {
+                    participantKey: 'a'.repeat(64),
+                    isolation: 'shared',
+                },
                 checkpointThreadId: thread,
                 signal,
                 skillSources: [],

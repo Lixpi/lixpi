@@ -692,7 +692,10 @@ describe('agent runner', () => {
         vi.stubEnv('GOOGLE_API_KEY', 'sample-controller-key')
 
         try {
-            const { runner, engine } = await setup()
+            const {
+                runner,
+                engine,
+            } = await setup()
             expect(await launch(runner)).toMatchObject({ ok: true })
             expect(engine.specs[0].createArguments.join(' ')).not.toContain('GOOGLE_API_KEY')
             expect(engine.specs[0].createArguments.join(' ')).not.toContain('sample-controller-key')
@@ -702,9 +705,15 @@ describe('agent runner', () => {
     })
 
     it('keeps another instance reachable and reserves capacity during a slow launch', async () => {
-        const { runner, engine } = await setup({ capacity: 2 })
+        const {
+            runner,
+            engine,
+        } = await setup({ capacity: 2 })
         const original = request()
-        const child = request({ launchRequestId: 'launch-b', participantId: 'participant-b' })
+        const child = request({
+            launchRequestId: 'launch-b',
+            participantId: 'participant-b',
+        })
         expect(await launch(runner, original)).toMatchObject({ ok: true })
 
         const preparing = Promise.withResolvers<void>()
@@ -720,19 +729,43 @@ describe('agent runner', () => {
         await preparing.promise
         const replay = launch(runner, child)
         let control: RunnerControlReply[] | undefined
-        const responses = Promise.all([
-            runner.control({ kind: 'inspect', target: target(original) }),
-            runner.control({ kind: 'renew', target: target(original), leaseExpiresAt: 7000 }),
-            launch(runner, request({ launchRequestId: 'launch-c', participantId: 'participant-c' })),
-        ]).then(results => void (control = results))
+        const responses = (async () => {
+            control = await Promise.all([
+                runner.control({
+                    kind: 'inspect',
+                    target: target(original),
+                }),
+                runner.control({
+                    kind: 'renew',
+                    target: target(original),
+                    leaseExpiresAt: 7000,
+                }),
+                launch(runner, request({
+                    launchRequestId: 'launch-c',
+                    participantId: 'participant-c',
+                })),
+            ])
+        })()
 
         try {
             await vi.waitFor(() => expect(control).toMatchObject([
-                { ok: true, instance: { state: 'running' } },
-                { ok: true, instance: { leaseExpiresAt: 7000 } },
-                { ok: false, code: 'capacity-exhausted' },
+                {
+                    ok: true,
+                    instance: { state: 'running' },
+                },
+                {
+                    ok: true,
+                    instance: { leaseExpiresAt: 7000 },
+                },
+                {
+                    ok: false,
+                    code: 'capacity-exhausted',
+                },
             ]))
-            expect(runner.inventory()).toMatchObject({ activeInstances: 2, freeSlots: 0 })
+            expect(runner.inventory()).toMatchObject({
+                activeInstances: 2,
+                freeSlots: 0,
+            })
             expect(engine.starts).toHaveLength(1)
         } finally {
             resume.resolve()
@@ -740,13 +773,19 @@ describe('agent runner', () => {
         }
 
         const result = await launched
-        expect(result).toMatchObject({ ok: true, instance: target(child) })
+        expect(result).toMatchObject({
+            ok: true,
+            instance: target(child),
+        })
         expect(await replay).toEqual(result)
         expect(engine.starts).toHaveLength(2)
     })
 
     it('waits for cancelled preparation to settle and confirms stop without starting the sandbox', async () => {
-        const { runner, engine } = await setup()
+        const {
+            runner,
+            engine,
+        } = await setup()
         const preparing = Promise.withResolvers<void>()
         const resume = Promise.withResolvers<void>()
         engine.prepareVolumeOwners = async () => {
@@ -756,17 +795,32 @@ describe('agent runner', () => {
         const payload = request()
         const launched = launch(runner, payload)
         await preparing.promise
-        const stopped = runner.control({ kind: 'stop', target: target(payload) })
+        const stopped = runner.control({
+            kind: 'stop',
+            target: target(payload),
+        })
         resume.resolve()
 
-        expect(await launched).toMatchObject({ ok: false, code: 'launch-cancelled' })
-        expect(await stopped).toMatchObject({ ok: true, instance: { availability: 'stopped', state: 'missing' } })
+        expect(await launched).toMatchObject({
+            ok: false,
+            code: 'launch-cancelled',
+        })
+        expect(await stopped).toMatchObject({
+            ok: true,
+            instance: {
+                availability: 'stopped',
+                state: 'missing',
+            },
+        })
         expect(engine.starts).toHaveLength(0)
         expect(engine.containers.size).toBe(0)
     })
 
     it('rejects a nested launch if its parent stops during volume preparation', async () => {
-        const { runner, engine } = await setup()
+        const {
+            runner,
+            engine,
+        } = await setup()
         const original = request()
         expect(await launch(runner, original)).toMatchObject({ ok: true })
 
@@ -776,7 +830,11 @@ describe('agent runner', () => {
             nativeResumeHandle: 'parent-thread',
         }
         runner.setNativeBinding(target(original), binding)
-        expect(await runner.control({ kind: 'bind', target: target(original), binding })).toMatchObject({ ok: true })
+        expect(await runner.control({
+            kind: 'bind',
+            target: target(original),
+            binding,
+        })).toMatchObject({ ok: true })
 
         const preparing = Promise.withResolvers<void>()
         const resume = Promise.withResolvers<void>()
@@ -792,9 +850,10 @@ describe('agent runner', () => {
         const launched = launch(runner, child)
         await preparing.promise
         let stop: RunnerControlReply | undefined
-        const stopped = async (): Promise<void> => {
-            stop = await runner.control({ kind: 'stop', target: target(original) })
-        }
+        const stopped = async (): Promise<void> => void (stop = await runner.control({
+            kind: 'stop',
+            target: target(original),
+        }))
         const stopping = stopped()
 
         try {
@@ -802,18 +861,27 @@ describe('agent runner', () => {
             expect(stop).toBeUndefined()
             resume.resolve()
             await stopping
-            expect(stop).toMatchObject({ ok: true, instance: { availability: 'stopped' } })
+            expect(stop).toMatchObject({
+                ok: true,
+                instance: { availability: 'stopped' },
+            })
         } finally {
             resume.resolve()
             await stopping
         }
 
-        expect(await launched).toMatchObject({ ok: false, code: 'parent-unavailable' })
+        expect(await launched).toMatchObject({
+            ok: false,
+            code: 'parent-unavailable',
+        })
         expect(engine.starts).toEqual([sandboxContainerName(target(original).instanceId)])
     })
 
     it('stops a child whose parent exits while the child start is in flight', async () => {
-        const { runner, engine } = await setup()
+        const {
+            runner,
+            engine,
+        } = await setup()
         const original = request()
         expect(await launch(runner, original)).toMatchObject({ ok: true })
 
@@ -823,7 +891,11 @@ describe('agent runner', () => {
             nativeResumeHandle: 'parent-thread',
         }
         runner.setNativeBinding(target(original), binding)
-        expect(await runner.control({ kind: 'bind', target: target(original), binding })).toMatchObject({ ok: true })
+        expect(await runner.control({
+            kind: 'bind',
+            target: target(original),
+            binding,
+        })).toMatchObject({ ok: true })
 
         const starting = Promise.withResolvers<void>()
         const resume = Promise.withResolvers<void>()
@@ -848,7 +920,10 @@ describe('agent runner', () => {
         await starting.promise
         let stopSettled = false
         const stopped = async (): Promise<RunnerControlReply> => {
-            const reply = await runner.control({ kind: 'stop', target: target(original) })
+            const reply = await runner.control({
+                kind: 'stop',
+                target: target(original),
+            })
             stopSettled = true
 
             return reply
@@ -859,8 +934,14 @@ describe('agent runner', () => {
         expect(stopSettled).toBe(false)
         resume.resolve()
 
-        expect(await launched).toMatchObject({ ok: false, code: 'parent-unavailable' })
-        expect(await stopping).toMatchObject({ ok: true, instance: { availability: 'stopped' } })
+        expect(await launched).toMatchObject({
+            ok: false,
+            code: 'parent-unavailable',
+        })
+        expect(await stopping).toMatchObject({
+            ok: true,
+            instance: { availability: 'stopped' },
+        })
         expect(engine.containers.has(sandboxContainerName(target(child).instanceId))).toBe(false)
     })
 
@@ -906,13 +987,22 @@ describe('agent runner', () => {
         })
         const release = runner.acquireBuiltInSlot(payload.launchRequestId)
         expect(release).toBeTypeOf('function')
-        expect(runner.inventory()).toMatchObject({ activeInstances: 1, freeSlots: 0 })
+        expect(runner.inventory()).toMatchObject({
+            activeInstances: 1,
+            freeSlots: 0,
+        })
         expect(await launch(runner, {
             ...payload,
             launchRequestId: 'c'.repeat(64),
-        })).toMatchObject({ ok: false, code: 'capacity-exhausted' })
+        })).toMatchObject({
+            ok: false,
+            code: 'capacity-exhausted',
+        })
         expect(await launch(runner, payload)).toMatchObject({ ok: true })
-        expect(runner.inventory()).toMatchObject({ activeInstances: 1, freeSlots: 0 })
+        expect(runner.inventory()).toMatchObject({
+            activeInstances: 1,
+            freeSlots: 0,
+        })
         expect(runner.acquireBuiltInSlot()).toBeUndefined()
         expect(runner.acquireBuiltInSlot(payload.launchRequestId)).toBeUndefined()
         const spec = engine.specs[0]
@@ -961,7 +1051,10 @@ describe('agent runner', () => {
         expect(restarted.acquireBuiltInSlot()).toBeUndefined()
         const releaseResumed = restarted.acquireBuiltInSlot(payload.launchRequestId)
         expect(releaseResumed).toBeTypeOf('function')
-        expect(restarted.inventory()).toMatchObject({ activeInstances: 1, freeSlots: 0 })
+        expect(restarted.inventory()).toMatchObject({
+            activeInstances: 1,
+            freeSlots: 0,
+        })
         expect(await restarted.control(control)).toMatchObject({ ok: false })
         expect(engine.privateToolRequests).toHaveLength(1)
         expect(await restarted.control({
@@ -980,20 +1073,32 @@ describe('agent runner', () => {
         const { runner } = await setup({ capacity: 1 })
         const release = runner.acquireBuiltInSlot()
         expect(release).toBeTypeOf('function')
-        expect(await launch(runner)).toMatchObject({ ok: false, code: 'capacity-exhausted' })
+        expect(await launch(runner)).toMatchObject({
+            ok: false,
+            code: 'capacity-exhausted',
+        })
 
         release?.()
         const next = request({ launchRequestId: 'another-launch' })
         expect(await launch(runner, next)).toMatchObject({ ok: true })
         expect(runner.acquireBuiltInSlot()).toBeUndefined()
-        await runner.control({ kind: 'stop', target: target(next) })
+        await runner.control({
+            kind: 'stop',
+            target: target(next),
+        })
 
         const admitted = runner.acquireBuiltInSlot()
         expect(admitted).toBeTypeOf('function')
         runner.drain()
-        expect(runner.inventory()).toMatchObject({ accepting: false, drained: false })
+        expect(runner.inventory()).toMatchObject({
+            accepting: false,
+            drained: false,
+        })
         admitted?.()
-        expect(runner.inventory()).toMatchObject({ accepting: false, drained: true })
+        expect(runner.inventory()).toMatchObject({
+            accepting: false,
+            drained: true,
+        })
         expect(runner.acquireBuiltInSlot()).toBeUndefined()
     })
 
@@ -1204,7 +1309,11 @@ describe('agent runner', () => {
 
 
     it('retains the native resume handle while the supervisor lives and retires only a confirmed missing workload', async () => {
-        const { runner, engine, createRunner } = await setup({
+        const {
+            runner,
+            engine,
+            createRunner,
+        } = await setup({
             capacity: 1,
             claudeSettings: settings,
             profiles: [claudeProfile],

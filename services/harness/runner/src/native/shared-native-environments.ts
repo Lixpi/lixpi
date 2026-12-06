@@ -124,7 +124,14 @@ export class SharedNativeEnvironments {
     inspect = async (
         harness: SharedNativeHarness,
         target: string,
-    ): Promise<SharedNativeWorkload | null> => this.request(harness, { kind: 'inspect', target })
+    ): Promise<SharedNativeWorkload | null> =>
+        this.request(
+            harness,
+            {
+                kind: 'inspect',
+                target,
+            },
+        )
 
     create = async ({
         harness,
