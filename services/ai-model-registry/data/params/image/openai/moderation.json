@@ -19,7 +19,7 @@
         "It is independent of size, quality, background, and output format and is not a per-prompt user control."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:601 and :611",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "...this.deps.mediaProviderDefinition.moderation.settings(args.modelVersion, 'image-conditioned' | 'text')",
         "from": "the per-provider policy in media-provider-definition.ts:46",
         "what": "Content-filter strictness, resolved per model and per input mode rather than fixed, so a reference-driven edit and a text prompt can carry different policy."

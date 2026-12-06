@@ -14,7 +14,7 @@ import {
 } from './structured-vlm/structured-vlm-client.ts'
 import {
     type ChatMessage,
-} from './graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 // Compact, model-friendly description of a single media still. Generated and
 // uploaded media both use this structured-VLM pass so descriptions describe the

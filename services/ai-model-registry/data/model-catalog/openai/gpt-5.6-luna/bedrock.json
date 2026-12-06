@@ -2,11 +2,99 @@
     "_meta": {
         "sourceName": "AWS Bedrock",
         "sourceId": "bedrock",
-        "queriedEndpoints": [],
-        "hasDataForThisModel": false,
-        "inferenceProvidersWithData": [],
-        "fetchedAt": "2026-09-08T00:55:53.256Z",
-        "note": "This source is not consulted for this provider, so nothing was asked."
+        "queriedEndpoints": [
+            {
+                "endpoint": "bedrock:ListFoundationModels",
+                "params": {
+                    "region": "us-east-1",
+                    "byProvider": "OpenAI"
+                }
+            },
+            {
+                "endpoint": "bedrock:ListInferenceProfiles",
+                "params": {
+                    "region": "us-east-1"
+                },
+                "note": "Fetched once per run for every vendor, and read here to resolve the id an on-demand-less model is invoked through."
+            },
+            {
+                "endpoint": "pricing:GetProducts",
+                "params": {
+                    "region": "us-east-1",
+                    "serviceCodes": [
+                        "AmazonBedrock",
+                        "AmazonBedrockService",
+                        "AmazonBedrockFoundationModels"
+                    ],
+                    "filters": {
+                        "regionCode": "us-east-1"
+                    }
+                },
+                "note": "Rates read from the AWS price list for that region."
+            }
+        ],
+        "hasDataForThisModel": true,
+        "inferenceProvidersWithData": [
+            "aws-bedrock"
+        ],
+        "fetchedAt": "2026-12-06T00:06:58.878Z"
     },
-    "byInferenceProvider": {}
+    "byInferenceProvider": {
+        "aws-bedrock": {
+            "title": "GPT-5.6 Luna",
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "0.22",
+                            "completion": "1.32"
+                        }
+                    }
+                }
+            },
+            "modelKeyAtSource": "gpt-5.6-luna",
+            "sourceOnlyFacts": {
+                "bedrockModelIds": [
+                    "openai.gpt-5.6-luna"
+                ],
+                "modelIdToInvoke": "us.openai.gpt-5.6-luna",
+                "invokedThroughInferenceProfile": true,
+                "ratesReadFromTier": "regional",
+                "inferenceTypesSupported": [
+                    "INFERENCE_PROFILE"
+                ],
+                "inputModalities": [
+                    "TEXT",
+                    "IMAGE"
+                ],
+                "outputModalities": [
+                    "TEXT"
+                ],
+                "supportsResponseStreaming": true,
+                "customizationsSupported": [],
+                "lifecycleStatus": "ACTIVE",
+                "ratesByTier": {
+                    "global-profile": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_input_tokens_global_standard-Units",
+                            "USE1-MP:USE1_output_tokens_global_standard-Units"
+                        ],
+                        "promptPerMillionTokens": "0.20",
+                        "completionPerMillionTokens": "1.20"
+                    },
+                    "regional": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_standard-Units",
+                            "USE1-MP:USE1_input_tokens_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "1.32",
+                        "promptPerMillionTokens": "0.22"
+                    }
+                }
+            }
+        }
+    }
 }

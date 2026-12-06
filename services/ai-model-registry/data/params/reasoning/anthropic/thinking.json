@@ -46,7 +46,7 @@
     ],
     "usage": {
         "what": "Selects the adaptive thinking mode supported by the synchronized model profile. Conversational turns persist the accepted model profile, controls, and resolved Bedrock inference-profile ID; recovery reuses them and rejects a changed registry model version. Matrix prompt preparations retain one snapshot per preparation and selected model.",
-        "setIn": "services/api/src/capability-system/media-pipeline-prompt-adapter.ts; services/api/src/llm/agent/agent-bedrock-model.ts; services/api/src/llm/agent/agent-model-snapshot.ts; services/api/src/llm/providers/anthropic-provider.ts",
+        "setIn": "services/harness/agents/lixpi/src/bedrock-model.ts; services/harness/agents/lixpi/src/media/providers/anthropic-provider.ts; services/harness/agents/lixpi/src/pipeline-prompt.ts; services/api/src/capability-system/media-pipeline-prompt-adapter.ts; services/api/src/llm/agent/agent-model-snapshot.ts",
         "from": "Reviewed model behavior and synchronized inferenceCapabilities.thinkingMode.",
         "code": "thinking: { type: adaptive }"
     }

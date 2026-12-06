@@ -38,7 +38,7 @@
         "https://developers.openai.com/api/docs/guides/image-generation"
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:238-256 and 568-641",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "background is read from state.imageGenerationConfig with an 'auto' fallback and sent through Responses image tools, images.generate, and images.edit",
         "from": "the selected background matrix control",
         "what": "Controls whether the generated image uses provider-selected, opaque, or transparent background handling. Lixpi fixes output_format to PNG."

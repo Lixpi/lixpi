@@ -1262,12 +1262,16 @@ export const assertAssetComponents = (asset: Asset): void => {
 }
 
 const AssetModel = {
-    create: async (input: CreateAssetInput): Promise<Asset> => {
+    create: async (input: CreateAssetInput & {
+        assertCurrent?: () => Promise<Extract<TransactOperation, { type: 'check' }> | void>
+    }): Promise<Asset> => {
         const prepared = await AssetModel.prepareCreate(input)
+        const publicationFence = await input.assertCurrent?.()
         await dynamoDBService.transactWrite({
-            operations: prepared.operations,
+            operations: publicationFence ? [publicationFence, ...prepared.operations] : prepared.operations,
             origin: 'Asset.create',
         })
+        await input.assertCurrent?.()
         publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
 
         return prepared.asset
@@ -2799,6 +2803,7 @@ const AssetModel = {
         surfaceId,
         workspaceMutation,
         activateOnAttach = false,
+        assertCurrent,
     }: {
         assetId: string
         workspaceId: string
@@ -2807,6 +2812,7 @@ const AssetModel = {
         surfaceId?: string
         workspaceMutation?: AssetWorkspaceMutation
         activateOnAttach?: boolean
+        assertCurrent?: () => Promise<Extract<TransactOperation, { type: 'check' }> | void>
     }): Promise<AssetReference | { error: string }> => {
         if (
             !nodeId
@@ -2904,8 +2910,9 @@ const AssetModel = {
                     operation: 'attach',
                     allowExistingTargetMembership: true,
                 })
+                const publicationFence = await assertCurrent?.()
                 await dynamoDBService.transactWrite({
-                    operations: workspaceOperations,
+                    operations: publicationFence ? [publicationFence, ...workspaceOperations] : workspaceOperations,
                     origin: 'Asset.attachWorkspaceReference.canvasMutation',
                 })
 
@@ -2965,10 +2972,13 @@ const AssetModel = {
                 expressionAttributeValues: { ':organizationId': authorized.organizationId },
             }]
             : []
+            const projectionOperations = await buildAssetProjectionOperations(nextAsset)
+            const publicationFence = await assertCurrent?.()
 
             try {
                 await dynamoDBService.transactWrite({
                     operations: [
+                        ...(publicationFence ? [publicationFence] : []),
                         ...workspaceOperations,
                         ...workspaceGuardOperations,
                         {
@@ -3009,7 +3019,7 @@ const AssetModel = {
                                 ':creating': 'creating',
                             },
                         },
-                        ...await buildAssetProjectionOperations(nextAsset),
+                        ...projectionOperations,
                     ],
                     logConditionalCheckFailures: false,
                     origin: 'Asset.attachWorkspaceReference',

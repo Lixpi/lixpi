@@ -24,6 +24,10 @@ The shared session contract defines the shipped model classes and exact native m
 
 Every model records its values per inference provider. A source file keys them under `byInferenceProvider` and the merged file carries an `inferenceProviders` block with one entry per endpoint, alongside `inferenceProviderCalledByThePlatform` and the top-level fields that describe that call. A price on an endpoint Lixpi is not calling today is still a fact about the model and is never dropped.
 
+GPT-5.6 Luna, Terra, and Sol use the native OpenAI Responses API by default. `OPENAI_USE_AWS_BEDROCK_INFERENCE=true` switches those three families to Bedrock Runtime when the catalog is synced. The Bedrock row pairs the AWS price-list rate with the exact inference profile in `providerReportedFacts.modelIdToInvoke`. The Bedrock profile keeps reasoning effort and response detail. Pro mode is available on the native route. The model-scoped switch leaves OpenAI image routes unchanged.
+
+Both routes request the standard service tier and stream responses with `store: false`. Lixpi keeps the graph's conversation state. The Responses request includes encrypted reasoning so a later call on the same endpoint and resolved model can continue across tool calls. The built-in agent uses non-strict provider function declarations and validates the arguments in Lixpi before invoking a tool. Strict structured vision responses still follow the model's `requiresClosedJsonSchema` capability. Hosted Bedrock runners require invoke permissions on each configured OpenAI foundation model and inference profile, plus the account's default Bedrock project for Responses. Add those IAM grants when extending the catalog's Bedrock model list.
+
 Rates live in those per-endpoint blocks and nowhere else. A model carries no `pricing` field, because a price is a fact about an endpoint: the same model is billed at one rate through a vendor's own API and another through AWS Bedrock, so a single rate on the model would be wrong for at least one of them. Code that meters a request reads the block for the endpoint it called, through `activeInferenceProviderPricing` in `@lixpi/constants`.
 
 `schema.json` declares the fields every model carries whatever its provider or modality, their types, and their owner: `lixpi` for what no source can supply, `source` for what an aggregator publishes, `derived` for what the tree itself decides. Conditional groups add fields by modality, and `requiredForEveryInferenceProvider` holds the fields a model carries once per endpoint rather than once, which today is pricing. Only the endpoint the platform calls has to satisfy those: a model with no rate on the route it runs on is held out of the database, and a gap on any other endpoint is recorded and ignored.
@@ -31,6 +35,8 @@ Rates live in those per-endpoint blocks and nowhere else. A model carries no `pr
 The authored file is edited through `PATCH /api/model-catalog/<provider>/models/<model>/lixpi`, the endpoint the catalog page's field form calls, which validates the model, snapshots the previous version, and reports what changed. One field fills itself in: a model discovered without a short title gets the title with its provider name and any brand prefix in `base.json`'s `shortTitleDropsLeadingWords` removed, written through that same endpoint so it is authored and editable rather than re-decided on every run. An authored short title is never overwritten.
 
 The authored `-lixpi.json` holds only the `lixpi` half: capability flags, generation controls, modalities, icons, sort position, and titles, stated in full with no inheritance and no shared fragment to look up. Limits and prices are absent, because the sources publish them. An authored rate goes under `byInferenceProvider.<endpoint>.pricing`, the same key the source files use, so it states which endpoint's price it is correcting; a `pricing` block on the model itself is ignored and the model's `_meta.json` says so.
+
+The `isDefaultFor` field assigns a default to a product purpose. The model picker reads the reasoning, image, and video defaults from these records. Media descriptions use the model marked `media-descriptor` and read its limit and supported inputs from the same catalog row. Keep one model per purpose.
 
 `base.json` holds the fields every model in a directory shares, such as the brand name and icons. A model's own authored file overrides anything stated there.
 
@@ -116,6 +122,8 @@ docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.y
 ```
 
 Drop `--no-write` to write DynamoDB, and add `--no-fetch` to merge the tree as it stands without asking any source.
+
+Add `--provider <directory>` and one or more `--model <family>` arguments with `--no-write` to refresh only those local catalog files. Use `PATCH /api/model-catalog/base-index` to add a model-scoped cloud endpoint to the catalog. The request supplies `inferenceProvider`, `directory`, `listedUnderProviderName`, and `selection` containing the environment `flag` and the `models` it selects.
 
 The registry image includes `curl` and `jq`. Existing parameter and group mutations use `PATCH /api/params` from inside the container. The endpoint validates targets and fields and snapshots every affected file before writing.
 

@@ -16,7 +16,7 @@
         "Thinking level controls reasoning depth independently. Lixpi fixes temperature at `1` and exposes only the reviewed thinking-level choices."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts:275, value assembled at base-provider.ts:391",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "if (capabilities.supportsTemperature) config.temperature = temperature",
         "from": "aiModelMetaInfo.defaultTemperature from the model record, falling back to 0.7",
         "what": "Sampling randomness. Gated on inferenceCapabilities.supportsTemperature so models that reject the field never see it. One value for every request on a model; nothing per-conversation."

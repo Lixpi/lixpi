@@ -13,7 +13,12 @@ import {
 } from '@lixpi/constants'
 
 import * as debugTools from '@lixpi/debug-tools'
-import { ProviderUsageClient, UsageReporter, type ProviderUsageTransport } from '@lixpi/usage-reporter'
+import {
+    ProviderUsageClient,
+    UsageReporter,
+    type ProviderUsageRecordRequest,
+    type ProviderUsageTransport,
+} from '@lixpi/usage-reporter'
 
 const capabilityOutputFinalizerMocks = vi.hoisted(() => ({
     finalize: vi.fn(),
@@ -28,17 +33,18 @@ vi.mock('../../capability-system/capability-output-finalizer.ts', () => ({
 import {
     BaseProvider,
     type BaseProviderDeps,
-} from './base-provider.ts'
+} from '@lixpi/agent-runtime/media/providers/base-provider'
 import { ImagePublisher } from '../graph/image-publisher.ts'
 import { StreamPublisher } from '../graph/stream-publisher.ts'
 import {
     type AiModelMetaInfo,
     type ProviderState,
-} from '../graph/state.ts'
-import { validateImagePrompt } from '../tools/image-generation.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
+import { validateImagePrompt } from '@lixpi/agent-runtime/media/tools/image-generation'
 import { MediaGenerationRequestService } from '../../services/media-generation-request-service.ts'
 import { AccountRequestScopes,AccountRequestScope } from '../../services/account-request-scopes.ts'
 import { AccountAdmissionRuntime } from '../../services/account-admission-runtime.ts'
+import { createMediaTestApplication } from '../testing/media-application.ts'
 
 type Published = {
     subject: string
@@ -168,6 +174,19 @@ const createFanoutState = (overrides: Partial<ProviderState> = {}): ProviderStat
 class TestProvider extends BaseProvider {
     readonly providerName: ProviderName = 'Anthropic'
 
+    constructor(instanceKey: string, deps: BaseProviderDeps & { natsService?: any }) {
+        const [workspaceId, aiChatThreadId] = instanceKey.split(':')
+        super(instanceKey, {
+            ...deps,
+            application: createMediaTestApplication(deps.natsService, {
+                workspaceId,
+                aiChatThreadId,
+                providerUsage: deps.providerUsage as any,
+            }),
+        })
+        this.abortController = new AbortController()
+    }
+
     protected async streamImpl(): Promise<Partial<ProviderState>> {
         return {}
     }
@@ -292,7 +311,7 @@ describe('incurred usage after account cancellation', () => {
     })
 })
 
-class FailingStreamProvider extends BaseProvider {
+class FailingStreamProvider extends TestProvider {
     readonly providerName: ProviderName = 'Anthropic'
 
     protected async streamImpl(): Promise<Partial<ProviderState>> {
@@ -332,8 +351,7 @@ describe('BaseProvider image fanout errors', () => {
             mediaRun,
             { proseMirrorContentMirror: sharedMirror },
         )
-        ;(provider as any).pipelineProseMirrorContentHandler = sharedMirror
-        ;(provider as any).publishPipelineProseMirrorContent({
+        ;(provider as any).streamPublisher.publishChatContent({
             status: STREAM_STATUS.IMAGE_PARTIAL,
             aiProvider: 'Anthropic',
             imageUrl: 'partial.png',
@@ -359,7 +377,7 @@ describe('BaseProvider image fanout errors', () => {
         })
     })
 
-    it('does not live-publish mirrored non-media content from matrix children', async () => {
+    it('keeps explicit ProseMirror-only content off the live response stream', async () => {
         const nats = makeFakeNats()
         const deps = {
             natsService: nats.fake,
@@ -376,16 +394,17 @@ describe('BaseProvider image fanout errors', () => {
             'ws1',
             'thread1',
             'Anthropic',
+            undefined,
+            { proseMirrorContentMirror: sharedMirror },
         )
-        ;(provider as any).pipelineProseMirrorContentHandler = sharedMirror
-        ;(provider as any).publishPipelineProseMirrorContent({
+        ;(provider as any).streamPublisher.publishProseMirrorContent({
             status: STREAM_STATUS.STREAMING,
             aiProvider: 'Anthropic',
             text: 'shared reasoning text',
         })
         await (provider as any).streamPublisher.drainPendingWrites()
 
-        expect(sharedMirror).toHaveBeenCalledTimes(1)
+        expect(sharedMirror).not.toHaveBeenCalled()
         expect(nats.published).toHaveLength(0)
     })
 
@@ -589,13 +608,23 @@ describe('BaseProvider request validation', () => {
                 content: 'Create a character sheet.',
             }],
             generatedImagePrompt: 'Create a character sheet.',
-            capabilityMediaExecutionPlan: plan,
+            mediaCapability: {
+                handle: 'plan',
+                toolDefinitions: [],
+                requiredOnlyOutputIds: [],
+                mediaKind: plan.kind,
+            },
         })
 
         expect(invoke).toHaveBeenCalledWith(
             expect.objectContaining({
                 generatedImagePrompt: 'Create a character sheet.',
-                capabilityMediaExecutionPlan: plan,
+                mediaCapability: {
+                    handle: 'plan',
+                    toolDefinitions: [],
+                    requiredOnlyOutputIds: [],
+                    mediaKind: plan.kind,
+                },
             }),
             expect.anything(),
         )
@@ -683,6 +712,7 @@ describe('BaseProvider request validation', () => {
             },
         })
 
+        expect(result.error).toContain('metrics_unreachable')
         expect(authorizeRequest).toHaveBeenCalledOnce()
         expect(planMediaBranchLineage).not.toHaveBeenCalled()
         expect(streamTokens).not.toHaveBeenCalled()
@@ -729,6 +759,7 @@ describe('BaseProvider request validation', () => {
                 },
             })
 
+            expect(result.error).toContain(outcome === 'denied' ? 'request_denied' : 'authorization_unavailable')
             expect(request).toHaveBeenCalledOnce()
             expect(request.mock.calls[0]?.[0]).toBe('metrics.provider.request.authorize')
             expect(streamTokens).not.toHaveBeenCalled()
@@ -839,7 +870,12 @@ describe('BaseProvider routing', () => {
             runVideoRouter: vi.fn(),
         } as BaseProviderDeps)
         const state = {
-            capabilityMediaExecutionPlan: { kind: 'character-sheet' },
+            mediaCapability: {
+                handle: 'plan',
+                toolDefinitions: [],
+                requiredOnlyOutputIds: [],
+                mediaKind: 'character-sheet',
+            },
             imageModelVersion: 'gpt-image-2',
         } as ProviderState
 
@@ -927,16 +963,10 @@ describe('BaseProvider routing', () => {
             }],
             aiModelMetaInfo: { model: 'claude-haiku-4-5' },
             eventMeta: {},
-            resolvedCapabilityPlan: {
-                serializable: { rootCapabilityIds: ['fixture-artifact'] },
-                getManifest: () => ({
-                    manifest: {
-                        tool: {
-                            executionPolicy: 'model-required',
-                            modelAxisPolicy: { outputMode: 'capability-only' },
-                        },
-                    },
-                }),
+            mediaCapability: {
+                handle: 'plan',
+                toolDefinitions: [],
+                requiredOnlyOutputIds: ['fixture-artifact'],
             },
         } as ProviderState
 
@@ -958,7 +988,7 @@ describe('BaseProvider routing', () => {
         expect(update).toMatchObject({ generationRun: state.generationRun })
     })
 
-    it('publishes a staged Capability Artifact only after the response stream has drained', async () => {
+    it('requests staged Capability Artifact publication only after the response stream has drained', async () => {
         const provider = new TestProvider('ws-1:thread-1', {
             natsService: { publish: vi.fn() } as any,
             usageReporter: {} as any,
@@ -1008,7 +1038,6 @@ describe('BaseProvider routing', () => {
             'drain',
             'finish-conversation',
             'finalize',
-            'publish',
             'drain',
         ])
         expect(state.pendingCapabilityOutputFinalizations).toEqual([])
@@ -1040,7 +1069,9 @@ describe('BaseProvider routing', () => {
 
         await (provider as any).streamTokens(state)
 
-        expect(capabilityOutputFinalizerMocks.discard).toHaveBeenCalledWith(state)
+        expect(capabilityOutputFinalizerMocks.discard).toHaveBeenCalledWith(expect.objectContaining({
+            pendingCapabilityOutputFinalizations: [expect.objectContaining({ assetId: 'artifact-1' })],
+        }))
         expect(capabilityOutputFinalizerMocks.finalize).not.toHaveBeenCalled()
         expect(state.pendingCapabilityOutputFinalizations).toEqual([])
     })
@@ -1316,7 +1347,12 @@ describe('BaseProvider fanout', () => {
         const result = await provider.runImageGeneration(createFanoutState({
             generatedImagePrompt: undefined,
             generatedVideoPrompt: undefined,
-            capabilityMediaExecutionPlan: { kind: 'character-sheet' } as any,
+            mediaCapability: {
+                handle: 'plan',
+                toolDefinitions: [],
+                requiredOnlyOutputIds: [],
+                mediaKind: 'character-sheet',
+            },
         }))
 
         expect(runImageRouter).toHaveBeenCalledTimes(2)
@@ -1721,7 +1757,7 @@ describe('BaseProvider process failure path', () => {
 
             expect(completeKnownMediaGenerationRequests).toHaveBeenCalledOnce()
             expect(end).toHaveBeenCalledOnce()
-            expect(drainPendingWrites).toHaveBeenCalledOnce()
+            expect(drainPendingWrites).toHaveBeenCalled()
             expect(finishProseMirrorStream).toHaveBeenCalledTimes(2)
             expect(error).toHaveBeenCalledWith('modelVersion is required')
             expect(result).toMatchObject({
@@ -1744,7 +1780,7 @@ describe('BaseProvider usage lifecycle', () => {
             authorized: true,
             authorizationId: 'second-authorization',
         }))
-        const recordUsage = vi.fn(async () => ({ recorded: true }))
+        const recordUsage = vi.fn(async (_record: ProviderUsageRecordRequest) => ({ recorded: true }))
         const completeRequest = vi.fn()
         const provider = new TestProvider('ws-1:thread-1', {
             natsService: makeFakeNats().fake,
@@ -1765,6 +1801,7 @@ describe('BaseProvider usage lifecycle', () => {
             },
         })
         const first = await (provider as any).prepareUsageSettlement(state)
+        await first.submit()
         await first({
             aiVendorRequestId: 'shared-provider-id',
             usage: {
@@ -1778,6 +1815,7 @@ describe('BaseProvider usage lifecycle', () => {
             },
         })
         const second = await (provider as any).prepareUsageSettlement(state)
+        await second.submit()
         await second({
             aiVendorRequestId: 'shared-provider-id',
             usage: {
@@ -1795,6 +1833,14 @@ describe('BaseProvider usage lifecycle', () => {
         expect(records[2].authorizationId).toBe('second-authorization')
         await provider.releaseUnusedUsageAuthorizations()
         expect(completeRequest).toHaveBeenCalledTimes(2)
+        expect(completeRequest).toHaveBeenNthCalledWith(1, expect.objectContaining({
+            authorizationId: 'first-authorization',
+            providerRequestIds: [records[0].providerRequestId, records[1].providerRequestId],
+        }))
+        expect(completeRequest).toHaveBeenNthCalledWith(2, expect.objectContaining({
+            authorizationId: 'second-authorization',
+            providerRequestIds: [records[2].providerRequestId],
+        }))
     })
 
     it('completes a preflight authorization if its child never starts', async () => {
@@ -1826,17 +1872,19 @@ describe('BaseProvider usage lifecycle', () => {
         }))
     })
 
-    it.each([400, 429])('releases an unbilled HTTP %s rejection without retrying it', async status => {
+    it.each([400, 429])('closes an unbilled HTTP %s rejection with zero usage and no retry', async status => {
         const completeRequest = vi.fn()
+        const recordUsage = vi.fn(async (_record: ProviderUsageRecordRequest) => ({ recorded: true }))
         const provider = new TestProvider('ws-1:thread-1', {
             natsService: makeFakeNats().fake,
             usageReporter: new UsageReporter(),
             providerUsage: {
                 enabled: true,
                 completeRequest,
+                recordUsage,
             },
         } as never)
-        await (provider as any).prepareUsageSettlement(createFanoutState({
+        const settlement = await (provider as any).prepareUsageSettlement(createFanoutState({
             workflowId: 'workflow',
             requestAuthorizationId: 'authorization',
         }))
@@ -1846,10 +1894,23 @@ describe('BaseProvider usage lifecycle', () => {
 
             throw error
         })
-        await expect((provider as any).retryTransport('request', attempt)).rejects.toThrow('rejected')
+        await expect((provider as any).retryTransport('request', attempt, settlement)).rejects.toThrow('rejected')
         await provider.releaseUnusedUsageAuthorizations()
         expect(attempt).toHaveBeenCalledOnce()
+        expect(recordUsage).toHaveBeenCalledOnce()
+        expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({
+            authorizationId: 'authorization',
+            usage: expect.objectContaining({
+                promptTokens: 0,
+                completionTokens: 0,
+            }),
+        }))
         expect(completeRequest).toHaveBeenCalledOnce()
+        expect(completeRequest).toHaveBeenCalledWith(expect.objectContaining({
+            authorizationId: 'authorization',
+            providerRequestIds: [recordUsage.mock.calls[0]![0].providerRequestId],
+        }))
+        expect(completeRequest.mock.invocationCallOrder[0]).toBeGreaterThan(recordUsage.mock.invocationCallOrder[0])
     })
 
     it('retains measured usage when the workflow fails after the provider call', async () => {

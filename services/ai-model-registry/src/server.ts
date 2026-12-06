@@ -546,6 +546,32 @@ class AiModelRegistryServer {
             }
         }
 
+        if (
+            req.method === 'PATCH'
+            && pathname === '/api/model-catalog/base-index'
+        ) {
+            const patch = await readJsonBody(req)
+            const modelsByDirectory = new Map<string, Set<string>>()
+
+            for (const {
+                provider,
+                modelId,
+            } of await this.catalogSync.loadMerged()) {
+                const models = modelsByDirectory.get(provider) ?? new Set<string>()
+                models.add(modelId)
+                modelsByDirectory.set(provider, models)
+            }
+
+            const result = await this.catalogConfig.patchBaseIndex(patch, modelsByDirectory)
+            AiModelRegistryServer.sendJson(
+                res,
+                'error' in result ? 400 : 200,
+                result,
+            )
+
+            return
+        }
+
         // Model-catalog config. `catalog-settings.json` and `base.json` are maintained
         // through here rather than edited by hand, so a change is validated against
         // what the catalog holds and the previous version is kept in history/.

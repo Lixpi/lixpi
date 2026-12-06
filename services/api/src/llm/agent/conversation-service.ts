@@ -1,5 +1,5 @@
-import { nativeModelWorkerAvailable } from './native-model-worker.ts'
 import { readConversationLaunchChoices } from '../../services/account-orchestration-options.ts'
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import { readConversationResourceClaims } from '../../services/agent-runner-bindings.ts'
 import { randomUUID } from 'node:crypto'
 import { err } from '@lixpi/debug-tools'
@@ -629,12 +629,6 @@ export class ConversationService {
         const existing = await this.repository.read<ConversationMeta>(pk, 'META')
 
         if (!existing) {
-            if (
-                process.env.AGENT_NATIVE_WORKER_ENABLED === 'true'
-                && (await nativeModelWorkerAvailable())
-            )
-                meta.nativeExecutionPlacement = 'worker'
-
             try {
                 await this.repository.commit([...access.fences, this.repository.put(
                     pk,
@@ -846,6 +840,7 @@ export class ConversationService {
             userSubmission?: true
         } = {},
     ): Promise<ConversationAcknowledgement> {
+        const startedAt = performance.now()
         const payloadHash = conversationPayloadHash(request)
 
         for (let attempt = 0; attempt < 5; attempt++) {
@@ -1323,12 +1318,25 @@ export class ConversationService {
                 else
                     await this.ports.activate(next, admission)
             } catch (error) {
-                if (isTransactionConditionalCheckFailure(error))
-                    continue
+                if (!isTransactionConditionalCheckFailure(error))
+                    throw error
 
-                throw error
+                // The worker's operations retain the parent revision. Rebuild
+                // the delivery from a fresh parent read before trying again.
+                if (
+                    options.nativeSessionWorker
+                    && options.sessionDelivery
+                )
+                    break
+
+                continue
             }
 
+            logAgentTurnTiming(
+                'accepted',
+                { turnId },
+                performance.now() - startedAt,
+            )
             this.ports.dispatchScheduled(dispatch.dueAt)
 
             if (!meta.nativeSessionWorker) {

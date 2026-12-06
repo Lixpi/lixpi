@@ -39,12 +39,36 @@ import {
 import {
     type ConversationRepository,
 } from '../llm/agent/conversation-repository.ts'
-import { bedrockInference } from '../llm/providers/bedrock-inference.ts'
 import {
-    StabilityBedrockCall,
     type StabilityBedrockOutput,
-} from '../llm/providers/stability-bedrock-call.ts'
+} from '@lixpi/agent-runtime/stability-image'
+import {
+    type RunnerInferenceRequest,
+    type RunnerInferenceResult,
+} from '@lixpi/agent-runtime/wire'
+import {
+    createRunnerInferenceScope,
+    dispatchRunnerInference,
+    RunnerInferenceSettlementRetry,
+} from '../llm/agent/runner-inference-dispatch.ts'
+import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
 import { apiDocumentKinds } from '../prosemirror/document-kinds.ts'
+
+const notSubmittedError = {
+    code: 'STABILITY_REQUEST_NOT_SUBMITTED',
+    message: 'The runner did not submit the image request.',
+    recoverable: true,
+}
+const rejectedError = {
+    code: 'STABILITY_REQUEST_REJECTED',
+    message: 'The image provider rejected this request.',
+    recoverable: false,
+}
+const unknownOutcomeError = {
+    code: 'AGENT_OPERATION_OUTCOME_UNKNOWN',
+    message: 'The image request outcome is unknown. It has not been repeated.',
+    recoverable: false,
+}
 
 export class StabilityPipelineExecutor {
     constructor(
@@ -96,12 +120,15 @@ export class StabilityPipelineExecutor {
 
             let ready = false
 
-            if (
-                profile.inferenceProviderCalledByThePlatform === 'aws-bedrock'
-                && bedrockInference.isEnabledFor('stability')
-            ) {
+            if (profile.inferenceProviderCalledByThePlatform === 'aws-bedrock') {
                 try {
-                    await bedrockInference.resolveModelId('stability', profile.modelVersion)
+                    await this.infer({
+                        operation: 'bedrock-model-route',
+                        input: {
+                            provider: 'stability',
+                            modelVersion: profile.modelVersion,
+                        },
+                    })
                     ready = true
                 } catch {
                     // Route is unavailable until AWS access is restored.
@@ -129,6 +156,86 @@ export class StabilityPipelineExecutor {
             AgentExecutionScope.current().owner,
             this.repository,
             this.metrics,
+        )
+    }
+
+    private async infer(
+        request: RunnerInferenceRequest,
+        accept?: (result: RunnerInferenceResult) => Promise<void>,
+        beforeSubmit?: (callId: string) => Promise<void>,
+    ): Promise<RunnerInferenceResult> {
+        const execution = AgentExecutionScope.current()
+        const { owner } = execution
+        const identityKey = owner.job.account?.identityKey
+        const assertCurrent = async (): Promise<void> => {
+            AccountRequestContext.assertActive()
+            await owner.fences(execution.continuationEpoch)
+        }
+
+        await assertCurrent()
+        let submission: Promise<void> | undefined
+        let terminalReceived = false
+        let submissionAdmitted = false
+
+        return await dispatchRunnerInference(
+            {
+                kind: 'inference',
+                route: request.operation === 'stability-image' ? 'stability-bedrock' : 'bedrock-discovery',
+                request,
+            },
+            {
+                ...createRunnerInferenceScope(owner.abort.signal, identityKey ? getAgentRunnerCustomerId(identityKey) : ''),
+                heartbeat: owner.heartbeat,
+            },
+            {
+                assertCurrent,
+                apply: async callback => {
+                    if (callback.operation === 'inference-begin') {
+                        if (
+                            request.operation !== 'stability-image'
+                            || callback.estimatedUnits !== 1
+                            || submission
+                            || terminalReceived
+                            || !beforeSubmit
+                            || typeof callback.callId !== 'string'
+                            || !/^[a-f0-9]{48}$/u.test(callback.callId)
+                        )
+                            throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                        submission = (async () => {
+                            await assertCurrent()
+                            await beforeSubmit(callback.callId)
+                            await assertCurrent()
+                            submissionAdmitted = true
+                        })()
+                        await submission
+
+                        return { callId: callback.callId }
+                    }
+
+                    if (
+                        callback.operation !== 'inference-result'
+                        || callback.result?.operation !== request.operation
+                    )
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    if (callback.result.operation === 'stability-image') {
+                        terminalReceived = true
+                        await submission?.catch(() => undefined)
+
+                        if (
+                            callback.result.value?.status !== 'not-submitted'
+                            && !submissionAdmitted
+                        )
+                            throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+                    }
+
+                    if (accept)
+                        await accept(callback.result)
+                    else
+                        await assertCurrent()
+                },
+            },
         )
     }
 
@@ -245,7 +352,6 @@ export class StabilityPipelineExecutor {
         if (
             !profile
             || provider.toLowerCase() !== 'stability'
-            || !bedrockInference.isEnabledFor('stability')
             || profile.inferenceProviderCalledByThePlatform !== 'aws-bedrock'
             || !pricingForCalledInferenceProvider(profile)?.image
         )
@@ -263,7 +369,13 @@ export class StabilityPipelineExecutor {
         )
             throw new Error('STABILITY_PIPELINE_PARAMETERS_UNAVAILABLE')
 
-        await bedrockInference.resolveModelId('stability', profile.modelVersion)
+        await this.infer({
+            operation: 'bedrock-model-route',
+            input: {
+                provider: 'stability',
+                modelVersion: stored?.providerModelVersion ?? profile.modelVersion,
+            },
+        })
         const payloads = this.payloads(request.context)
         const prepared = await payloads.prepare(
             'json',
@@ -321,91 +433,317 @@ export class StabilityPipelineExecutor {
             },
             prepared.operations,
         )
-        record = await ledger.authorize(record)
-        await scope.owner.fences(request.context.continuationEpoch)
-        AccountRequestContext.assertActive()
-        record = await ledger.update(record, { state: 'submitted' })
         let observed: AgentOperationRecord | undefined
-        const cleanup = AccountRequestContext.prepareCleanup(async () => { if (observed)
-            await ledger.settle(observed) })
+        let submissionId: string | undefined
+        let submissionFailure: unknown
+        let resultFingerprint: string | undefined
+        const cleanup = AccountRequestContext.prepareCleanup(async () => {
+            if (observed)
+                await ledger.settle(observed)
+        })
+        let settlement: Promise<void> | undefined
+        const settle = async (): Promise<void> => {
+            const pending = (settlement ??= cleanup())
+
+            try {
+                await pending
+            } catch (error) {
+                if (settlement === pending)
+                    settlement = undefined
+
+                throw error
+            }
+        }
+        const retryTerminal = async <T>(operation: () => Promise<T>): Promise<T> => {
+            try {
+                return await operation()
+            } catch (error) {
+                throw new RunnerInferenceSettlementRetry(error)
+            }
+        }
+        record = await ledger.authorize(record)
+
+        const matchesReceipt = (latest: AgentOperationRecord): boolean => latest.authorizationId === record.authorizationId
+            && (!latest.providerSubmissionId || latest.providerSubmissionId === submissionId)
 
         try {
             const seed = (createHash('sha256').update(request.operationId).digest().readUInt32BE(0) % 4294967293) + 1
-            const result = await new StabilityBedrockCall().invoke(
+            const delivered = await this.infer(
                 {
-                    modelVersion: record.providerModelVersion,
-                    prompt,
-                    imageSize,
-                    seed,
+                    operation: 'stability-image',
+                    input: {
+                        modelVersion: record.providerModelVersion,
+                        prompt,
+                        imageSize,
+                        seed,
+                    },
                 },
-                scope.owner.abort.signal,
+                async result => {
+                    if (result.operation !== 'stability-image')
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    const value = result.value
+
+                    if (
+                        !value
+                        || !['completed', 'rejected', 'not-submitted', 'unknown'].includes(value.status)
+                    )
+                        throw new Error('STABILITY_INFERENCE_RESULT_INVALID')
+
+                    if (
+                        value.status === 'rejected'
+                        && ![400, 401, 403, 404, 413, 422, 429].includes(value.httpStatusCode)
+                    )
+                        throw new Error('STABILITY_INFERENCE_RESULT_INVALID')
+
+                    const output = value.status === 'completed' ? value.output : undefined
+
+                    if (
+                        value.status === 'completed'
+                        && (
+                            !output
+                            || typeof output.imageBase64 !== 'string'
+                            || output.imageBase64.length > 90_000_000
+                            || typeof output.filtered !== 'boolean'
+                            || (!output.filtered && !output.imageBase64)
+                            || !Number.isSafeInteger(output.seed)
+                            || typeof output.providerRequestId !== 'string'
+                            || output.providerRequestId.length > 256
+                        )
+                    )
+                        throw new Error('STABILITY_INFERENCE_RESULT_INVALID')
+
+                    const bytes = output ? Buffer.from(
+                        JSON.stringify({
+                            imageBase64: output.imageBase64,
+                            seed: output.seed,
+                            providerRequestId: output.providerRequestId,
+                            filtered: output.filtered,
+                        }),
+                    ) : undefined
+                    const fingerprint = bytes
+                        ? createHash('sha256').update(bytes).digest('hex')
+                        : value.status === 'rejected'
+                            ? `rejected:${value.httpStatusCode}`
+                            : value.status
+
+                    if (
+                        resultFingerprint !== undefined
+                        && resultFingerprint !== fingerprint
+                    )
+                        throw new Error('STABILITY_INFERENCE_RESULT_INVALID')
+
+                    resultFingerprint = fingerprint
+                    const latest = await retryTerminal(async () => await ledger.get(request.operationId))
+
+                    if (
+                        !latest
+                        || !matchesReceipt(latest)
+                    )
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    record = latest
+
+                    if (
+                        value.status !== 'not-submitted'
+                        && (!submissionId || record.providerSubmissionId !== submissionId)
+                    )
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    if (
+                        value.status === 'not-submitted'
+                        && submissionFailure !== undefined
+                        && record.state === 'authorized'
+                    )
+                        return
+
+                    if (
+                        output
+                        && bytes
+                    ) {
+                        if (
+                            !['submitted', 'running'].includes(record.state)
+                            || (record.response && record.response.hash !== fingerprint)
+                        )
+                            throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                        const measurement = {
+                            ...record,
+                            usage: { imageCount: output.filtered ? 0 : 1 },
+                            providerRequestId: output.providerRequestId || `agent-operation:${request.operationId}`,
+                        }
+                        observed = measurement
+
+                        await retryTerminal(async () => {
+                            try {
+                                if (!record.response) {
+                                    const response = await payloads.prepare(
+                                        'json',
+                                        bytes,
+                                        `operation#${request.operationId}#response`,
+                                    )
+                                    record = await ledger.update(
+                                        record,
+                                        {
+                                            response: response.payload,
+                                            usage: measurement.usage,
+                                            providerRequestId: measurement.providerRequestId,
+                                            state: 'running',
+                                        },
+                                        response.operations,
+                                        false,
+                                    )
+                                }
+                            } finally {
+                                await settle()
+                            }
+                        })
+
+                        return
+                    }
+
+                    const failure = value.status === 'not-submitted'
+                        ? notSubmittedError
+                        : value.status === 'rejected'
+                            ? rejectedError
+                            : unknownOutcomeError
+                    const state = value.status === 'unknown' ? 'outcome-unknown' : 'failed'
+                    const terminal = record.state === state && record.error?.code === failure.code
+
+                    if (
+                        !terminal
+                        && !['authorized', 'submitted'].includes(record.state)
+                    )
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    observed = state === 'failed' ? {
+                        ...record,
+                        usage: { imageCount: 0 },
+                    } : undefined
+
+                    await retryTerminal(async () => {
+                        if (!terminal)
+                            record = await ledger.update(
+                                record,
+                                {
+                                    state,
+                                    error: failure,
+                                    ...(observed && { usage: observed.usage }),
+                                },
+                                [],
+                                false,
+                            )
+
+                        await settle()
+                    })
+                },
+                async callId => {
+                    submissionId = callId
+
+                    try {
+                        await scope.owner.fences(request.context.continuationEpoch)
+                        AccountRequestContext.assertActive()
+                        record = await ledger.update(
+                            record,
+                            {
+                                state: 'submitted',
+                                providerSubmissionId: callId,
+                            },
+                        )
+                    } catch (error) {
+                        submissionFailure = error
+                        const persisted = await ledger.get(request.operationId)
+
+                        if (
+                            persisted?.state !== 'submitted'
+                            || persisted.providerSubmissionId !== callId
+                            || !matchesReceipt(persisted)
+                        )
+                            throw error
+
+                        record = persisted
+                        submissionFailure = undefined
+                    }
+                },
             )
 
-            observed = {
-                ...record,
-                usage: { imageCount: result.filtered ? 0 : 1 },
-                providerRequestId: result.providerRequestId || `agent-operation:${request.operationId}`,
+            if (delivered.operation !== 'stability-image')
+                throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+            if (delivered.value.status !== 'completed') {
+                if (
+                    submissionFailure !== undefined
+                    && record.state === 'authorized'
+                )
+                    throw submissionFailure
+
+                return this.receipt(record)
             }
-            const response = await payloads.prepare(
-                'json',
-                Buffer.from(
-                    JSON.stringify(result),
-                ),
-                `operation#${request.operationId}#response`,
+
+            if (
+                record.state !== 'running'
+                || !record.response
             )
-            record = await ledger.update(
-                record,
-                {
-                    response: response.payload,
-                    usage: observed.usage,
-                    providerRequestId: observed.providerRequestId,
-                    state: 'running',
-                },
-                response.operations,
-                false,
-            )
+                throw new Error('STABILITY_INFERENCE_RESULT_INVALID')
+
             record = await this.commitOutput(
                 request,
                 record,
-                result,
+                delivered.value.output,
             )
 
             return this.receipt(record)
         } catch (error) {
-            const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
-            const rejected = Boolean(status && [400, 401, 403, 404, 413, 422, 429].includes(status))
+            const latest = await ledger.get(request.operationId)
 
-            if (rejected)
+            if (
+                !latest
+                || !matchesReceipt(latest)
+            )
+                throw error
+
+            record = latest
+
+            if (
+                record.state === 'failed'
+                || record.state === 'outcome-unknown'
+            )
+                return this.receipt(record)
+
+            if (
+                submissionFailure !== undefined
+                && record.state === 'authorized'
+            )
+                throw submissionFailure
+
+            if (record.response)
+                throw error
+
+            const notSubmitted = record.state === 'authorized'
+
+            if (notSubmitted)
                 observed = {
                     ...record,
                     usage: { imageCount: 0 },
                 }
 
-            if (!record.response) {
-                record = await ledger.update(
-                    record,
-                    {
-                        state: rejected ? 'failed' : 'outcome-unknown',
-                        ...(observed ? {
-                            usage: observed.usage,
-                            ...(observed.providerRequestId ? { providerRequestId: observed.providerRequestId } : {}),
-                        } : {}),
-                        error: {
-                            code: rejected ? 'STABILITY_REQUEST_REJECTED' : 'AGENT_OPERATION_OUTCOME_UNKNOWN',
-                            message: rejected ? 'The image provider rejected this request.' : 'The image request outcome is unknown. It has not been repeated.',
-                            recoverable: false,
-                        },
-                    },
-                    [],
-                    false,
-                )
+            record = await ledger.update(
+                record,
+                {
+                    state: notSubmitted ? 'failed' : 'outcome-unknown',
+                    error: notSubmitted ? notSubmittedError : unknownOutcomeError,
+                    ...(observed && {
+                        usage: observed.usage,
+                        ...(observed.providerRequestId && { providerRequestId: observed.providerRequestId }),
+                    }),
+                },
+                [],
+                false,
+            )
 
-                return this.receipt(record)
-            }
-
-            throw error
+            return this.receipt(record)
         } finally {
-            await cleanup()
+            await settle()
         }
     }
 
@@ -414,6 +752,12 @@ export class StabilityPipelineExecutor {
         record: AgentOperationRecord,
         result: StabilityBedrockOutput,
     ): Promise<AgentOperationRecord> {
+        const {
+            owner,
+            continuationEpoch,
+        } = await AgentExecutionScope.authorize('execute', ['image'])
+        owner.abort.signal.throwIfAborted()
+        AccountRequestContext.assertActive()
         const ledger = this.ledger()
 
         if (result.filtered)
@@ -428,7 +772,7 @@ export class StabilityPipelineExecutor {
                     },
                 },
                 [],
-                false,
+                continuationEpoch,
             )
 
         const bytes = Buffer.from(result.imageBase64, 'base64')
@@ -547,7 +891,9 @@ export class StabilityPipelineExecutor {
             acquiredBy: 'explicit',
             relationshipPath: [assetId],
         }
-        const fences = await AgentExecutionScope.current().owner.fences()
+        owner.abort.signal.throwIfAborted()
+        AccountRequestContext.assertActive()
+        const fences = await owner.fences(continuationEpoch)
         const next = await ledger.update(
             record,
             {
@@ -557,7 +903,7 @@ export class StabilityPipelineExecutor {
             [
                 ...prepared.operations.filter(operation => !fences.some(fence => fence.tableName === operation.tableName)),
                 this.repository.put(
-                    AgentExecutionScope.current().owner.partition,
+                    owner.partition,
                     `CREATED#${assetId}`,
                     {
                         assetId,
@@ -565,7 +911,7 @@ export class StabilityPipelineExecutor {
                     },
                 ),
             ],
-            false,
+            continuationEpoch,
         )
         publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
         await enqueueRenditionRetry({

@@ -35,12 +35,14 @@ Every ordinary mounted workspace is runnable without adding its name to the disp
 
 The `agent-runner` domain exercises launch reservations, lease expiry, container policy and scoped control against an isolated fake engine. It requires no container-engine control socket.
 
+The `agent-lixpi` domain runs the built-in agent graph, provider transport and media execution tests from `services/harness/agents/lixpi`. Use the `agent-runner` domain for the Claude Code and Codex adapters that the runner hosts.
+
 #### Built-in private sandbox Docker proof
 
 Run this only on a test Docker daemon with no existing Lixpi sandbox containers. Load the runner controller image and a digest-pinned Alpine Node image in advance. From the repository root, replace the image digest and controller tag with those available on the test daemon. The networkless trusted controller gets the engine socket, read-only source mounts and no credentials. Its disposable command containers get their private scratch only. The fixture refuses an engine with existing Lixpi sandbox containers and removes only its own labeled resources.
 
 ```bash
-docker run --rm --pull never --name lixpi-private-scratch-proof --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --cap-drop ALL --security-opt no-new-privileges --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --mount "type=bind,source=$PWD/services/agent-runner/src,target=/usr/src/agent-runner/src,readonly" --mount "type=bind,source=$PWD/packages/lixpi/constants/ts,target=/usr/src/agent-runner/packages/lixpi/constants/ts,readonly" --env LIXPI_PRIVATE_SANDBOX_PROOF_IMAGE=node@sha256:IMAGE_DIGEST --entrypoint node lixpi/agent-runner:local --experimental-transform-types src/sandbox/private-sandbox-docker.fixture.ts
+docker run --rm --pull never --name lixpi-private-scratch-proof --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --cap-drop ALL --security-opt no-new-privileges --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --mount "type=bind,source=$PWD/services/harness/runner/src,target=/usr/src/agent-runner/src,readonly" --mount "type=bind,source=$PWD/packages/lixpi/constants/ts,target=/usr/src/agent-runner/packages/lixpi/constants/ts,readonly" --env LIXPI_PRIVATE_SANDBOX_PROOF_IMAGE=node@sha256:IMAGE_DIGEST --entrypoint node lixpi/agent-runner:local --experimental-transform-types src/sandbox/private-sandbox-docker.fixture.ts
 ```
 
 The proof invokes `AgentRunner.control` directly, supplies test enrollment with `setEnrolled(true)`, and leaves host-grant resolution unavailable. It uses `FileRunnerState` and the real `DockerSandboxEngine`. It verifies file reuse across operations and controller reconnection, a clean folder for a second attempt, pasted-script output, the command’s network and mount configuration, timeout cleanup of a running child, and rejection of a repeated write after its holder disappears. The fixture verifies removal of its own containers and volumes. Run the API and NATS suites separately for approval and transport behavior.
@@ -114,6 +116,8 @@ docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/c
 
 Once both customer provider accounts are connected, add `-e LIXPI_LIVE_AGENT_SESSION_RUN_MODE=live` before `lixpi-typescript-test-runner`. Each case waits for both signed-in participants and their MCP tools before submitting a prompt. It also checks the saved Canvas geometry after the correction.
 
+For a shorter native lifecycle smoke test, set `LIXPI_LIVE_AGENT_SESSION_RUN_MODE=smoke`. Both harnesses bind in each disposable workspace, and the lead answers two short prompts without using tools. The fixture reports the elapsed time for each complete reply and clears the conversation and workspace afterward.
+
 For a different approved deployment, use an existing disposable workspace with an available Claude Code profile and an available Codex profile. Both must use the workspace user's connected provider accounts and expose the scoped MCP tools. The fixture launches real vendor turns. Supply the ordinary workspace user's authorized application token through a read-only file and keep it out of command arguments and logs.
 
 Create a temporary fixture directory containing `config.json` and the access-token file. In `config.json`, set `disposableWorkspace` to `true`, `server` to the deployment's TCP NATS address reachable from the test container, `tokenFile` to `/run/live-proof/token`, and `userId` and `workspaceId` to the disposable user's values. Set `profiles.codex` and `profiles.claude-code` to objects containing `runnerId` and `profileId`. For `effects.codex` and `effects.claude-code`, provide these fields for the corresponding helper harness:
@@ -160,17 +164,11 @@ The receipt file identifies the same `workspaceId`, `conversationAssetId`, `sess
 docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_LIVE_HOSTED_RUNNER_PROOF=/run/hosted-proof/config.json -v /absolute/path/to/disposable-hosted-proof:/run/hosted-proof:ro lixpi-typescript-test-runner api src/NATS/live-hosted-agent-session.runtime.test.ts
 ```
 
-### Standalone conversation graph worker proof
+### Signed built-in agent recovery proof
 
-Use the same three disposable brokers and synthetic authority as the signed runner proof. Select `LIXPI_GRAPH_RUNTIME_TEST=true` instead of `AGENT_SESSION_PROOF_DYNAMODB`. This proof needs only the brokers. It starts the standalone API graph entrypoint in a separate Node child and gives it only a synthetic NATS key. The test supplies a synthetic model and tool, the real conversation owner and checkpoint saver, and an in-memory conditional database.
+Use the same three disposable brokers and synthetic authority as the signed runner proof. Set `LIXPI_GRAPH_RUNTIME_TEST=true` in the TypeScript test container. This proof needs only the brokers. Two separately enrolled runner identities start the production graph host with a synthetic model route. The API uses its real runner driver, conversation owner, checkpoint saver and model receipt code with an in-memory conditional database.
 
-The worker runs the Deep Agents graph, emits the original tool call ID and pauses at the next model boundary. After the worker exits, the driver reports it unavailable. The proof releases that owner, restarts the worker, and verifies that the old owner loses the checkpoint fence. The new owner resumes the same thread without replaying the tool or reseeding the graph. The broker rejects callbacks from another graph worker and the Bedrock inference identity. The proof uses the production enrollment builder with synthetic keys. It leaves stage registrations untouched. Keep the disposable broker cleanup from the signed runner proof.
-
-### Standalone graph latency replay
-
-With the same disposable signed fixture, set `LIXPI_GRAPH_RUNTIME_BENCHMARK=true` and run `api src/NATS/runtime-registration.runtime.test.ts --silent=false -t 'measures warm'`. The benchmark compares the local driver and standalone driver across 40 warm sequential turns, 20 warm batches of two concurrent turns, and 24 fresh Node process starts per placement. The concurrent standalone path uses two separately enrolled workers. Each turn runs the same two synthetic model calls, one tool call, one budget claim, and the real checkpoint saver backed by an in-memory store.
-
-The `GRAPH_REPLAY` lines report nearest-rank p50 and p95 in milliseconds. First text is recorded at the trusted owner's synthetic text callback. Tool path measures the interval between the pre-tool hook and the next model input containing its result, including intervening graph and checkpoint work. Cold first-text and turn timings include starting the child and loading its modules. The remote child also authenticates and subscribes before declaring readiness. This measures Docker-local graph overhead with the broker and filesystem caches already warm. It excludes provider latency, UI rendering, production persistence and deployment startup.
+The first runner executes a tool and pauses at the next model boundary. The proof verifies its exit receipt, then closes that runner and confirms the API reports it unavailable. A new owner resumes the same thread on the second runner. Checkpoints retain the first tool result without running the tool or loading the original prompt again. The proof verifies that the old owner loses its fence, the two model calls have separate settled receipts, and both a foreign built-in runner and a native-only customer runner are denied on the first runner's graph subjects. Clean up the disposable brokers and keys as in the signed runner proof.
 
 ### Synadia managed Codex proof
 
@@ -179,7 +177,7 @@ The [pinned upstream Codex channel](https://github.com/synadia-ai/synadia-agents
 ```bash
 docker run --rm -d --name lixpi-synadia-channel-proof --tmpfs /tmp:exec,size=768m -e npm_config_cache=/tmp/npm node:24.22.2-alpine sh -c 'sleep 1800'
 docker exec lixpi-synadia-channel-proof sh -lc 'set -eu; mkdir -p /tmp/source /tmp/tools; wget -qO /tmp/source.tar.gz https://codeload.github.com/synadia-ai/synadia-agents/tar.gz/92efea2221cb4156e83f1a6ca7aff278209ce255; tar -xzf /tmp/source.tar.gz -C /tmp/source --strip-components 1; wget -qO /tmp/bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-linux-aarch64-musl.zip; unzip -qo /tmp/bun.zip -d /tmp/tools; ln -s /tmp/tools/bun-linux-aarch64-musl/bun /tmp/tools/bun; wget -qO /tmp/nats.tar.gz https://github.com/nats-io/nats-server/releases/download/v2.15.0/nats-server-v2.15.0-linux-arm64.tar.gz; tar -xzf /tmp/nats.tar.gz -C /tmp/tools --strip-components 1; cd /tmp/source/agents/codex; BUN_INSTALL_CACHE_DIR=/tmp/bun-cache /tmp/tools/bun install --frozen-lockfile --ignore-scripts'
-docker cp services/agent-runner/src/native/synadia-managed-scope.fixture.ts lixpi-synadia-channel-proof:/tmp/source/agents/codex/scripts/lixpi-scoped-proof.ts
+docker cp services/harness/runner/src/native/synadia-managed-scope.fixture.ts lixpi-synadia-channel-proof:/tmp/source/agents/codex/scripts/lixpi-scoped-proof.ts
 docker network disconnect bridge lixpi-synadia-channel-proof
 docker exec -w /tmp/source/agents/codex lixpi-synadia-channel-proof sh -lc 'PATH=/tmp/tools:$PATH bun scripts/codex-runtime-smoke.ts'
 docker exec -e SYNADIA_SCOPE_PROOF=lixpi-synadia-channel-proof -w /tmp/source/agents/codex lixpi-synadia-channel-proof /tmp/tools/bun scripts/lixpi-scoped-proof.ts

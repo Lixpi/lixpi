@@ -3,26 +3,36 @@ import {
     SystemMessage,
 } from '@langchain/core/messages'
 import {
+    type MediaPipelineContext,
     type MediaPipelinePromptModelPort,
 } from '@lixpi/capability-system/backend'
+import {
+    isAnthropicBedrockModelId,
+    type AgentGraphModelSpec,
+    type RunnerInferenceRequest,
+    type RunnerInferenceResult,
+} from '@lixpi/agent-runtime/wire'
 import {
     pricingForCalledInferenceProvider,
     type ProviderUsageClient,
 } from '@lixpi/usage-reporter'
 import AiModel from '../models/ai-model.ts'
-import { bedrockInference } from '../llm/providers/bedrock-inference.ts'
 import { AgentExecutionScope } from '../llm/agent/agent-execution-scope.ts'
-import {
-    AgentBedrockModel,
-    resolveAgentReasoningOptions,
-} from '../llm/agent/agent-bedrock-model.ts'
+import { AgentModelRun } from '../llm/agent/agent-model-authority.ts'
 import { AgentModelCalls } from '../llm/agent/agent-model-calls.ts'
 import { AgentModelSnapshot } from '../llm/agent/agent-model-snapshot.ts'
+import { resolveAgentReasoningOptions } from '../llm/agent/agent-reasoning-options.ts'
 import { AgentPayloadStore } from '../llm/agent/agent-payload-store.ts'
 import { AgentContext } from '../llm/agent/agent-context.ts'
 import {
     type ConversationRepository,
 } from '../llm/agent/conversation-repository.ts'
+import {
+    createRunnerInferenceScope,
+    dispatchRunnerInference,
+} from '../llm/agent/runner-inference-dispatch.ts'
+import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
+import { AccountRequestContext } from '../services/account-request-context.ts'
 
 export class MediaPipelinePromptAdapter {
     constructor(
@@ -33,11 +43,11 @@ export class MediaPipelinePromptAdapter {
     ports(): MediaPipelinePromptModelPort {
         return {
             validateModels: async (
-                _context,
+                context,
                 modelIds,
                 preparation,
             ) => {
-                const scope = await AgentExecutionScope.authorize('plan')
+                const scope = await this.assertCurrent(context)
                 const key = `PIPELINE_PROMPTS#${scope.turn.turnId}#${preparation.id}`
                 const saved = await this.repository.read<{ inputHash: string }>(scope.owner.partition, key)
 
@@ -47,8 +57,10 @@ export class MediaPipelinePromptAdapter {
                 )
                     throw new Error('PIPELINE_PROMPT_PREPARATION_CONFLICT')
 
-                for (const modelId of modelIds)
-                    await this.profile(modelId)
+                for (const modelId of modelIds) {
+                    const profile = await this.profile(modelId)
+                    await this.resolve(context, profile.modelVersion)
+                }
 
                 if (!saved)
                     await this.repository.commit([...await scope.owner.fences(scope.continuationEpoch), this.repository.put(
@@ -58,26 +70,20 @@ export class MediaPipelinePromptAdapter {
                     )])
             },
             prepare: async (context, request) => {
-                const scope = await AgentExecutionScope.authorize('plan')
+                const scope = await this.assertCurrent(context)
                 await AgentExecutionScope.assertReadTargets(
                     request.sources.map(source => source.assetId),
                 )
 
-                if (
-                    context.runId !== (await scope.owner.read()).run?.runId
-                    || context.turnId !== scope.turn.turnId
-                )
-                    throw new Error('PIPELINE_PROMPT_SCOPE_MISMATCH')
-
                 const payloads = new AgentPayloadStore(context.organizationId, context.conversationAssetId)
-                const snapshot = await new AgentModelSnapshot(
-                    this.repository,
-                    payloads,
-                    version => bedrockInference.resolveModelId('anthropic', version),
-                ).load(
+                const snapshot = await new AgentModelSnapshot(this.repository, payloads).load(
                     scope.owner,
-                    request.modelId,
-                    await this.profile(request.modelId, false),
+                    {
+                        selectionId: request.modelId,
+                        profile: await this.profile(request.modelId),
+                        executionRoute: 'bedrock',
+                    },
+                    version => this.resolve(context, version),
                     JSON.stringify(['pipeline-prompt', request.preparationId, request.modelId]),
                 )
                 const { profile } = snapshot
@@ -107,7 +113,8 @@ export class MediaPipelinePromptAdapter {
                     payloads,
                 )
                 await sources.assertSources()
-                const model = new AgentBedrockModel({
+                const model: AgentGraphModelSpec = {
+                    route: snapshot.executionRoute,
                     profile,
                     ...resolveAgentReasoningOptions(
                         profile,
@@ -115,7 +122,13 @@ export class MediaPipelinePromptAdapter {
                         scope.turn.settings.models.reasoningOptions?.configGroups,
                     ),
                     maxTokens: Math.min(profile.maxCompletionSize, 4096),
-                    resolveModelId: async () => snapshot.resolvedModelId,
+                }
+                const receipts = new AgentModelRun({
+                    spec: model,
+                    route: {
+                        read: async () => snapshot.resolvedModelId,
+                        pin: async () => snapshot.resolvedModelId,
+                    },
                     calls: new AgentModelCalls(
                         scope.owner,
                         this.repository,
@@ -124,38 +137,29 @@ export class MediaPipelinePromptAdapter {
                         scope.continuationEpoch,
                     ),
                 })
-                const result = await model.bindTools(
-                    [{
-                        name: 'prepared_image_prompt',
-                        description: 'Return the complete image-generation prompt.',
-                        input_schema: {
-                            type: 'object',
-                            additionalProperties: false,
-                            required: ['prompt'],
-                            properties: { prompt: {
-                                type: 'string',
-                                minLength: 1,
-                                maxLength: 10000,
-                            } },
-                        },
-                    }],
-                    { tool_choice: 'auto' },
-                ).invoke(
-                    await sources.modelMessages(
-                        [new SystemMessage(request.systemPrompt), new HumanMessage({
-                            id: request.preparationId,
-                            content: `${request.userPrompt}\n\n${await sources.pinned()}`,
-                        })],
-                        profile.inferenceCapabilities,
-                    ),
-                    {
-                        signal: scope.owner.abort.signal,
-                        emitText: false,
-                    },
+                const messages = await sources.modelMessages(
+                    [new SystemMessage(request.systemPrompt), new HumanMessage({
+                        id: request.preparationId,
+                        content: `${request.userPrompt}\n\n${await sources.pinned()}`,
+                    })],
+                    profile.inferenceCapabilities,
                 )
-                const prompt = result.tool_calls?.length === 1
-                    && result.tool_calls[0].name === 'prepared_image_prompt'
-                    ? result.tool_calls[0].args.prompt
+                const result = await this.infer(
+                    context,
+                    {
+                        operation: 'pipeline-prompt',
+                        input: {
+                            model,
+                            messages,
+                            resolvedModelId: snapshot.resolvedModelId,
+                        },
+                    },
+                    receipts,
+                    async () => await sources.assertSources(),
+                )
+                const prompt = result.operation === 'pipeline-prompt'
+                    && result.value?.status === 'completed'
+                    ? result.value.prompt
                     : undefined
 
                 if (
@@ -170,10 +174,118 @@ export class MediaPipelinePromptAdapter {
         }
     }
 
-    private async profile(
-        modelId: string,
-        validateRoute = true,
-    ) {
+    private async assertCurrent(context: MediaPipelineContext) {
+        AccountRequestContext.assertActive()
+        const scope = await AgentExecutionScope.authorize('plan')
+        const { owner } = scope
+        const { job } = owner
+
+        if (
+            context.userId !== job.userId
+            || context.organizationId !== job.organizationId
+            || context.workspaceId !== job.workspaceId
+            || context.conversationAssetId !== job.conversationAssetId
+            || context.turnId !== scope.turn.turnId
+            || context.runId !== (await owner.read()).run?.runId
+            || context.epoch !== owner.epoch
+            || context.continuationEpoch !== scope.continuationEpoch
+        )
+            throw new Error('PIPELINE_PROMPT_SCOPE_MISMATCH')
+
+        return scope
+    }
+
+    private async resolve(
+        context: MediaPipelineContext,
+        modelVersion: string,
+    ): Promise<string> {
+        const result = await this.infer(
+            context,
+            {
+                operation: 'bedrock-model-route',
+                input: {
+                    provider: 'anthropic',
+                    modelVersion,
+                },
+            },
+        )
+
+        if (
+            result.operation !== 'bedrock-model-route'
+            || !isAnthropicBedrockModelId(result.value.resolvedModelId)
+        )
+            throw new Error('PIPELINE_REASONING_ROUTE_UNAVAILABLE')
+
+        return result.value.resolvedModelId
+    }
+
+    private async infer(
+        context: MediaPipelineContext,
+        request: Extract<RunnerInferenceRequest, { operation: 'pipeline-prompt' | 'bedrock-model-route' }>,
+        receipts?: AgentModelRun,
+        assertSources?: () => Promise<void>,
+    ): Promise<RunnerInferenceResult> {
+        const scope = await this.assertCurrent(context)
+        const { owner } = scope
+        const {
+            account,
+            userId,
+        } = owner.job
+        const customerId = account?.subject === scope.turn.userId ? getAgentRunnerCustomerId(account.identityKey) : userId
+        let receiptStarted = false
+
+        return await dispatchRunnerInference(
+            {
+                kind: 'inference',
+                route: request.operation === 'pipeline-prompt' ? 'bedrock-pipeline-prompt' : 'bedrock-discovery',
+                request,
+            },
+            {
+                ...createRunnerInferenceScope(owner.abort.signal, customerId),
+                heartbeat: owner.heartbeat,
+            },
+            {
+                assertCurrent: async () => {
+                    await this.assertCurrent(context)
+                    await assertSources?.()
+                },
+                abandon: async () => await receipts?.abandon(),
+                apply: async callback => {
+                    if (
+                        callback.operation === 'inference-model-receipt'
+                        && receipts
+                    ) {
+                        const receipt = callback.callback
+
+                        switch (receipt?.operation) {
+                            case 'model-begin': {
+                                if (receiptStarted)
+                                    throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                                receiptStarted = true
+
+                                return await receipts.apply(receipt)
+                            }
+                            case 'model-observe':
+                            case 'model-complete':
+                            case 'model-fail':
+                                return await receipts.apply(receipt)
+                        }
+                    }
+
+                    if (
+                        callback.operation !== 'inference-result'
+                        || callback.result?.operation !== request.operation
+                    )
+                        throw new Error('INFERENCE_OPERATION_SCOPE_DENIED')
+
+                    return undefined
+                },
+            },
+        )
+    }
+
+    private async profile(modelId: string) {
         const scope = AgentExecutionScope.current()
         const available = await AiModel.getAvailableAiModels()
         const selected = scope.turn.settings.models.reasoningModelIds.length ? scope.turn.settings.models.reasoningModelIds : [available.defaultModels.reasoning]
@@ -186,7 +298,6 @@ export class MediaPipelinePromptAdapter {
         if (
             !meta
             || meta.provider.toLowerCase() !== 'anthropic'
-            || !bedrockInference.isEnabledFor('anthropic')
         )
             throw new Error('PIPELINE_REASONING_MODEL_UNAVAILABLE')
 
@@ -202,9 +313,6 @@ export class MediaPipelinePromptAdapter {
             || !pricingForCalledInferenceProvider(profile)
         )
             throw new Error('PIPELINE_REASONING_ROUTE_UNAVAILABLE')
-
-        if (validateRoute)
-            await bedrockInference.resolveModelId('anthropic', profile.modelVersion)
 
         return {
             ...profile,

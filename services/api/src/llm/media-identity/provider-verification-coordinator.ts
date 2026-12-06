@@ -5,6 +5,11 @@ import {
     timingSafeEqual,
 } from 'node:crypto'
 import { v4 as uuid } from 'uuid'
+import {
+    type ProviderVerificationFailure,
+    type RunnerInferenceRequest,
+    type RunnerInferenceResult,
+} from '@lixpi/agent-runtime/wire'
 
 import {
     type AssetRequesterContext,
@@ -14,19 +19,31 @@ import {
     type ProviderVerificationSession,
 } from '@lixpi/constants'
 
-import AssetModel from '../../models/asset.ts'
+import AssetModel, { canEditAssetMetadata } from '../../models/asset.ts'
 import MediaGenerationRequestModel from '../../models/media-generation-request.ts'
 import AssetSubjectIdentityService from '../../services/asset-subject-identity-service.ts'
 import { MediaGenerationRequestEventLog } from '../../services/media-generation-request-event-log.ts'
 import { updateMediaGenerationOperationNode } from '../../services/media-generation-operation-projection.ts'
+import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
+import { AccountRequestContext } from '../../services/account-request-context.ts'
+import {
+    type AccountRequestScope,
+} from '../../services/account-request-scopes.ts'
+import { dispatchRunnerInference } from '../agent/runner-inference-dispatch.ts'
 
 const SESSION_DURATION_MS = 15 * 60 * 1000
+const BYTEPLUS_VERIFICATION_ROUTE = 'provider-verification-byteplus'
+
+type BytePlusVerificationRequest = Extract<RunnerInferenceRequest, {
+    operation: 'provider-verification-start' | 'provider-verification-exchange'
+}>
 
 type VerificationState = {
     sessionId: string
     generationRequestId: string
     workspaceId: string
     userId: string
+    runnerCustomerId: string
     provider: ProviderName
     assetId: string
     assetRevision: number
@@ -53,6 +70,39 @@ const sign = (payload: string): string => createHmac(
 ).update(payload).digest('base64url')
 const hashNonce = (nonce: string): string => createHash('sha256').update(nonce).digest('hex')
 
+const providerVerificationFailure = (
+    failure: ProviderVerificationFailure,
+    operation: 'SESSION' | 'EXCHANGE',
+): Error => {
+    switch (failure.status) {
+        case 'not-configured':
+            return new Error(
+                operation === 'SESSION'
+                    ? 'BYTEPLUS_IDENTITY_VERIFICATION_NOT_CONFIGURED'
+                    : 'BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_NOT_CONFIGURED',
+            )
+        case 'invalid-input':
+            return new Error(
+                operation === 'SESSION'
+                    ? 'BYTEPLUS_IDENTITY_VERIFICATION_CALLBACK_INVALID'
+                    : 'PROVIDER_VERIFICATION_RESULT_TOKEN_INVALID',
+            )
+        case 'unavailable':
+            return new Error(`BYTEPLUS_IDENTITY_VERIFICATION_${operation}_FAILED:UNAVAILABLE`)
+        case 'failed':
+            if (
+                typeof failure.detail === 'string'
+                && /^[\w.-]{1,100}$/u.test(failure.detail)
+            )
+                return new Error(`BYTEPLUS_IDENTITY_VERIFICATION_${operation}_FAILED:${failure.detail}`)
+    }
+
+    return new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+}
+
+const validProviderExpiry = (value: unknown): boolean => value === undefined
+    || (typeof value === 'number' && Number.isFinite(value) && value > 0)
+
 export const normalizeProviderExpiresAt = (expiresAt: number): number => (
     expiresAt < 1_000_000_000_000 ? expiresAt * 1_000 : expiresAt
 )
@@ -66,11 +116,12 @@ export const createProviderVerificationState = (state: VerificationState): strin
 }
 
 export const verifyProviderVerificationState = (token: string): VerificationState => {
-    const [payload, signature] = token.split('.')
+    const [payload, signature, extra] = token.split('.')
 
     if (
         !payload
         || !signature
+        || extra !== undefined
     )
         throw new Error('PROVIDER_VERIFICATION_STATE_INVALID')
 
@@ -89,6 +140,9 @@ export const verifyProviderVerificationState = (token: string): VerificationStat
         decode(payload),
     ) as VerificationState
 
+    if (!/^[a-f0-9]{64}$/u.test(state.runnerCustomerId))
+        throw new Error('PROVIDER_VERIFICATION_STATE_INVALID')
+
     if (
         !state.sessionId
         || !state.nonce
@@ -97,107 +151,6 @@ export const verifyProviderVerificationState = (token: string): VerificationStat
         throw new Error('PROVIDER_VERIFICATION_STATE_EXPIRED')
 
     return state
-}
-
-const createBytePlusSession = async (callbackUrl: string): Promise<{
-    verificationUrl: string
-    providerSessionToken: string
-    expiresAt?: number
-}> => {
-    const endpoint = process.env.BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL
-        ?? process.env.BYTEPLUS_IDENTITY_VERIFICATION_URL
-    const apiKey = process.env.ARK_API_KEY
-
-    if (
-        !endpoint
-        || !apiKey
-    )
-        throw new Error('BYTEPLUS_IDENTITY_VERIFICATION_NOT_CONFIGURED')
-
-    const response = await fetch(
-        endpoint,
-        {
-            method: 'POST',
-            headers: {
-                authorization: `Bearer ${apiKey}`,
-                'content-type': 'application/json',
-            },
-            body: JSON.stringify({
-                callback_url: callbackUrl,
-                project_name: process.env.BYTEPLUS_PROJECT_NAME ?? 'default',
-            }),
-        },
-    )
-    const body = (await response.json()) as {
-        h5_link?: string
-        byted_token?: string
-        expires_at?: number
-        error?: { code?: string }
-    }
-
-    if (
-        !response.ok
-        || !body.h5_link
-        || !body.byted_token
-    )
-        throw new Error(`BYTEPLUS_IDENTITY_VERIFICATION_SESSION_FAILED:${body.error?.code ?? `HTTP_${response.status}`}`)
-
-    return {
-        verificationUrl: body.h5_link,
-        providerSessionToken: body.byted_token,
-        ...(body.expires_at ? { expiresAt: body.expires_at } : {}),
-    }
-}
-
-const exchangeBytePlusResult = async (resultToken: string): Promise<{
-    subjectHandle: string
-    expiresAt?: number
-}> => {
-    const endpoint = process.env.BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL
-    const apiKey = process.env.ARK_API_KEY
-
-    if (
-        !endpoint
-        || !apiKey
-    )
-        throw new Error('BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_NOT_CONFIGURED')
-
-    const response = await fetch(
-        endpoint,
-        {
-            method: 'POST',
-            headers: {
-                authorization: `Bearer ${apiKey}`,
-                'content-type': 'application/json',
-            },
-            body: JSON.stringify({
-                byted_token: resultToken,
-                project_name: process.env.BYTEPLUS_PROJECT_NAME ?? 'default',
-            }),
-        },
-    )
-    const body = (await response.json()) as {
-        subject_handle?: string
-        expires_at?: number
-        error?: {
-            code?: string
-            message?: string
-        }
-    }
-
-    if (
-        !response.ok
-        || !body.subject_handle
-    ) {
-        const detail = body.error?.code ?? `HTTP_${response.status}`
-
-        throw new Error(`BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_FAILED:${detail}`)
-    }
-
-    return {
-        subjectHandle: body.subject_handle,
-        ...(body.expires_at ? { expiresAt: body.expires_at } : {}),
-    }
 }
 
 export class ProviderVerificationCoordinator {
@@ -222,6 +175,16 @@ export class ProviderVerificationCoordinator {
         expiresAt: number
         requestRevision: number
     }> {
+        const scope = AccountRequestContext.current()
+
+        if (
+            scope?.account.subject !== userId
+            || requester.userId !== userId
+        )
+            throw new Error('ACCOUNT_ADMISSION_DENIED')
+
+        scope.assertActive()
+
         const authorized = await MediaGenerationRequestModel.getAuthorized({
             generationRequestId,
             workspaceId,
@@ -279,6 +242,7 @@ export class ProviderVerificationCoordinator {
             generationRequestId,
             workspaceId,
             userId,
+            runnerCustomerId: getAgentRunnerCustomerId(scope.account.identityKey),
             provider: 'BytePlus',
             assetId,
             assetRevision: asset.revision,
@@ -288,9 +252,40 @@ export class ProviderVerificationCoordinator {
         const token = createProviderVerificationState(state)
         const callbackUrl = new URL('/api/provider-verification/byteplus/callback', process.env.API_PUBLIC_URL)
         callbackUrl.searchParams.set('state', token)
-        const providerSession = await createBytePlusSession(
-            callbackUrl.toString(),
+        const result = await this.infer(
+            {
+                operation: 'provider-verification-start',
+                input: { callbackUrl: callbackUrl.toString() },
+            },
+            state,
+            authorized,
+            requester,
+            scope,
         )
+
+        if (
+            result.operation !== 'provider-verification-start'
+            || !result.value
+        )
+            throw new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+
+        const providerSession = result.value
+
+        if (providerSession.status !== 'completed')
+            throw providerVerificationFailure(providerSession, 'SESSION')
+
+        const verificationUrl = typeof providerSession.verificationUrl === 'string' ? URL.parse(providerSession.verificationUrl) : null
+
+        if (
+            !verificationUrl
+            || !['http:', 'https:'].includes(verificationUrl.protocol)
+            || typeof providerSession.providerSessionToken !== 'string'
+            || !providerSession.providerSessionToken
+            || providerSession.providerSessionToken.length > 4096
+            || !validProviderExpiry(providerSession.expiresAt)
+        )
+            throw new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+
         const providerExpiresAt = providerSession.expiresAt === undefined
             ? expiresAt
             : normalizeProviderExpiresAt(providerSession.expiresAt)
@@ -381,8 +376,13 @@ export class ProviderVerificationCoordinator {
             throw new Error('PROVIDER_VERIFICATION_RESULT_TOKEN_INVALID')
 
         const state = verifyProviderVerificationState(stateToken)
+        const scope = AccountRequestContext.current()
 
-        if (state.userId !== userId)
+        if (
+            state.userId !== userId
+            || requester.userId !== userId
+            || (scope && (scope.account.subject !== userId || getAgentRunnerCustomerId(scope.account.identityKey) !== state.runnerCustomerId))
+        )
             throw new Error('PROVIDER_VERIFICATION_USER_MISMATCH')
 
         const authorized = await MediaGenerationRequestModel.getAuthorized({
@@ -403,6 +403,13 @@ export class ProviderVerificationCoordinator {
             throw new Error('PROVIDER_VERIFICATION_SESSION_REPLAYED')
 
         if (
+            session.provider !== state.provider
+            || session.assetId !== state.assetId
+            || session.requestedByUserId !== userId
+        )
+            throw new Error('PROVIDER_VERIFICATION_SESSION_MISMATCH')
+
+        if (
             session.expiresAt <= Date.now()
             || session.stateNonceHash !== hashNonce(state.nonce)
         )
@@ -414,7 +421,38 @@ export class ProviderVerificationCoordinator {
         )
             throw new Error('PROVIDER_VERIFICATION_RESULT_TOKEN_MISMATCH')
 
-        const exchange = await exchangeBytePlusResult(resultToken)
+        const result = await this.infer(
+            {
+                operation: 'provider-verification-exchange',
+                input: { resultToken },
+            },
+            {
+                ...state,
+                expiresAt: Math.min(state.expiresAt, session.expiresAt),
+            },
+            authorized,
+            requester,
+            scope,
+        )
+
+        if (
+            result.operation !== 'provider-verification-exchange'
+            || !result.value
+        )
+            throw new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+
+        const exchange = result.value
+
+        if (exchange.status !== 'completed')
+            throw providerVerificationFailure(exchange, 'EXCHANGE')
+
+        if (
+            typeof exchange.subjectHandle !== 'string'
+            || !exchange.subjectHandle
+            || !validProviderExpiry(exchange.expiresAt)
+        )
+            throw new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+
         const providerHandleExpiresAt = exchange.expiresAt === undefined
             ? undefined
             : normalizeProviderExpiresAt(exchange.expiresAt)
@@ -566,5 +604,86 @@ export class ProviderVerificationCoordinator {
         })
 
         return next
+    }
+
+    private async infer(
+        request: BytePlusVerificationRequest,
+        state: VerificationState,
+        authorized: MediaGenerationRequest,
+        requester: AssetRequesterContext,
+        account?: AccountRequestScope,
+    ): Promise<RunnerInferenceResult> {
+        const deadline = AbortSignal.timeout(
+            Math.max(0, state.expiresAt - Date.now()),
+        )
+        const signal = account ? AbortSignal.any([deadline, account.signal]) : deadline
+        const assertCurrent = async (): Promise<void> => {
+            account?.assertActive()
+
+            if (state.expiresAt <= Date.now())
+                throw new Error('PROVIDER_VERIFICATION_SESSION_EXPIRED')
+
+            signal.throwIfAborted()
+
+            const latest = await MediaGenerationRequestModel.getAuthorized({
+                generationRequestId: state.generationRequestId,
+                workspaceId: state.workspaceId,
+                userId: state.userId,
+            })
+
+            if ('error' in latest)
+                throw new Error(latest.error)
+
+            if (latest.revision !== authorized.revision)
+                throw new Error('STALE_MEDIA_REQUEST_REVISION')
+
+            const asset = await AssetModel.get({
+                assetId: state.assetId,
+                requester,
+            })
+
+            if ('error' in asset)
+                throw new Error(asset.error)
+
+            if (asset.revision !== state.assetRevision)
+                throw new Error('REVISION_CONFLICT')
+
+            if (!(await canEditAssetMetadata(asset, requester)))
+                throw new Error('PERMISSION_DENIED')
+
+            account?.assertActive()
+            signal.throwIfAborted()
+        }
+
+        await assertCurrent()
+        const result = await dispatchRunnerInference(
+            {
+                kind: 'inference',
+                route: BYTEPLUS_VERIFICATION_ROUTE,
+                request,
+            },
+            {
+                authority: {
+                    key: uuid(),
+                    customerId: state.runnerCustomerId,
+                },
+                signal,
+            },
+            {
+                assertCurrent,
+                apply: async callback => {
+                    if (
+                        callback.operation !== 'inference-result'
+                        || callback.result.operation !== request.operation
+                    )
+                        throw new Error('PROVIDER_VERIFICATION_RUNNER_RESULT_INVALID')
+
+                    return {}
+                },
+            },
+        )
+        await assertCurrent()
+
+        return result
     }
 }

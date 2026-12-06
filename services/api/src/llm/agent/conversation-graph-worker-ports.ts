@@ -1,498 +1,321 @@
+import { safePath as isAgentGraphPath } from '@lixpi/agent-runtime/scoped-path'
 import {
-    BaseChatModel,
-    type BindToolsInput,
-} from '@langchain/core/language_models/chat_models'
-import {
-    type BaseMessage,
-} from '@langchain/core/messages'
-import {
-    type ChatResult,
-} from '@langchain/core/outputs'
+    maxToolAuthorizationNames,
+    scopedCheckpointConfig,
+    type AgentGraphCallback,
+    type AgentGraphManifest,
+    type AgentGraphToolSpec,
+    type AgentInputManifest,
+} from '@lixpi/agent-runtime/wire'
 import {
     type RunnableConfig,
 } from '@langchain/core/runnables'
-import { DynamicStructuredTool } from '@langchain/core/tools'
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
 import {
-    BaseCheckpointSaver,
-    type ChannelVersions,
-    type Checkpoint,
     type CheckpointListOptions,
-    type CheckpointMetadata,
     type CheckpointTuple,
-    type PendingWrite,
 } from '@langchain/langgraph-checkpoint'
 import {
-    type AgentBedrockCallOptions,
-} from './agent-bedrock-model.ts'
+    AgentModelRun,
+    type AgentModelCallback,
+} from './agent-model-authority.ts'
 import { AgentToolInvocation } from './agent-tool-invocation.ts'
-import { safePath as isAgentGraphPath } from './agent-harness.ts'
 import {
     type ConversationGraphInvocation,
     type ConversationGraphOwnerPorts,
+    type ConversationInputInvocation,
+    type ConversationInputOwnerPorts,
 } from './conversation-graph-driver.ts'
 
-type ToolSpec = {
-    name: string
-    description: string
-    schema: Record<string, unknown>
+const describeTool = (tool: ConversationGraphOwnerPorts['tools'][number]): AgentGraphToolSpec => {
+    if (
+        !('name' in tool)
+        || !('schema' in tool)
+    )
+        throw new Error('CONVERSATION_GRAPH_TOOL_UNSUPPORTED')
+
+    const { function: descriptor } = convertToOpenAITool(tool)
+
+    return {
+        name: tool.name,
+        description: descriptor.description ?? '',
+        schema: descriptor.parameters as Record<string, unknown>,
+    }
 }
-
-export type ConversationGraphManifest = Omit<ConversationGraphInvocation, 'signal' | 'pinnedContext' | 'host'> & {
-    pinnedContext: string
-    contextWindow: number
-    maxTokens: number
-    tools: ToolSpec[]
-}
-
-type GraphModelOptions = AgentBedrockCallOptions & {
-    graphTools?: ReturnType<typeof convertToOpenAITool>[]
-    graphToolChoice?: string
-}
-
-export type ConversationGraphCallback =
-    | { operation: 'assert-current' | 'seed' | 'before-tool' | 'scratch-list' }
-    | {
-        operation: 'consume-tool-budget'
-        name: string
-        callId: string
-    }
-    | {
-        operation: 'before-model'
-        messages: BaseMessage[]
-    }
-    | {
-        operation: 'invoke-model'
-        messages: BaseMessage[]
-        tools: NonNullable<GraphModelOptions['graphTools']>
-        toolChoice?: string
-        emitText?: boolean
-    }
-    | {
-        operation: 'authorize-tool'
-        name: string
-        input: Record<string, unknown>
-    }
-    | {
-        operation: 'invoke-tool'
-        name: string
-        input: Record<string, unknown>
-        callId: string
-    }
-    | {
-        operation: 'scratch-read'
-        path: string
-    }
-    | {
-        operation: 'scratch-write'
-        path: string
-        content: string
-        revision: number
-    }
-    | {
-        operation: 'checkpoint-read'
-        config: RunnableConfig
-    }
-    | {
-        operation: 'checkpoint-list'
-        config: RunnableConfig
-        options?: CheckpointListOptions
-    }
-    | {
-        operation: 'checkpoint-put'
-        config: RunnableConfig
-        checkpoint: Checkpoint
-        metadata: CheckpointMetadata
-        versions: ChannelVersions
-    }
-    | {
-        operation: 'checkpoint-writes'
-        config: RunnableConfig
-        writes: PendingWrite[]
-        taskId: string
-    }
-
-export type ConversationGraphCall = <T>(callback: ConversationGraphCallback) => Promise<T>
 
 export const describeConversationGraph = (
     invocation: ConversationGraphInvocation,
     owner: ConversationGraphOwnerPorts,
-): ConversationGraphManifest => {
-    const {
-        signal: _signal,
-        host: _host,
-        pinnedContext,
-        ...manifest
-    } = invocation
+): AgentGraphManifest => ({
+    kind: 'agent',
+    environment: invocation.environment,
+    checkpointThreadId: invocation.checkpointThreadId,
+    heartbeat: invocation.heartbeat,
+    skillSources: invocation.skillSources,
+    systemPrompt: invocation.systemPrompt,
+    pinnedContext: invocation.pinnedContext,
+    multiStep: invocation.multiStep,
+    maxGraphSteps: invocation.maxGraphSteps,
+    ...(invocation.privateSandboxLaunchRequestId && { privateSandboxLaunchRequestId: invocation.privateSandboxLaunchRequestId }),
+    model: owner.model.spec,
+    tools: owner.tools.map(describeTool),
+    ...(owner.authorizeTools && { toolListAuthorization: true }),
+})
 
-    return {
-        ...manifest,
-        pinnedContext: typeof pinnedContext === 'string' ? pinnedContext : pinnedContext(),
-        contextWindow: owner.model.profile.contextWindow,
-        maxTokens: owner.model.maxTokens,
-        tools: owner.tools.map(tool => {
-            if (
-                !('name' in tool)
-                || !('schema' in tool)
-            )
-                throw new Error('CONVERSATION_GRAPH_TOOL_UNSUPPORTED')
+export const describeConversationInput = (invocation: ConversationInputInvocation): AgentInputManifest => ({
+    kind: 'input',
+    environment: invocation.environment,
+    checkpointThreadId: invocation.checkpointThreadId,
+    heartbeat: invocation.heartbeat,
+    question: invocation.question,
+    ...(invocation.answer && { answer: invocation.answer }),
+})
 
-            const { function: descriptor } = convertToOpenAITool(tool)
+// A question has no model, tools, or files.
+const inputOperations = new Set<AgentGraphCallback['operation']>([
+    'assert-current',
+    'checkpoint-read',
+    'checkpoint-list',
+    'checkpoint-put',
+    'checkpoint-writes',
+])
 
-            return {
-                name: tool.name,
-                description: descriptor.description ?? '',
-                schema: descriptor.parameters as Record<string, unknown>,
-            }
-        }),
+// These report on a request already admitted for this run. Their writes carry
+// the owner's fences, so they skip the extra ownership read.
+const reportOperations = new Set<AgentGraphCallback['operation']>([
+    'model-text',
+    'model-observe',
+    'model-complete',
+    'model-fail',
+])
+
+const isModelCallback = (callback: AgentGraphCallback): callback is AgentModelCallback => callback.operation.startsWith('model-')
+
+// Answers the callbacks of one dispatched run against the application's state.
+export class ConversationRunAuthority {
+    private readonly toolPermits = new Map<string, string>()
+    private readonly modelRun?: AgentModelRun
+
+    constructor(
+        private readonly owner: ConversationGraphOwnerPorts | ConversationInputOwnerPorts,
+        private readonly checkpointThreadId: string,
+        private readonly signal: AbortSignal,
+    ) {
+        if ('model' in owner)
+            this.modelRun = new AgentModelRun(owner.model)
     }
-}
 
-const scopedCheckpointConfig = (
-    threadId: string,
-    input: RunnableConfig,
-): RunnableConfig => {
-    const config = input?.configurable ?? {}
+    async apply(callback: AgentGraphCallback): Promise<unknown> {
+        // Settlement only reports a call admitted by this exact run. It grants
+        // no new execution authority and must survive cancellation.
+        if (
+            callback.operation === 'model-complete'
+            || callback.operation === 'model-fail'
+        ) {
+            if (!this.modelRun)
+                throw new Error('CONVERSATION_GRAPH_CALLBACK_UNSUPPORTED')
 
-    if (
-        config.thread_id !== threadId
-        || (config.checkpoint_ns !== undefined && (typeof config.checkpoint_ns !== 'string' || config.checkpoint_ns.length > 1024))
-        || (config.checkpoint_id !== undefined && (typeof config.checkpoint_id !== 'string' || config.checkpoint_id.length > 1024))
-    )
-        throw new Error('AGENT_CHECKPOINT_THREAD_ACCESS_DENIED')
-
-    return {
-        configurable: {
-            thread_id: threadId,
-            ...(config.checkpoint_ns !== undefined && { checkpoint_ns: config.checkpoint_ns }),
-            ...(config.checkpoint_id !== undefined && { checkpoint_id: config.checkpoint_id }),
-        },
-    }
-}
-
-export const applyConversationGraphCallback = async (
-    owner: ConversationGraphOwnerPorts,
-    invocation: ConversationGraphInvocation,
-    callback: ConversationGraphCallback,
-    toolPermits: Map<string, string>,
-): Promise<unknown> => {
-    invocation.signal.throwIfAborted()
-    await owner.assertCurrent()
-    invocation.signal.throwIfAborted()
-    const scoped = (input: RunnableConfig) => scopedCheckpointConfig(invocation.checkpointThreadId, input)
-
-    switch (callback.operation) {
-        case 'assert-current':
-            return undefined
-        case 'seed':
-            return await owner.seed()
-        case 'before-model':
-            return (await owner.beforeModel?.(callback.messages)) ?? callback.messages
-        case 'invoke-model':
-            return await owner.model.bindTools(
-                callback.tools,
-                {
-                    ...(callback.toolChoice === 'none' && { tool_choice: 'none' }),
-                },
-            ).invoke(
-                callback.messages,
-                {
-                    signal: invocation.signal,
-                    emitText: callback.emitText,
-                },
-            )
-        case 'authorize-tool':
-            return await owner.authorizeTool(callback.name, callback.input)
-        case 'invoke-tool': {
-            const tool = owner.tools.find(candidate => 'name' in candidate && candidate.name === callback.name)
-
-            if (
-                !tool
-                || !('invoke' in tool)
-                || typeof tool.invoke !== 'function'
-                || typeof callback.callId !== 'string'
-                || !callback.callId.length
-                || callback.callId.length > 256
-                || toolPermits.get(callback.callId) !== callback.name
-            )
-                throw new Error('AGENT_TOOL_SCOPE_DENIED')
-
-            toolPermits.set(callback.callId, '')
-
-            if (!(await owner.authorizeTool(callback.name, callback.input)))
-                throw new Error('AGENT_TOOL_SCOPE_DENIED')
-
-            return await AgentToolInvocation.run(callback.callId, async () => await tool.invoke(callback.input))
+            return await this.modelRun.apply(callback)
         }
-        case 'before-tool':
-            return await owner.beforeTool?.()
-        case 'consume-tool-budget': {
-            if (
-                typeof callback.name !== 'string'
-                || callback.name.length > 128
-                || typeof callback.callId !== 'string'
-                || !callback.callId.length
-                || callback.callId.length > 256
-                || toolPermits.has(callback.callId)
-            )
-                throw new Error('AGENT_TOOL_SCOPE_DENIED')
 
-            const externalTool = owner.tools.some(tool => 'name' in tool && tool.name === callback.name)
+        this.signal.throwIfAborted()
 
-            if (externalTool)
-                toolPermits.set(callback.callId, '')
-
-            try {
-                await owner.consumeToolBudget(callback.name, callback.callId)
-            } catch (error) {
-                toolPermits.delete(callback.callId)
-
-                throw error
-            }
-
-            if (externalTool)
-                toolPermits.set(callback.callId, callback.name)
-
-            return undefined
-        }
-        case 'scratch-list':
-            await owner.scratch.assertCurrent()
-
-            return await owner.scratch.list()
-        case 'scratch-read':
-            if (!isAgentGraphPath(callback.path))
-                throw new Error('CONVERSATION_GRAPH_SCRATCH_SCOPE_DENIED')
-
-            await owner.scratch.assertCurrent()
-
-            return await owner.scratch.read(callback.path)
-        case 'scratch-write':
-            if (
-                !isAgentGraphPath(callback.path)
-                || !callback.path.startsWith('/scratch/')
-                || typeof callback.content !== 'string'
-                || callback.content.length > 256_000
-                || !Number.isSafeInteger(callback.revision)
-                || callback.revision < 0
-            )
-                throw new Error('CONVERSATION_GRAPH_SCRATCH_SCOPE_DENIED')
-
-            await owner.scratch.assertCurrent()
-
-            return await owner.scratch.write(
-                callback.path,
-                callback.content,
-                callback.revision,
-            )
-        case 'checkpoint-read':
-            return await owner.checkpointer.getTuple(
-                scoped(callback.config),
-            )
-        case 'checkpoint-list': {
-            const items: CheckpointTuple[] = []
-            const options: CheckpointListOptions = {
-                limit: Math.min(callback.options?.limit ?? 32, 32),
-                ...(callback.options?.before && { before: scoped(callback.options.before) }),
-                ...(callback.options?.filter && { filter: callback.options.filter }),
-            }
-
-            for await (const tuple of owner.checkpointer.list(
-                scoped(callback.config),
-                options,
-            ))
-                items.push(tuple)
-
-            return items
-        }
-        case 'checkpoint-put':
-            return await owner.checkpointer.put(
-                scoped(callback.config),
-                callback.checkpoint,
-                callback.metadata,
-                callback.versions,
-            )
-        case 'checkpoint-writes':
-            return await owner.checkpointer.putWrites(
-                scoped(callback.config),
-                callback.writes,
-                callback.taskId,
-            )
-        default:
+        if (typeof callback.operation !== 'string')
             throw new Error('CONVERSATION_GRAPH_CALLBACK_UNSUPPORTED')
-    }
-}
 
-class ConversationGraphModel extends BaseChatModel<GraphModelOptions> {
-    readonly profile: { contextWindow: number }
-    readonly maxTokens: number
+        if (!reportOperations.has(callback.operation)) {
+            await this.owner.assertCurrent()
+            this.signal.throwIfAborted()
+        }
 
-    constructor(
-        manifest: ConversationGraphManifest,
-        private readonly call: ConversationGraphCall,
-    ) {
-        super({
-            maxRetries: 0,
-            cache: false,
-        })
-        this.profile = { contextWindow: manifest.contextWindow }
-        this.maxTokens = manifest.maxTokens
-    }
+        if (!('model' in this.owner)) {
+            if (!inputOperations.has(callback.operation))
+                throw new Error('CONVERSATION_GRAPH_CALLBACK_UNSUPPORTED')
 
-    _llmType(): string {
-        return 'lixpi-scoped-graph-model'
+            return await this.applyCheckpoint(callback)
+        }
+
+        if (isModelCallback(callback))
+            return await this.modelRun!.apply(callback)
+
+        return await this.applyGraph(this.owner, callback)
     }
 
-    override get callKeys(): string[] {
-        return [...super.callKeys, 'graphTools', 'graphToolChoice', 'emitText']
+    async abandon(): Promise<void> {
+        await this.modelRun?.abandon()
     }
 
-    override bindTools(
-        tools: BindToolsInput[],
-        options: Partial<GraphModelOptions> = {},
-    ) {
-        return this.withConfig({
-            graphTools: tools.map(tool => convertToOpenAITool(tool)),
-            graphToolChoice: options.tool_choice,
-        })
+    private async applyGraph(
+        owner: ConversationGraphOwnerPorts,
+        callback: AgentGraphCallback,
+    ): Promise<unknown> {
+        switch (callback.operation) {
+            case 'seed':
+                return await owner.seed()
+            case 'before-model':
+                return (await owner.beforeModel?.(callback.messages)) ?? callback.messages
+            case 'authorize-tool':
+                return await owner.authorizeTool(callback.name, callback.input)
+            case 'authorize-tool-list':
+                if (
+                    !owner.authorizeTools
+                    || !Array.isArray(callback.names)
+                    || callback.names.length > maxToolAuthorizationNames
+                    || callback.names.some(name => typeof name !== 'string' || !name.length || name.length > 128)
+                )
+                    throw new Error('AGENT_TOOL_SCOPE_DENIED')
+
+                return await owner.authorizeTools([...new Set(callback.names)])
+            case 'invoke-tool':
+                return await this.invokeTool(
+                    owner,
+                    callback.name,
+                    callback.input,
+                    callback.callId,
+                )
+            case 'before-tool':
+                return await owner.beforeTool?.()
+            case 'consume-tool-budget':
+                return await this.permitTool(
+                    owner,
+                    callback.name,
+                    callback.callId,
+                )
+            case 'scratch-list':
+                await owner.scratch.assertCurrent()
+
+                return await owner.scratch.list()
+            case 'scratch-read':
+                if (!isAgentGraphPath(callback.path))
+                    throw new Error('CONVERSATION_GRAPH_SCRATCH_SCOPE_DENIED')
+
+                await owner.scratch.assertCurrent()
+
+                return await owner.scratch.read(callback.path)
+            case 'scratch-write':
+                if (
+                    !isAgentGraphPath(callback.path)
+                    || !callback.path.startsWith('/scratch/')
+                    || typeof callback.content !== 'string'
+                    || callback.content.length > 256_000
+                    || !Number.isSafeInteger(callback.revision)
+                    || callback.revision < 0
+                )
+                    throw new Error('CONVERSATION_GRAPH_SCRATCH_SCOPE_DENIED')
+
+                await owner.scratch.assertCurrent()
+
+                return await owner.scratch.write(
+                    callback.path,
+                    callback.content,
+                    callback.revision,
+                )
+            default:
+                return await this.applyCheckpoint(callback)
+        }
     }
 
-    async _generate(
-        messages: BaseMessage[],
-        options: this['ParsedCallOptions'],
-    ): Promise<ChatResult> {
-        const message = await this.call<BaseMessage>({
-            operation: 'invoke-model',
-            messages,
-            tools: options.graphTools ?? [],
-            toolChoice: options.graphToolChoice,
-            emitText: options.emitText,
-        })
+    private async applyCheckpoint(callback: AgentGraphCallback): Promise<unknown> {
+        const { checkpointer } = this.owner
+        const scoped = (input: RunnableConfig) => scopedCheckpointConfig(this.checkpointThreadId, input)
 
-        return { generations: [{
-            text: message.text,
-            message,
-        }] }
-    }
-}
+        switch (callback.operation) {
+            case 'assert-current':
+                return undefined
+            case 'checkpoint-read':
+                return await checkpointer.getTuple(
+                    scoped(callback.config),
+                )
+            case 'checkpoint-list': {
+                const items: CheckpointTuple[] = []
+                const options: CheckpointListOptions = {
+                    limit: Math.min(callback.options?.limit ?? 32, 32),
+                    ...(callback.options?.before && { before: scoped(callback.options.before) }),
+                    ...(callback.options?.filter && { filter: callback.options.filter }),
+                }
 
-class ConversationGraphCheckpoint extends BaseCheckpointSaver {
-    constructor(
-        private readonly threadId: string,
-        private readonly call: ConversationGraphCall,
-    ) {
-        super()
-    }
+                for await (const tuple of checkpointer.list(
+                    scoped(callback.config),
+                    options,
+                ))
+                    items.push(tuple)
 
-    override async getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined> {
-        return await this.call({
-            operation: 'checkpoint-read',
-            config: scopedCheckpointConfig(this.threadId, config),
-        })
-    }
-
-    override async *list(
-        config: RunnableConfig,
-        options?: CheckpointListOptions,
-    ): AsyncGenerator<CheckpointTuple> {
-        yield* await this.call<CheckpointTuple[]>({
-            operation: 'checkpoint-list',
-            config: scopedCheckpointConfig(this.threadId, config),
-            ...(options && { options: {
-                ...options,
-                ...(options.before && { before: scopedCheckpointConfig(this.threadId, options.before) }),
-            } }),
-        })
+                return items
+            }
+            case 'checkpoint-put':
+                return await checkpointer.put(
+                    scoped(callback.config),
+                    callback.checkpoint,
+                    callback.metadata,
+                    callback.versions,
+                )
+            case 'checkpoint-writes':
+                return await checkpointer.putWrites(
+                    scoped(callback.config),
+                    callback.writes,
+                    callback.taskId,
+                )
+            default:
+                throw new Error('CONVERSATION_GRAPH_CALLBACK_UNSUPPORTED')
+        }
     }
 
-    override async put(
-        config: RunnableConfig,
-        checkpoint: Checkpoint,
-        metadata: CheckpointMetadata,
-        versions: ChannelVersions,
-    ): Promise<RunnableConfig> {
-        return await this.call({
-            operation: 'checkpoint-put',
-            config: scopedCheckpointConfig(this.threadId, config),
-            checkpoint,
-            metadata,
-            versions,
-        })
+    private async invokeTool(
+        owner: ConversationGraphOwnerPorts,
+        name: string,
+        input: Record<string, unknown>,
+        callId: string,
+    ): Promise<unknown> {
+        const tool = owner.tools.find(candidate => 'name' in candidate && candidate.name === name)
+
+        if (
+            !tool
+            || !('invoke' in tool)
+            || typeof tool.invoke !== 'function'
+            || typeof callId !== 'string'
+            || !callId.length
+            || callId.length > 256
+            || this.toolPermits.get(callId) !== name
+        )
+            throw new Error('AGENT_TOOL_SCOPE_DENIED')
+
+        this.toolPermits.set(callId, '')
+
+        if (!(await owner.authorizeTool(name, input)))
+            throw new Error('AGENT_TOOL_SCOPE_DENIED')
+
+        return await AgentToolInvocation.run(callId, async () => await tool.invoke(input))
     }
 
-    override async putWrites(
-        config: RunnableConfig,
-        writes: PendingWrite[],
-        taskId: string,
+    private async permitTool(
+        owner: ConversationGraphOwnerPorts,
+        name: string,
+        callId: string,
     ): Promise<void> {
-        await this.call({
-            operation: 'checkpoint-writes',
-            config: scopedCheckpointConfig(this.threadId, config),
-            writes,
-            taskId,
-        })
-    }
+        if (
+            typeof name !== 'string'
+            || name.length > 128
+            || typeof callId !== 'string'
+            || !callId.length
+            || callId.length > 256
+            || this.toolPermits.has(callId)
+        )
+            throw new Error('AGENT_TOOL_SCOPE_DENIED')
 
-    override async deleteThread(): Promise<void> {
-        throw new Error('AGENT_CHECKPOINT_THREAD_ACCESS_DENIED')
-    }
-}
+        const externalTool = owner.tools.some(tool => 'name' in tool && tool.name === name)
 
-export const connectConversationGraphPorts = (
-    manifest: ConversationGraphManifest,
-    call: ConversationGraphCall,
-): ConversationGraphOwnerPorts => {
-    const assertCurrent = async () => await call<void>({ operation: 'assert-current' })
+        if (externalTool)
+            this.toolPermits.set(callId, '')
 
-    return {
-        model: new ConversationGraphModel(manifest, call),
-        tools: manifest.tools.map(
-            tool => new DynamicStructuredTool({
-                name: tool.name,
-                description: tool.description,
-                schema: tool.schema as ConstructorParameters<typeof DynamicStructuredTool>[0]['schema'],
-                func: async input => await call<string>({
-                    operation: 'invoke-tool',
-                    name: tool.name,
-                    input,
-                    callId: AgentToolInvocation.current(),
-                }),
-            }),
-        ),
-        assertCurrent,
-        beforeModel: async messages => await call({
-            operation: 'before-model',
-            messages,
-        }),
-        beforeTool: async () => await call({ operation: 'before-tool' }),
-        consumeToolBudget: async (name, callId) => await call({
-            operation: 'consume-tool-budget',
-            name,
-            callId,
-        }),
-        authorizeTool: async (name, input) => await call({
-            operation: 'authorize-tool',
-            name,
-            input,
-        }),
-        checkpointer: new ConversationGraphCheckpoint(manifest.checkpointThreadId, call),
-        scratch: {
-            assertCurrent,
-            list: async () => await call({ operation: 'scratch-list' }),
-            read: async path => await call({
-                operation: 'scratch-read',
-                path,
-            }),
-            write: async (
-                path,
-                content,
-                revision,
-            ) => await call({
-                operation: 'scratch-write',
-                path,
-                content,
-                revision,
-            }),
-        },
-        seed: async () => await call({ operation: 'seed' }),
+        try {
+            await owner.consumeToolBudget(name, callId)
+        } catch (error) {
+            this.toolPermits.delete(callId)
+
+            throw error
+        }
+
+        if (externalTool)
+            this.toolPermits.set(callId, name)
     }
 }

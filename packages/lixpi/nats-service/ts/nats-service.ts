@@ -535,18 +535,30 @@ export default class NatsService {
         // eventually iterate one connection's status while holding another.
         const monitored = this.nc
         ;(async () => {
+            let renewingLease = false
+
             try {
                 for await (const status of monitored.status()) {
                     switch (status.type) {
                         case 'disconnect':
-                            err('NATS -> disconnected:', status)
+                            if (renewingLease)
+                                info('NATS -> disconnected to renew admission lease:', status)
+                            else
+                                err('NATS -> disconnected:', status)
 
                             break
                         case 'reconnecting':
-                            warn('NATS -> reconnecting:', status)
+                            if (renewingLease) {
+                                // The SDK emits one status per dial. Only the first
+                                // dial is routine. A subsequent dial means it failed.
+                                renewingLease = false
+                                info('NATS -> reconnecting to renew admission lease:', status)
+                            } else
+                                warn('NATS -> reconnecting:', status)
 
                             break
                         case 'reconnect':
+                            renewingLease = false
                             info('NATS -> reconnected:', status)
 
                             // Check if subscriptions need to be initialized after reconnect
@@ -561,12 +573,20 @@ export default class NatsService {
                             // OAuth token is still valid. Reconnect with the
                             // provider's current token; the broker checks
                             // admission again before granting another lease.
-                            if ((status as any).error instanceof errors.UserAuthenticationExpiredError) {
-                                await this.refreshToken()
+                            if (status.error instanceof errors.UserAuthenticationExpiredError) {
+                                renewingLease = true
+
+                                try {
+                                    await this.refreshToken()
+                                } catch (error) {
+                                    renewingLease = false
+                                    err('NATS -> admission lease renewal failed:', error)
+                                }
 
                                 break
                             }
 
+                            renewingLease = false
                             err('NATS -> connection error:', status)
 
                             // The client keeps retrying internally (maxReconnectAttempts: -1),
@@ -580,6 +600,7 @@ export default class NatsService {
 
                             break
                         case 'close':
+                            renewingLease = false
                             // watchClose() reconnects; this event is not always delivered.
                             warn('NATS -> connection closed:', status)
 
@@ -930,13 +951,21 @@ export default class NatsService {
             throw new Error('NATS -> authorization denied')
 
         if (this.config.getToken) {
-            this.currentToken = null
-            const fresh = await this.config.getToken()
+            try {
+                const fresh = await this.config.getToken()
 
-            if (!fresh)
-                throw new Error('NATS -> authentication token unavailable')
+                if (this.authRejected)
+                    throw new Error('NATS -> authorization denied')
 
-            this.currentToken = fresh
+                if (!fresh)
+                    throw new Error('NATS -> authentication token unavailable')
+
+                this.currentToken = fresh
+            } catch (error) {
+                this.currentToken = null
+
+                throw error
+            }
         } else if (this.config.token)
             this.currentToken = this.config.token
     }

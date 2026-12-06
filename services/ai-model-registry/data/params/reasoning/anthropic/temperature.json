@@ -15,7 +15,7 @@
         "inferenceCapabilities.supportsTemperature already encodes this per model."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/base-provider.ts:391",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/base-provider.ts",
         "code": "temperature: requestData.aiModelMetaInfo?.defaultTemperature ?? 0.7",
         "from": "aiModelMetaInfo.defaultTemperature from the model record",
         "what": "Sampling randomness, carried into the request for every model whose inferenceCapabilities.supportsTemperature is true. Newer Claude models reject the field, which is why some model entries use the no-temperature capability profile."

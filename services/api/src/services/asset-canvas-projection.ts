@@ -1,4 +1,7 @@
 import {
+    type GeneratedAssetPublicationCheck,
+} from './generated-asset-storage.ts'
+import {
     estimateBranchMarkerDimensions,
     getBranchMarkerResponsePreview,
     getGeneratedMediaPreFrameLayoutRect,
@@ -1370,6 +1373,7 @@ export const upsertMediaLineagePlanToCanvas = async (params: {
     lineagePlan: MediaBranchLineagePlan
     canvasVisibleArea?: CanvasVisibleArea
     proseMirrorThreadContent?: unknown
+    assertCurrent?: GeneratedAssetPublicationCheck
 }): Promise<CanvasGeometryUpdate | null> => {
     let geometryNodes: CanvasNodeGeometry[] = []
     let removedNodeIds: string[] = []
@@ -1377,6 +1381,7 @@ export const upsertMediaLineagePlanToCanvas = async (params: {
     const result = await Workspace.mutateCanvasState({
         workspaceId: params.workspaceId,
         origin: 'upsertAssetMediaLineagePlanToCanvas',
+        ...(params.assertCurrent && { assertCurrent: params.assertCurrent }),
         mutate: canvasState => {
             const markers = markerNodesFromPlan(
                 params.lineagePlan,

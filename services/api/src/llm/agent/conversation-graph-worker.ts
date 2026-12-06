@@ -1,785 +1,828 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import {
-    randomBytes,
-    randomInt,
-} from 'node:crypto'
-import {
-    CONVERSATION_GRAPH_EXIT_STREAM,
-    DEFAULT_AGENT_ATTEMPT_HEARTBEAT,
-    conversationGraphScope,
-    type AgentAttemptHeartbeat,
-} from '@lixpi/constants'
+    createAgentGraphNonce,
+    graphDeadlineMs,
+    graphDispatchLifetimeMs,
+    graphHeartbeat,
+    GraphFrameReader,
+    isTerminalRunnerCallback,
+    publishGraphFrame,
+    sendInterval,
+    sequence,
+    validAgentGraphFailureCode,
+    type AgentGraphCallback,
+    type AgentInputOutcome,
+    type AgentManifest,
+    type AgentRunResult,
+    type GraphOutcome,
+    type RunnerInferenceCallback,
+    type RunnerInferenceResult,
+} from '@lixpi/agent-runtime/wire'
+import { conversationGraphScope } from '@lixpi/constants'
 import { BaseMessage } from '@langchain/core/messages'
 import {
+    type Msg,
     type NatsConnection,
 } from '@nats-io/transport-node'
 import {
     ConversationGraphWorkerUnavailable,
-    type ConversationGraphDriver,
+    type ConversationAgentDriver,
+    type ConversationGraphInvocation,
+    type ConversationGraphOwnerPorts,
+    type ConversationInputInvocation,
+    type ConversationInputOwnerPorts,
+    type ConversationRunScope,
 } from './conversation-graph-driver.ts'
 import {
-    applyConversationGraphCallback,
+    ConversationRunAuthority,
     describeConversationGraph,
-    type ConversationGraphCallback,
-    type ConversationGraphCall,
-    type ConversationGraphManifest,
+    describeConversationInput,
 } from './conversation-graph-worker-ports.ts'
 import {
-    decodeConversationGraphFrame,
-    encodeConversationGraphFrame,
-    validConversationGraphNonce,
-} from './conversation-graph-wire.ts'
-import { runConversationGraphIsolate } from './conversation-graph-isolate.ts'
+    RunnerInferenceSettlementRetry,
+    runWithRunnerInferenceAuthority,
+    type RunnerInferenceDispatcher,
+} from './runner-inference-dispatch.ts'
 
-const callbackFailure = 'CONVERSATION_GRAPH_CALLBACK_FAILED:'
-const graphDeadlineMs = 20 * 60 * 1000
 const graphStartMs = 3_000
-const maxCallbacks = 8192
-const maxPending = 512
-
-type GraphOutcome<T> = {
-    ok: true
-    value: T
-} | {
-    ok: false
-    error: unknown
-}
-
-export type ConversationGraphExit = {
-    nonce: string
-    exitedAt: number
-}
-
-const persistGraphExit = async (
-    connection: NatsConnection,
-    scope: string,
-    receipt: ConversationGraphExit,
-): Promise<boolean> => {
-    const subject = `${scope}.${receipt.nonce}.exit`
-
-    try {
-        const reply = await connection.request(
-            subject,
-            Buffer.from(
-                JSON.stringify(receipt),
-            ),
-            {
-                noMux: true,
-                reply: `${subject}-ack`,
-                timeout: 1_000,
-            },
-        )
-        const acknowledgement = JSON.parse(
-            new TextDecoder().decode(reply.data),
-        ) as {
-            stream?: string
-            seq?: number
-        }
-
-        return acknowledgement.stream === CONVERSATION_GRAPH_EXIT_STREAM && Number.isSafeInteger(acknowledgement.seq)
-    } catch {
-        return false
-    }
-}
 
 export const stopConversationGraphHost = async (
     connection: NatsConnection,
     scope: string,
     nonce: string,
+    executionNonce?: string,
 ): Promise<void> =>
-    publish(
+    publishGraphFrame(
         connection,
         `${scope}.dispatch`,
         {
             kind: 'cancel',
             nonce,
             receiptRequired: true,
+            ...(executionNonce && { executionNonce }),
         },
     )
 
-const graphHeartbeat = (settings: AgentAttemptHeartbeat | undefined): AgentAttemptHeartbeat => {
+export type ConversationRunnerSelector = (
+    customerId: string,
+    route?: string,
+    isolation?: 'shared' | 'dedicated',
+) => Promise<readonly string[]>
+
+type ConversationOwnerPorts = ConversationGraphOwnerPorts | ConversationInputOwnerPorts
+type DispatchAuthority = {
+    assertCurrent: () => Promise<void>
+    apply: (callback: AgentGraphCallback) => Promise<unknown>
+    abandon: () => Promise<void>
+}
+type DispatchAuthorityFactory = (signal: AbortSignal) => DispatchAuthority
+
+const graphAuthority = (
+    owner: ConversationOwnerPorts,
+    invocation: ConversationGraphInvocation | ConversationInputInvocation,
+): DispatchAuthorityFactory =>
+signal => {
+    const authority = new ConversationRunAuthority(
+        owner,
+        invocation.checkpointThreadId,
+        signal,
+    )
+
+    return {
+        assertCurrent: owner.assertCurrent,
+        apply: async callback => await authority.apply(callback),
+        abandon: async () => await authority.abandon(),
+    }
+}
+
+type ServedRun = {
+    key: string
+    customerId: string
+    scope: string
+    nonce: string
+    signal: AbortSignal
+}
+
+// The run whose callback is being answered right now. Experts and questions
+// started while answering it run beside it on the same runner.
+const servedRun = new AsyncLocalStorage<ServedRun>()
+
+// A dispatched run that a full runner refused before starting it.
+class RunnerRefused extends Error {}
+
+const answeredInput = (value: unknown): AgentInputOutcome | undefined => {
+    const input = value as AgentInputOutcome | undefined
+
     if (
-        !settings
-        || !Number.isSafeInteger(settings.intervalMs)
-        || settings.intervalMs < 1
-        || !Number.isSafeInteger(settings.missedThreshold)
-        || settings.missedThreshold < 1
-        || settings.intervalMs * settings.missedThreshold > 2_147_483_647
+        !input
+        || typeof input !== 'object'
+        || (input.interruptId !== undefined && (typeof input.interruptId !== 'string' || input.interruptId.length > 256))
+        || (input.answer !== undefined && typeof input.answer !== 'string')
     )
-        return DEFAULT_AGENT_ATTEMPT_HEARTBEAT
-
-    return settings
-}
-
-const sendInterval = (heartbeat: AgentAttemptHeartbeat): number => heartbeat.missedThreshold === 1
-    ? Math.max(
-        1,
-        Math.floor(heartbeat.intervalMs / 2),
-    )
-    : heartbeat.intervalMs
-
-const sequence = (value: unknown): value is number => typeof value === 'number'
-    && Number.isSafeInteger(value)
-    && value >= 1
-    && value <= maxCallbacks
-
-const frameLimit = (connection: NatsConnection): number => Math.min(connection.info?.max_payload ?? 1024 * 1024, 1024 * 1024)
-
-const publish = async (
-    connection: NatsConnection,
-    subject: string,
-    frame: object,
-): Promise<void> => {
-    connection.publish(subject, await encodeConversationGraphFrame(
-        {
-            protocolVersion: 1,
-            ...frame,
-        },
-        frameLimit(connection),
-    ))
-}
-
-const frameFor = async (
-    connection: NatsConnection,
-    bytes: Uint8Array,
-    nonce?: string,
-): Promise<Record<string, unknown> | undefined> => {
-    try {
-        const frame = await decodeConversationGraphFrame(
-            bytes,
-            frameLimit(connection),
-        )
-
-        return frame.protocolVersion === 1
-            && validConversationGraphNonce(frame.nonce)
-            && (nonce === undefined || nonce === frame.nonce)
-            ? frame
-            : undefined
-    } catch {
         return undefined
+
+    return {
+        ...(input.interruptId !== undefined && { interruptId: input.interruptId }),
+        ...(input.answer !== undefined && { answer: input.answer }),
     }
 }
 
-const callbackSequence = (error: unknown): number | undefined => {
-    for (
-        let depth = 0;
-        depth < 12
-        && error instanceof Error;
-        depth++
+const runResult = (
+    manifest: AgentManifest,
+    frame: Record<string, unknown>,
+    inferenceResult?: RunnerInferenceResult,
+): AgentRunResult | undefined => {
+    if (manifest.kind === 'inference')
+        return inferenceResult && { inference: inferenceResult }
+
+    if (manifest.kind === 'input') {
+        const input = answeredInput(frame.input)
+
+        return input && { input }
+    }
+
+    return Array.isArray(frame.messages)
+        && frame.messages.every(BaseMessage.isInstance)
+        ? { messages: frame.messages as BaseMessage[] }
+        : undefined
+}
+
+// One dispatch to one runner: subscriptions, liveness, callback answers, and
+// the confirmation that the remote attempt ended.
+class DispatchedRun {
+    private readonly nonce = createAgentGraphNonce()
+    private readonly active = new AbortController()
+    // Ends the children with the unavailable error, which leaves an expert
+    // resumable instead of recording it as failed.
+    private readonly children = new AbortController()
+    private readonly outcome = Promise.withResolvers<GraphOutcome<AgentRunResult>>()
+    private readonly replies = new Map<number, Promise<Record<string, unknown>>>()
+    private readonly terminalApplications = new Set<Promise<Record<string, unknown>>>()
+    private readonly seen = new Set<number>()
+    private readonly stopped = Promise.withResolvers<void>()
+    private readonly errors = new Map<number, unknown>()
+    private readonly runInOwnerScope = AsyncLocalStorage.snapshot()
+    private readonly signal: AbortSignal
+    private readonly attempt: string
+    private readonly served: ServedRun
+    private readonly authority: DispatchAuthority
+    private readonly host?: ConversationRunScope['host']
+    private liveness?: ReturnType<typeof setTimeout>
+    private exitConfirmed = false
+    private admitted = false
+    private admissionStarted = false
+    private executionNonce?: string
+    private inferenceResult?: RunnerInferenceResult
+    private inferenceResultSequence?: number
+    private closing = false
+
+    constructor(
+        private readonly connection: NatsConnection,
+        private readonly scope: string,
+        private readonly manifest: AgentManifest,
+        private readonly invocation: ConversationRunScope,
+        createAuthority: DispatchAuthorityFactory,
+        private readonly parent?: ServedRun,
     ) {
-        if (error.message.startsWith(callbackFailure)) {
-            const value = Number(
-                error.message.slice(callbackFailure.length),
-            )
-
-            return sequence(value) ? value : undefined
+        this.signal = AbortSignal.any([
+            this.active.signal,
+            invocation.signal,
+            AbortSignal.timeout(graphDeadlineMs),
+            ...(parent ? [parent.signal] : []),
+        ])
+        this.attempt = `${scope}.${this.nonce}`
+        this.served = parent ?? {
+            key: invocation.authority.key,
+            customerId: invocation.authority.customerId,
+            scope,
+            nonce: this.nonce,
+            signal: this.children.signal,
         }
-
-        error = error.cause
+        // A child's exit is part of its parent's exit, so only the parent
+        // needs a durable receipt.
+        this.host = parent ? undefined : invocation.host
+        this.authority = createAuthority(this.signal)
     }
 
-    return undefined
-}
-
-export const createRemoteConversationGraphDriver = (
-    connection: NatsConnection,
-    workerInstanceId: string,
-): ConversationGraphDriver => {
-    const scope = conversationGraphScope(workerInstanceId)
-
-    return async (invocation, owner) => {
-        const manifest = describeConversationGraph(invocation, owner)
-        const heartbeat = graphHeartbeat(invocation.heartbeat)
-
-        return async () => {
-            const nonce = randomBytes(24).toString('hex')
-            const attempt = `${scope}.${nonce}`
-            const active = new AbortController()
-            const signal = AbortSignal.any([active.signal, invocation.signal, AbortSignal.timeout(graphDeadlineMs)])
-            const runInOwnerScope = AsyncLocalStorage.snapshot()
-            const outcome = Promise.withResolvers<GraphOutcome<BaseMessage[]>>()
-            const seen = new Set<number>()
-            const errors = new Map<number, unknown>()
-            const toolPermits = new Map<string, string>()
-            let liveness: ReturnType<typeof setTimeout> | undefined
-            let keepAlive: ReturnType<typeof setInterval> | undefined
-            let exitConfirmed = false
-            const watchWorker = (duration: number): void => {
-                clearTimeout(liveness)
-                liveness = setTimeout(
-                    () => active.abort(
-                        new ConversationGraphWorkerUnavailable(),
-                    ),
-                    duration,
-                )
-                liveness.unref()
-            }
-            const aborted = (): void =>
-                void outcome.resolve({
-                    ok: false,
-                    error: signal.reason,
-                })
-            signal.throwIfAborted()
-            signal.addEventListener(
-                'abort',
-                aborted,
-                { once: true },
-            )
-
-            const callbacks = connection.subscribe(
-                `${attempt}.callback`,
-                {
-                    callback: async (error, message) => {
-                        if (
-                            error
-                            || signal.aborted
-                        )
-                            return
-
-                        const frame = await frameFor(
-                            connection,
-                            message.data,
-                            nonce,
-                        )
-
-                        if (
-                            frame?.kind !== 'callback'
-                            || !sequence(frame.sequence)
-                            || seen.has(frame.sequence)
-                            || !frame.callback
-                            || typeof frame.callback !== 'object'
-                            || signal.aborted
-                        )
-                            return
-
-                        const id = frame.sequence
-                        seen.add(id)
-
-                        try {
-                            const value = await runInOwnerScope(
-                                async () => await applyConversationGraphCallback(
-                                    owner,
-                                    {
-                                        ...invocation,
-                                        signal,
-                                    },
-                                    frame.callback as ConversationGraphCallback,
-                                    toolPermits,
-                                ),
-                            )
-
-                            if (!signal.aborted)
-                                await publish(
-                                    connection,
-                                    `${attempt}.response`,
-                                    {
-                                        kind: 'ok',
-                                        nonce,
-                                        sequence: id,
-                                        value,
-                                    },
-                                )
-                        } catch (failure) {
-                            errors.set(id, failure)
-
-                            if (!signal.aborted)
-                                await publish(
-                                    connection,
-                                    `${attempt}.response`,
-                                    {
-                                        kind: 'failed',
-                                        nonce,
-                                        sequence: id,
-                                    },
-                                ).catch(() => undefined)
-                        }
-                    },
-                },
-            )
-            const results = connection.subscribe(
-                `${attempt}.done`,
-                {
-                    callback: async (error, message) => {
-                        if (
-                            error
-                            || signal.aborted
-                        )
-                            return
-
-                        const frame = await frameFor(
-                            connection,
-                            message.data,
-                            nonce,
-                        )
-
-                        if (
-                            frame?.kind === 'failed'
-                            || frame?.kind === 'complete'
-                            || frame?.kind === 'unavailable'
-                        )
-                            exitConfirmed = true
-
-                        if (frame?.kind === 'running')
-                            watchWorker(heartbeat.intervalMs * heartbeat.missedThreshold)
-                        else if (frame?.kind === 'unavailable')
-                            outcome.resolve({
-                                ok: false,
-                                error: new ConversationGraphWorkerUnavailable(),
-                            })
-                        else if (frame?.kind === 'failed') {
-                            const original = sequence(frame.sequence) ? errors.get(frame.sequence) : undefined
-                            outcome.resolve({
-                                ok: false,
-                                error: original ?? new Error('CONVERSATION_GRAPH_WORKER_FAILED'),
-                            })
-                        } else if (
-                            frame?.kind === 'complete'
-                            && Array.isArray(frame.messages)
-                            && frame.messages.every(BaseMessage.isInstance)
-                        ) {
-                            try {
-                                await runInOwnerScope(owner.assertCurrent)
-                                signal.throwIfAborted()
-                                outcome.resolve({
-                                    ok: true,
-                                    value: frame.messages,
-                                })
-                            } catch (failure) {
-                                outcome.resolve({
-                                    ok: false,
-                                    error: failure,
-                                })
-                            }
-                        }
-                    },
-                },
-            )
-            let submitted = false
-
-            try {
-                await connection.flush()
-                signal.throwIfAborted()
-                await invocation.host?.assigned(nonce, scope)
-                watchWorker(graphStartMs)
-                await publish(
-                    connection,
-                    `${scope}.dispatch`,
-                    {
-                        kind: 'run',
-                        nonce,
-                        manifest,
-                        receiptRequired: Boolean(invocation.host),
-                    },
-                )
-                submitted = true
-                keepAlive = setInterval(
-                    async () => {
-                        if (signal.aborted)
-                            return
-
-                        try {
-                            await publish(
-                                connection,
-                                `${scope}.dispatch`,
-                                {
-                                    kind: 'heartbeat',
-                                    nonce,
-                                },
-                            )
-                        } catch {
-                            // The execution host stops at its last confirmed deadline.
-                        }
-                    },
-                    sendInterval(heartbeat),
-                )
-                keepAlive.unref()
-
-                const result = await outcome.promise
-
-                if (!result.ok)
-                    throw result.error
-
-                return result.value
-            } finally {
-                signal.removeEventListener('abort', aborted)
-                clearTimeout(liveness)
-                clearInterval(keepAlive)
-                active.abort()
-                callbacks.unsubscribe()
-                results.unsubscribe()
-
-                if (
-                    submitted
-                    && !exitConfirmed
-                    && !connection.isClosed()
-                )
-                    await publish(
-                        connection,
-                        `${scope}.dispatch`,
-                        {
-                            kind: 'cancel',
-                            nonce,
-                            receiptRequired: Boolean(invocation.host),
-                        },
-                    ).catch(() => undefined)
-
-                if (exitConfirmed)
-                    await invocation.host?.exited(nonce)
-            }
+    async run(): Promise<AgentRunResult> {
+        const aborted = (): void => {
+            this.stopChildren()
+            this.reject(this.signal.reason)
         }
-    }
-}
-
-export const createEnrolledConversationGraphDriver = (
-    connection: NatsConnection,
-    instanceIds: readonly string[],
-): ConversationGraphDriver => {
-    if (!instanceIds.length)
-        throw new Error('Native graph worker selection requires an enrolled instance')
-
-    const drivers = instanceIds.map(instanceId => createRemoteConversationGraphDriver(connection, instanceId))
-    let next = randomInt(drivers.length)
-
-    return async (invocation, owner) => {
-        const selected = drivers[next]!
-        next = (next + 1) % drivers.length
-
-        return await selected(invocation, owner)
-    }
-}
-
-const runGraph = async (
-    connection: NatsConnection,
-    attempt: string,
-    nonce: string,
-    manifest: ConversationGraphManifest,
-    signal: AbortSignal,
-): Promise<void> => {
-    const pending = new Map<number, ReturnType<typeof Promise.withResolvers<GraphOutcome<unknown>>>>()
-    const stop = (): void => {
-        for (const operation of pending.values())
-            operation.resolve({
-                ok: false,
-                error: signal.reason,
-            })
-    }
-    let next = 0
-    let heartbeat: ReturnType<typeof setInterval> | undefined
-
-    const responses = connection.subscribe(
-        `${attempt}.response`,
-        {
-            callback: async (error, message) => {
-                if (
-                    error
-                    || signal.aborted
-                )
-                    return
-
-                const frame = await frameFor(
-                    connection,
-                    message.data,
-                    nonce,
-                )
-
-                if (
-                    !frame
-                    || !sequence(frame.sequence)
-                )
-                    return
-
-                const operation = pending.get(frame.sequence)
-
-                if (frame.kind === 'ok')
-                    operation?.resolve({
-                        ok: true,
-                        value: frame.value,
-                    })
-                else if (frame.kind === 'failed')
-                    operation?.resolve({
-                        ok: false,
-                        error: new Error(`${callbackFailure}${frame.sequence}`),
-                    })
-            },
-        },
-    )
-    signal.addEventListener(
-        'abort',
-        stop,
-        { once: true },
-    )
-
-    const call: ConversationGraphCall = async <T>(callback: ConversationGraphCallback): Promise<T> => {
-        signal.throwIfAborted()
-
-        if (
-            next >= maxCallbacks
-            || pending.size >= maxPending
+        const heartbeat = graphHeartbeat(this.invocation.heartbeat)
+        this.signal.throwIfAborted()
+        this.signal.addEventListener(
+            'abort',
+            aborted,
+            { once: true },
         )
-            throw new Error('CONVERSATION_GRAPH_CALLBACK_LIMIT')
-
-        const id = ++next
-        const operation = Promise.withResolvers<GraphOutcome<unknown>>()
-        pending.set(id, operation)
+        const callbackReader = new GraphFrameReader(this.nonce)
+        const callbacks = this.connection.subscribe(
+            `${this.attempt}.callback`,
+            {
+                callback: (error, message) => {
+                    if (!error)
+                        void this.receiveCallback(callbackReader, message)
+                },
+            },
+        )
+        const resultReader = new GraphFrameReader(this.nonce)
+        const results = this.connection.subscribe(
+            `${this.attempt}.done`,
+            {
+                callback: (error, message) => {
+                    if (!error)
+                        void this.receiveResult(
+                            resultReader,
+                            message,
+                            heartbeat.intervalMs * heartbeat.missedThreshold,
+                        )
+                },
+            },
+        )
+        let submitted = false
+        let keepAlive: ReturnType<typeof setInterval> | undefined
 
         try {
-            await publish(
-                connection,
-                `${attempt}.callback`,
+            await this.connection.flush()
+            this.signal.throwIfAborted()
+            await this.host?.assigned(this.nonce, this.scope)
+            this.watch(graphStartMs)
+            submitted = true
+            await publishGraphFrame(
+                this.connection,
+                `${this.scope}.dispatch`,
                 {
-                    kind: 'callback',
-                    nonce,
-                    sequence: id,
-                    callback,
+                    kind: 'run',
+                    nonce: this.nonce,
+                    manifest: this.manifest,
+                    receiptRequired: Boolean(this.host),
+                    expiresAt: Date.now() + graphDispatchLifetimeMs,
+                    ...(this.parent && { parentNonce: this.parent.nonce }),
                 },
             )
-
-            const result = await operation.promise
+            keepAlive = setInterval(
+                () => void this.reportCurrent(),
+                sendInterval(heartbeat),
+            )
+            keepAlive.unref()
+            const result = await this.outcome.promise
 
             if (!result.ok)
                 throw result.error
 
-            return result.value as T
+            return result.value
         } finally {
-            pending.delete(id)
+            this.signal.removeEventListener('abort', aborted)
+            clearTimeout(this.liveness)
+            clearInterval(keepAlive)
+            this.active.abort()
+            this.stopChildren()
+
+            if (
+                submitted
+                && !this.exitConfirmed
+                && !this.connection.isClosed()
+            )
+                await publishGraphFrame(
+                    this.connection,
+                    `${this.scope}.dispatch`,
+                    {
+                        kind: 'cancel',
+                        nonce: this.nonce,
+                        receiptRequired: Boolean(this.host),
+                        ...(this.executionNonce && { executionNonce: this.executionNonce }),
+                    },
+                ).catch(() => undefined)
+
+            if (
+                submitted
+                && !this.exitConfirmed
+                && !this.connection.isClosed()
+            ) {
+                let timeout: ReturnType<typeof setTimeout> | undefined
+
+                try {
+                    await Promise.race([
+                        this.stopped.promise,
+                        new Promise<void>(resolve => void (timeout = setTimeout(resolve, 30_000))),
+                    ])
+                } finally {
+                    clearTimeout(timeout)
+                }
+            }
+
+            // Finish terminal writes already admitted while the runner was
+            // draining before authority can abandon or mark the work unknown.
+            while (this.terminalApplications.size)
+                await Promise.allSettled(this.terminalApplications)
+
+            this.closing = true
+            callbacks.unsubscribe()
+            results.unsubscribe()
+            callbackReader.close()
+            resultReader.close()
+            await this.authority.abandon()
+
+            if (this.exitConfirmed)
+                await this.host?.exited(this.nonce)
         }
     }
 
-    try {
-        await connection.flush()
-        signal.throwIfAborted()
-        const reportRunning = async (): Promise<void> => {
-            if (!signal.aborted)
-                await publish(
-                    connection,
-                    `${attempt}.done`,
-                    {
-                        kind: 'running',
-                        nonce,
-                    },
-                )
-        }
-        await reportRunning()
-        heartbeat = setInterval(
-            async () => {
-                try {
-                    await reportRunning()
-                } catch {
-                    // The owner's watchdog handles a lost broker connection.
-                }
-            },
-            sendInterval(
-                graphHeartbeat(manifest.heartbeat),
+    private stopChildren(): void {
+        this.children.abort(
+            new ConversationGraphWorkerUnavailable(),
+        )
+    }
+
+    private watch(duration: number): void {
+        clearTimeout(this.liveness)
+        this.liveness = setTimeout(
+            () => this.active.abort(
+                new ConversationGraphWorkerUnavailable(),
             ),
+            duration,
         )
-        heartbeat.unref()
-        const messages = await runConversationGraphIsolate(
-            manifest,
-            call,
-            signal,
+        this.liveness.unref()
+    }
+
+    private async reportCurrent(): Promise<void> {
+        if (this.signal.aborted)
+            return
+
+        try {
+            await publishGraphFrame(
+                this.connection,
+                `${this.scope}.dispatch`,
+                {
+                    kind: 'heartbeat',
+                    nonce: this.nonce,
+                    ...(this.executionNonce && { executionNonce: this.executionNonce }),
+                },
+            )
+        } catch {
+            // The execution host stops at its last confirmed deadline.
+        }
+    }
+
+    private async receiveCallback(
+        reader: GraphFrameReader,
+        message: Msg,
+    ): Promise<void> {
+        const frame = await reader.read(message)
+
+        if (
+            frame?.kind !== 'callback'
+            || this.closing
+            || !sequence(frame.sequence)
+            || !frame.callback
+            || typeof frame.callback !== 'object'
         )
-        signal.throwIfAborted()
-        await publish(
-            connection,
-            `${attempt}.done`,
+            return
+
+        const id = frame.sequence
+        const callback = frame.callback as AgentGraphCallback
+
+        if (
+            typeof frame.executionNonce !== 'string'
+            || !/^[a-f0-9]{48}$/u.test(frame.executionNonce)
+        )
+            return
+
+        if (
+            !this.executionNonce
+            && callback.operation === 'admit-run'
+        )
+            this.executionNonce = frame.executionNonce
+
+        if (frame.executionNonce !== this.executionNonce)
+            return
+
+        const terminal = isTerminalRunnerCallback(callback)
+
+        if (
+            this.signal.aborted
+            && !terminal
+        )
+            return
+
+        let pending = this.replies.get(id)
+
+        if (!pending) {
+            if (this.seen.has(id))
+                return
+
+            this.seen.add(id)
+            pending = this.answer(callback, id)
+            this.replies.set(id, pending)
+
+            if (terminal)
+                this.terminalApplications.add(pending)
+        }
+
+        try {
+            const reply = await pending
+
+            if (terminal)
+                this.terminalApplications.delete(pending)
+
+            if (reply.kind === 'retry') {
+                if (this.replies.get(id) === pending) {
+                    this.replies.delete(id)
+                    this.seen.delete(id)
+                }
+
+                return
+            }
+
+            if (
+                this.signal.aborted
+                && !terminal
+            )
+                return
+
+            await this.respond(id, reply)
+        } catch {
+            if (!terminal)
+                await this.respond(id, { kind: 'failed' }).catch(() => undefined)
+        } finally {
+            // Only terminal acknowledgements are retried. Graph replies can
+            // contain large message histories and must not accumulate.
+            if (!terminal)
+                this.replies.delete(id)
+        }
+    }
+
+    private async answer(
+        callback: AgentGraphCallback,
+        id: number,
+    ): Promise<Record<string, unknown>> {
+        try {
+            const value = await this.runInOwnerScope(
+                async () => await servedRun.run(
+                    this.served,
+                    async () => await runWithRunnerInferenceAuthority(this.invocation.authority, async () => {
+                        if (callback.operation === 'admit-run') {
+                            this.signal.throwIfAborted()
+
+                            if (this.admissionStarted)
+                                throw new Error('CONVERSATION_GRAPH_ADMISSION_DENIED')
+
+                            this.admissionStarted = true
+                            await this.authority.assertCurrent()
+                            await this.host?.admit(this.nonce, this.executionNonce!)
+                            this.signal.throwIfAborted()
+                            this.admitted = true
+
+                            return undefined
+                        }
+
+                        if (!this.admitted)
+                            throw new Error('CONVERSATION_GRAPH_ADMISSION_DENIED')
+
+                        if (callback.operation === 'inference-result') {
+                            if (
+                                this.manifest.kind !== 'inference'
+                                || callback.result?.operation !== this.manifest.request.operation
+                                || (this.inferenceResultSequence !== undefined && this.inferenceResultSequence !== id)
+                            )
+                                throw new Error('MODEL_INFERENCE_RESULT_INVALID')
+
+                            this.inferenceResultSequence = id
+                            const result = await this.authority.apply(callback)
+                            this.inferenceResult = callback.result
+
+                            return result
+                        }
+
+                        return await this.authority.apply(callback)
+                    }),
+                ),
+            )
+
+            return {
+                kind: 'ok',
+                value,
+            }
+        } catch (failure) {
+            if (
+                failure instanceof RunnerInferenceSettlementRetry
+                && isTerminalRunnerCallback(callback)
+            )
+                return { kind: 'retry' }
+
+            this.errors.set(id, failure)
+
+            return { kind: 'failed' }
+        }
+    }
+
+    private async respond(
+        id: number,
+        reply: Record<string, unknown>,
+    ): Promise<void> {
+        await publishGraphFrame(
+            this.connection,
+            `${this.attempt}.response`,
             {
-                kind: 'complete',
-                nonce,
-                messages,
+                ...reply,
+                nonce: this.nonce,
+                sequence: id,
+                executionNonce: this.executionNonce,
             },
         )
-    } catch (error) {
-        if (!signal.aborted)
-            await publish(
-                connection,
-                `${attempt}.done`,
-                {
-                    kind: 'failed',
-                    nonce,
-                    sequence: callbackSequence(error),
-                },
-            ).catch(() => undefined)
-    } finally {
-        clearInterval(heartbeat)
-        signal.removeEventListener('abort', stop)
-        responses.unsubscribe()
+    }
+
+    private async receiveResult(
+        reader: GraphFrameReader,
+        message: Msg,
+        heartbeatWindow: number,
+    ): Promise<void> {
+        const frame = await reader.read(message)
+
+        if (!frame)
+            return
+
+        if (
+            this.executionNonce
+            && frame.executionNonce !== this.executionNonce
+        )
+            return
+
+        if (frame.kind === 'stopped') {
+            this.exitConfirmed = true
+            this.stopped.resolve()
+            this.reject(
+                new ConversationGraphWorkerUnavailable(),
+            )
+
+            return
+        }
+
+        if (
+            frame.kind === 'unsettled'
+            || frame.kind === 'admission-denied'
+        ) {
+            this.stopped.resolve()
+            this.reject(
+                new ConversationGraphWorkerUnavailable(),
+            )
+
+            return
+        }
+
+        if (this.signal.aborted)
+            return
+
+        if (
+            !this.admitted
+            && frame.kind !== 'unavailable'
+        )
+            return
+
+        switch (frame.kind) {
+            case 'running':
+                this.watch(heartbeatWindow)
+
+                return
+            case 'unavailable':
+                if (
+                    this.executionNonce
+                    || this.admissionStarted
+                )
+                    this.reject(
+                        new ConversationGraphWorkerUnavailable(),
+                    )
+                else {
+                    this.exitConfirmed = true
+                    this.reject(
+                        new RunnerRefused(),
+                    )
+                }
+
+                return
+            case 'failed':
+                this.exitConfirmed = true
+                this.reject(
+                    this.failure(frame),
+                )
+
+                return
+            case 'complete':
+                this.exitConfirmed = true
+                await this.complete(frame)
+        }
+    }
+
+    private failure(frame: Record<string, unknown>): unknown {
+        if (sequence(frame.sequence)) {
+            const original = this.errors.get(frame.sequence)
+
+            if (original)
+                return original
+        }
+
+        return new Error(validAgentGraphFailureCode(frame.code) ? frame.code : 'CONVERSATION_GRAPH_WORKER_FAILED')
+    }
+
+    private async complete(frame: Record<string, unknown>): Promise<void> {
+        const result = runResult(
+            this.manifest,
+            frame,
+            this.inferenceResult,
+        )
+
+        if (!result) {
+            this.reject(
+                new Error('CONVERSATION_GRAPH_WORKER_FAILED'),
+            )
+
+            return
+        }
+
+        try {
+            await this.runInOwnerScope(this.authority.assertCurrent)
+            this.signal.throwIfAborted()
+            this.outcome.resolve({
+                ok: true,
+                value: result,
+            })
+        } catch (error) {
+            this.reject(error)
+        }
+    }
+
+    private reject(error: unknown): void {
+        this.outcome.resolve({
+            ok: false,
+            error,
+        })
     }
 }
 
-export const openConversationGraphWorker = async (
+export const createConversationAgentDriver = (
     connection: NatsConnection,
-    workerInstanceId: string,
-    stop: AbortSignal,
-): Promise<{ closed: Promise<void> }> => {
-    const scope = conversationGraphScope(workerInstanceId)
-    const jobs = connection.subscribe(`${scope}.dispatch`, { queue: 'lixpi-native-graph-worker' })
-    const active = new Map<string, {
-        abort: AbortController
-        renew: () => void
-    }>()
-    const exits = new Map<string, ConversationGraphExit>()
-    const writing = new Set<string>()
-    const runs = new Set<Promise<void>>()
-    const recordExit = async (nonce: string): Promise<void> => {
-        if (writing.has(nonce))
-            return
+    select: ConversationRunnerSelector,
+): ConversationAgentDriver & { inference: RunnerInferenceDispatcher } => {
+    // A conversation records one remote attempt at a time.
+    const pending = new Map<string, Promise<unknown>>()
+    const dispatch = async (
+        manifest: AgentManifest,
+        invocation: ConversationRunScope,
+        createAuthority: DispatchAuthorityFactory,
+    ): Promise<AgentRunResult> => {
+        const route = manifest.kind === 'agent'
+            ? manifest.model.route
+            : manifest.kind === 'inference'
+                ? manifest.route
+                : undefined
 
-        const receipt = exits.get(nonce) ?? {
-            nonce,
-            exitedAt: Date.now(),
-        }
-        exits.set(nonce, receipt)
-        writing.add(nonce)
+        const candidates = await select(
+            invocation.authority.customerId,
+            route,
+            manifest.kind === 'inference' ? undefined : manifest.environment.isolation,
+        )
 
-        try {
-            if (await persistGraphExit(
-                connection,
-                scope,
-                receipt,
-            ))
-                exits.delete(nonce)
-        } finally {
-            writing.delete(nonce)
-        }
-    }
-    const receipts = setInterval(() => {
-        for (const nonce of exits.keys())
-            void recordExit(nonce)
-    }, 2_000)
-    receipts.unref()
-    const close = (): void => {
-        jobs.unsubscribe()
+        for (const runnerId of candidates) {
+            if (
+                invocation.environmentRunnerId
+                && invocation.environmentRunnerId !== runnerId
+            )
+                continue
 
-        for (const invocation of active.values())
-            invocation.abort.abort()
-    }
-    stop.addEventListener(
-        'abort',
-        close,
-        { once: true },
-    )
-
-    const closed = (async () => {
-        try {
-            for await (const job of jobs) {
-                const frame = await frameFor(connection, job.data)
-
-                if (
-                    !frame
-                    || !validConversationGraphNonce(frame.nonce)
-                )
-                    continue
-
-                const nonce = frame.nonce
-
-                if (frame.kind === 'cancel') {
-                    const invocation = active.get(nonce)
-
-                    if (invocation)
-                        invocation.abort.abort()
-                    else if (frame.receiptRequired === true)
-                        void recordExit(nonce)
-
-                    continue
-                }
-
-                if (frame.kind === 'heartbeat') {
-                    active.get(nonce)?.renew()
-
-                    continue
-                }
-
-                if (
-                    frame.kind !== 'run'
-                    || !frame.manifest
-                    || typeof frame.manifest !== 'object'
-                    || stop.aborted
-                )
-                    continue
-
-                if (active.has(nonce))
-                    continue
-
-                if (active.size) {
-                    await publish(
-                        connection,
-                        `${scope}.${nonce}.done`,
-                        {
-                            kind: 'unavailable',
-                            nonce,
-                        },
-                    )
-
-                    continue
-                }
-
-                const invocation = new AbortController()
-                const incoming = frame.manifest as ConversationGraphManifest
-                const heartbeat = graphHeartbeat(incoming.heartbeat)
-                const manifest = {
-                    ...incoming,
-                    heartbeat,
-                }
-                const timeout = heartbeat.intervalMs * heartbeat.missedThreshold
-                let expiresAt = Date.now() + timeout
-                let expires: ReturnType<typeof setTimeout>
-                const renew = () => {
-                    const now = Date.now()
-
-                    if (expiresAt <= now) {
-                        invocation.abort(
-                            new Error('CONVERSATION_HEARTBEAT_EXPIRED'),
-                        )
-
-                        return
-                    }
-
-                    expiresAt = now + timeout
-                    clearTimeout(expires)
-                    expires = setTimeout(
-                        () => invocation.abort(
-                            new Error('CONVERSATION_HEARTBEAT_EXPIRED'),
-                        ),
-                        timeout,
-                    )
-                    expires.unref()
-                }
-                active.set(
-                    nonce,
-                    {
-                        abort: invocation,
-                        renew,
-                    },
-                )
-                renew()
-                const done: Promise<void> = (async () => {
-                    try {
-                        await runGraph(
-                            connection,
-                            `${scope}.${nonce}`,
-                            nonce,
-                            manifest,
-                            AbortSignal.any([stop, invocation.signal, AbortSignal.timeout(graphDeadlineMs)]),
-                        )
-                    } finally {
-                        clearTimeout(expires)
-                        active.delete(nonce)
-                        runs.delete(done)
-
-                        if (frame.receiptRequired === true)
-                            await recordExit(nonce)
-                    }
-                })()
-                runs.add(done)
+            try {
+                return await new DispatchedRun(
+                    connection,
+                    conversationGraphScope(runnerId),
+                    manifest,
+                    invocation,
+                    createAuthority,
+                ).run()
+            } catch (error) {
+                if (!(error instanceof RunnerRefused))
+                    throw error
             }
-        } finally {
-            close()
-            clearInterval(receipts)
-            await Promise.allSettled(runs)
-            stop.removeEventListener('abort', close)
         }
-    })()
-    await connection.flush()
 
-    return { closed }
+        throw new ConversationGraphWorkerUnavailable()
+    }
+    const run = async (
+        manifest: AgentManifest,
+        invocation: ConversationRunScope,
+        createAuthority: DispatchAuthorityFactory,
+    ): Promise<AgentRunResult> => {
+        const {
+            key,
+            customerId,
+        } = invocation.authority
+        const parent = servedRun.getStore()
+
+        if (
+            parent
+            && parent.key === key
+            && parent.customerId === customerId
+        ) {
+            try {
+                return await new DispatchedRun(
+                    connection,
+                    parent.scope,
+                    manifest,
+                    invocation,
+                    createAuthority,
+                    parent,
+                ).run()
+            } catch (error) {
+                throw error instanceof RunnerRefused ? new ConversationGraphWorkerUnavailable() : error
+            }
+        }
+
+        const previous = pending.get(key)
+        const current = (async () => {
+            await previous?.catch(() => undefined)
+            invocation.signal.throwIfAborted()
+
+            return await dispatch(
+                manifest,
+                invocation,
+                createAuthority,
+            )
+        })()
+        pending.set(key, current)
+
+        try {
+            return await current
+        } finally {
+            if (pending.get(key) === current)
+                pending.delete(key)
+        }
+    }
+
+    return {
+        graph: async (invocation, owner) => {
+            const result = await run(
+                describeConversationGraph(invocation, owner),
+                invocation,
+                graphAuthority(owner, invocation),
+            )
+
+            if (!('messages' in result))
+                throw new Error('CONVERSATION_GRAPH_WORKER_FAILED')
+
+            return result.messages
+        },
+        input: async (invocation, owner) => {
+            const result = await run(
+                describeConversationInput(invocation),
+                invocation,
+                graphAuthority(owner, invocation),
+            )
+
+            if (!('input' in result))
+                throw new Error('CONVERSATION_GRAPH_WORKER_FAILED')
+
+            return result.input
+        },
+        inference: async (
+            manifest,
+            invocation,
+            authority,
+        ) => {
+            const result = await run(
+                manifest,
+                invocation,
+                signal => ({
+                    assertCurrent: authority.assertCurrent,
+                    abandon: async () => void await authority.abandon?.(),
+                    apply: async callback => {
+                        const operation = callback.operation
+                        const media = manifest.request.operation === 'media-workflow'
+                        const check = media && operation === 'assert-current'
+
+                        if (
+                            !check
+                            && !operation.startsWith('inference-')
+                            && !(media && operation.startsWith('media-'))
+                        )
+                            throw new Error('MODEL_INFERENCE_CALLBACK_DENIED')
+
+                        if (!isTerminalRunnerCallback(callback)) {
+                            signal.throwIfAborted()
+                            await authority.assertCurrent()
+                            signal.throwIfAborted()
+                        }
+
+                        if (check)
+                            return undefined
+
+                        return await authority.apply(callback as RunnerInferenceCallback)
+                    },
+                }),
+            )
+
+            if (!('inference' in result))
+                throw new Error('MODEL_INFERENCE_RESULT_INVALID')
+
+            return result.inference
+        },
+    }
 }

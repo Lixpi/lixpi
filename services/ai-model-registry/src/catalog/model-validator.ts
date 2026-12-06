@@ -1,5 +1,7 @@
 import {
+    AI_MODEL_DEFAULT_CAPABILITIES,
     type AiModelInputKind,
+    type DefaultAiModelCapability,
 } from '@lixpi/constants'
 import {
     pricingForCalledInferenceProvider,
@@ -41,6 +43,10 @@ const REQUIRED_FIELDS = [
     'inferenceProviders',
 ] as const
 
+export const isModelDefaultRoleList = (value: unknown): value is DefaultAiModelCapability[] => Array.isArray(value)
+    && new Set(value).size === value.length
+    && value.every(role => AI_MODEL_DEFAULT_CAPABILITIES.includes(role))
+
 export const assertRequiredFields = (model: PricedAiModel): PricedAiModel => {
     const missing = REQUIRED_FIELDS.filter(field => model[field] === undefined)
 
@@ -58,6 +64,12 @@ export const assertRequiredFields = (model: PricedAiModel): PricedAiModel => {
     // whether this model can be billed.
     if (!pricingForCalledInferenceProvider(model)?.currency)
         throw new Error(`MODEL_PRICING_INVALID:${model.provider}:${model.model}`)
+
+    if (
+        model.isDefaultFor !== undefined
+        && !isModelDefaultRoleList(model.isDefaultFor)
+    )
+        throw new Error(`MODEL_DEFAULT_ROLES_INVALID:${model.provider}:${model.model}`)
 
     return model
 }

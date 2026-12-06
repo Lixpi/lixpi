@@ -115,6 +115,46 @@ const sessionFixture = () => {
 }
 
 describe('WorkspaceConversationController', () => {
+    it('saves the canonical local reasoning model before submitting the conversation turn', async () => {
+        const {
+            controller,
+            data,
+            ports,
+        } = harness()
+        let persisted = data
+        vi.mocked(ports.get).mockImplementation(async () => structuredClone(persisted))
+        const updateSettings = ports.settings
+        const settings = vi.spyOn(ports, 'settings').mockImplementation(async request => {
+            persisted = await updateSettings(request)
+
+            return persisted
+        })
+        const models = {
+            ...data.settings.models,
+            reasoningModelIds: ['local:runner%2Fdesktop/reasoning' as const],
+        }
+        await controller.initialize()
+        await controller.submit({
+            type: 'aiUserMessage',
+            content: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'Use the local model',
+                }],
+            }],
+        }, [], models)
+
+        expect(settings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            conversationAssetId: data.conversationAssetId,
+            expectedRevision: data.settingsRevision,
+            patch: { models },
+        }))
+        expect(settings).toHaveBeenCalledBefore(ports.submit as ReturnType<typeof vi.fn>)
+        expect(controller.current?.settings.models.reasoningModelIds).toEqual(models.reasoningModelIds)
+        controller.destroy()
+    })
+
     it('addresses the selected participant and requires a new choice when they stop', async () => {
         const {
             session,

@@ -263,9 +263,19 @@ export class MediaSequenceRenderCompiler implements MediaRenderCompilerPort {
                     clip.transform.scaleY,
                     ...clip.keyframes.filter(frame => frame.property === 'scaleY').map(frame => frame.value),
                 )
+                const animatedScale = clip.keyframes.some(frame => frame.property === 'scaleX' || frame.property === 'scaleY')
+                const paddedWidth = Math.max(
+                    1,
+                    Math.ceil(cropWidth * maxScaleX),
+                )
+                const paddedHeight = Math.max(
+                    1,
+                    Math.ceil(cropHeight * maxScaleY),
+                )
 
                 if (
                     cropWidth * maxScaleX * cropHeight * maxScaleY > limits.maxPixels
+                    || (animatedScale && paddedWidth * paddedHeight > limits.maxPixels)
                     || (source?.width ?? 0) * (source?.height ?? 0) > limits.maxPixels
                     || clip.keyframes.some(frame => Math.abs(frame.value) > 1000000)
                     || [clip.transform.x, clip.transform.y, clip.transform.rotation].some(value => Math.abs(value) > 1000000)
@@ -285,11 +295,15 @@ export class MediaSequenceRenderCompiler implements MediaRenderCompilerPort {
                 )
                 const rotation = expression('rotation', clip.transform.rotation)
                 const rotates = clip.transform.rotation !== 0 || clip.keyframes.some(frame => frame.property === 'rotation')
-                const rotate = rotates ? `,rotate=angle='(${rotation})*PI/180':ow='hypot(iw,ih)':oh='hypot(iw,ih)':c=none` : ''
+                // Rotation and opacity filters require a fixed frame size throughout the clip.
+                const padX = rotates ? '(ow-iw)/2' : '0'
+                const padY = rotates ? '(oh-ih)/2' : '0'
+                const pad = animatedScale ? `,pad=w=${paddedWidth}:h=${paddedHeight}:x='${padX}':y='${padY}':color=black@0:eval=frame` : ''
+                const rotate = rotates ? `,rotate=angle='(${rotation})*PI/180':ow='hypot(iw,ih)':oh='hypot(iw,ih)':c=black@0` : ''
                 const transformed = `${input},crop=${decimal(cropWidth)}:${decimal(cropHeight)}:${decimal(crop.left)}:${decimal(crop.top)},scale=w='max(1,round(${decimal(cropWidth)}*(${expression(
                     'scaleX',
                     clip.transform.scaleX,
-                )})))':h='max(1,round(${decimal(cropHeight)}*(${expression('scaleY', clip.transform.scaleY)})))':eval=frame${rotate},geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(${opacity})*(${transition})',setpts=PTS-STARTPTS+${decimal(start)}/TB[v${index}]`
+                )})))':h='max(1,round(${decimal(cropHeight)}*(${expression('scaleY', clip.transform.scaleY)})))':eval=frame${pad}${rotate},geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(${opacity})*(${transition})',setpts=PTS-STARTPTS+${decimal(start)}/TB[v${index}]`
                 graph.push(transformed)
                 const localTime = `(t-${decimal(start)})`
                 const x = `${expression(

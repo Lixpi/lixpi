@@ -24,7 +24,7 @@
         "2.5 locks this to adaptive for video editing, video extension, and first-frame or first-and-last-frame tasks. The 2.0 series accepts an explicit ratio for every task type."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/byteplus-provider.ts, BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts",
         "code": "const ratio = isSeedance25 && (hasFirstFrame || hasLastFrame) ? 'adaptive' : state.videoAspectRatio",
         "from": "state.videoAspectRatio, validated from the selected Seedance model's Aspect ratio dropdown",
         "what": "Sends the selected ratio and normalizes Seedance 2.5 frame-conditioned requests to adaptive."

@@ -87,6 +87,8 @@ Run `./run.sh` and choose **Create or edit a configuration**. That action starts
 
 The Lixpi wizard offers **Generate new** and **Edit existing**. Existing files can be replaced or edited by group. Partial edits preserve unrelated variables, comments, quoting, interpolation, multiline values, and line endings. NATS keys and passwords are reused unless replacement is selected. Every save regenerates or refreshes the signed NATS application registration from the resulting configuration.
 
+To enable built-in agent execution on an existing local runner, add `built-in-agent` to its public enrollment's `capabilities` in `NATS_AGENT_RUNNER_ENROLLMENTS` and set `AGENT_NATIVE_SANDBOX_RUNNER_ID` to that runner ID. Refresh the registration using the same authority and runner identity. [Signed runner permissions](../../packages/lixpi/nats-subject-registry/README.md#agent-runner-enrollment)
+
 To refresh an existing local signed NATS registration after changing the subject registry or its enrolled services, use the cached config-utils image with the current registry and constants mounted read-only. Use the same `LOCAL_UID` and `LOCAL_GID` values as the developer console. Replace the example filename with your local environment file.
 
 ```bash

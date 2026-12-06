@@ -9,11 +9,11 @@ import {
     type ProviderSafeMediaIntent,
 } from '@lixpi/constants'
 
-import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from './current-media-provider-definitions.ts'
+import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from '@lixpi/agent-runtime/media/providers/current-media-provider-definitions'
 import {
     assertValidMediaProviderDefinition,
     normalizeProviderProblem,
-} from './media-provider-definition.ts'
+} from '@lixpi/agent-runtime/media/providers/media-provider-definition'
 
 describe('current media provider policy definitions', () => {
     it('registers a complete, valid policy profile for every current provider', () => {

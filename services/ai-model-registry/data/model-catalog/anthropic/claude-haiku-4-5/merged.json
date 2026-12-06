@@ -6,7 +6,8 @@
     "title": "Claude Haiku 4.5",
     "shortTitle": "Haiku 4.5",
     "isDefaultFor": [
-        "reasoning"
+        "reasoning",
+        "media-descriptor"
     ],
     "sortingPosition": 108,
     "modalities": [

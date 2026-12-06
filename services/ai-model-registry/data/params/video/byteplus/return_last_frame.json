@@ -14,7 +14,7 @@
         "Not supported in draft mode."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/byteplus-provider.ts, BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts",
         "code": "return_last_frame: generationConfig.returnLastFrame === 'true'; download content.last_frame_url when returned",
         "from": "state.videoGenerationConfig.returnLastFrame, validated from the Return last frame toggle",
         "what": "Requests the final frame, downloads the returned PNG, and stores it with the generated Asset."

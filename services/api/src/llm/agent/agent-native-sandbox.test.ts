@@ -107,7 +107,9 @@ describe('built-in agent private scratch approval', () => {
             }
         }).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error('reply lost')).mockResolvedValueOnce({ ok: true })
 
+        const reservedLaunch = await sandbox.launchRequestId()
         expect(await execute()).toEqual({ status: 'outcome-unknown' })
+        expect(control.mock.calls[0][0]).toMatchObject({ request: { launchRequestId: reservedLaunch } })
         const effect = control.mock.calls[2][0]
         expect(effect).toMatchObject({
             kind: 'private-tool',

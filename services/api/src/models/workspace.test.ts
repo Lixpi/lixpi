@@ -201,6 +201,53 @@ describe('Workspace.getWorkspace', () => {
 // =============================================================================
 
 describe('Workspace.mutateCanvasState', () => {
+    it('commits the request condition with canvas writes and stops retrying after cancellation', async () => {
+        dynamo.getItem.mockResolvedValue({
+            updatedAt: 10,
+            canvasStateUpdatedAt: 7,
+            canvasState: {
+                viewport: {
+                    x: 0,
+                    y: 0,
+                    zoom: 1,
+                },
+                nodes: [],
+                edges: [],
+            },
+        })
+        const fence = {
+            type: 'check' as const,
+            tableName: 'MediaRequests',
+            key: {
+                workspaceId: 'workspace-1',
+                generationRequestId: 'request-1',
+            },
+            conditionExpression: '#status <> :cancelled',
+        }
+        const assertCurrent = vi.fn()
+            .mockResolvedValueOnce(fence)
+            .mockRejectedValueOnce(new Error('MEDIA_REQUEST_CANCELLED'))
+        dynamo.transactWrite.mockRejectedValueOnce(transactionalConditionalFailure('STOP won the request condition'))
+
+        await expect(Workspace.mutateCanvasState({
+            workspaceId: 'workspace-1',
+            assertCurrent,
+            mutate: canvasState => ({
+                changed: true,
+                canvasState: {
+                    ...canvasState,
+                    nodes: [{
+                        nodeId: 'late-marker',
+                        type: 'branchOrigin',
+                    } as any],
+                },
+            }),
+        })).rejects.toThrow('MEDIA_REQUEST_CANCELLED')
+
+        expect(dynamo.transactWrite).toHaveBeenCalledOnce()
+        expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toEqual(fence)
+    })
+
     it('increments the persisted revision when multiple writes happen in the same millisecond', async () => {
         vi.useFakeTimers()
         vi.setSystemTime(1000)

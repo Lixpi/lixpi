@@ -6,6 +6,9 @@ import {
     type AgentOrchestrationOptions,
 } from './account-preferences.ts'
 import {
+    type AgentLocalModelDescriptor,
+} from './agent-local-model.ts'
+import {
     type AssetSubjectIdentity,
     type DepictionMedium,
 } from './asset-types.ts'
@@ -24,6 +27,7 @@ export type User = {
     organizations: string[]
     preferences?: AccountPreferences
     agentOrchestrationOptions?: AgentOrchestrationOptions
+    conversationLocalModels?: AgentLocalModelDescriptor[]
     createdAt: number
     updatedAt: number
 }
@@ -455,13 +459,15 @@ export type MediaGenerationConfigSelectionGroup = {
 }
 
 // Capabilities a model can be marked as the catalog default for.
-export type DefaultAiModelCapability = 'reasoning' | 'image' | 'video'
+export const AI_MODEL_DEFAULT_CAPABILITIES = ['reasoning', 'image', 'video', 'media-descriptor'] as const
+
+export type DefaultAiModelCapability = typeof AI_MODEL_DEFAULT_CAPABILITIES[number]
 
 // Default model selection per capability. Configured in
 // the AI Model Registry (which flags the matching catalog records), derived
 // by the API, and projected to the UI so dropdowns pre-select a sensible model
 // instead of falling back to whatever happens to sort first.
-export type DefaultAiModelSelection = Record<DefaultAiModelCapability, AiModelId>
+export type DefaultAiModelSelection = Record<Exclude<DefaultAiModelCapability, 'media-descriptor'>, AiModelId>
 
 export type AiModelsCatalogResponse = {
     models: AiModel[]

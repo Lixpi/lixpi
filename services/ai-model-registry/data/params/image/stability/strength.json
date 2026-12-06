@@ -16,7 +16,7 @@
         "Read it as the inverse of faithfulness: higher means more freedom to invent, not more influence from the reference."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:410 through :413",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "body.strength = BEDROCK_IMAGE_TO_IMAGE_STRENGTH[routingMode]",
         "from": "a pipeline-owned value selected by style, structure, or style-transfer routing mode",
         "what": "Controls how far Bedrock may move from the primary reference after direct Stability control routes are degraded to image-to-image."

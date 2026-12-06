@@ -148,9 +148,13 @@ describe('local NATS registration refresh', () => {
 
         const registration = sign(settings)
         const worker = nkeys.createUser()
-        const graphEnrollment = JSON.stringify([{
-            instanceId: 'refresh-fixture',
+        const enrollment = JSON.stringify([{
+            runnerId: 'refresh-fixture',
             publicKey: worker.getPublicKey(),
+            location: 'customer',
+            customerId: 'local-user',
+            profileIds: ['codex'],
+            capabilities: ['built-in-agent'],
         }])
         worker.clear()
         original = [
@@ -159,7 +163,8 @@ describe('local NATS registration refresh', () => {
                 ...settings,
                 ...registration,
             }).map(([key, value]) => `export ${key}\t=  '${value}'  # keep`),
-            `NATS_GRAPH_WORKER_ENROLLMENTS='${graphEnrollment}'`,
+            'AGENT_NATIVE_SANDBOX_RUNNER_ID=refresh-fixture',
+            `NATS_AGENT_RUNNER_ENROLLMENTS='${enrollment}'`,
             'CUSTOM = "${INTERPOLATION} + Ω"',
             'MULTILINE="first\r\nsecond"',
             '# The last comment deliberately lacks a newline',
@@ -175,7 +180,7 @@ describe('local NATS registration refresh', () => {
         vi.mocked(registrationEnvironment).mockReset().mockReturnValue({})
     })
 
-    it('signs the current graph worker and preserves every other byte, including signing credentials', () => {
+    it('signs the local runner capability and preserves every other byte, including signing credentials', () => {
         const before = parseEnv(original)
         expect(refreshLocalNatsRegistration(title, directory)).toBe(true)
         const refreshed = fs.readFileSync(target, 'utf8')
@@ -192,9 +197,10 @@ describe('local NATS registration refresh', () => {
             expect(authority.verify(payload, Buffer.from(signed.signature, 'base64'))).toBe(true)
             const manifest: ReturnType<typeof applicationManifest> = JSON.parse(payload.toString())
             expect(manifest.version).toBe(2)
-            const worker = manifest.services.find(service => service.userId === 'svc:graph-worker-refresh-fixture')
-            const scope = `conversation.internal.graph.${Buffer.from('refresh-fixture').toString('hex')}`
-            expect(worker?.permissions.sub?.allow).toEqual([`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`])
+            const token = Buffer.from('refresh-fixture').toString('hex')
+            const runner = manifest.services.find(service => service.userId === `svc:agent-runner:${token}`)
+            const scope = `conversation.internal.graph.${token}`
+            expect(runner?.permissions.sub?.allow).toEqual(expect.arrayContaining([`${scope}.dispatch`, `${scope}.*.response`, `${scope}.*.exit-ack`]))
         } finally {
             authority.clear()
         }

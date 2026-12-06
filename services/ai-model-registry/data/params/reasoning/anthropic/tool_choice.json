@@ -48,7 +48,7 @@
     ],
     "usage": {
         "what": "Preserves orchestration control over tools and refuses incompatible forced choices in the DeepAgents Bedrock adapter.",
-        "setIn": "services/api/src/llm/providers/anthropic-provider.ts; services/api/src/llm/agent/agent-bedrock-model.ts; services/api/src/capability-system/media-pipeline-prompt-adapter.ts",
+        "setIn": "services/harness/agents/lixpi/src/bedrock-model.ts; services/harness/agents/lixpi/src/media/providers/anthropic-provider.ts; services/harness/agents/lixpi/src/pipeline-prompt.ts; services/api/src/capability-system/media-pipeline-prompt-adapter.ts",
         "from": "Sealed tool bindings and synchronized requiresAutoToolChoiceWithThinking.",
         "code": "request.tool_choice = choice"
     }

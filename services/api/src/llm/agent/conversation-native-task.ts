@@ -1,6 +1,7 @@
 import {
-    type ConversationMessage,
     type ConversationEvent,
+    type ConversationEventPayloads,
+    type ConversationMessage,
     type ConversationParticipant,
     type ConversationTask,
     type ConversationTaskAttempt,
@@ -20,6 +21,7 @@ import {
     type ConversationMeta,
     type ConversationRepository,
     type ConversationStoredSessionIntent,
+    type ConversationStoredTurn,
     type NativeSessionWorker,
 } from './conversation-repository.ts'
 import {
@@ -44,6 +46,8 @@ export const builtInTurnAttempt = (turn: ConversationTurn): {
 })
 
 const SUMMARY_LIMIT = 16_000
+
+const workerResponseId = (turn: ConversationTurn): string => `${conversationSequenceKey(turn.commandSeq)}-1-response-00000`
 
 const outcomes = {
     completed: {
@@ -353,6 +357,131 @@ export class ConversationNativeTask {
         )]
     }
 
+    async prepareWorkerText(
+        worker: NativeSessionWorker,
+        pk: string,
+        meta: ConversationMeta,
+        scope: ConversationOutboxScope & { userId: string },
+        delta: ConversationEventPayloads['message.delta'],
+        owner: {
+            ownerId: string
+            epoch: number
+        },
+        now: number,
+    ): Promise<{
+        event: ConversationEvent
+        operations: TransactOperation[]
+    } | undefined> {
+        if (
+            !worker.sourceTurnId
+            || !delta.text
+        )
+            return undefined
+
+        const attemptId = worker.attemptId ?? conversationAttemptId(worker.intentSeq)
+        const [source, attempt, participant] = await Promise.all([
+            this.repository.read<ConversationStoredTurn>(pk, `TURN#${worker.sourceTurnId}`),
+            this.repository.read<ConversationTaskAttempt>(
+                pk,
+                conversationSessionKeys.attempt(`turn-${worker.sourceTurnId}`, attemptId),
+            ),
+            this.repository.read<ConversationParticipant>(
+                pk,
+                conversationSessionKeys.participant(worker.participantId),
+            ),
+        ])
+
+        if (
+            source?.state !== 'running'
+            || source.userId !== scope.userId
+            || source.recipientParticipantId !== worker.participantId
+            || source.nativeWorkerUserAdmission?.participantId !== worker.participantId
+            || source.nativeWorkerUserAdmission.sessionGeneration !== worker.sessionGeneration
+            || attempt?.participantId !== worker.participantId
+            || attempt.sessionGeneration !== worker.sessionGeneration
+            || attempt.intentSeq !== worker.intentSeq
+            || attempt.state !== 'running'
+            || attempt.ownerId !== owner.ownerId
+            || attempt.ownershipEpoch !== owner.epoch
+            || participant?.state !== 'available'
+        )
+            return undefined
+
+        const messageId = workerResponseId(source)
+        const key = `MESSAGE#${messageId}`
+        const previous = await this.repository.read<ConversationMessage>(pk, key)
+
+        if (
+            previous
+            && (previous.complete || previous.nativeResponseAttemptId !== attemptId)
+        )
+            return undefined
+
+        const prefix = previous?.text ?? ''
+        const separator = prefix
+            && delta.offset === 0
+            ? '\n\n'
+            : ''
+        const text = (separator + delta.text).slice(
+            0,
+            Math.max(0, SUMMARY_LIMIT - prefix.length),
+        )
+
+        if (!text)
+            return undefined
+
+        const message: ConversationMessage = {
+            messageId,
+            turnId: source.turnId,
+            role: 'assistant',
+            text: prefix + text,
+            authorLabel: participant.displayName,
+            participantId: worker.participantId,
+            nativeResponseAttemptId: attemptId,
+            complete: false,
+            createdAt: previous?.createdAt ?? now,
+        }
+        const event: ConversationEvent = {
+            protocolVersion: 1,
+            workspaceId: meta.workspaceId,
+            conversationAssetId: meta.conversationAssetId,
+            turnId: source.turnId,
+            runId: null,
+            epoch: meta.epoch,
+            eventSeq: meta.eventSeq + 1,
+            createdAt: now,
+            type: 'message.delta',
+            payload: {
+                messageId,
+                text,
+                offset: prefix.length,
+            },
+        }
+
+        return {
+            event,
+            operations: [
+                this.repository.replace(
+                    pk,
+                    key,
+                    message,
+                ),
+                this.repository.put(
+                    pk,
+                    `EVENT#${conversationSequenceKey(event.eventSeq)}`,
+                    event,
+                ),
+                ...this.workerProjection(
+                    pk,
+                    meta,
+                    source,
+                    attempt,
+                    scope,
+                ),
+            ],
+        }
+    }
+
     async prepareWorkerMessage(
         worker: NativeSessionWorker,
         pk: string,
@@ -404,16 +533,25 @@ export class ConversationNativeTask {
                 attemptId,
             },
         ) : undefined
+        const messageId = workerResponseId(source)
+        const previous = await this.repository.read<ConversationMessage>(pk, `MESSAGE#${messageId}`)
+        const partial = previous?.nativeResponseAttemptId === attemptId
+            && !previous.complete
+            ? previous
+            : undefined
         const response: ConversationMessage | undefined = state === 'completed' ? {
-            messageId: `${conversationSequenceKey(source.commandSeq)}-1-response-00000`,
+            messageId,
             turnId: source.turnId,
             role: 'assistant',
             text: await this.summary(transcriptPartition, turn),
             authorLabel: participant?.displayName ?? worker.participantId,
             participantId: worker.participantId,
             complete: true,
-            createdAt: now,
-        } : undefined
+            createdAt: partial?.createdAt ?? now,
+        } : partial && {
+            ...partial,
+            complete: true,
+        }
         const next = {
             ...attempt,
             state: outcomes[state].attempt,
@@ -452,18 +590,6 @@ export class ConversationNativeTask {
                 payload: response,
             })
 
-        const projection: ConversationDispatch = {
-            jobId: `projection-${source.turnId}-${attemptId}`,
-            purpose: 'projection',
-            organizationId: meta.organizationId,
-            workspaceId: meta.workspaceId,
-            conversationAssetId: meta.conversationAssetId,
-            userId: scope.userId,
-            turnId: source.turnId,
-            dueAt: now,
-            ...(scope.account && { account: scope.account }),
-        }
-
         return {
             events: () => events,
             patch: () => ({
@@ -494,24 +620,55 @@ export class ConversationNativeTask {
                 ),
                 ...this.outbox.dequeue(pk, delivery),
                 ...(response ? [
-                    this.repository.put(
+                    this.repository.replace(
                         pk,
                         `MESSAGE#${response.messageId}`,
                         response,
                     ),
-                    this.repository.put(
+                    ...this.workerProjection(
                         pk,
-                        `DISPATCH#${projection.jobId}`,
-                        projection,
-                    ),
-                    this.repository.put(
-                        conversationDuePartition(meta.conversationAssetId),
-                        conversationDueKey(projection),
-                        projection,
+                        meta,
+                        source,
+                        attempt,
+                        scope,
                     ),
                 ] : []),
             ],
         }
+    }
+
+    private workerProjection(
+        pk: string,
+        meta: ConversationMeta,
+        turn: ConversationTurn,
+        attempt: ConversationTaskAttempt,
+        scope: ConversationOutboxScope & { userId: string },
+    ): TransactOperation[] {
+        const job: ConversationDispatch = {
+            jobId: `projection-${turn.turnId}-${attempt.attemptId}`,
+            purpose: 'projection',
+            projectionRevision: meta.revision + 1,
+            organizationId: meta.organizationId,
+            workspaceId: meta.workspaceId,
+            conversationAssetId: meta.conversationAssetId,
+            userId: scope.userId,
+            turnId: turn.turnId,
+            dueAt: attempt.createdAt,
+            ...(scope.account && { account: scope.account }),
+        }
+
+        return [
+            this.repository.replace(
+                pk,
+                `DISPATCH#${job.jobId}`,
+                job,
+            ),
+            this.repository.replace(
+                conversationDuePartition(meta.conversationAssetId),
+                conversationDueKey(job),
+                job,
+            ),
+        ]
     }
 
     // The report is the assistant text the turn produced.

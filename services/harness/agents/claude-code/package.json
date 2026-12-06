@@ -1,0 +1,21 @@
+{
+    "name": "lixpi-claude-code",
+    "private": true,
+    "type": "module",
+    "exports": {
+        "./adapter": "./adapter/claude-code-cli.ts"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "test:run": "node --test src/*.test.ts"
+    },
+    "dependencies": {
+        "@lixpi/agent-runtime": "workspace:*",
+        "@lixpi/debug-tools": "workspace:*"
+    },
+    "devDependencies": {
+        "@types/node": "26.6.6",
+        "typescript": "7.0.2"
+    },
+    "packageManager": "pnpm@12.16.1"
+}

@@ -7,7 +7,7 @@ import {
 import {
     channels,
     getVideoMaxReferenceImages,
-} from './state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 describe('state defaults and helpers', () => {
     it('defaults channel values for newly initialized fields', () => {

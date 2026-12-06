@@ -1,6 +1,7 @@
 import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     conversationModelPreferencesEqual,
+    type AgentLocalModelDescriptor,
     type AgentOrchestrationOptions,
     type AgentHarnessInventoryEntry,
     type ConversationAcknowledgement,
@@ -35,6 +36,7 @@ export type WorkspaceConversationPorts = {
     session?: WorkspaceConversationSessionPorts
     agentHarnessInventory?: () => Promise<AgentHarnessInventoryEntry[]>
     enrolledAgentProfiles?: () => Promise<AgentOrchestrationOptions>
+    listLocalReasoningModels?: () => Promise<AgentLocalModelDescriptor[]>
     subscribeWorkspace?: (
         workspaceId: string,
         receive: (event: ConversationEvent) => void,

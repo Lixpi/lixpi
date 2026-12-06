@@ -16,7 +16,7 @@
         "Only reaches the API on the direct v2beta path. Bedrock has no control endpoint, so the Bedrock route substitutes the image-to-image strength constant instead."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:309",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "formData.set('control_strength', String(STRUCTURE_CONTROL_STRENGTH))",
         "from": "the pipeline-owned STRUCTURE_CONTROL_STRENGTH constant, fixed at 0.9",
         "what": "Keeps a direct Stability structure-control result close to the reference geometry. Bedrock does not receive this field; that transport degrades the route to image-to-image with its own strength value."

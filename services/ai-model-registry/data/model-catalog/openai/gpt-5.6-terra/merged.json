@@ -169,6 +169,75 @@
                     }
                 }
             }
+        },
+        "aws-bedrock": {
+            "inferenceProviderTitle": "AWS Bedrock",
+            "isCalledByThePlatform": false,
+            "reportedBySources": [
+                "litellm",
+                "models.dev",
+                "bedrock"
+            ],
+            "modelKeyAtSource": {
+                "litellm": "global.openai.gpt-5.6-terra",
+                "models.dev": "openai.gpt-5.6-terra",
+                "bedrock": "gpt-5.6-terra"
+            },
+            "contextWindow": 922000,
+            "maxCompletionSize": 128000,
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "2.20",
+                            "completion": "13.20"
+                        }
+                    }
+                }
+            },
+            "title": "GPT-5.6 Terra",
+            "providerReportedFacts": {
+                "bedrockModelIds": [
+                    "openai.gpt-5.6-terra"
+                ],
+                "modelIdToInvoke": "us.openai.gpt-5.6-terra",
+                "invokedThroughInferenceProfile": true,
+                "ratesReadFromTier": "regional",
+                "inferenceTypesSupported": [
+                    "INFERENCE_PROFILE"
+                ],
+                "inputModalities": [
+                    "TEXT",
+                    "IMAGE"
+                ],
+                "outputModalities": [
+                    "TEXT"
+                ],
+                "supportsResponseStreaming": true,
+                "customizationsSupported": [],
+                "lifecycleStatus": "ACTIVE",
+                "ratesByTier": {
+                    "regional": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_standard-Units",
+                            "USE1-MP:USE1_input_tokens_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "13.20",
+                        "promptPerMillionTokens": "2.20"
+                    },
+                    "global-profile": {
+                        "usageTypes": [
+                            "USE1-MP:USE1_output_tokens_global_standard-Units",
+                            "USE1-MP:USE1_input_tokens_global_standard-Units"
+                        ],
+                        "completionPerMillionTokens": "12.00",
+                        "promptPerMillionTokens": "2.00"
+                    }
+                }
+            }
         }
     }
 }

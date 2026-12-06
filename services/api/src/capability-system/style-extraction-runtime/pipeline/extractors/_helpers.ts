@@ -13,7 +13,7 @@ import {
 } from '../../../../llm/structured-vlm/structured-vlm-client.ts'
 import {
     type ChatMessage,
-} from '../../../../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 // Returns a user-message array attaching the scene-assessment summary as text
 // and every reference image as an input_image block. The VLM client resolves

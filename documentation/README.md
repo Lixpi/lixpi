@@ -68,6 +68,11 @@ The cross-cutting spine. Every feature references these instead of re-explaining
 | [NATS Subject Registry](../packages/lixpi/nats-subject-registry/README.md) | Subject ownership, endpoint permissions, service allowlists, subscription creation, validation, and release identity |
 | [Desktop App](platform/DESKTOP-APP.md) | The native macOS app that runs web-ui, its Docker-only cross-compiled build, and how it handles sign-in, links and downloads |
 | [Dev Console](../dev-tools/dev-console/README.md) | The `./run.sh` menu, its environment picker, service tree and actions, and how its plan reaches the host |
+| [Agent Runner](../services/harness/runner/README.md) | Enrolled Lixpi runners, native workloads, capacity, file grants, and local configuration |
+| [Lixpi Agent](../services/harness/agents/lixpi/README.md) | Built-in graph execution, shared and dedicated environments, and runner authorization |
+| [Claude Code](../services/harness/agents/claude-code/README.md) | Claude Code workload image, terminal, and account profiles |
+| [Codex](../services/harness/agents/codex/README.md) | Codex workload image, device sign-in, and managed account storage |
+| [Agent Sandbox Base](../services/harness/sandbox-base/README.md) | Common container image and build dependencies for the three agent environments |
 | [Dependency Version Registry](../dev-tools/versions-registry/README.md) | Central versions, generated native declarations, release discovery, and update commands |
 | [Usage Reporting](../packages/lixpi/usage-reporter/README.md) | Provider request authorization, measured usage, and provider tariff metadata |
 | [Nano Stores](platform/NANOSTORES.md) | Browser-side store conventions for `nanostores`, persistent stores, and framework-agnostic TypeScript consumers |
@@ -102,6 +107,7 @@ Product behavior and persistence stay in the central workspace guides. Rendering
 |------|----------------|
 | [Workspace Composer & Generated Output Details](ai-chat/CHAT-PANEL-AND-SESSIONS.md) | Conversation Assets, detached streaming authority, the canvas composer, and the persisted unified generated-output details panel |
 | [Agent Reasoning and Execution](../services/api/src/llm/README.md#agent-reasoning-and-execution) | Main-agent decisions, unified Tool/Skill/expert discovery, controlled domain workflows, clarification and execution permissions |
+| [Agent Runner](../services/harness/runner/README.md) | Built-in Lixpi execution, Claude Code and Codex environments, and runner setup |
 | [Workspace Context](ai-chat/CONTEXT-RELEVANCE.md) | Explicit, Discovery, and Mixed conversation context; prompt references, source authorization, and direct-generation media candidates |
 | [Media & Content Descriptors](ai-chat/MEDIA-DESCRIPTORS.md) | The `ContentDescriptor` shape, sourcing paths, self-heal, the canvas indicator |
 | [Markdown Rendering](ai-chat/MARKDOWN-RENDERING.md) | The one-parser rule and the editable and non-editable rendering paths |

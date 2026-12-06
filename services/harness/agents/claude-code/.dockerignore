@@ -1,0 +1,8 @@
+*
+!package.json
+!config/tmux.conf
+!scripts/build-terminal-page.ts
+!scripts/start-claude-code.sh
+!src/*.ts
+src/*.test.ts
+src/*.fixture.ts

@@ -14,6 +14,18 @@ type HostedAgentRunnerArgs = {
     vpc: aws.ec2.Vpc
     privateSubnets: aws.ec2.Subnet[]
     natsUrl: pulumi.Input<string>
+    anthropicUseBedrock: boolean
+    openAiUseBedrock: boolean
+    stabilityUseBedrock: boolean
+    providerCredentials: Partial<Record<'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'GOOGLE_API_KEY' | 'STABLE_DIFFUSION_API_KEY' | 'ARK_API_KEY', string>>
+    providerSettings: Partial<Record<
+        | 'BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL'
+        | 'BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL'
+        | 'BYTEPLUS_PROJECT_NAME'
+        | 'GOOGLE_VEO_PERSON_GENERATION_PROFILE'
+        | 'LLM_TIMEOUT_SECONDS',
+        string
+    >>
 }
 
 const userDataScript = readFileSync(
@@ -32,8 +44,10 @@ const getReservedMemory = (
     config: HostedAgentRunnerConfig,
     instance: aws.ec2.GetInstanceTypeResult,
 ): number => {
-    const reservedMemory = config.hostMemoryHeadroomMiB + Math.ceil((config.sandbox.limits.memoryBytes * config.sandbox.capacity) / (1024 * 1024))
-    const requiredCpuUnits = config.hostCpuHeadroomUnits + Math.ceil(config.sandbox.limits.cpus * config.sandbox.capacity * 1024) + config.runnerCpuUnits
+    const sandboxCapacity = config.sandbox.capacity
+    // Idle dedicated graphs stay warm alongside the active slot budget and shared graph daemon.
+    const reservedMemory = config.hostMemoryHeadroomMiB + Math.ceil((config.sandbox.limits.memoryBytes * (sandboxCapacity * 2 + 1)) / (1024 * 1024))
+    const requiredCpuUnits = config.hostCpuHeadroomUnits + Math.ceil(config.sandbox.limits.cpus * (sandboxCapacity + 1) * 1024) + config.runnerCpuUnits
 
     if (
         !instance.supportedArchitectures.includes('x86_64')
@@ -51,6 +65,11 @@ export const createHostedAgentRunner = async ({
     vpc,
     privateSubnets,
     natsUrl,
+    anthropicUseBedrock,
+    openAiUseBedrock,
+    stabilityUseBedrock,
+    providerCredentials,
+    providerSettings,
 }: HostedAgentRunnerArgs) => {
     const region = aws.config.region
 
@@ -114,6 +133,122 @@ export const createHostedAgentRunner = async ({
     )
     const serviceArnPrefix = `arn:${partition.partition}`
     const resourceArnScope = `:${region}:${identity.accountId}:`
+    const taskTrust = JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [{
+            Action: 'sts:AssumeRole',
+            Effect: 'Allow',
+            Principal: { Service: 'ecs-tasks.amazonaws.com' },
+        }],
+    })
+    const providerSecrets = Object.entries(providerCredentials).flatMap(([variable, credential]) => {
+        if (!credential?.trim())
+            return []
+
+        const resourceName = `${name}-${variable.toLowerCase().replaceAll('_', '-')}`
+        const secret = new aws.secretsmanager.Secret(resourceName, { tags })
+        const version = new aws.secretsmanager.SecretVersion(
+            `${resourceName}-value`,
+            {
+                secretId: secret.id,
+                secretString: pulumi.secret(credential),
+            },
+        )
+
+        return [{
+            arn: secret.arn,
+            valueFrom: pulumi.interpolate`${secret.arn}:::${version.versionId}`,
+            name: variable,
+        }]
+    })
+    const executionRole = providerSecrets.length ? new aws.iam.Role(
+        `${name}-execution`,
+        {
+            assumeRolePolicy: taskTrust,
+            tags,
+        },
+    ) : undefined
+    const executionPolicies = executionRole ? [
+        new aws.iam.RolePolicyAttachment(
+            `${name}-execution-ecs`,
+            {
+                role: executionRole.name,
+                policyArn: `${serviceArnPrefix}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy`,
+            },
+        ),
+        new aws.iam.RolePolicy(
+            `${name}-execution-secrets`,
+            {
+                role: executionRole.name,
+                policy: pulumi.all(
+                    providerSecrets.map(secret => secret.arn),
+                ).apply(
+                    arns => JSON.stringify({
+                        Version: '2012-10-17',
+                        Statement: [{
+                            Effect: 'Allow',
+                            Action: 'secretsmanager:GetSecretValue',
+                            Resource: arns,
+                        }],
+                    }),
+                ),
+            },
+        ),
+    ] : []
+    const bedrockEnabled = anthropicUseBedrock
+        || openAiUseBedrock
+        || stabilityUseBedrock
+    const openAiBedrockModels = [
+        'gpt-5.6-luna',
+        'gpt-5.6-sol',
+        'gpt-5.6-terra',
+    ]
+    const inferenceRole = bedrockEnabled
+        ? new aws.iam.Role(
+            `${name}-inference`,
+            {
+                assumeRolePolicy: taskTrust,
+                tags,
+            },
+        )
+        : undefined
+    const inferencePolicy = inferenceRole ? new aws.iam.RolePolicy(
+        `${name}-inference`,
+        {
+            role: inferenceRole.name,
+            policy: JSON.stringify({
+                Version: '2012-10-17',
+                Statement: [{
+                    Effect: 'Allow',
+                    Action: ['bedrock:ListFoundationModels', 'bedrock:ListInferenceProfiles'],
+                    Resource: '*',
+                }, {
+                    Effect: 'Allow',
+                    Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+                    Resource: [
+                        ...(anthropicUseBedrock ? [
+                            `${serviceArnPrefix}:bedrock:*::foundation-model/anthropic.claude*`,
+                            `${serviceArnPrefix}:bedrock:*:${identity.accountId}:inference-profile/*anthropic.claude*`,
+                        ] : []),
+                        ...(openAiUseBedrock ? openAiBedrockModels.flatMap(
+                            model => [
+                                `${serviceArnPrefix}:bedrock:*::foundation-model/openai.${model}`,
+                                `${serviceArnPrefix}:bedrock:*:${identity.accountId}:inference-profile/*.openai.${model}`,
+                            ],
+                        ) : []),
+                        ...(stabilityUseBedrock ? [
+                            `${serviceArnPrefix}:bedrock:*::foundation-model/stability.*`,
+                            `${serviceArnPrefix}:bedrock:*:${identity.accountId}:inference-profile/*stability.*`,
+                        ] : []),
+                    ],
+                }, ...(openAiUseBedrock ? [{
+                    Effect: 'Allow',
+                    Action: 'bedrock:InvokeModel',
+                    Resource: `${serviceArnPrefix}:bedrock:${region}:${identity.accountId}:project/default`,
+                }] : [])],
+            }),
+        },
+    ) : undefined
     const hostPolicy = new aws.iam.RolePolicy(
         `${name  }-host`,
         {
@@ -169,6 +304,7 @@ export const createHostedAgentRunner = async ({
 
     const baseConfig = {
         ...config.sandbox,
+        graphEnvironmentImage: config.graphEnvironmentImage,
         location: 'lixpi-hosted',
         network: HOSTED_RUNNER_SANDBOX_NETWORK,
         grantRoots: [],
@@ -180,6 +316,7 @@ export const createHostedAgentRunner = async ({
             RUNNER_CLUSTER: clusterName,
             RUNNER_GROUP: name,
             RUNNER_RESERVED_MEMORY_MIB: String(reservedMemory),
+            RUNNER_BEDROCK_ENABLED: String(bedrockEnabled),
             RUNNER_CONFIG_JSON: JSON.stringify(baseConfig),
             RUNNER_EGRESS_JSON: JSON.stringify(config.egress ?? {}),
             DRAIN_HOOK: drainHook,
@@ -269,6 +406,8 @@ export const createHostedAgentRunner = async ({
             family: name,
             requiresCompatibilities: ['EC2'],
             networkMode: 'host',
+            ...(inferenceRole && { taskRoleArn: inferenceRole.arn }),
+            ...(executionRole && { executionRoleArn: executionRole.arn }),
             runtimePlatform: {
                 cpuArchitecture: 'X86_64',
                 operatingSystemFamily: 'LINUX',
@@ -287,8 +426,10 @@ export const createHostedAgentRunner = async ({
                     hostPath: runnerStateDir,
                 },
             ],
-            containerDefinitions: pulumi.all([natsUrl, logGroup.name]).apply(
-                ([servers, logs]) => JSON.stringify([{
+            containerDefinitions: pulumi.all([natsUrl, logGroup.name, pulumi.all(
+                providerSecrets.map(secret => secret.valueFrom),
+            )]).apply(
+                ([servers, logs, secretReferences]) => JSON.stringify([{
                     name: 'agent-runner',
                     image: config.runnerImage,
                     essential: true,
@@ -308,8 +449,28 @@ export const createHostedAgentRunner = async ({
                             value: config.runnerImage,
                         },
                         {
+                            name: 'AGENT_RUNNER_GRAPH_ENVIRONMENT_IMAGE',
+                            value: config.graphEnvironmentImage,
+                        },
+                        {
                             name: 'NATS_SERVERS',
                             value: servers,
+                        },
+                        {
+                            name: 'AWS_REGION',
+                            value: region,
+                        },
+                        {
+                            name: 'ANTHROPIC_USE_AWS_BEDROCK_INFERENCE',
+                            value: String(anthropicUseBedrock),
+                        },
+                        {
+                            name: 'OPENAI_USE_AWS_BEDROCK_INFERENCE',
+                            value: String(openAiUseBedrock),
+                        },
+                        {
+                            name: 'STABILITY_USE_AWS_BEDROCK_INFERENCE',
+                            value: String(stabilityUseBedrock),
                         },
                         {
                             name: 'NATS_AGENT_RUNNER_NKEY_SEED_FILE',
@@ -327,7 +488,19 @@ export const createHostedAgentRunner = async ({
                             name: 'AGENT_RUNNER_DOCKER_SOCKET',
                             value: dockerSocket,
                         },
+                        ...Object.entries(providerSettings).flatMap(
+                            ([name, value]) => value ? [{
+                                name,
+                                value,
+                            }] : [],
+                        ),
                     ],
+                    ...(providerSecrets.length && { secrets: providerSecrets.map(
+                        (secret, index) => ({
+                            name: secret.name,
+                            valueFrom: secretReferences[index],
+                        }),
+                    ) }),
                     mountPoints: [
                         {
                             sourceVolume: 'engine',
@@ -370,7 +543,7 @@ export const createHostedAgentRunner = async ({
             deploymentMaximumPercent: 100,
             tags,
         },
-        { dependsOn: [capacity] },
+        { dependsOn: [capacity, ...executionPolicies, ...(inferencePolicy ? [inferencePolicy] : [])] },
     )
 
     const scaleOut = new aws.autoscaling.Policy(

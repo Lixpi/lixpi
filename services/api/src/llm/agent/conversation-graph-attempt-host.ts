@@ -27,19 +27,18 @@ import {
 } from './conversation-graph-driver.ts'
 import { builtInTurnAttempt } from './conversation-native-task.ts'
 import { conversationAttemptId } from './conversation-participant-execution.ts'
-import {
-    localGraphProcess,
-    localGraphProcessExited,
-} from './conversation-local-graph-process.ts'
+import { localGraphProcessExited } from './conversation-local-graph-process.ts'
 
 export type GraphExitReceipts = {
     read: (
         scope: string,
         nonce: string,
+        executionNonce?: string,
     ) => Promise<number | undefined>
     stop: (
         scope: string,
         nonce: string,
+        executionNonce?: string,
     ) => Promise<void>
 }
 
@@ -64,15 +63,48 @@ export class ConversationGraphAttemptHost {
         } : builtInTurnAttempt(turn))
 
         return {
+            admit: async (nonce, executionNonce) => {
+                await owner.fences()
+                const meta = await this.repository.read<ConversationMeta>(owner.partition, 'META')
+                const invocation = meta?.graphInvocation
+
+                if (
+                    invocation?.nonce !== nonce
+                    || invocation.ownerId !== owner.ownerId
+                    || invocation.epoch !== owner.epoch
+                    || invocation.terminationRequestedAt !== undefined
+                    || invocation.executionNonce !== undefined
+                    || this.localExits.has(nonce)
+                    || (invocation.workerScope && await this.receipts?.read(invocation.workerScope, nonce) !== undefined)
+                )
+                    throw new Error('CONVERSATION_GRAPH_ADMISSION_DENIED')
+
+                await owner.mutate(current => {
+                    const active = current.graphInvocation
+
+                    if (
+                        active?.nonce !== nonce
+                        || active.executionNonce !== undefined
+                        || active.terminationRequestedAt !== undefined
+                    )
+                        throw new Error('CONVERSATION_GRAPH_ADMISSION_DENIED')
+
+                    return {
+                        ...current,
+                        graphInvocation: {
+                            ...active,
+                            executionNonce,
+                        },
+                    }
+                })
+            },
             assigned: async (nonce, workerScope) => {
-                const localProcess = workerScope ? undefined : await localGraphProcess()
                 await owner.mutate(
                     meta => ({
                         ...meta,
                         graphInvocation: {
                             nonce,
                             workerScope,
-                            localProcess,
                             ...identity,
                             turnId: turn.turnId,
                             ownerId: owner.ownerId,
@@ -163,7 +195,11 @@ export class ConversationGraphAttemptHost {
             && host.workerScope
             && this.receipts
         )
-            exitedAt = await this.receipts.read(host.workerScope, host.nonce)
+            exitedAt = await this.receipts.read(
+                host.workerScope,
+                host.nonce,
+                host.executionNonce,
+            )
         else if (
             exitedAt === undefined
             && host.localProcess
@@ -173,7 +209,11 @@ export class ConversationGraphAttemptHost {
 
         if (exitedAt === undefined) {
             if (host.workerScope)
-                await this.receipts?.stop(host.workerScope, host.nonce)
+                await this.receipts?.stop(
+                    host.workerScope,
+                    host.nonce,
+                    host.executionNonce,
+                )
 
             return false
         }

@@ -22,6 +22,7 @@ const rawConfig = {
     maxCapacity: 4,
     desiredCapacity: 2,
     runnerImage: `example.test/runner@sha256:${  '1'.repeat(64)}`,
+    graphEnvironmentImage: `example.test/agent-environment@sha256:${'3'.repeat(64)}`,
     runnerCpuUnits: 256,
     runnerMemoryMiB: 512,
     hostMemoryHeadroomMiB: 1024,
@@ -50,6 +51,7 @@ const rawConfig = {
 }
 
 const name = 'test-hosted-runner'
+const providerCredential = 'sample-runner-key'
 const resources: pulumi.runtime.MockResourceArgs[] = []
 const inputsFor = (type: string) => resources.find(resource => resource.type === type)?.inputs
 
@@ -70,6 +72,7 @@ beforeAll(async () => {
                         name: args.inputs.name ?? args.name,
                         arn: `arn:test:${  args.name}`,
                         latestVersion: 1,
+                        versionId: 'version-1',
                     },
                 }
             },
@@ -120,6 +123,16 @@ beforeAll(async () => {
         vpc,
         privateSubnets: [privateSubnet],
         natsUrl: 'nats://internal.test:4222',
+        anthropicUseBedrock: true,
+        openAiUseBedrock: true,
+        stabilityUseBedrock: true,
+        providerCredentials: {
+            OPENAI_API_KEY: providerCredential,
+            GOOGLE_API_KEY: '',
+        },
+        providerSettings: {
+            BYTEPLUS_PROJECT_NAME: 'proof-project',
+        },
     })
 
     await Promise.all([
@@ -186,11 +199,15 @@ describe('Hosted agent runner fleet', () => {
         expect(inputsFor('aws:ecs/service:Service')).not.toHaveProperty('desiredCount')
 
         const script = Buffer.from(template.userData, 'base64').toString()
-        expect(script).toContain("RUNNER_RESERVED_MEMORY_MIB='3072'")
+        expect(script).toContain("RUNNER_RESERVED_MEMORY_MIB='6144'")
+        expect(script).toContain(rawConfig.graphEnvironmentImage)
+        expect(script).toContain("RUNNER_BEDROCK_ENABLED='true'")
+        expect(script).toContain('ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=$RUNNER_BEDROCK_ENABLED')
         expect(script).toContain('set -- "$@" --internal')
         expect(script).toContain('169.254.0.0/16')
         expect(script).toContain('.drained == true')
         expect(script).not.toContain('NKEY_SEED=')
+        expect(script).not.toContain(providerCredential)
         const embeddedHostScript = script.split("<<'HOST_SCRIPT'\n")[1]?.split('\nHOST_SCRIPT\n')[0]
         expect(embeddedHostScript).toBeDefined()
         expect(spawnSync('sh', ['-n'], { input: script }).status).toBe(0)
@@ -198,7 +215,8 @@ describe('Hosted agent runner fleet', () => {
     })
 
     it('limits enrollment secrets to the instance principal and mounts the engine only on the trusted daemon', () => {
-        const hostPolicy = JSON.parse(inputsFor('aws:iam/rolePolicy:RolePolicy')!.policy)
+        const policy = (resourceName: string) => JSON.parse(resources.find(resource => resource.type === 'aws:iam/rolePolicy:RolePolicy' && resource.name === resourceName)!.inputs.policy)
+        const hostPolicy = policy(`${name}-host`)
         expect(hostPolicy.Statement).toContainEqual({
             Effect: 'Allow',
             Action: 'secretsmanager:GetSecretValue',
@@ -209,13 +227,48 @@ describe('Hosted agent runner fleet', () => {
         })
 
         const task = inputsFor('aws:ecs/taskDefinition:TaskDefinition')!
-        expect(task).not.toHaveProperty('taskRoleArn')
+        expect(task.taskRoleArn).toBe(`arn:test:${name}-inference`)
+        expect(task.executionRoleArn).toBe(`arn:test:${name}-execution`)
+        expect(policy(`${name}-execution-secrets`).Statement).toEqual([{
+            Effect: 'Allow',
+            Action: 'secretsmanager:GetSecretValue',
+            Resource: [`arn:test:${name}-openai-api-key`],
+        }])
+        expect(policy(`${name}-inference`).Statement).toEqual([{
+            Effect: 'Allow',
+            Action: ['bedrock:ListFoundationModels', 'bedrock:ListInferenceProfiles'],
+            Resource: '*',
+        }, {
+            Effect: 'Allow',
+            Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+            Resource: [
+                'arn:aws:bedrock:*::foundation-model/anthropic.claude*',
+                'arn:aws:bedrock:*:123456789012:inference-profile/*anthropic.claude*',
+                'arn:aws:bedrock:*::foundation-model/openai.gpt-5.6-luna',
+                'arn:aws:bedrock:*:123456789012:inference-profile/*.openai.gpt-5.6-luna',
+                'arn:aws:bedrock:*::foundation-model/openai.gpt-5.6-sol',
+                'arn:aws:bedrock:*:123456789012:inference-profile/*.openai.gpt-5.6-sol',
+                'arn:aws:bedrock:*::foundation-model/openai.gpt-5.6-terra',
+                'arn:aws:bedrock:*:123456789012:inference-profile/*.openai.gpt-5.6-terra',
+                'arn:aws:bedrock:*::foundation-model/stability.*',
+                'arn:aws:bedrock:*:123456789012:inference-profile/*stability.*',
+            ],
+        }, {
+            Effect: 'Allow',
+            Action: 'bedrock:InvokeModel',
+            Resource: 'arn:aws:bedrock:us-east-1:123456789012:project/default',
+        }])
         expect(task.requiresCompatibilities).toEqual(['EC2'])
+        expect(task.containerDefinitions).not.toContain(providerCredential)
         const [container] = JSON.parse(task.containerDefinitions)
         expect(container).toMatchObject({
             image: rawConfig.runnerImage,
             privileged: false,
             readonlyRootFilesystem: true,
+            secrets: [{
+                name: 'OPENAI_API_KEY',
+                valueFrom: `arn:test:${name}-openai-api-key:::version-1`,
+            }],
             mountPoints: expect.arrayContaining([
                 {
                     sourceVolume: 'engine',
@@ -231,6 +284,15 @@ describe('Hosted agent runner fleet', () => {
             environment: expect.arrayContaining([{
                 name: 'NATS_AGENT_RUNNER_NKEY_SEED_FILE',
                 value: '/run/lixpi-agent-runner/credentials/nats.seed',
+            }, {
+                name: 'ANTHROPIC_USE_AWS_BEDROCK_INFERENCE',
+                value: 'true',
+            }, {
+                name: 'OPENAI_USE_AWS_BEDROCK_INFERENCE',
+                value: 'true',
+            }, {
+                name: 'BYTEPLUS_PROJECT_NAME',
+                value: 'proof-project',
             }]),
         })
     })

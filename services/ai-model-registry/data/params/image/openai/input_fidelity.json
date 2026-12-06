@@ -20,7 +20,7 @@
         "Lixpi already resolves it per model through imageReferenceCapabilities.inputFidelity, so the value is decided by the model record rather than by the request."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:603 (and :247 on the tool path)",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "...(inputFidelityRequestValue ? { input_fidelity: inputFidelityRequestValue } : {})",
         "from": "imageReferenceCapabilities.inputFidelity on the model record, set per model in the sync workload",
         "what": "How hard the model works to match the faces and style in reference images. Only sent on the edit path, since there are no references to be faithful to otherwise."

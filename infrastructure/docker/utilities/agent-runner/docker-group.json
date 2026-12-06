@@ -1,0 +1,4 @@
+{
+    "label": "Agent sandbox images",
+    "description": "Builds the shared sandbox base and the Lixpi, Claude Code, and Codex images."
+}

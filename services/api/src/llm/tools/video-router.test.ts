@@ -9,10 +9,11 @@ import {
 
 import * as debugTools from '@lixpi/debug-tools'
 
-import { VideoRouter } from './video-router.ts'
+import { VideoRouter } from '@lixpi/agent-runtime/media/tools/video-router'
+import { providerTestApplication } from '../providers/provider-test-deps.ts'
 import {
     type ProviderState,
-} from '../graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 const createState = (overrides: Partial<ProviderState> = {}): ProviderState => {
     return {
@@ -59,7 +60,7 @@ const createRouter = (processResult: {
 } = { generatedVideos: ['nats-obj://workspace-workspace-1-files/video-file'] }) => {
     const process = vi.fn(async () => processResult)
     const createTransient = vi.fn(() => ({ process }))
-    const router = new VideoRouter({ createTransient } as any)
+    const router = new VideoRouter({ createTransient } as any, providerTestApplication())
 
     return {
         router,
@@ -102,19 +103,19 @@ describe('VideoRouter', () => {
         expect(process).not.toHaveBeenCalled()
     })
 
-    it('passes onProseMirrorContent through to the transient video provider request', async () => {
+    it('passes the owning stream ID through to the transient video provider request', async () => {
         const {
             router,
             process,
         } = createRouter()
         const state = createState()
-        const onProseMirrorContent = vi.fn()
+        const streamId = 'owning-stream'
 
-        await router.execute(state, { onProseMirrorContent })
+        await router.execute(state, { streamId })
 
         const requestData = process.mock.calls[0]?.[0]
         expect(requestData).toMatchObject({
-            proseMirrorContentHandler: onProseMirrorContent,
+            streamId,
         })
     })
 
@@ -272,7 +273,7 @@ describe('VideoRouter', () => {
         const router = new VideoRouter({
             createTransient,
             remove,
-        } as any)
+        } as any, providerTestApplication())
 
         const result = await router.execute(createState())
 

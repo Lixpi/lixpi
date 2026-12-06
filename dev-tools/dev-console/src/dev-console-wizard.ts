@@ -72,6 +72,7 @@ type WizardOptions = {
 }
 
 type StepAnswers = {
+    script: string
     envFile?: string
     options: Record<string, string>
     selected: string[]
@@ -215,6 +216,7 @@ export class DevConsoleWizard {
     private async planAction(action: ConsoleAction): Promise<ConsolePlan> {
         const reopened = action.id === this.options.entry
         const answers: StepAnswers = {
+            script: action.script,
             envFile: action.envFile ?? (reopened ? this.options.entryEnvFile : undefined),
             options: { ...action.params },
             selected: [],
@@ -457,6 +459,12 @@ export class DevConsoleWizard {
 
             if (layout.baseProfile)
                 answers.options.profile ??= layout.baseProfile
+
+            if (
+                answers.script === 'shared:start-services'
+                && layout.startPreparation
+            )
+                answers.options.prepare ??= layout.startPreparation
         }
 
         const reported = this.reportedOptions(step.options ?? [])

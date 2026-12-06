@@ -204,6 +204,8 @@ export const createAiModelRegistryService = async (args: AiModelRegistryServiceA
                     Action: [
                         'bedrock:ListFoundationModels',
                         'bedrock:GetFoundationModel',
+                        'bedrock:ListInferenceProfiles',
+                        'pricing:GetProducts',
                     ],
                     Resource: '*',
                 }],

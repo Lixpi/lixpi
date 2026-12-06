@@ -482,8 +482,9 @@ export class ModelMerger {
         // provider's own values are kept beside them. A rate on an endpoint the
         // platform is not calling today is still a model fact; switching the active
         // provider does not change the other endpoint's values.
-        const inferenceProviders = baseIndex.providersFor(provider)
-        const activeProvider = baseIndex.calledByThePlatformFor(provider)
+        const inferenceProviders = baseIndex.providersFor(provider, modelId)
+        const activeProvider = baseIndex.calledByThePlatformFor(provider, modelId)
+        const openAiOnBedrock = provider === 'openai' && activeProvider === 'aws-bedrock'
 
         // What each source said for the provider being called, per leaf path. A source
         // file's `_meta` describes the fetch, not the model, so nothing in it is read
@@ -841,6 +842,25 @@ export class ModelMerger {
         // billed on the route it runs on.
         const missingRequired: string[] = [...missingPerProvider]
         const usedFallback: string[] = [...fallbackPerProvider]
+
+        if (openAiOnBedrock) {
+            const bedrock = covered.find(record => record._meta.sourceId === 'bedrock')?.byInferenceProvider['aws-bedrock']
+            const facts = bedrock?.sourceOnlyFacts
+
+            if (
+                facts?.invokedThroughInferenceProfile !== true
+                || facts.supportsResponseStreaming !== true
+                || typeof facts.modelIdToInvoke !== 'string'
+                || !facts.modelIdToInvoke.endsWith(`.openai.${modelId}`)
+            )
+                missingRequired.push('inferenceProviders.aws-bedrock.providerReportedFacts.modelIdToInvoke')
+
+            if (!bedrock?.pricing?.text?.tiers?.default)
+                missingRequired.push('inferenceProviders.aws-bedrock.pricing.text.awsPriceList')
+
+            if (Array.isArray(values.reasoningGenerationControls))
+                values.reasoningGenerationControls = values.reasoningGenerationControls.filter(control => control?.key !== 'reasoningMode')
+        }
 
         for (const [name, field] of Object.entries(expected)) {
             const value = getPath(values, name)

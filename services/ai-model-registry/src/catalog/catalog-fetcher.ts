@@ -8,6 +8,7 @@ import {
     type CatalogSchema,
 } from './base-schema.ts'
 import {
+    familyId,
     groupIntoFamilies,
     type ModelFamily,
 } from './model-identity.ts'
@@ -24,6 +25,7 @@ import { ProviderCatalogIndex } from './catalog-index.ts'
 import { ProviderApiSource } from './sources/provider-api-source.ts'
 import {
     SOURCE_FILE_NAMES,
+    type CatalogSelection,
     type InferenceProviderId,
     type ProviderDirectory,
     type SourceFailure,
@@ -157,14 +159,29 @@ export class CatalogFetcher {
             )
                 continue
 
-            for (const modelId of source.listAvailable(provider) ?? [])
-                known.add(aliasOwners.get(modelId) ?? modelId)
+            for (const modelId of source.listAvailable(provider) ?? []) {
+                const listed = aliasOwners.get(modelId) ?? modelId
+
+                if (
+                    source.id === 'bedrock'
+                    && !this.baseIndex.providersFor(
+                        provider,
+                        familyId(listed),
+                    ).includes('aws-bedrock')
+                )
+                    continue
+
+                known.add(listed)
+            }
         }
 
         return groupIntoFamilies([...known])
     }
 
-    async run(onProgress?: SyncProgressListener): Promise<FetchResult> {
+    async run(
+        onProgress?: SyncProgressListener,
+        selection?: CatalogSelection,
+    ): Promise<FetchResult> {
         const {
             sources,
             failures,
@@ -186,14 +203,21 @@ export class CatalogFetcher {
             uncovered: 0,
         }
 
-        for (const provider of this.store.listProviders()) {
+        const providers = selection ? [selection.provider] : this.store.listProviders()
+
+        for (const provider of providers) {
             const index = await ProviderCatalogIndex.load(this.store.rootDir, provider)
             const providerBase = await this.store.readProviderBase(provider)
             const inheritedFields = Object.keys(providerBase?.fieldsInheritedByEveryModel ?? {})
-            const families = await this.discover(sources, provider)
-            const supported = new Set(
-                this.baseIndex.providersFor(provider),
+            const discovered = await this.discover(sources, provider)
+            const families = selection ? discovered.filter(family => selection.models.has(family.family)) : discovered
+
+            if (
+                selection
+                && families.length !== selection.models.size
             )
+                throw new Error(`One or more selected model families are absent from the ${provider} catalog.`)
+
             result.discovered += families.length
             onProgress?.({
                 type: 'provider-started',
@@ -202,6 +226,9 @@ export class CatalogFetcher {
 
             for (const family of families) {
                 const modelId = family.family
+                const supported = new Set(
+                    this.baseIndex.providersFor(provider, modelId),
+                )
 
                 // A skipped model is not scaffolded and not fetched for. Doing either
                 // would re-create the directory the sync just deleted. Nothing is
@@ -266,10 +293,7 @@ export class CatalogFetcher {
                         )
 
                         for (const [inferenceProvider, providerFacts] of Object.entries(candidateFacts?.byInferenceProvider ?? {})) {
-                            // A source knows more endpoints than Lixpi can call.
-                            // LiteLLM prices OpenAI models on Bedrock, which no Lixpi
-                            // adapter routes to, and recording it would put a rate in
-                            // the tree for a call that cannot be made.
+                            // Sources also price endpoints outside this model's configured coverage.
                             if (!supported.has(inferenceProvider as InferenceProviderId))
                                 continue
 

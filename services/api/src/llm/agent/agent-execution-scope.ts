@@ -109,10 +109,27 @@ export class AgentExecutionScope {
         targets: readonly string[] = [],
     ): Promise<AgentExecution> {
         const execution = this.current()
-        const { permissions } = execution
-        const legacy = permissions.legacyIntent
         await execution.assertContextCurrent?.()
         await execution.owner.fences(execution.continuationEpoch)
+        this.assertPermissions(
+            execution,
+            access,
+            families,
+            targets,
+        )
+        await this.assertTargets(execution, targets)
+
+        return execution
+    }
+
+    static assertPermissions(
+        execution: AgentExecution,
+        access: OperationAccess,
+        families: readonly string[] = [],
+        targets: readonly string[] = [],
+    ): void {
+        const { permissions } = execution
+        const legacy = permissions.legacyIntent
 
         if (
             access !== 'inspect'
@@ -145,10 +162,6 @@ export class AgentExecutionScope {
                 targets,
                 execution.createdAssetIds,
             )
-
-        await this.assertTargets(execution, targets)
-
-        return execution
     }
 
     static async assertReadTargets(targets: readonly string[]): Promise<void> {

@@ -16,14 +16,14 @@ type InstructionSource = {
 }
 
 const STATIC_INSTRUCTION_FILES = [
-    new URL('./system.txt', import.meta.url),
-    new URL('./anthropic_code_block_hack.txt', import.meta.url),
-    new URL('./image_generation_instructions.txt', import.meta.url),
-    new URL('./video_generation_instructions.txt', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/prompts/system.txt', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/prompts/anthropic_code_block_hack.txt', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/prompts/image_generation_instructions.txt', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/prompts/video_generation_instructions.txt', import.meta.url),
     new URL('../media-descriptor.ts', import.meta.url),
-    new URL('../graph/media-branch-resolver.ts', import.meta.url),
-    new URL('../tools/image-generation.ts', import.meta.url),
-    new URL('../tools/video-generation.ts', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/graph/media-branch-resolver.ts', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/tools/image-generation.ts', import.meta.url),
+    new URL('../../../services/harness/agents/lixpi/src/media/tools/video-generation.ts', import.meta.url),
     new URL('../../capability-system/capability-model-tool-executor.ts', import.meta.url),
     new URL('../../../packages/lixpi/capability-system/src/backend/capability-model-tools.ts', import.meta.url),
 ]

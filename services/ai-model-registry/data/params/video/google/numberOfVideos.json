@@ -14,7 +14,7 @@
         "Lixpi pins it to 1 anyway: the canvas creates one node per generation, so extra candidates would have nowhere to land."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/google-provider.ts, GoogleProvider.runVeoGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/google-provider.ts",
         "code": "const veoConfig = { numberOfVideos: 1, abortSignal: this.signal }",
         "from": "fixed provider configuration",
         "what": "Pins the Gemini Developer API request to its one-video output limit."

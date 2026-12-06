@@ -1,0 +1,29 @@
+{
+    "name": "lixpi-agent-runner",
+    "type": "module",
+    "version": "0.1.0",
+    "description": "Runs the built-in Lixpi agent and supervises isolated participant sandboxes.",
+    "author": "Lixpi <lixpi@lixpi.com>",
+    "license": "",
+    "scripts": {
+        "test:run": "vitest run",
+        "test": "vitest"
+    },
+    "dependencies": {
+        "@lixpi/agent-runtime": "workspace:*",
+        "@lixpi/constants": "workspace:*",
+        "@lixpi/debug-tools": "workspace:*",
+        "@lixpi/nats-service": "workspace:*",
+        "@langchain/core": "1.3.1",
+        "@synadia-ai/agent-service": "0.6.0",
+        "lixpi-claude-code": "workspace:*",
+        "lixpi-codex": "workspace:*",
+        "openai": "7.45.1"
+    },
+    "devDependencies": {
+        "@langchain/langgraph-checkpoint": "1.2.1",
+        "vitest": "5.0.5",
+        "@types/node": "26.6.6"
+    },
+    "packageManager": "pnpm@12.16.1"
+}

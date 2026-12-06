@@ -12,7 +12,7 @@ import {
 } from '../../../llm/structured-vlm/structured-vlm-client.ts'
 import {
     type ChatMessage,
-} from '../../../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 
 const SYSTEM_PROMPT = `You are a senior visual-style SYNTHESIZER. You receive a structured scene assessment from a media-neutral router plus a set of per-axis extractions from specialist axis extractors. Your sole job is to synthesize a single coherent Style definition that captures the reference's actually-distinctive traits — weighted proportionally to each axis's dominance.
 

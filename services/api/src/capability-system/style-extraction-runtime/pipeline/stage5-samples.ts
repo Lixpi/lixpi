@@ -8,7 +8,7 @@ import NATS_Service from '@lixpi/nats-service'
 import { parseDataUrl } from '../../../llm/utils/attachments.ts'
 import {
     type ProviderState,
-} from '../../../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import {
     type StyleExtractionDependencies,
     type StyleExtractionState,

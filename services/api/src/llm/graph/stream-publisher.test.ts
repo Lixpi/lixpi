@@ -970,6 +970,42 @@ describe('StreamPublisher trace payloads', () => {
         const publishedGeometryEvent = nats.published.some(entry => entry.payload.content?.status === STREAM_STATUS.CANVAS_GEOMETRY_RESOLVED)
         expect(publishedGeometryEvent).toBe(false)
     })
+
+    it('fences queued lineage writes at execution and drops late geometry after a durable stop', async () => {
+        const nats = makeFakeNats()
+        const release = Promise.withResolvers<void>()
+        const markerStarted = Promise.withResolvers<void>()
+        const cancellation = new AbortController()
+        const assertCurrent = vi.fn(async () => cancellation.signal.throwIfAborted())
+        const publisher = new StreamPublisher(
+            nats.fake,
+            'ws1',
+            'thread1',
+            'Anthropic',
+            generationRun,
+            { assertCurrent },
+        )
+        canvasProjectionMocks.upsertMediaLineagePlanToCanvas.mockImplementationOnce(async () => {
+            markerStarted.resolve()
+            await release.promise
+
+            return undefined
+        })
+        const plan = {
+            generationRequestId: 'request-1',
+            runAssignments: [],
+        } as any
+        publisher.mediaLineagePlanned(plan, generationRun)
+        await markerStarted.promise
+        publisher.mediaLineagePlanned(plan, generationRun)
+        cancellation.abort(new Error('MEDIA_REQUEST_CANCELLED'))
+        release.resolve()
+        await publisher.drainPendingWrites()
+
+        expect(canvasProjectionMocks.upsertMediaLineagePlanToCanvas).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ assertCurrent }))
+        expect(canvasProjectionMocks.logCanvasProjectionError).toHaveBeenCalledTimes(2)
+        expect(statuses(nats.published)).not.toContain(STREAM_STATUS.CANVAS_GEOMETRY_RESOLVED)
+    })
 })
 
 describe('StreamPublisher ProseMirror integration options', () => {

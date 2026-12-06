@@ -13,7 +13,10 @@ import {
     type AgentPrivateSandboxResult,
     type ConversationRun,
 } from '@lixpi/constants'
-import { readAgentRunnerEnrollments } from '@lixpi/nats-subject-registry/agent-runner-enrollment'
+import {
+    executesBuiltInAgent,
+    readAgentRunnerEnrollments,
+} from '@lixpi/nats-subject-registry/agent-runner-enrollment'
 import {
     type CapabilityAgentRegistration,
 } from '@lixpi/capability-system/backend'
@@ -76,8 +79,13 @@ const configuredTransport = (identityKey: string): {
     )
         return undefined
 
-    const enrolled = readAgentRunnerEnrollments(process.env.NATS_AGENT_RUNNER_ENROLLMENTS)
-        .find(entry => entry.runnerId === runnerId && entry.location === 'lixpi-hosted' && entry.profileIds.includes(profileId))
+    const customerId = getAgentRunnerCustomerId(identityKey)
+    const enrolled = readAgentRunnerEnrollments(process.env.NATS_AGENT_RUNNER_ENROLLMENTS).find(
+        entry => entry.runnerId === runnerId
+                && entry.profileIds.includes(profileId)
+                && executesBuiltInAgent(entry, process.env)
+                && (entry.location === 'lixpi-hosted' || entry.customerId === customerId),
+    )
     const nats = NatsService.getInstance()
 
     if (
@@ -89,7 +97,7 @@ const configuredTransport = (identityKey: string): {
     const subject = `conversation.runner.${Buffer.from(runnerId, 'utf8').toString('hex')}.control`
 
     return {
-        customerId: getAgentRunnerCustomerId(identityKey),
+        customerId,
         profileId,
         control: (request, signal) => nats.request(
             subject,
@@ -143,6 +151,24 @@ export class AgentNativeSandbox {
 
     matches = (run: ConversationRun): boolean => run.runId === this.run.runId && run.continuationEpoch === this.run.continuationEpoch
 
+    launchRequestId = async (): Promise<string> => {
+        const meta = await this.owner.read()
+
+        return this.requestId(conversationSessionState(meta).sessionGeneration)
+    }
+
+    private requestId(sessionGeneration: number): string {
+        const {
+            organizationId,
+            workspaceId,
+            conversationAssetId,
+        } = this.owner.job
+
+        return hash(
+            [organizationId, workspaceId, conversationAssetId, sessionGeneration, this.run.runId, this.run.continuationEpoch, this.owner.ownerId, this.owner.epoch],
+        )
+    }
+
     private fence = async () => {
         if (this.disposed)
             throw unavailable()
@@ -177,9 +203,7 @@ export class AgentNativeSandbox {
             workspaceId,
             conversationAssetId: conversationId,
         } = this.owner.job
-        const launchRequestId = hash(
-            [organizationId, workspaceId, conversationId, sessionGeneration, this.run.runId, this.run.continuationEpoch, this.owner.ownerId, this.owner.epoch],
-        )
+        const launchRequestId = this.requestId(sessionGeneration)
         const launchExpiresAt = Math.min(Date.now() + CONTROL_ADMISSION_MS, meta.leaseExpiresAt)
         const target = {
             instanceId: `sbx-${hash([customerId, launchRequestId]).slice(0, 32)}`,

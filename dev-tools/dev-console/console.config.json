@@ -33,6 +33,13 @@
             ]
         },
         {
+            "id": "build-agent-sandbox-images",
+            "label": "Build agent sandbox images",
+            "hint": "Shared base and images for Lixpi, Claude Code, and Codex",
+            "script": "local:build-agent-sandbox-images",
+            "returnToMenu": true
+        },
+        {
             "id": "desktop-app",
             "label": "Build the macOS desktop app",
             "hint": "Lixpi.app for the chosen environment",

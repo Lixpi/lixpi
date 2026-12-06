@@ -1,8 +1,10 @@
+import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
     AGENT_OWNER_LEASE_MS,
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
+    CONVERSATION_NATIVE_REPLY_MAX_BYTES,
     isCustomerRunnerBillingAttribution,
     type AccountWorkContext,
     type AgentAttemptHeartbeat,
@@ -124,6 +126,7 @@ type Changes = {
 }
 
 const ATTEMPTS = 5
+const nativeResponseKey = (turn: ConversationTurn): string => `MESSAGE#${conversationSequenceKey(turn.commandSeq)}-1-response-00000`
 
 // Work kinds become attempts. Signal kinds only need the runner to confirm
 // it received them.
@@ -1015,6 +1018,141 @@ export class ConversationParticipantExecutionLedger {
         }
     }
 
+    async appendNativeText(
+        scope: ConversationExecutionScope,
+        identity: ConversationAttemptIdentity & { taskId: string },
+        input: {
+            nativeTurnId: string
+            byteOffset: number
+            delta: string
+        },
+    ): Promise<{ duplicate: boolean } | Rejection> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+        const delta = Buffer.from(input.delta)
+        const end = input.byteOffset + delta.byteLength
+
+        if (end > CONVERSATION_NATIVE_REPLY_MAX_BYTES)
+            return failure('CONVERSATION_NATIVE_TEXT_TOO_LARGE', 'The text exceeds the native reply limit.')
+
+        for (let retry = 0; retry < ATTEMPTS; retry++) {
+            const now = this.ports.now()
+            const [meta, attempt, execution] = await Promise.all([
+                this.repository.read<ConversationMeta>(pk, 'META'),
+                this.read<ConversationTaskAttempt>(
+                    pk,
+                    conversationSessionKeys.attempt(identity.taskId, identity.attemptId),
+                ),
+                this.read<ConversationParticipantExecution>(
+                    pk,
+                    conversationSessionKeys.execution(identity.participantId),
+                ),
+            ])
+
+            if (
+                !meta
+                || !isConversationGenerationOpen(meta, identity.sessionGeneration)
+                || attempt?.state !== 'running'
+                || !attempt.turnId
+                || attempt.nativeStartGrantedAt === undefined
+                || attempt.nativeTurnId !== input.nativeTurnId
+                || !conversationAttemptOwned(
+                    execution,
+                    identity,
+                    now,
+                )
+            )
+                return this.ownerLost()
+
+            const [turn, access, active] = await Promise.all([
+                this.read<ConversationTurn>(pk, `TURN#${attempt.turnId}`),
+                this.access(scope, meta),
+                this.isActive(
+                    pk,
+                    identity.participantId,
+                    identity.sessionGeneration,
+                ),
+            ])
+
+            if (
+                !access
+                || !active
+                || turn?.state !== 'running'
+                || turn.recipientParticipantId !== identity.participantId
+                || turn.userId !== scope.userId
+            )
+                return this.ownerLost()
+
+            const key = nativeResponseKey(turn)
+            const previous = await this.read<ConversationMessage>(pk, key)
+            const partial = previous?.nativeResponseAttemptId === identity.attemptId ? previous : undefined
+            const prefix = Buffer.from(partial?.text ?? '')
+
+            if (
+                previous
+                && !partial
+            )
+                return failure('CONVERSATION_NATIVE_TEXT_CLOSED', 'This reply already belongs to another attempt.')
+
+            if (input.byteOffset !== prefix.byteLength) {
+                if (
+                    end <= prefix.byteLength
+                    && prefix.subarray(input.byteOffset, end).equals(delta)
+                )
+                    return { duplicate: true }
+
+                return failure('CONVERSATION_NATIVE_TEXT_OUT_OF_ORDER', 'The text does not follow the accepted reply.')
+            }
+
+            const message = partial ?? (await this.response(
+                pk,
+                turn,
+                attempt,
+                '',
+                now,
+            ))
+            const projection = this.nativeTextProjection(
+                scope,
+                meta,
+                turn.turnId,
+                attempt,
+                now,
+            )
+
+            if (await this.commit(
+                scope,
+                meta,
+                {
+                    projection,
+                    operations: [
+                        ...access.fences,
+                        conversationAttemptFence(
+                            this.repository,
+                            pk,
+                            identity,
+                            now,
+                        ),
+                        this.repository.replace(
+                            pk,
+                            key,
+                            {
+                                ...message,
+                                text: message.text + input.delta,
+                                complete: false,
+                                nativeResponseAttemptId: identity.attemptId,
+                            },
+                        ),
+                    ],
+                    events: [],
+                    intents: [],
+                },
+                now,
+            ))
+                return { duplicate: false }
+        }
+
+        return this.busy()
+    }
+
     // Ends a message attempt, or a task attempt that failed. A completed task
     // reports through the complete command so its summary is recorded.
     // Finishing again with the same outcome reports a duplicate.
@@ -1216,9 +1354,9 @@ export class ConversationParticipantExecutionLedger {
                             { retryAt: Math.max(quotaRetryAt, previousQuota?.retryAt ?? 0) },
                         )]
                         : []),
-                    ...(response ? [this.repository.put(
+                    ...(response ? [await this.completeResponse(
                         pk,
-                        `MESSAGE#${response.messageId}`,
+                        current,
                         response,
                     )] : []),
                     conversationExecutionRelease(
@@ -1287,8 +1425,19 @@ export class ConversationParticipantExecutionLedger {
                 meta,
                 changes,
                 now,
-            ))
+            )) {
+                if (
+                    turn
+                    && response
+                )
+                    logAgentTurnTiming(
+                        'native-reply-settled',
+                        { turnId: turn.turnId },
+                        this.ports.now() - turn.createdAt,
+                    )
+
                 return { duplicate: false }
+            }
         }
 
         return this.busy()
@@ -1430,13 +1579,11 @@ export class ConversationParticipantExecutionLedger {
                         text,
                         now,
                     )
-                    changes.operations.push(
-                        this.repository.put(
-                            pk,
-                            `MESSAGE#${response.messageId}`,
-                            response,
-                        ),
-                    )
+                    changes.operations.push(await this.completeResponse(
+                        pk,
+                        ended,
+                        response,
+                    ))
                     changes.events.push({
                         type: 'message.completed',
                         payload: response,
@@ -2154,6 +2301,12 @@ export class ConversationParticipantExecutionLedger {
         changes: Changes,
         now: number,
     ): Promise<boolean> {
+        await this.discardAbandonedNativeText(
+            scope,
+            meta,
+            changes,
+            now,
+        )
         const session = conversationSessionState(meta)
         const intentSeq = changes.processingFailure?.intentSeq ?? session.sessionIntentSeq
         const eventSeq = changes.processingFailure?.event.eventSeq ?? meta.eventSeq
@@ -2221,15 +2374,22 @@ export class ConversationParticipantExecutionLedger {
                     ),
                 ),
                 ...[changes.projection, changes.expiry, changes.resumedTurn].flatMap(
-                    job => job ? [this.repository.put(
-                        pk,
-                        `DISPATCH#${job.jobId}`,
-                        job,
-                    ), this.repository.put(
-                        conversationDuePartition(scope.conversationAssetId),
-                        conversationDueKey(job),
-                        job,
-                    )] : [],
+                    job => {
+                        if (!job)
+                            return []
+
+                        const write = job.projectionRevision === undefined ? this.repository.put.bind(this.repository) : this.repository.replace.bind(this.repository)
+
+                        return [write(
+                            pk,
+                            `DISPATCH#${job.jobId}`,
+                            job,
+                        ), write(
+                            conversationDuePartition(scope.conversationAssetId),
+                            conversationDueKey(job),
+                            job,
+                        )]
+                    },
                 ),
                 ...(changes.report ? [this.repository.put(
                     pk,
@@ -2267,6 +2427,106 @@ export class ConversationParticipantExecutionLedger {
         return true
     }
 
+    private async discardAbandonedNativeText(
+        scope: ConversationExecutionScope,
+        meta: ConversationMeta,
+        changes: Changes,
+        now: number,
+    ): Promise<void> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+
+        for (const event of changes.events) {
+            if (
+                event.type !== 'session.attempt.changed'
+                || event.payload.state === 'running'
+                || !event.payload.turnId
+            )
+                continue
+
+            const {
+                turnId,
+                attemptId,
+                taskId,
+            } = event.payload
+
+            if (changes.events.some(change => change.type === 'message.completed' && change.payload.turnId === turnId))
+                continue
+
+            const turn = await this.read<ConversationTurn>(pk, `TURN#${turnId}`)
+
+            if (!turn)
+                continue
+
+            const key = nativeResponseKey(turn)
+            const partial = await this.read<ConversationMessage>(pk, key)
+
+            if (
+                partial?.complete === false
+                && partial.nativeResponseAttemptId === attemptId
+            ) {
+                changes.operations.push(
+                    this.repository.remove(pk, key),
+                )
+                const attempt = await this.read<ConversationTaskAttempt>(
+                    pk,
+                    conversationSessionKeys.attempt(taskId, attemptId),
+                )
+
+                if (attempt)
+                    changes.projection ??= this.nativeTextProjection(
+                        scope,
+                        meta,
+                        turnId,
+                        attempt,
+                        now,
+                    )
+            }
+        }
+    }
+
+    private nativeTextProjection(
+        scope: ConversationExecutionScope,
+        meta: ConversationMeta,
+        turnId: string,
+        attempt: ConversationTaskAttempt,
+        now: number,
+    ): ConversationDispatch {
+        return {
+            jobId: `native-text-${turnId}-${attempt.attemptId}`,
+            purpose: 'projection',
+            projectionRevision: meta.revision + 1,
+            organizationId: scope.organizationId,
+            workspaceId: meta.workspaceId,
+            conversationAssetId: scope.conversationAssetId,
+            userId: scope.userId,
+            turnId,
+            dueAt: attempt.nativeStartGrantedAt ?? now,
+            ...(scope.account ? { account: scope.account } : {}),
+        }
+    }
+
+    private async completeResponse(
+        pk: string,
+        attempt: ConversationTaskAttempt,
+        response: ConversationMessage,
+    ): Promise<TransactOperation> {
+        const key = `MESSAGE#${response.messageId}`
+        const prior = await this.read<ConversationMessage>(pk, key)
+
+        return prior?.complete === false
+            && prior.nativeResponseAttemptId === attempt.attemptId
+            ? this.repository.replace(
+                pk,
+                key,
+                response,
+            )
+            : this.repository.put(
+                pk,
+                key,
+                response,
+            )
+    }
+
     private async response(
         pk: string,
         turn: ConversationTurn,
@@ -2280,7 +2540,7 @@ export class ConversationParticipantExecutionLedger {
         )
 
         return {
-            messageId: `${conversationSequenceKey(turn.commandSeq)}-1-response-00000`,
+            messageId: nativeResponseKey(turn).slice('MESSAGE#'.length),
             turnId: turn.turnId,
             role: 'assistant',
             text,

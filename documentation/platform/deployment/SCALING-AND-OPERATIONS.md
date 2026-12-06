@@ -16,7 +16,8 @@ For the topology these pieces scale within, see [Infrastructure Overview](INFRAS
 | Service | Scaling mechanism | Notes |
 |---------|-------------------|-------|
 | `web-ui` | CloudFront edge cache | No origin scaling needed; global CDN |
-| `api` | ECS desired count + NATS queue group `aiInteraction` | Stateless — add tasks freely. Hosts both the gateway logic and the in-process LangGraph LLM workflow. CPU-bound on provider streaming, ProseMirror step assembly, and media routing. |
+| `api` | ECS desired count + NATS queue group `aiInteraction` | Handles request authorization, durable application writes, runner callbacks, and browser stream projection. |
+| `agent-runner` | Hosted EC2 fleet capacity plus ECS daemon scheduling | One enrolled runner per instance. Executes built-in agent turns and provider jobs within its admitted slots. |
 | `nats` | Three-instance ECS EC2 capacity provider plus daemon scheduling | One NATS task per host; scale only through a reviewed cluster topology and replica-placement change |
 | `DynamoDB` | On-demand capacity mode (default) | No manual scaling; pay per request |
 | `Lambda` (cert-manager, sidecar) | AWS-managed | Short-lived, invoked rarely |
@@ -39,21 +40,19 @@ Use load tests rather than hardcoded estimates. The dimensions to measure are:
 |-----------|---------------|
 | WebSocket clients | Connection count, reconnect behavior, auth-callout latency |
 | Message throughput | Subject mix, payload size, queue-group distribution, dropped/error responses |
-| AI streams | API CPU/memory, vendor latency, cancellation behavior, long-running stream overlap |
+| AI streams | API callback and projection latency, runner slot availability, provider latency, cancellation drain time |
 | Media traffic | Object Store reads/writes, HTTP byte routes, video range requests |
 | DynamoDB | Hot partitions, throttling, stream/cleanup lag |
 
-In practice the **first bottleneck is `api` CPU** (provider streaming, ProseMirror assembly, and media orchestration in the LangGraph workflow), not NATS. The second is **AI provider rate limits**, not AWS. NATS itself won't be the limiting factor until the cluster is pushed into the hundreds of thousands of simultaneous active users per region.
+Measure API callback and application write load independently of runner saturation. A runner can be out of slots while API CPU is idle, and available runner slots do not increase a provider's quota.
 
 ### Scaling Up for Real Load
 
-If a stack needs to handle higher real-world load, the steps in order of impact are:
+Scale the component that limits throughput.
 
-1. **Increase `api` desiredCount.** Each new task joins the NATS queue group and picks up work immediately. DynamoDB on-demand absorbs the extra read/write.
-2. **Bump NATS task size or count.** Raise `cpu: 256 → 1024`, `memory: 512 → 2048`, and/or set `maxCount > minCount` to turn on auto-scaling. Three nodes is the sweet spot for HA; going beyond five starts to produce diminishing returns for core pub/sub because gossip traffic grows quadratically.
-3. **Turn on JetStream replication for critical streams.** JetStream is enabled on the `AUTH` account and already backs the Object Store used for image storage. For higher durability, raise the replica count on streams that matter (R3 across the three cluster nodes) so that a single node failure doesn't drop data.
-4. **Split the LLM workflow into a separate `llm-workers` ECS service.** Once `api` task density becomes the deployment bottleneck (an API deploy interrupts long-running streams), use the LLM module's `getSubscriptions()` surface to host the workflow in a dedicated service with separate scaling. See [`services/api/src/llm/README.md`](../../../services/api/src/llm/README.md).
-5. **Add a second region** only when global latency becomes the dominant cost. NATS supports super-clusters and leaf nodes natively, but this is rarely worth the operational overhead before the 100k-MAU mark.
+- Increase the `api` desired task count when request handling, runner callbacks, or browser stream projection are saturated. New tasks join the NATS queue group for incoming requests.
+- Increase hosted runner capacity when eligible runner slots are saturated and provider quotas allow more concurrency. Each host needs its own enrolled runner identity and the routes required by the admitted workload. Monitor cancellation and scale-in drain before adjusting capacity again. [Hosted agent runners](INFRASTRUCTURE-OVERVIEW.md#hosted-agent-runners)
+- Size NATS compute and storage against measured traffic. Plan storage, route membership, and replica placement together before changing cluster topology.
 
 ### Failure Modes and Recovery
 
@@ -61,8 +60,9 @@ If a stack needs to handle higher real-world load, the steps in order of impact 
 |---------|--------------|
 | One NATS task dies | ECS replaces it; Lambda sidecar removes the dead IP from Route53; surviving nodes carry traffic via gossip with no client disruption for existing connections in the other two nodes. Browsers reconnect transparently using the remaining A records. |
 | AZ2 fails | NATS tasks in AZ1 keep serving traffic. `api` tasks in AZ1 keep running. |
-| AZ1 fails | NATS tasks in AZ2 keep serving clients. Private-subnet tasks (`api`, Lambdas) in AZ2 remain healthy but **lose outbound internet egress** because there is only one NAT Gateway and it lives in AZ1. Full multi-AZ egress would require a second NAT Gateway (one per AZ). |
-| `api` task dies | NATS queue group re-routes new messages to the surviving task. ECS replaces the dead task within ~60 seconds. Any in-flight LLM streams on the dead task are terminated; the browser sees a circuit-breaker timeout (20 min by default) and the user can retry. |
+| AZ1 fails | NATS tasks in AZ2 keep serving clients. Private-subnet API tasks, hosted runners, and Lambdas in AZ2 remain healthy but **lose outbound internet egress** because there is only one NAT Gateway and it lives in AZ1. Full multi-AZ egress would require a second NAT Gateway (one per AZ). |
+| `api` task dies | NATS distributes new requests among surviving tasks. Built-in conversation recovery uses durable checkpoints and model receipts when another API task takes ownership. |
+| Runner loses its connection or exits | The API admits new work on eligible runners with capacity. Recovery uses saved results when available. A paid operation with an uncertain outcome remains unresolved instead of being resubmitted automatically. |
 | Cert-manager Lambda fails | Existing certs keep working until they expire. Alarming on Lambda errors is the remediation path. |
 | CloudFront origin S3 unavailable | Edge cache continues serving existing assets. New users hit stale cache until restored. |
 | DynamoDB throttle | Retryable errors; `api` handles retries. On-demand mode makes this rare. |

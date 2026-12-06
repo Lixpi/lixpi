@@ -19,17 +19,17 @@ import {
     createAssetRequesterForWorkspaceUser,
     isAssetAvailableInWorkspaceScope,
 } from '../../services/workspace-reference-scope.ts'
-import { sanitizeMediaReferenceText } from '../media-reference/media-reference-compiler.ts'
+import { sanitizeMediaReferenceText } from '@lixpi/agent-runtime/media/media-reference/media-reference-compiler'
 import { resolveImageUrls } from '../utils/attachments.ts'
 import {
     buildCandidateTranscriptContext,
     deduplicateMediaBranchSnapshotCandidatesByAsset,
     restrictSnapshotToExplicitRefs,
-} from './media-branch-snapshot.ts'
+} from '@lixpi/agent-runtime/media/graph/media-branch-snapshot'
 import {
     type ChatMessage,
     type ProviderState,
-} from './state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import {
     type StreamPublisher,
 } from './stream-publisher.ts'

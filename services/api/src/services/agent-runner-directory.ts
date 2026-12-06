@@ -1,13 +1,18 @@
 import {
     readAgentRunnerEnrollments,
+    executesBuiltInAgent,
     type AgentRunnerEnrollment,
     type AgentRunnerCapability,
 } from '@lixpi/nats-subject-registry/agent-runner-enrollment'
 import {
+    BUILT_IN_AGENT_ENVIRONMENT_PROFILES,
     isAgentFileResource,
+    isAgentLocalModelDescriptor,
     supportsAgentRunnerAuthMode,
     type AgentFileResource,
+    type AgentLocalModelDescriptor,
     type AgentOrchestrationOptions,
+    type AgentEnvironmentIsolation,
     type ConversationParticipantHarness,
     type AgentOrchestrationAuthMode,
 } from '@lixpi/constants'
@@ -26,7 +31,18 @@ type Profile = {
     authModes?: AgentOrchestrationAuthMode[]
     fileResources?: AgentFileResource[]
     codexSettingsSignIn?: true
+    isolation?: AgentEnvironmentIsolation
+    atCapacity?: true
 }
+type BuiltInAgent = {
+    capacity: number
+    active: number
+    routes: string[]
+    environments?: AgentEnvironmentIsolation[]
+    dedicatedFreeSlots?: number
+    models?: AgentLocalModelDescriptor[]
+}
+
 type Advertisement = {
     runnerId: string
     location: string
@@ -35,6 +51,79 @@ type Advertisement = {
     freeSlots: number
     activeInstances: number
     accepting: boolean
+    builtInAgent?: BuiltInAgent
+}
+
+// A hosted runner is operated by Lixpi. A customer runner may execute the
+// built-in agent only when it is this machine's own runner in local development.
+const allowsBuiltInAgent = (enrollment: AgentRunnerEnrollment): boolean => executesBuiltInAgent(enrollment, process.env)
+
+const isLocalRoute = (route: string): boolean => route.startsWith('local-')
+
+const readBuiltInAgent = (
+    input: unknown,
+    enrollment: AgentRunnerEnrollment,
+): BuiltInAgent | undefined => {
+    const data = input as Partial<BuiltInAgent> | undefined
+    const models = enrollment.location === 'customer' ? data?.models : undefined
+    const modelIdPrefix = `local:${encodeURIComponent(enrollment.runnerId)}/`
+
+    if (
+        !data
+        || typeof data !== 'object'
+        || !Number.isSafeInteger(data.capacity)
+        || data.capacity! < 1
+        || !Number.isSafeInteger(data.active)
+        || data.active! < 0
+        || !Array.isArray(data.routes)
+        || data.routes.length > 32
+        || !data.routes.every(route => typeof route === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/u.test(route))
+        || (data.environments !== undefined && (!Array.isArray(data.environments) || data.environments.length > 2 || new Set(data.environments).size !== data.environments.length || !data.environments
+            .every(mode => mode === 'shared' || mode === 'dedicated')))
+        || (data.dedicatedFreeSlots !== undefined && (!Number.isSafeInteger(data.dedicatedFreeSlots) || data.dedicatedFreeSlots < 0 || data.dedicatedFreeSlots > data.capacity!))
+        || (models !== undefined &&
+            (!Array.isArray(models) ||
+                models.length > 16 ||
+                !models.every(
+                    model => isAgentLocalModelDescriptor(model) && model.modelId.startsWith(modelIdPrefix) && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(
+                        model.modelId.slice(modelIdPrefix.length),
+                    ) && data.routes!.includes(model.route),
+                ) ||
+                new Set(
+                    models.map(model => model.modelId),
+                ).size !== models.length ||
+                new Set(
+                    models.map(model => model.route),
+                ).size !== models.length))
+    )
+        return undefined
+
+    return {
+        capacity: data.capacity!,
+        active: data.active!,
+        routes: data.routes.filter(route => !isLocalRoute(route) || models?.some(model => model.route === route)),
+        ...(data.environments && { environments: [...data.environments] }),
+        ...(data.dedicatedFreeSlots !== undefined && { dedicatedFreeSlots: data.dedicatedFreeSlots }),
+        ...(models && { models: models.map(
+            ({
+                modelId,
+                title,
+                route,
+                revision,
+                contextWindow,
+                maxCompletionTokens,
+                supportsImages,
+            }) => ({
+                modelId,
+                title,
+                route,
+                revision,
+                contextWindow,
+                maxCompletionTokens,
+                supportsImages,
+            }),
+        ) }),
+    }
 }
 
 export const allowsLocalClaudeRunner = (
@@ -129,6 +218,8 @@ export const eligibleRunnerAdvertisement = (
         })
     }
 
+    const builtInAgent = allowsBuiltInAgent(enrollment) ? readBuiltInAgent(data.builtInAgent, enrollment) : undefined
+
     return {
         runnerId: enrollment.runnerId,
         location: enrollment.location,
@@ -137,6 +228,7 @@ export const eligibleRunnerAdvertisement = (
         accepting: data.accepting,
         freeSlots: data.freeSlots!,
         activeInstances: data.activeInstances!,
+        ...(builtInAgent && { builtInAgent }),
     }
 }
 
@@ -184,6 +276,58 @@ export class AgentRunnerDirectory {
         return eligibleRunnerAdvertisement(enrollment, row)
     }
 
+    // Live runners that may execute the built-in agent for this customer, least
+    // busy first. An announcement can be stale, so a full runner stays last
+    // instead of disappearing.
+    readonly builtInRunners = async (
+        customerId: string,
+        route?: string,
+        isolation?: AgentEnvironmentIsolation,
+    ): Promise<string[]> => {
+        const local = route !== undefined && isLocalRoute(route)
+        const eligible = [...this.enrolled.values()].filter(
+            runner => allowsBuiltInAgent(runner)
+                && ((runner.location === 'customer' && runner.customerId === customerId) || (!local && runner.location === 'lixpi-hosted')),
+        )
+        const live = await Promise.all(
+            eligible.map(
+                async runner => ({
+                    runnerId: runner.runnerId,
+                    inventory: await this.inventory(runner.runnerId, customerId),
+                }),
+            ),
+        )
+
+        return live.flatMap(
+            ({
+                runnerId,
+                inventory,
+            }) => inventory?.builtInAgent
+                && (route === undefined || inventory.builtInAgent.routes.includes(route))
+                && (isolation === undefined || inventory.builtInAgent.environments?.includes(isolation))
+                && (!local || (inventory.accepting && inventory.builtInAgent.models?.some(model => model.route === route)))
+                ? [{
+                    runnerId,
+                    load: inventory.builtInAgent.active / inventory.builtInAgent.capacity,
+                }]
+                : [],
+        )
+            .sort((left, right) => left.load - right.load || left.runnerId.localeCompare(right.runnerId)).map(runner => runner.runnerId)
+    }
+
+    readonly localModels = async (customerId: string): Promise<AgentLocalModelDescriptor[]> => {
+        const runners = [...this.enrolled.values()].filter(
+            runner => allowsBuiltInAgent(runner)
+                && runner.location === 'customer'
+                && runner.customerId === customerId,
+        )
+        const inventories = await Promise.all(
+            runners.map(runner => this.inventory(runner.runnerId, customerId)),
+        )
+
+        return inventories.flatMap(inventory => (inventory?.accepting ? (inventory.builtInAgent?.models ?? []) : []))
+    }
+
     get enrollments(): IterableIterator<AgentRunnerEnrollment> {
         return this.enrolled.values()
     }
@@ -217,16 +361,30 @@ export class AgentRunnerDirectory {
                 const live = await this.inventory(runnerId, customerId)
                 const location = this.enrollment(runnerId)?.location
 
-                return live?.accepting
-                    && location
-                    ? live.profiles.map(
-                        profile => ({
-                            ...profile,
-                            runnerId,
-                            location,
-                        }),
-                    )
-                    : []
+                if (
+                    !live?.accepting
+                    || !location
+                )
+                    return []
+
+                const builtInProfiles = (live.builtInAgent?.environments ?? []).map<Profile>(
+                    isolation => ({
+                        profileId: BUILT_IN_AGENT_ENVIRONMENT_PROFILES[isolation],
+                        harness: 'lixpi',
+                        owner: 'lixpi',
+                        authModes: ['lixpi-metered'],
+                        isolation,
+                        ...(isolation === 'dedicated' && !(live.builtInAgent?.dedicatedFreeSlots ?? 0) && { atCapacity: true }),
+                    }),
+                )
+
+                return [...live.profiles, ...builtInProfiles].map(
+                    profile => ({
+                        ...profile,
+                        runnerId,
+                        location,
+                    }),
+                )
             }),
         )
 
@@ -299,7 +457,10 @@ export class AgentRunnerDirectory {
         }
 
         message.respond(
-            JSON.stringify({ accepted }),
+            JSON.stringify({
+                accepted,
+                ...(accepted && allowsBuiltInAgent(runner) && { builtInAgent: true }),
+            }),
         )
     }
 }

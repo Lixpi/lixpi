@@ -179,8 +179,11 @@ graph LR
         LLMP[OpenAI / Anthropic / Google]
     end
 
+    subgraph Runner["Agent Runner"]
+        LG[Agent and provider workflows]
+    end
+
     subgraph APIService["API Service"]
-        LG[In-process LangGraph Workflow]
         Pub[StreamPublisher]
         Asm[AiChatProseMirrorStreamAssembler]
         PLog[PipelineEventLog]
@@ -204,7 +207,7 @@ graph LR
     end
 
     LLMP -->|provider chunks / operation results| LG
-    LG --> Pub
+    LG -->|signed callbacks via NATS| Pub
     Pub -->|pipeline payloads| PLog
     Pub -->|text + transcript media| Asm
     Asm --> PMLog

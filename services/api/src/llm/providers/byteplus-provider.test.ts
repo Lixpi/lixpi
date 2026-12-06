@@ -15,11 +15,11 @@ const debugTools = vi.hoisted(() => ({
 
 vi.mock('@lixpi/debug-tools', () => debugTools)
 
-import { BytePlusProvider } from './byteplus-provider.ts'
+import { BytePlusProvider } from '@lixpi/agent-runtime/media/providers/byteplus-provider'
 import {
-    type BaseProviderDeps,
-} from './base-provider.ts'
-import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from './current-media-provider-definitions.ts'
+    providerTestApplication,
+    providerTestDeps,
+} from './provider-test-deps.ts'
 
 const byteplusMocks = vi.hoisted(() => ({
     createVideoGenerationTask: vi.fn(),
@@ -28,17 +28,10 @@ const byteplusMocks = vi.hoisted(() => ({
     downloadVideo: vi.fn(),
 }))
 
-const generatedAssetStorageMocks = vi.hoisted(() => ({
-    ensurePendingGeneratedAssets: vi.fn(),
-    resolveInheritedGenerationSeed: vi.fn(async () => undefined),
-}))
+const resolveInheritedGenerationSeed = vi.fn(async () => undefined)
 
-vi.mock('../../services/generated-asset-storage.ts', () => generatedAssetStorageMocks)
-
-const noopDeps = {} as any
-
-vi.mock('./byteplus-video-types.ts', async () => {
-    const actual = await vi.importActual<typeof import('./byteplus-video-types.ts')>('./byteplus-video-types.ts')
+vi.mock('@lixpi/agent-runtime/media/providers/byteplus-video-types', async () => {
+    const actual = await vi.importActual<typeof import('@lixpi/agent-runtime/media/providers/byteplus-video-types')>('@lixpi/agent-runtime/media/providers/byteplus-video-types')
 
     return {
         ...actual,
@@ -49,15 +42,21 @@ vi.mock('./byteplus-video-types.ts', async () => {
     }
 })
 
-const makeDeps = (): BaseProviderDeps => ({
-    natsService: {
-        publish: vi.fn(),
-    } as any,
-    usageReporter: {} as any,
-    runImageRouter: vi.fn(),
-    runVideoRouter: vi.fn(),
-    mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.BytePlus,
-})
+const makeDeps = () => providerTestDeps('BytePlus', providerTestApplication(async callback => {
+    if (callback.operation === 'media-byteplus-subjects')
+        return {
+            assetUris: [],
+            missingAssetIds: [],
+        } as never
+
+    if (callback.operation === 'media-seed')
+        return await resolveInheritedGenerationSeed() as never
+
+    if (callback.operation === 'media-submitted')
+        return undefined as never
+
+    throw new Error(`Unexpected BytePlus test callback ${callback.operation}`)
+}))
 
 const setProviderPublishers = (provider: BytePlusProvider) => {
     const pending = vi.fn()
@@ -106,8 +105,7 @@ describe('BytePlusProvider', () => {
         byteplusMocks.pollVideoGenerationTask.mockReset()
         byteplusMocks.downloadLastFrame.mockReset()
         byteplusMocks.downloadVideo.mockReset()
-        generatedAssetStorageMocks.resolveInheritedGenerationSeed.mockReset()
-        generatedAssetStorageMocks.resolveInheritedGenerationSeed.mockResolvedValue(undefined)
+        resolveInheritedGenerationSeed.mockClear()
     })
 
     afterEach(() => {
@@ -124,17 +122,17 @@ describe('BytePlusProvider', () => {
 
     it('constructs with BYTEPLUS_ARK_API_KEY and reports providerName BytePlus', () => {
         process.env.BYTEPLUS_ARK_API_KEY = 'test-key'
-        const provider = new BytePlusProvider('ws:thread:video', noopDeps)
+        const provider = new BytePlusProvider('ws:thread:video', makeDeps())
         expect(provider.providerName).toBe('BytePlus')
     })
 
     it('falls back to ARK_API_KEY', () => {
         process.env.ARK_API_KEY = 'test-key'
-        const provider = new BytePlusProvider('ws:thread:video', noopDeps)
+        const provider = new BytePlusProvider('ws:thread:video', makeDeps())
         expect(provider.providerName).toBe('BytePlus')
     })
 
-    it('throws a clear error when no API key is configured', () => void expect(() => new BytePlusProvider('ws:thread:video', noopDeps)).toThrow(/ARK_API_KEY/))
+    it('throws a clear error when no API key is configured', () => void expect(() => new BytePlusProvider('ws:thread:video', makeDeps())).toThrow(/ARK_API_KEY/))
 
     it('streams Seedance video lifecycle through pending/generating and completes with usage metadata', async () => {
         process.env.BYTEPLUS_ARK_API_KEY = 'test-key'
@@ -198,7 +196,7 @@ describe('BytePlusProvider', () => {
         })
         expect(submittedPayload).not.toHaveProperty('camera_fixed')
         expect(submittedPayload).not.toHaveProperty('seed')
-        expect(generatedAssetStorageMocks.resolveInheritedGenerationSeed).not.toHaveBeenCalled()
+        expect(resolveInheritedGenerationSeed).not.toHaveBeenCalled()
         expect(submittedPayload).not.toHaveProperty('service_tier')
         expect(submittedPayload).not.toHaveProperty('priority')
         expect(result).toEqual(expect.objectContaining({

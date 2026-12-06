@@ -135,7 +135,7 @@ export class ConversationOwner {
         readonly epoch: number,
         readonly heartbeat: AgentAttemptHeartbeat,
         readonly initialLeaseExpiresAt: number,
-        private readonly sessionGeneration: number,
+        readonly sessionGeneration: number,
         private readonly admissionSlot: string,
         private readonly repository: ConversationRepository,
         private readonly ports: ConversationOwnerPorts,
@@ -1511,6 +1511,7 @@ export class ConversationOwner {
         offset: number,
         continuationEpoch?: number,
     ): Promise<void> {
+        let parentEvent: ConversationEvent | undefined
         await this.event(
             'message.delta',
             {
@@ -1518,7 +1519,7 @@ export class ConversationOwner {
                 text,
                 offset,
             },
-            meta => {
+            async meta => {
                 if (continuationEpoch !== undefined) {
                     this.abort.signal.throwIfAborted()
 
@@ -1530,13 +1531,63 @@ export class ConversationOwner {
                         throw new Error('CONVERSATION_CONTINUATION_STOPPED')
                 }
 
-                return [this.repository.replace(
+                const operations: TransactOperation[] = [this.repository.replace(
                     this.partition,
                     `MESSAGE#${message.messageId}`,
                     message,
                 )]
+                parentEvent = undefined
+
+                if (
+                    this.nativeSessionWorker?.sourceTurnId
+                    && text
+                ) {
+                    const parent = await this.session()
+                    const now = this.ports.now()
+                    const projection = await new ConversationNativeTask(this.repository).prepareWorkerText(
+                        this.nativeSessionWorker,
+                        this.sessionPartition,
+                        parent,
+                        {
+                            ...this.job,
+                            conversationAssetId: parent.conversationAssetId,
+                        },
+                        {
+                            messageId: message.messageId,
+                            text,
+                            offset,
+                        },
+                        this,
+                        now,
+                    )
+
+                    if (projection) {
+                        parentEvent = projection.event
+                        operations.push(
+                            this.repository.put(
+                                this.sessionPartition,
+                                'META',
+                                {
+                                    ...parent,
+                                    eventSeq: projection.event.eventSeq,
+                                    revision: parent.revision + 1,
+                                    updatedAt: now,
+                                },
+                                parent.revision,
+                            ),
+                            ...projection.operations,
+                        )
+                    }
+                }
+
+                return operations
             },
         )
+
+        if (parentEvent) {
+            this.ports.dispatchScheduled?.(parentEvent.createdAt)
+            await this.publish(parentEvent)
+        }
     }
 
     async message(message: ConversationMessage): Promise<void> {
@@ -1564,7 +1615,7 @@ export class ConversationOwner {
     async event<K extends keyof ConversationEventPayloads>(
         type: K,
         payload: K extends 'operation.status' ? AgentOperation : ConversationEventPayloads[K],
-        extra: (meta: ConversationMeta) => TransactOperation[] = () => [],
+        extra: (meta: ConversationMeta) => TransactOperation[] | Promise<TransactOperation[]> = () => [],
     ): Promise<ConversationEvent> {
         if (type === 'operation.status') {
             const operation = payload as ConversationEventPayloads['operation.status']
@@ -1606,7 +1657,7 @@ export class ConversationOwner {
                     eventSeq: event.eventSeq,
                 }
             },
-            meta => [...extra(meta), ...(type === 'operation.status' ? [this.repository.replace(
+            async meta => [...await extra(meta), ...(type === 'operation.status' ? [this.repository.replace(
                 this.partition,
                 `PUBLIC_OPERATION#${(payload as ConversationEventPayloads['operation.status']).responseMessageId}#${(payload as ConversationEventPayloads['operation.status']).operationId}`,
                 publicPayload,

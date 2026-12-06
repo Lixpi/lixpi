@@ -12,7 +12,7 @@ import {
     type MediaRunLineageAssignment,
     type WorkspaceContextSnapshot,
 } from '@lixpi/constants'
-import { MediaGenerationRunPlanner } from './media-generation-run-planner.ts'
+import { MediaGenerationRunPlanner } from '@lixpi/agent-runtime/media/lineage/media-generation-run-planner'
 
 export type MediaBranchLineagePlannerInput = {
     generationRequestId: string

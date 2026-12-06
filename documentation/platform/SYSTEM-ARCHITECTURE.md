@@ -5,7 +5,7 @@ description: The conceptual overview of Lixpi's NATS-first, message-driven servi
 
 # System Architecture
 
-Lixpi is a message-driven system built around [NATS](https://nats.io/). The browser uses NATS over WebSocket for normal app commands, Workspace and Asset CRUD, canvas-state saves, live AI pipeline events, and Asset-role ProseMirror step streams. The API service handles those subjects, persists domain records in DynamoDB, and hosts the LangGraph workflow in-process. JetStream stores replay logs and maintenance queues; native Object Store holds permanent content-addressed Blobs in organization buckets.
+Lixpi is a message-driven system built around [NATS](https://nats.io/). The browser uses NATS over WebSocket for normal app commands, Workspace and Asset CRUD, canvas-state saves, live AI pipeline events, and Asset-role ProseMirror step streams. The API authenticates requests, authorizes application operations, persists domain records, and dispatches AI execution to the agent runner. JetStream stores replay logs and maintenance queues; native Object Store holds permanent content-addressed Blobs in organization buckets.
 
 There are still HTTP routes where HTTP is the right tool: Asset upload/import and authenticated rendition download, Range-capable audio/video playback, authenticated Capability resource reads, health checks, and Workspace export/import archives. Those routes move browser-friendly bytes or ZIP files; they are not the primary app command path.
 
@@ -23,21 +23,20 @@ Lixpi runs as a small set of containerized services plus a managed datastore. Sh
 |---------|----------|------|------|
 | **web-ui** | TypeScript | `services/web-ui/` | Browser SPA — canvas rendering, ProseMirror editors, AI chat UI, and client-side context extraction. Vanilla TypeScript DOM components with Nano Stores for state |
 | **web-ui-user-portal** | TypeScript | `services/web-ui-user-portal/` | User account SPA at `user-portal.<domain>` with Gentelella components backed by shared browser auth, routing, and user state |
-| **api** | Node.js / TypeScript | `services/api/` | API service — JWT auth, CRUD, DynamoDB persistence, NATS bridge, **and the in-process LangGraph LLM workflow** at `services/api/src/llm/` (pipeline events, ProseMirror transcript steps, image generation, video generation, usage tracking) |
+| **api** | Node.js / TypeScript | `services/api/` | Authentication, application authorization, CRUD, persistence, runner dispatch, provider usage receipts, and authorized event projection |
+| **agent-runner** | Node.js / TypeScript | `services/harness/runner/` | Built-in Lixpi agent and AI workflow execution, provider clients, local inference adapters, and supervision of isolated Claude Code and Codex workloads. Each replica is a container of this same service. |
 | **nats** | Go (initially 3 nodes) | [services/nats](../../services/nats/README.md) | Embedded broker and admission, pub/sub, request/reply, JetStream replay and work queues, organization Blob Object Stores and NEX control state |
 | **localauth0** | Rust (vendored) | `services/localauth0/` | Mock Auth0 for zero-config offline development — RS256 JWT signing, JWKS, same OAuth flows as production |
 | **nex** | Node.js / TypeScript | `services/nex/` | NATS NEX execution-engine node — runs background workloads on the bus: the hourly AI-models catalog sync and heavy file conversion/frame extraction. See [NEX Execution Engine](deployment/NEX-EXECUTION-ENGINE.md) |
 | **DynamoDB** | AWS (local via Docker) | — | Asset/Blob metadata and references, Workspaces, Capabilities, Capability Runs, users, and AI model metadata |
 
-The development-only [AI Model Registry](../../services/ai-model-registry/documentation/AI-MODEL-REGISTRY.md) runs separately from the production topology. It records provider models, parameters, compatibility, implementation state, and configuration-control decisions that must match NEX model synchronization, API provider code, and the web configuration matrix.
+The [AI Model Registry](../../services/ai-model-registry/documentation/AI-MODEL-REGISTRY.md) owns the model catalog and generation parameter registry. Provider adapters, model synchronization, and the web configuration matrix must agree with its records.
 
-{% callout type="note" %}
-**Historical note.** LLM orchestration used to live in a separate Python `services/llm-api/` Fargate task using the Python LangGraph package. It was absorbed into `services/api` once the TypeScript LangGraph package covered Lixpi's workflow needs. The in-process LangGraph workflow now runs alongside the gateway logic in the `api` container. For the internal-service NATS auth pattern that the former Python service used — and that a future split would reuse — see [Internal Service NATS Auth Pattern](../knowledge/INTERNAL-SERVICE-NATS-AUTH-PATTERN.md).
-{% /callout %}
+The runner uses the existing signed enrollment and NATS authorization boundary. The standalone graph and model workers are not deployment services; their execution responsibilities belong to the agent runner.
 
 ### High-Level Architecture
 
-Everything fans out from NATS. The browser connects to NATS over a WebSocket; the API connects to the internal TCP listener; the LLM workflow runs inside the API process and publishes streaming events straight onto NATS subjects the browser is already subscribed to.
+The browser connects to NATS over WebSocket. The API admits work and selects an enrolled runner with the required route and available capacity. The runner executes the graph and provider requests; scoped callbacks let the API authorize application access, persist receipts and checkpoints, and publish browser events. Provider endpoints can be hosted services or explicitly configured local model servers.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#F6C7B3', 'primaryTextColor': '#5a3a2a', 'primaryBorderColor': '#d4956a', 'secondaryColor': '#C3DEDD', 'secondaryTextColor': '#1a3a47', 'secondaryBorderColor': '#4a8a9d', 'tertiaryColor': '#DCECE9', 'tertiaryTextColor': '#1a3a47', 'tertiaryBorderColor': '#82B2C0', 'lineColor': '#d4956a', 'textColor': '#5a3a2a'}}}%%
@@ -51,10 +50,11 @@ graph TB
         NATS[("NATS Cluster<br/>Pub/Sub · Request/Reply · Native JetStream")]
     end
 
-    subgraph Backend["API Tier"]
+    subgraph Backend["Application services, separate containers"]
         API["api service<br/>Auth · CRUD · NATS Bridge"]
-        LLM["In-process LangGraph workflow<br/>pipeline events · ProseMirror steps · media"]
+        Runner["agent-runner service<br/>Built-in agent · AI workflows · provider clients<br/>One container per replica"]
     end
+    Native["On-demand sandbox containers<br/>Claude Code · Codex"]
 
     subgraph Workers["NEX Workloads"]
         NEX["services/nex<br/>file conversion · model sync"]
@@ -70,19 +70,20 @@ graph TB
 
     subgraph Storage["Storage & Providers"]
         DDB[("DynamoDB<br/>Assets · Blobs · Workspaces · Capabilities · Users")]
-        Provider(("AI Providers<br/>OpenAI · Anthropic · Google"))
+        Provider(("AI inference endpoints<br/>Hosted providers or local model servers"))
     end
 
     UI <-->|WebSocket app commands + live/replayable AI events| NATS
     UI -->|HTTPS media bytes + workspace export/import| API
     Portal <-->|WebSocket user requests| NATS
     NATS <-->|Publish / Subscribe| API
-    API --> LLM
+    NATS <-->|Signed dispatch and scoped callbacks| Runner
     API --> DDB
     API <-->|Object Store and JetStream storage| NATS
     NEX <-->|NATS request/reply + Object Store| NATS
-    LLM -->|Pipeline events + ProseMirror steps| NATS
-    LLM <-->|Vendor SDK calls| Provider
+    Runner <-->|Inference requests and responses| Provider
+    Runner <-->|Launch, grants, output and cleanup| Native
+    Native <-->|Native harness inference| Provider
     API -.->|JWT verify| Auth
 ```
 
@@ -91,12 +92,13 @@ graph TB
 | Client | Web UI | Renders the canvas, hosts ProseMirror editors, extracts context from the node graph, and connects to NATS over WebSocket |
 | Client | User Portal | Displays account-management pages and connects to NATS over WebSocket with the same identity-provider session as the main UI |
 | Broker | NATS Cluster | Carries commands, auth callouts, live events and rendition requests; stores permanent Blob bytes, event replay logs, document steps, maintenance work and NEX state |
-| API | api service | Validates tokens, performs CRUD against DynamoDB, hosts byte-oriented HTTP routes, and bridges browser requests to the in-process workflow |
-| API | LangGraph workflow | Resolves sealed Capabilities, streams the text model, routes image/video Tool calls, and publishes pipeline events plus ProseMirror transcript steps to NATS |
+| Application | api service | Authenticates requests, authorizes application callbacks, persists domain state and receipts, and publishes authorized events |
+| Application | agent-runner service | Executes the built-in graph and AI workflows, calls providers, and supervises native harnesses. Replicas share code, not execution identities. |
+| Workload | Native sandbox container | Runs Claude Code or Codex with its own scoped credentials, filesystem grants, and lease |
 | Workers | NEX workloads | Run long-lived background services on NATS, including file conversion/probing and AI-model catalog synchronization |
 | Identity | Auth0 / LocalAuth0 | Issues RS256 user JWTs and exposes a JWKS endpoint for verification |
 | Storage | DynamoDB | Persists domain metadata, references and current pointers, with AWS point-in-time recovery |
-| Storage | AI Providers | External text, image, and video models invoked through vendor SDKs |
+| Inference | Model endpoints | Hosted provider APIs or local inference servers reached by the runner or native harness |
 
 ## NATS as the Backbone
 
@@ -166,7 +168,7 @@ Application services provide infrastructure through typed ports defined by the m
 
 ### Provider-Agnostic AI
 
-Every AI request sends the full conversation history; no provider-specific session IDs are stored. A user can start a conversation with Claude, switch to GPT, switch to Gemini, and switch back. Adding a new provider means implementing the `BaseProvider` class in `services/api/src/llm/providers/`. The shared LangGraph workflow resolves sealed Tools and Skills plus branch candidates, executes explicitly required Tools, streams the text model with `search_capabilities` and `use_capability`, then conditionally routes `generate_image` and `generate_video` calls through transient media providers before calculating usage and cleaning up. See [AI Generation Pipeline](AI-GENERATION-PIPELINE.md).
+Provider calls and agent execution belong to the runner. Shared execution code lives in `@lixpi/agent-runtime`; provider-neutral Capability behavior remains owned by its Capability module. API adapters supply authorized application access through typed ports. Conversation model snapshots and durable receipts pin each admitted request, and uncertain paid requests are not automatically repeated. Local model profiles use explicit runner configuration and separate identities, with no fallback to a hosted paid model. See [AI Generation Pipeline](AI-GENERATION-PIPELINE.md) and [Agent Runner](../../services/harness/runner/README.md).
 
 ### Explicit Context Extraction
 
@@ -174,14 +176,14 @@ When a user sends a message, the canvas integration builds a workspace snapshot 
 
 ## Scalability & Load Balancing
 
-The `api` service is **stateless** (it now hosts the LLM workflow in-process) and scales horizontally with zero configuration changes. Scaling out is a matter of starting more instances:
+API replicas share durable application state and use NATS queue groups for incoming commands. Runner replicas scale independently. Each runner needs its own signed enrollment and advertises its supported routes and available capacity. Adding an API subscriber follows this flow:
 
 1. **Service registration** — A new instance connects to NATS and subscribes to its relevant subjects using a queue-group name (for example, `aiInteraction`).
 2. **Automatic discovery** — NATS immediately recognizes the new subscriber as part of the group.
 3. **Load distribution** — NATS delivers each message to **one** group member, chosen at random.
 4. **Fault tolerance** — If an instance crashes, NATS detects the disconnection and reroutes traffic to the remaining healthy instances.
 
-No routing configuration updates are needed — instances are added or removed dynamically.
+Queue groups distribute new requests. Recovery of an existing agent execution additionally requires its persisted owner lease, checkpoint, and execution identity; broker reconnection alone does not make replay safe.
 
 ### NATS Queue Groups
 
@@ -203,9 +205,9 @@ flowchart LR
     NATS -.->|Randomly distributed| API3
 ```
 
-### Future Split: `llm-workers`
+### Runner execution and recovery
 
-If LLM streaming workload grows enough to warrant deployment isolation from the gateway — so that an API deploy does not interrupt long-running streams — the LLM module is shaped so it can be split into a separate `llm-workers` service. That split still needs implementation work: `getSubscriptions()` is currently empty, the worker command would need to register real NATS subscriptions, and the auth callout would need an internal-service entry for the worker. See [`services/api/src/llm/README.md`](../../services/api/src/llm/README.md) for the future-split path, and [Scaling & Operations](deployment/SCALING-AND-OPERATIONS.md) for how it maps onto AWS.
+The API records the assigned runner and admits one execution nonce for each invocation. The runner stops work when the owner's heartbeat expires, drains provider calls, and waits for terminal receipt acknowledgements before confirming exit. A successor resumes the durable checkpoint only after the prior execution is fenced and its exit is established. An unacknowledged settlement prevents automatic replay of a possibly completed provider request. The API does not execute the graph as a fallback when runners are unavailable. See the [conversation boundary](../../services/api/src/llm/README.md#conversational-workspace).
 
 ## Shared Infrastructure Packages
 
@@ -214,6 +216,7 @@ Shared packages in `packages/lixpi/` keep service contracts in sync so that the 
 | Package | Purpose |
 |---------|---------|
 | `@lixpi/constants` | Shared NATS subjects, shared types, AI model metadata with pricing |
+| `@lixpi/agent-runtime` | Runner execution, graph and inference adapters, and typed dispatch/callback contracts |
 | `@lixpi/capability-system` | Self-contained concrete Capability modules plus cross-runtime validation, backend resolution, action registration, workflow execution, dispatch, module composition, and provider-neutral model Tool definitions |
 | `@lixpi/canvas-engine` | Shared canvas geometry, collision, lineage layout, connector, animation, and rendering modules split by runtime boundary |
 | `@lixpi/nats-service` | TypeScript NATS client, JetStream stream/direct-message helpers, JetStream Object Store helpers, NKey auth |

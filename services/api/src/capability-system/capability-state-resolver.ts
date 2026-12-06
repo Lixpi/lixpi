@@ -11,7 +11,7 @@ import {
 
 import {
     type ProviderState,
-} from '../llm/graph/state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import { CapabilityModelResolverStore } from './capability-runtime-adapters.ts'
 import { capabilityActionRegistry } from './capability-runtime.ts'
 

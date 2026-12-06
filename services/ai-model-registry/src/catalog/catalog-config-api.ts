@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isModelDefaultRoleList } from './model-validator.ts'
 
 import {
     BASE_FILE,
@@ -8,6 +9,7 @@ import {
     PROVIDER_DIRECTORIES,
     type CatalogBaseIndexFile,
     type CatalogIndex,
+    type InferenceProviderId,
     type LixpiModelRecord,
     type ProviderBase,
     type ProviderDirectory,
@@ -49,6 +51,16 @@ export type ProviderBasePatch = {
     fieldsInheritedByEveryModel?: Record<string, unknown>
 }
 
+type CatalogBaseIndexPatch = {
+    inferenceProvider: InferenceProviderId
+    directory: ProviderDirectory
+    listedUnderProviderName: string
+    selection: {
+        flag: string
+        models: string[]
+    }
+}
+
 export type ConfigPatchResult = {
     provider: string
     file: string
@@ -68,6 +80,7 @@ const isProviderDirectory = (value: string): value is ProviderDirectory => Objec
 
 export class CatalogConfigApi {
     private readonly store: VersionedJsonStore
+    private baseIndexWrites = Promise.resolve()
 
     constructor(
         private readonly rootDir: string,
@@ -127,6 +140,109 @@ export class CatalogConfigApi {
     // the overview so the page can name an endpoint rather than print its id.
     async readBaseIndex(): Promise<CatalogBaseIndexFile | null> {
         return await this.store.read<CatalogBaseIndexFile>(
+            join(this.rootDir, CATALOG_SETTINGS_FILE),
+        )
+    }
+
+    async patchBaseIndex(
+        patch: unknown,
+        modelsByDirectory: ReadonlyMap<string, ReadonlySet<string>>,
+    ): Promise<ConfigPatchResult | ConfigPatchError> {
+        const previous = this.baseIndexWrites
+        const next = Promise.withResolvers<void>()
+        this.baseIndexWrites = next.promise
+
+        await previous
+
+        try {
+            return await this.updateBaseIndex(patch, modelsByDirectory)
+        } finally {
+            next.resolve()
+        }
+    }
+
+    private async updateBaseIndex(
+        value: unknown,
+        modelsByDirectory: ReadonlyMap<string, ReadonlySet<string>>,
+    ): Promise<ConfigPatchResult | ConfigPatchError> {
+        const current = await this.readBaseIndex()
+
+        if (!current)
+            return {
+                error: 'NO_CATALOG_BASE_INDEX',
+                detail: `The model catalog is missing ${CATALOG_SETTINGS_FILE}.`,
+            }
+
+        const patch = value as Partial<CatalogBaseIndexPatch> | null
+
+        if (
+            !patch
+            || typeof patch.inferenceProvider !== 'string'
+            || !Object.hasOwn(current.inferenceProviders, patch.inferenceProvider)
+            || typeof patch.directory !== 'string'
+            || !this.resolveProvider(patch.directory)
+            || typeof patch.listedUnderProviderName !== 'string'
+            || !patch.listedUnderProviderName.trim()
+            || typeof patch.selection?.flag !== 'string'
+            || !/^[A-Z][A-Z0-9_]*$/u.test(patch.selection.flag)
+            || !Array.isArray(patch.selection.models)
+            || !patch.selection.models.length
+        )
+            return {
+                error: 'INVALID_CATALOG_ENDPOINT',
+                detail: 'Supply a cloud inference provider, a catalog directory, its provider name, and an environment flag scoped to known models.',
+            }
+
+        const {
+            inferenceProvider,
+            directory,
+            listedUnderProviderName,
+            selection,
+        } = patch
+        const endpoint = current.inferenceProviders[inferenceProvider]
+        const known = modelsByDirectory.get(directory)
+
+        if (
+            endpoint.kind !== 'cloud-platform'
+            || !known
+            || selection.models.some(model => typeof model !== 'string' || !known.has(model))
+        )
+            return {
+                error: 'INVALID_CATALOG_ENDPOINT',
+                detail: 'Only an existing cloud endpoint and discovered models in the selected directory can be configured.',
+            }
+
+        const next: CatalogBaseIndexFile = {
+            ...current,
+            inferenceProviders: {
+                ...current.inferenceProviders,
+                [inferenceProvider]: {
+                    ...endpoint,
+                    servesCatalogDirectories: [...new Set([
+                        ...endpoint.servesCatalogDirectories,
+                        directory,
+                    ])],
+                    listedUnderProviderName: {
+                        ...endpoint.listedUnderProviderName,
+                        [directory]: listedUnderProviderName.trim(),
+                    },
+                    selectedForDirectoryWhenEnvFlagIsTrue: {
+                        ...endpoint.selectedForDirectoryWhenEnvFlagIsTrue,
+                        [directory]: {
+                            flag: selection.flag,
+                            models: [...new Set(selection.models)].sort(),
+                        },
+                    },
+                },
+            },
+        }
+
+        return await this.commit(
+            directory,
+            CATALOG_SETTINGS_FILE,
+            current,
+            next,
+            [`${inferenceProvider} now serves ${directory} models selected by ${selection.flag}`],
             join(this.rootDir, CATALOG_SETTINGS_FILE),
         )
     }
@@ -257,6 +373,18 @@ export class CatalogConfigApi {
                 error: 'UNKNOWN_MODEL',
                 detail: `Not in the ${provider} catalog: ${modelId}`,
                 hint: 'A model is created by the sync discovering it, not by this endpoint. Check the id against the directory names under this provider.',
+            }
+
+        const defaultRoles = patch.fields?.isDefaultFor
+
+        if (
+            defaultRoles !== undefined
+            && defaultRoles !== null
+            && !isModelDefaultRoleList(defaultRoles)
+        )
+            return {
+                error: 'INVALID_MODEL_DEFAULT_ROLES',
+                detail: 'isDefaultFor must contain distinct known default purposes.',
             }
 
         const current = await this.readModel(provider, modelId)

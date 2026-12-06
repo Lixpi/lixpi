@@ -46,8 +46,16 @@ export class CatalogBaseIndex {
     // Every inference provider that can reach a model in this directory, vendor API
     // first. This is the full set a model file carries values for; whether a
     // particular provider has any is a question for the sources.
-    providersFor(directory: ProviderDirectory): InferenceProviderId[] {
-        return this.entries.filter(([, entry]) => entry.servesCatalogDirectories.includes(directory))
+    providersFor(
+        directory: ProviderDirectory,
+        modelId: string,
+    ): InferenceProviderId[] {
+        return this.entries.filter(([, entry]) => {
+            const selection = entry.selectedForDirectoryWhenEnvFlagIsTrue?.[directory]
+
+            return entry.servesCatalogDirectories.includes(directory)
+                && (typeof selection !== 'object' || selection.models.includes(modelId))
+        })
             .sort(([, left], [, right]) => Number(left.kind !== 'vendor-api') - Number(right.kind !== 'vendor-api')).map(([id]) => id)
     }
 
@@ -74,14 +82,22 @@ export class CatalogBaseIndex {
     // takes over when the flag it names is true, and it reads the same flags the
     // API's provider adapters read, so the catalog is priced the way the calls are
     // actually made.
-    calledByThePlatformFor(directory: ProviderDirectory): InferenceProviderId {
+    calledByThePlatformFor(
+        directory: ProviderDirectory,
+        modelId: string,
+    ): InferenceProviderId {
         for (const [id, entry] of this.entries) {
-            const flag = entry.selectedForDirectoryWhenEnvFlagIsTrue?.[directory]
+            const selection = entry.selectedForDirectoryWhenEnvFlagIsTrue?.[directory]
 
             if (
-                flag
-                && process.env[flag]?.trim().toLowerCase() === 'true'
+                !selection
+                || (typeof selection !== 'string' && !selection.models.includes(modelId))
             )
+                continue
+
+            const flag = typeof selection === 'string' ? selection : selection.flag
+
+            if (process.env[flag]?.trim().toLowerCase() === 'true')
                 return id
         }
 

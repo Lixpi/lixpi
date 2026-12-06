@@ -6,6 +6,8 @@ Shared runtime contracts for TypeScript services and the browser.
 
 Account agent orchestration preferences resolve each configured field from a participant override, its enrolled runner profile, or the account default in that order. A participant override and helper launch grant include the organization, workspace, conversation and session generation. A helper grant also identifies its parent participant, placement profile, purpose and launch limit. Preference updates carry the base revision so the server can reject stale authorizations.
 
+`User.conversationLocalModels` contains the public `AgentLocalModelDescriptor` entries returned on request to the authenticated workspace composer. The conversation stores the selected canonical model ID. Endpoint configuration stays in runner storage.
+
 `WorkspaceNavigationSnapshot` carries one organization's canonical nested-list document, its revision and schema version, and the authorized workspace tree. `SaveWorkspaceNavigationRequest` submits that document with `baseRevision` and a stable `mutationId`. Its optional `createdWorkspaceIds` and `deletedWorkspaceIds` are the exact identities queued by explicit creation and deletion actions. An unlisted new or omitted workspace binding is invalid; clearing a workspace label saves an empty name. A stale save returns `WORKSPACE_NAVIGATION_STALE` and the authoritative snapshot. These contracts are served by `WORKSPACE_SUBJECTS.GET_USER_WORKSPACE_NAVIGATION` and `WORKSPACE_SUBJECTS.SAVE_WORKSPACE_NAVIGATION`.
 
 `nats-subjects.json` owns subject names, wire values, portal templates, and NATS protocol permission patterns. `getNatsSubjectPath(subjects => subjects.ORGANIZATION_SUBJECTS.GET_MEMBERSHIP)` returns the typed identifier path `ORGANIZATION_SUBJECTS.GET_MEMBERSHIP` from that same tree. Contract declarations and handler maps use this helper instead of copying identifier strings. The selector preserves the chosen constant alias even when two names share a wire subject.
@@ -41,6 +43,8 @@ An asset edit-lease holder records the authenticated `userId` alongside its sess
 Capability data contracts remain in `ts/types.ts`. Manifest, workflow, resource, and dependency-graph validation lives in [`@lixpi/capability-system`](../capability-system/README.md), because validation is executable Capability behavior rather than a constant.
 
 `ts/account-model-profiles.ts` holds the wire contract for account model profiles: the record, page, default pointer and request shapes behind the `user.modelProfiles.*` subjects, the page size limits, and the error codes a client may show. The profile shape itself comes from `ts/agent-model-configuration.ts`.
+
+`ts/agent-session.ts` defines the runner ID format and encodes each signed runner's graph subject. `ts/agent-local-model.ts` defines the local model metadata that an enrolled runner can advertise without sharing its endpoint or credentials.
 
 `ts/aws-resources.ts` contains only active DynamoDB resource names, including the six revision-2 tables. `nats-subjects.json` contains active Asset/Blob processing and maintenance subjects, Capability subjects, and the internal Character panel fidelity subject.
 

@@ -284,7 +284,11 @@ export class BedrockSource implements ModelSource {
             for (const [modelId, releases] of summaries) {
                 facts.set(
                     modelId,
-                    this.buildModel(modelId, releases),
+                    this.buildModel(
+                        provider,
+                        modelId,
+                        releases,
+                    ),
                 )
             }
 
@@ -311,6 +315,7 @@ export class BedrockSource implements ModelSource {
     // select: an on-demand release when there is one, because that is the cheaper
     // route and the only one callable without a profile.
     private buildModel(
+        provider: ProviderDirectory,
         modelId: string,
         releases: FoundationModelSummary[],
     ): BedrockModel {
@@ -318,7 +323,7 @@ export class BedrockSource implements ModelSource {
         const selected = onDemand ?? releases.at(-1)!
         const profile = onDemand
             ? undefined
-            : this.profileFor(selected.modelId)
+            : this.profileFor(selected.modelId, provider === 'openai')
         const modelIdToInvoke = profile?.inferenceProfileId
             ?? selected.modelId
             ?? modelId
@@ -338,7 +343,7 @@ export class BedrockSource implements ModelSource {
             ? 'global-profile'
             : 'regional'
         const chosen = rates?.get(tier)
-            ?? rates?.values().next().value
+            ?? (provider === 'openai' ? undefined : rates?.values().next().value)
             ?? null
 
         const fields: Partial<LixpiModelRecord> = {
@@ -355,7 +360,7 @@ export class BedrockSource implements ModelSource {
                 bedrockModelIds: releases.map(release => release.modelId ?? '').filter(Boolean).sort(),
                 modelIdToInvoke,
                 invokedThroughInferenceProfile: Boolean(profile),
-                ratesReadFromTier: tier,
+                ...(chosen && { ratesReadFromTier: tier }),
                 inferenceTypesSupported: selected.inferenceTypesSupported ?? [],
                 inputModalities: selected.inputModalities ?? [],
                 outputModalities: selected.outputModalities ?? [],
@@ -371,11 +376,25 @@ export class BedrockSource implements ModelSource {
 
     // The same `find` the API's own resolver uses, so the registry names the profile
     // production would call rather than a different one from the same list.
-    private profileFor(bedrockModelId: string | undefined): InferenceProfileSummary | undefined {
+    private profileFor(
+        bedrockModelId: string | undefined,
+        systemProfileOnly: boolean,
+    ): InferenceProfileSummary | undefined {
         if (!bedrockModelId)
             return undefined
 
-        return this.profiles.find(profile => (profile.models ?? []).some(model => model.modelArn?.endsWith(`/${bedrockModelId}`)))
+        return this.profiles.find(profile => {
+            // The Responses endpoint accepts system profiles but rejects application profiles.
+            if (
+                systemProfileOnly
+                && (profile.type !== 'SYSTEM_DEFINED'
+                    || profile.status !== 'ACTIVE'
+                    || !profile.inferenceProfileId?.endsWith(`.${bedrockModelId}`))
+            )
+                return false
+
+            return (profile.models ?? []).some(model => model.modelArn?.endsWith(`/${bedrockModelId}`))
+        })
     }
 
     // Which cost family the rates belong to is decided by what the model emits, the

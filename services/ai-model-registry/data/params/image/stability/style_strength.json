@@ -16,7 +16,7 @@
         "Lixpi sets it inside the chosen provider route. Exposing it separately without the operation and reference-role contract would create incompatible configurations."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/stability-provider.ts:305",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/stability-provider.ts",
         "code": "formData.set('style_strength', '1')",
         "from": "a pipeline-owned fixed value",
         "what": "Applies the direct style-transfer reference at maximum influence. Bedrock does not receive this field."

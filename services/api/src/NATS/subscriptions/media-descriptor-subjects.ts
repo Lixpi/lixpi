@@ -5,7 +5,6 @@ import {
     getNatsSubjectPath,
     MEDIA_DESCRIPTOR_VERSION,
     NATS_SUBJECTS,
-    type AiModelId,
     type Asset,
     type AssetDocumentRole,
     type ContentDescriptor,
@@ -21,7 +20,6 @@ import {
     describeMediaStill,
     describeTextContent,
 } from '../../llm/media-descriptor.ts'
-import { settings } from '../../settings.ts'
 import { getAssetRequesterContext } from '../../services/asset-requester-context.ts'
 import { ProviderCallAccounting } from '../../services/provider-call-accounting.ts'
 import AssetDocumentService from '../../services/asset-document-service.ts'
@@ -180,33 +178,52 @@ export const mediaDescriptorSubjects = createNatsSubscriptions(
                 return { error: 'PERMISSION_DENIED' }
 
             const isMedia = Boolean(asset.media)
-            const descriptorModelId = (isMedia ? settings.mediaDescriptor.defaultVlmModelId : data.aiModel) as AiModelId | undefined
-
-            if (!descriptorModelId?.includes(':'))
-                return { error: 'AI_MODEL_REQUIRED' }
-
-            const [provider, modelVersion] = descriptorModelId.split(':')
-            const aiModelMetaInfo = await AiModel.getAiModel({
-                provider: provider!,
-                model: modelVersion!,
-                omitPricing: true,
-            })
-            const maxTokens = aiModelMetaInfo?.maxCompletionSize || (isMedia ? settings.mediaDescriptor.defaultVlmMaxTokens : undefined)
-            const inferenceCapabilities = aiModelMetaInfo?.inferenceCapabilities
-            ?? (isMedia ? settings.mediaDescriptor.defaultVlmInferenceCapabilities : undefined)
-
-            if (
-                !maxTokens
-                || !inferenceCapabilities
-            )
-                return { error: `AI_MODEL_NOT_FOUND:${descriptorModelId}` }
-
-            const natsService = NATS_Service.getInstance()
-
-            if (!natsService)
-                return { error: 'NATS_UNAVAILABLE' }
 
             try {
+                let aiModel
+
+                if (isMedia)
+                    aiModel = await AiModel.getDefaultAiModel('media-descriptor')
+                else {
+                    const modelId = typeof data.aiModel === 'string' ? data.aiModel : ''
+                    const separator = modelId.indexOf(':')
+
+                    if (
+                        separator <= 0
+                        || separator === modelId.length - 1
+                    )
+                        return { error: 'AI_MODEL_REQUIRED' }
+
+                    aiModel = await AiModel.getAiModel({
+                        provider: modelId.slice(0, separator),
+                        model: modelId.slice(separator + 1),
+                        omitPricing: true,
+                    })
+
+                    if (!aiModel)
+                        return { error: `AI_MODEL_NOT_FOUND:${modelId}` }
+                }
+
+                const {
+                    provider,
+                    model,
+                    modelVersion,
+                    maxCompletionSize: maxTokens,
+                    inferenceCapabilities,
+                } = aiModel
+
+                if (
+                    !modelVersion
+                    || !maxTokens
+                    || !inferenceCapabilities
+                )
+                    return { error: `AI_MODEL_NOT_FOUND:${provider}:${model}` }
+
+                const natsService = NATS_Service.getInstance()
+
+                if (!natsService)
+                    return { error: 'NATS_UNAVAILABLE' }
+
                 let descriptor
 
                 if (isMedia) {
@@ -234,7 +251,7 @@ export const mediaDescriptorSubjects = createNatsSubscriptions(
                         },
                         async () => await describeMediaStill({
                             provider: provider as ProviderName,
-                            modelVersion: modelVersion!,
+                            modelVersion,
                             inferenceCapabilities,
                             imageUrl: `nats-obj://${blob.bucketName}/${blob.objectKey}`,
                             natsService,
@@ -250,7 +267,7 @@ export const mediaDescriptorSubjects = createNatsSubscriptions(
                         },
                         async () => await describeTextContent({
                             provider: provider as ProviderName,
-                            modelVersion: modelVersion!,
+                            modelVersion,
                             inferenceCapabilities,
                             text: await loadAssetText(asset),
                             title: asset.title,

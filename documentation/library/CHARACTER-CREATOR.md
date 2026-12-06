@@ -7,7 +7,7 @@ description: How Character Creator plans configurable identity-focused shots, pu
 
 This module is disabled and unplugged from application registration. Its source is retained for later retirement. The implementation described below is not available through the current app or conversation agent.
 
-Character Creator is the built-in Capability module for character design, model-sheet, and turnaround requests. It uses the selected reasoning and image-model matrix. It does not choose a hidden model or bypass normal Asset settlement and lineage.
+The retained Character Creator module handles character design, model sheets, and turnarounds. Its implementation uses the selected reasoning and image models and settles output through the shared Asset lineage.
 
 The Tool produces a provider-neutral `CharacterSheetRenderPlan`. Its package-owned backend runtime renders isolated shots, compares them with structured source evidence, and uses deterministic Sharp code to assemble one 3840x2560 PNG. Each provider request renders one shot; the provider never renders the sheet layout, typography, or metadata.
 
@@ -22,11 +22,11 @@ The module lives at `packages/lixpi/capability-system/src/capabilities/character
 | Reference Fidelity Skill | Defines observed evidence, inference, conflict resolution, and identity-preservation rules. |
 | Character Image Prompt Skill | Defines provider-neutral prompts for one isolated shot and comparison reporting. |
 
-Every package carries `parentModuleId: 'character-creator'` and `catalogExposure: 'module-internal'`. The module is the only user-facing catalog entry.
+Every package carries `parentModuleId: 'character-creator'` and `catalogExposure: 'module-internal'`. When installed, the module is the only user-facing catalog entry for these packages.
 
 ## Activation and preflight
 
-Character Creator becomes active when the prompt contains an explicit module reference or the router recognizes a character creation request. Its Tool uses `executionPolicy: 'required'`, so it runs before the reasoning-model matrix fans out.
+In the retained workflow, an explicit module reference or a character creation request selects Character Creator. Its Tool uses `executionPolicy: 'required'`, so it runs before the reasoning-model matrix fans out.
 
 The manifest has two steps:
 
@@ -35,11 +35,11 @@ The manifest has two steps:
 | Validate request | `character.validate-request` | Trims the prompt, removes duplicate Asset IDs, enforces the eight-reference limit, and rejects invalid input. |
 | Build render plan | `character.build-render-plan` | Returns `mediaGenerationMode`, `preserveUserPrompt`, and a validated `capabilityMediaExecutionPlan`. |
 
-The plan carries the Capability run ID, source Asset IDs, user prompt, layout ID, zero semantic retries, and 3 to 10 shot specifications. The API installs the module strategy through `CapabilityModuleCatalog`, and `ImageRouter` delegates the plan by kind without importing Character Creator.
+The plan carries the Capability run ID, source Asset IDs, user prompt, layout ID, zero semantic retries, and 3 to 10 shot specifications. The shared runtime's `ImageRouter` delegates matching plans to strategies registered through `CapabilityModuleCatalog`. Character Creator's strategy remains unregistered.
 
 Every media strategy receives one shared Capability media state containing the provider-safe raw user prompt, source subject-identity classifications, all accumulated sibling Capability instructions and reference images, and every resolved Capability output for the request. A reasoning model can produce an expanded image prompt for ordinary image routing, but that expansion cannot replace the raw user prompt as authority for Capability-owned execution. Character Creator consumes the shared state rather than treating its own render plan as an isolated prompt. This lets one output-owning Capability, such as Character Creator, apply visual-style or other media contributions selected in the same prompt. Character Creator has no named transformation or style branches; runtime prompts derive changes only from that shared request state and structured evidence.
 
-The API supplies typed platform adapters for authorized Asset reads, transient Object Store access, selected-provider image calls, structured VLM transport, NEX fidelity requests, progressive image publication, and durable run progress. Character-specific evidence, graph, assessment, prompt, composition, trace, and cleanup logic stays inside the module directory.
+The retained API adapter implements typed ports for authorized Asset reads, transient Object Store access, structured VLM dispatch, and NEX fidelity requests. It accepts the module's typed image-generation port through composition. The shared agent runtime implements that port for capture-only shots on the runner. It requires the admitted Capability view before creating a transient provider and uses the selected model's normal per-call authorization. The API owns browser progress and durable Asset publication. Character-specific evidence, graph, assessment, prompt, composition, trace, and cleanup logic stays inside the module directory.
 
 ## Configurable shot graph
 
@@ -162,7 +162,7 @@ Primary references:
 
 ## Capability description card
 
-Hovering or focusing a Character Creator prompt-reference chip opens the module's description sheet through the same context-preview component used by media references. The description explains the three-shot default, free-form 3-to-10-shot configuration, optional reference images, best reference set, best-effort identity limits, inferred regions, one-attempt policy, and scaling cost and latency.
+The retained description sheet uses the same context-preview component as media references. It explains the three-shot default, free-form 3-to-10-shot configuration, optional reference images, best reference set, best-effort identity limits, inferred regions, one-attempt policy, and cost and latency as the shot count grows.
 
 ## Related pages
 

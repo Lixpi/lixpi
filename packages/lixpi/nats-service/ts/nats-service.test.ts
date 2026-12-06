@@ -260,6 +260,33 @@ describe('NatsService', () => {
             expect(service.currentToken).toBeNull()
         })
 
+        it('keeps the authenticator credential until a pending refresh succeeds', async () => {
+            const renewal = Promise.withResolvers<string>()
+            const getToken = vi.fn<() => Promise<string | false>>()
+                .mockResolvedValueOnce('initial-token')
+                .mockReturnValueOnce(renewal.promise)
+            const broker = createMockConnection({
+                status: () => createAsyncIterable([{
+                    type: 'error',
+                    error: new errors.UserAuthenticationExpiredError('user authentication expired'),
+                }]),
+            })
+            wsConnectMock.mockResolvedValueOnce(broker)
+            await NatsService.init({
+                webSocket: true,
+                getToken,
+            })
+            const authenticate = tokenAuthenticatorMock.mock.results[0]!.value
+
+            expect(getToken).toHaveBeenCalledTimes(2)
+            expect(authenticate()).toBe('initial-token')
+
+            renewal.resolve('renewed-token')
+            await flushPending()
+
+            expect(authenticate()).toBe('renewed-token')
+        })
+
         it('closes the connection and notifies the application on authoritative admission denial', async () => {
             const onAccessDenied = vi.fn()
             const service = new (NatsService as any)({ onAccessDenied })
@@ -840,12 +867,18 @@ describe('NatsService', () => {
                         type: 'error',
                         error: new errors.UserAuthenticationExpiredError('user authentication expired'),
                     },
+                    { type: 'disconnect' },
+                    { type: 'reconnecting' },
                     { type: 'reconnect' },
                     {
                         type: 'error',
                         error: new errors.UserAuthenticationExpiredError('user authentication expired'),
                     },
+                    { type: 'disconnect' },
+                    { type: 'reconnecting' },
                     { type: 'reconnect' },
+                    { type: 'disconnect' },
+                    { type: 'reconnecting' },
                 ]),
             })
             service.subscriptionsInitialized = true
@@ -859,6 +892,59 @@ describe('NatsService', () => {
             expect(onAuthError).not.toHaveBeenCalled()
             expect(service.currentToken).toBe('still-valid-oauth-token')
             expect(reconnected).toHaveBeenCalledTimes(2)
+            expect(infoMock.mock.calls.filter(([message]) => message === 'NATS -> disconnected to renew admission lease:')).toHaveLength(2)
+            expect(infoMock.mock.calls.filter(([message]) => message === 'NATS -> reconnecting to renew admission lease:')).toHaveLength(2)
+            expect(errorMock).toHaveBeenCalledExactlyOnceWith('NATS -> disconnected:', { type: 'disconnect' })
+            expect(warnMock).toHaveBeenCalledExactlyOnceWith('NATS -> reconnecting:', { type: 'reconnecting' })
+        })
+
+        it('warns when the socket needs another dial during lease renewal', async () => {
+            connectionMock.status.mockReturnValue(createAsyncIterable([
+                {
+                    type: 'error',
+                    error: new errors.UserAuthenticationExpiredError('user authentication expired'),
+                },
+                { type: 'disconnect' },
+                { type: 'reconnecting' },
+                { type: 'reconnecting' },
+                { type: 'reconnect' },
+            ]))
+            await NatsService.init({ getToken: async () => 'cached-token' })
+            await flushPending()
+
+            expect(infoMock).toHaveBeenCalledWith('NATS -> reconnecting to renew admission lease:', { type: 'reconnecting' })
+            expect(warnMock).toHaveBeenCalledExactlyOnceWith('NATS -> reconnecting:', { type: 'reconnecting' })
+            expect(errorMock).not.toHaveBeenCalled()
+        })
+
+        it.each(['empty', 'throw'] as const)('clears credentials and reports a failed %s lease renewal', async failure => {
+            const refreshError = new Error('token provider failed')
+            const getToken = vi.fn<() => Promise<string | false>>().mockResolvedValueOnce('initial-token')
+
+            if (failure === 'throw')
+                getToken.mockRejectedValueOnce(refreshError)
+            else
+                getToken.mockResolvedValueOnce(false)
+
+            connectionMock.status.mockReturnValue(createAsyncIterable([
+                {
+                    type: 'error',
+                    error: new errors.UserAuthenticationExpiredError('user authentication expired'),
+                },
+                { type: 'disconnect' },
+                { type: 'reconnecting' },
+            ]))
+            await NatsService.init({ getToken })
+            await flushPending()
+
+            const authenticate = tokenAuthenticatorMock.mock.results[0]!.value
+            expect(authenticate()).toBe('')
+            expect(errorMock).toHaveBeenCalledWith(
+                'NATS -> admission lease renewal failed:',
+                failure === 'throw' ? refreshError : expect.objectContaining({ message: 'NATS -> authentication token unavailable' }),
+            )
+            expect(errorMock).toHaveBeenCalledWith('NATS -> disconnected:', { type: 'disconnect' })
+            expect(warnMock).toHaveBeenCalledWith('NATS -> reconnecting:', { type: 'reconnecting' })
         })
 
         it('still rejects access when reconnect after lease expiry is unauthorized', async () => {
@@ -885,6 +971,10 @@ describe('NatsService', () => {
             service.monitorStatus()
             await flushPending()
 
+            expect(errorMock).toHaveBeenCalledWith('NATS -> connection error:', {
+                type: 'error',
+                error: denied,
+            })
             expect(onAuthError).toHaveBeenCalledExactlyOnceWith(denied)
             expect(service.authRejected).toBe(true)
             expect(service.currentToken).toBeNull()

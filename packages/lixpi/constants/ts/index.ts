@@ -133,3 +133,9 @@ export enum AuthenticationStatus {
     success = 'Success',
     userNotFound = 'User Not Found',
 }
+
+export {
+    isAgentLocalModelDescriptor,
+    localAgentModelId,
+    type AgentLocalModelDescriptor,
+} from './agent-local-model.ts'

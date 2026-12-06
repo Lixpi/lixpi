@@ -408,6 +408,7 @@ export type ConversationMessage = {
     // Labels an agent-authored message in the transcript.
     authorLabel?: string
     participantId?: string
+    nativeResponseAttemptId?: string
     complete: boolean
     createdAt: number
     orderKey?: string

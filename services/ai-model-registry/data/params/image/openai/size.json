@@ -22,7 +22,7 @@
         "Total pixels must be between 655,360 and 8,294,400."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/openai-provider.ts:238-256 and 607-641",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/openai-provider.ts",
         "code": "size is read from state.imageSize, falls back to 'auto', and is sent through Responses image tools, images.generate, and images.edit",
         "from": "the selected resolution control",
         "what": "Controls output pixel dimensions. The synchronized labels present provider sizes as their corresponding aspect ratios."

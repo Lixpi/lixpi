@@ -10,7 +10,6 @@ import {
     directCapabilityToolName,
     SealedResolvedCapabilityPlan,
 } from '@lixpi/capability-system/backend'
-import { UsageReporter } from '@lixpi/usage-reporter'
 import {
     type AiModelInferenceCapabilities,
     type CapabilityManifest,
@@ -28,14 +27,15 @@ const debugTools = vi.hoisted(() => ({
 vi.mock('@lixpi/debug-tools', () => debugTools)
 
 import {
-    type BaseProviderDeps,
-} from './base-provider.ts'
-import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from './current-media-provider-definitions.ts'
-import {
     buildVeoReferenceImages,
     getGoogleImageResponseSummary,
     GoogleProvider,
-} from './google-provider.ts'
+} from '@lixpi/agent-runtime/media/providers/google-provider'
+import {
+    capabilityTestApplication,
+    capabilityTestView,
+    providerTestDeps,
+} from './provider-test-deps.ts'
 
 const { generateContent } = vi.hoisted(() => ({
     generateContent: vi.fn(),
@@ -46,10 +46,6 @@ const googleMocks = vi.hoisted(() => ({
     getVideosOperation: vi.fn(),
     download: vi.fn(),
 }))
-const extractFramesMock = vi.hoisted(() => ({
-    extractVideoFramesViaWorkload: vi.fn(),
-}))
-
 vi.mock('@google/genai', () => ({
     GoogleGenAI: class {
         models = {
@@ -62,10 +58,6 @@ vi.mock('@google/genai', () => ({
         files = { download: googleMocks.download }
         vertexai = false
     },
-}))
-
-vi.mock('../../services/video-frame-extraction.ts', () => ({
-    extractVideoFramesViaWorkload: extractFramesMock.extractVideoFramesViaWorkload,
 }))
 
 const makeAsyncStream = <T>(chunks: T[]) =>
@@ -96,15 +88,7 @@ const googleModelMeta = (
     modalities: modalities.map(modality => ({ modality })),
 })
 
-const createProviderDeps = (): BaseProviderDeps => ({
-    natsService: { publish: vi.fn() } as any,
-    storeWorkspaceImage: vi.fn(),
-    storeWorkspaceVideo: vi.fn(),
-    usageReporter: {} as any,
-    runImageRouter: vi.fn(),
-    runVideoRouter: vi.fn(),
-    mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.Google,
-})
+const createProviderDeps = () => providerTestDeps('Google')
 
 const resetGoogleMocks = () => {
     generateContent.mockReset()
@@ -112,7 +96,6 @@ const resetGoogleMocks = () => {
     googleMocks.generateVideos.mockReset()
     googleMocks.getVideosOperation.mockReset()
     googleMocks.download.mockReset()
-    extractFramesMock.extractVideoFramesViaWorkload.mockReset()
 }
 
 const configureProviderInternals = (provider: GoogleProvider) => {
@@ -304,17 +287,6 @@ describe('getGoogleImageResponseSummary', () => {
 })
 
 describe('GoogleProvider construction', () => {
-    const createDeps = (): BaseProviderDeps =>
-        ({
-            natsService: { publish: vi.fn() } as any,
-            storeWorkspaceImage: vi.fn(),
-            storeWorkspaceVideo: vi.fn(),
-            usageReporter: {} as any,
-            runImageRouter: vi.fn(),
-            runVideoRouter: vi.fn(),
-            mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.Google,
-        }) as unknown as BaseProviderDeps
-
     beforeEach(() => {
         process.env.GOOGLE_API_KEY = 'test-key'
         process.env.GOOGLE_VEO_PERSON_GENERATION_PROFILE = 'standard'
@@ -329,23 +301,12 @@ describe('GoogleProvider construction', () => {
 
     it('requires GOOGLE_API_KEY to instantiate provider', () => {
         delete process.env.GOOGLE_API_KEY
-        expect(() => new GoogleProvider('ws-1:thread-1', createDeps()))
+        expect(() => new GoogleProvider('ws-1:thread-1', createProviderDeps()))
             .toThrow('GOOGLE_API_KEY environment variable is required')
     })
 })
 
 describe('GoogleProvider internals', () => {
-    const createDeps = (): BaseProviderDeps =>
-        ({
-            natsService: { publish: vi.fn() } as any,
-            storeWorkspaceImage: vi.fn(),
-            storeWorkspaceVideo: vi.fn(),
-            usageReporter: {} as any,
-            runImageRouter: vi.fn(),
-            runVideoRouter: vi.fn(),
-            mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.Google,
-        }) as unknown as BaseProviderDeps
-
     beforeEach(() => {
         process.env.GOOGLE_API_KEY = 'test-key'
         process.env.GOOGLE_VEO_PERSON_GENERATION_PROFILE = 'standard'
@@ -405,7 +366,7 @@ describe('GoogleProvider internals', () => {
     })
 
     it('builds Google request parts from text and mixed attachment payload shapes', async () => {
-        const provider = new GoogleProvider('ws-1:thread-1', createDeps())
+        const provider = new GoogleProvider('ws-1:thread-1', createProviderDeps())
 
         const parts = (provider as any).buildParts([
             { text: 'prompt' },
@@ -770,16 +731,15 @@ describe('GoogleProvider internals', () => {
         }))
         const deps = {
             ...createProviderDeps(),
-            usageReporter: new UsageReporter(),
+            application: capabilityTestApplication({
+                search,
+                use: vi.fn(),
+            }),
             providerUsage: {
                 enabled: true,
                 recordUsage,
                 authorizeRequest,
                 completeRequest: vi.fn(),
-            },
-            capabilityDispatcher: {
-                search,
-                use: vi.fn(),
             },
         } as any
         const provider = new GoogleProvider('ws-1:thread-1', deps)
@@ -883,10 +843,14 @@ describe('GoogleProvider internals', () => {
             stepOutputs: {},
             events: [],
         }))
-        const provider = new GoogleProvider('ws-1:thread-1', {
-            ...createProviderDeps(),
-            capabilityDispatcher: { use },
-        } as any)
+        const plan = makeModelRequiredPlan()
+        const provider = new GoogleProvider('ws-1:thread-1', providerTestDeps(
+            'Google',
+            capabilityTestApplication({
+                search: vi.fn(),
+                use,
+            }, plan),
+        ))
         const internals = configureProviderInternals(provider)
         const capabilityGenerationTrace = vi.fn()
         ;(provider as any).streamPublisher.capabilityGenerationTrace = capabilityGenerationTrace
@@ -897,7 +861,7 @@ describe('GoogleProvider internals', () => {
                 userId: 'user-1',
                 organizationId: 'organization-1',
             },
-            resolvedCapabilityPlan: makeModelRequiredPlan(),
+            mediaCapability: capabilityTestView(plan),
             capabilityInputs: {
                 'fixture-artifact': {
                     durationMs: 15000,

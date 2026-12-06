@@ -41,6 +41,7 @@ import { createModelConfigurationRow } from '$src/components/aiModelControls/mod
 import {
     GOOGLE_VIDEO_CONFIG_OPTION_HELP_TEXT,
     MEDIA_GENERATION_CONFIG_TOGGLE_HELP_TEXT,
+    type AgentLocalModelDescriptor,
     type DefaultAiModelCapability,
     type MediaGenerationConfigControl,
     type MediaGenerationConfigControlKey,
@@ -715,6 +716,7 @@ type ModelSlidingDropdownConfig = {
     placeholderTitle: string
     placeholderIcon: string
     controls: ModelSlidingDropdownControls
+    listLocalReasoningModels?: () => Promise<AgentLocalModelDescriptor[]>
 }
 
 class ModelSlidingDropdownView {
@@ -727,6 +729,9 @@ class ModelSlidingDropdownView {
     private modelOptionsById = new Map<string, AiModelDropdownOption>()
     private renderedOptionsSignature = ''
     private defaultSelectionTimer: ReturnType<typeof setTimeout> | null = null
+    private localOptions: AiModelDropdownOption[] = []
+    private loadingLocalOptions = false
+    private destroyed = false
 
     constructor(private readonly config: ModelSlidingDropdownConfig) {
         this.dom = html`
@@ -753,14 +758,80 @@ class ModelSlidingDropdownView {
             this.syncModels(storeState.data)
             this.mountDropdown()
         })
+
+        void this.refreshLocalOptions()
     }
 
     private syncModels(models: any[]): void {
         this.renderedOptionsSignature = getModelOptionsSignature(models)
-        this.modelOptions = getModelOptionsForCapability(models, this.config.capability)
+        this.modelOptions = [
+            ...getModelOptionsForCapability(models, this.config.capability),
+            ...this.localOptions,
+        ]
         this.modelOptionsById = new Map(
             this.modelOptions.map(option => [option.aiModel, option]),
         )
+    }
+
+    private async refreshLocalOptions(): Promise<void> {
+        if (
+            !this.config.listLocalReasoningModels
+            || this.loadingLocalOptions
+        )
+            return
+
+        this.loadingLocalOptions = true
+
+        try {
+            let models: AgentLocalModelDescriptor[] = []
+
+            try {
+                models = await this.config.listLocalReasoningModels()
+            } catch {
+                // The next open retries discovery if the authenticated lookup failed.
+            }
+
+            if (this.destroyed)
+                return
+
+            const options = models.map(
+                (model): AiModelDropdownOption => ({
+                    title: model.title,
+                    icon: '',
+                    color: '',
+                    aiModel: model.modelId,
+                    provider: 'local',
+                    providerTitle: 'Local',
+                    model: model.modelId,
+                    tags: [],
+                }),
+            )
+
+            if (JSON.stringify(options) === JSON.stringify(this.localOptions))
+                return
+
+            const open = this.dropdown?.isOpen() ?? false
+            this.localOptions = options
+            this.syncModels(
+                aiModelsStore.getData(),
+            )
+            this.mountDropdown()
+
+            if (open)
+                this.dropdown?.setOpen(true)
+        } finally {
+            this.loadingLocalOptions = false
+        }
+    }
+
+    private readonly openChanged = (open: boolean): void => {
+        this.preview.changed(open)
+
+        if (
+            open
+            && !this.preview.passive
+        )
+            void this.refreshLocalOptions()
     }
 
     private selectedOption(): AiModelDropdownOption {
@@ -781,7 +852,10 @@ class ModelSlidingDropdownView {
         }
 
         return {
-            title: this.config.placeholderTitle,
+            title: this.config.listLocalReasoningModels
+                && currentModel.startsWith('local:')
+                ? 'Unavailable local model'
+                : this.config.placeholderTitle,
             icon: this.config.placeholderIcon,
             color: '',
             aiModel: '',
@@ -875,7 +949,7 @@ class ModelSlidingDropdownView {
                             ...settings.slidingDropdown.styles.option,
                         },
                     ),
-                onOpenChange: this.preview.changed,
+                onOpenChange: this.openChanged,
                 onChange: value => {
                     if (
                         value
@@ -913,6 +987,8 @@ class ModelSlidingDropdownView {
     }
 
     destroy(): void {
+        this.destroyed = true
+
         if (this.defaultSelectionTimer !== null)
             clearTimeout(this.defaultSelectionTimer)
 
@@ -926,6 +1002,7 @@ class ModelSlidingDropdownView {
 export const createGenericAiModelDropdown = (
     controls: AiModelControls,
     dropdownId: string,
+    listLocalReasoningModels?: () => Promise<AgentLocalModelDescriptor[]>,
 ) => {
     return new ModelSlidingDropdownView({
         id: dropdownId,
@@ -933,6 +1010,7 @@ export const createGenericAiModelDropdown = (
         capability: 'reasoning',
         placeholderTitle: 'Select model',
         placeholderIcon: '',
+        listLocalReasoningModels,
         controls: {
             getCurrentModel: controls.getCurrentAiModel,
             setModel: controls.setAiModel,

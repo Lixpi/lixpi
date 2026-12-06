@@ -38,11 +38,8 @@ vi.mock('@anthropic-ai/bedrock-sdk', () => ({
     },
 }))
 
-import { AnthropicProvider } from './anthropic-provider.ts'
-import {
-    type BaseProviderDeps,
-} from './base-provider.ts'
-import { CURRENT_MEDIA_PROVIDER_DEFINITIONS } from './current-media-provider-definitions.ts'
+import { AnthropicProvider } from '@lixpi/agent-runtime/media/providers/anthropic-provider'
+import { providerTestDeps } from './provider-test-deps.ts'
 
 const ANTHROPIC_INFERENCE_CAPABILITIES: AiModelInferenceCapabilities = {
     thinkingMode: 'none',
@@ -53,13 +50,7 @@ const ANTHROPIC_INFERENCE_CAPABILITIES: AiModelInferenceCapabilities = {
     supportedInputKinds: ['image', 'video-frame', 'document-text'],
 }
 
-const makeDeps = (): BaseProviderDeps => ({
-    natsService: { publish: vi.fn() } as any,
-    usageReporter: {} as any,
-    runImageRouter: vi.fn(),
-    runVideoRouter: vi.fn(),
-    mediaProviderDefinition: CURRENT_MEDIA_PROVIDER_DEFINITIONS.Anthropic,
-})
+const makeDeps = () => providerTestDeps('Anthropic')
 
 // Builds a fake Anthropic `messages.stream()` return value: an async-iterable
 // of stream events plus a `finalMessage()` resolver, exactly as the SDK's

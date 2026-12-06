@@ -7,7 +7,10 @@ import {
     type CapabilityAgentTool,
 } from '@lixpi/capability-system/backend'
 import { getAuthorizedCapabilityRecords } from '../../models/capability.ts'
-import { AgentExecutionScope } from './agent-execution-scope.ts'
+import {
+    AgentExecutionScope,
+    type AgentExecution,
+} from './agent-execution-scope.ts'
 import {
     type ConversationOwner,
 } from './conversation-owner.ts'
@@ -59,6 +62,55 @@ export class AgentRegistry {
         name: string,
         input: Readonly<Record<string, unknown>>,
     ): Promise<boolean> {
+        const execution = await this.currentExecution()
+
+        return execution ? await this.allows(
+            name,
+            input,
+            execution,
+        ) : false
+    }
+
+    async authorizeTools(names: string[]): Promise<string[]> {
+        const execution = await this.currentExecution()
+
+        if (!execution)
+            return []
+
+        const allowed = await Promise.all(
+            names.map(
+                async name => await this.allows(
+                    name,
+                    {},
+                    execution,
+                ),
+            ),
+        )
+
+        return names.filter((_name, index) => allowed[index])
+    }
+
+    private async currentExecution(): Promise<AgentExecution | undefined> {
+        try {
+            const execution = AgentExecutionScope.current()
+
+            if (execution.owner !== this.owner)
+                return undefined
+
+            await execution.assertContextCurrent?.()
+            await execution.owner.fences(execution.continuationEpoch)
+
+            return execution
+        } catch {
+            return undefined
+        }
+    }
+
+    private async allows(
+        name: string,
+        input: Readonly<Record<string, unknown>>,
+        execution: AgentExecution,
+    ): Promise<boolean> {
         const entry = this.scoped.get(name)
 
         if (
@@ -68,13 +120,6 @@ export class AgentRegistry {
             return false
 
         try {
-            const execution = AgentExecutionScope.current()
-            await execution.assertContextCurrent?.()
-            await execution.owner.fences(execution.continuationEpoch)
-
-            if (execution.owner !== this.owner)
-                return false
-
             if (entry.permission === 'private-state') {
                 const legacy = execution.permissions.legacyIntent
 
@@ -84,7 +129,11 @@ export class AgentRegistry {
                 )
                     return false
             } else
-                await AgentExecutionScope.authorize(entry.intent, entry.operationFamilies)
+                AgentExecutionScope.assertPermissions(
+                    execution,
+                    entry.intent,
+                    entry.operationFamilies,
+                )
 
             return !entry.available || (await entry.available(input))
         } catch {

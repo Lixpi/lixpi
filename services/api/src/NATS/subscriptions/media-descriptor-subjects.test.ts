@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     },
     aiModel: {
         getAiModel: vi.fn(),
+        getDefaultAiModel: vi.fn(),
     },
     nats: {
         instance: { connectionId: 'nats-1' } as any,
@@ -26,20 +27,6 @@ const mocks = vi.hoisted(() => ({
     mediaDescriptor: {
         describeMediaStill: vi.fn(),
         describeTextContent: vi.fn(),
-    },
-    settings: {
-        mediaDescriptor: {
-            defaultVlmModelId: 'Anthropic:claude-haiku-4-5',
-            defaultVlmMaxTokens: 8192,
-            defaultVlmInferenceCapabilities: {
-                thinkingMode: 'none',
-                requiresAutoToolChoiceWithThinking: false,
-                supportsTemperature: true,
-                supportsSystemPrompt: true,
-                requiresClosedJsonSchema: false,
-                supportedInputKinds: ['image', 'video-frame', 'document-text'],
-            },
-        },
     },
     debug: {
         err: vi.fn(),
@@ -73,7 +60,6 @@ vi.mock('../../llm/media-descriptor.ts', () => ({
     describeMediaStill: mocks.mediaDescriptor.describeMediaStill,
     describeTextContent: mocks.mediaDescriptor.describeTextContent,
 }))
-vi.mock('../../settings.ts', () => ({ settings: mocks.settings }))
 vi.mock('../../services/asset-requester-context.ts', () => ({
     getAssetRequesterContext: mocks.requesterContext.get,
 }))
@@ -95,6 +81,23 @@ const requester = {
     workspaceIds: ['workspace-1'],
     editableWorkspaceIds: ['workspace-1'],
     organizationIds: ['org-1'],
+}
+
+const descriptorCapabilities = {
+    thinkingMode: 'none',
+    requiresAutoToolChoiceWithThinking: false,
+    supportsTemperature: true,
+    supportsSystemPrompt: true,
+    requiresClosedJsonSchema: false,
+    supportedInputKinds: ['image', 'video-frame', 'document-text'],
+}
+
+const descriptorModel = {
+    provider: 'Anthropic',
+    model: 'fixture-descriptor',
+    modelVersion: 'fixture-descriptor-20261101',
+    maxCompletionSize: 4096,
+    inferenceCapabilities: descriptorCapabilities,
 }
 
 const mediaAsset = {
@@ -146,13 +149,8 @@ describe('MEDIA_DESCRIBE request handling', () => {
             title,
         }))
         mocks.nats.instance = { connectionId: 'nats-1' }
-        mocks.settings.mediaDescriptor.defaultVlmMaxTokens = 8192
-        mocks.aiModel.getAiModel.mockResolvedValue({
-            provider: 'Anthropic',
-            model: 'claude-haiku-4-5',
-            maxCompletionSize: 4096,
-            inferenceCapabilities: mocks.settings.mediaDescriptor.defaultVlmInferenceCapabilities,
-        })
+        mocks.aiModel.getDefaultAiModel.mockResolvedValue(descriptorModel)
+        mocks.aiModel.getAiModel.mockResolvedValue(descriptorModel)
         mocks.blob.get.mockResolvedValue({
             bucketName: 'blob-bucket',
             objectKey: 'blob-key',
@@ -170,22 +168,19 @@ describe('MEDIA_DESCRIBE request handling', () => {
         })
     })
 
-    it('describes image inputs with default model settings when the caller omits aiModel', async () => {
+    it('describes image inputs with the model version and capabilities from the catalog descriptor role', async () => {
         const handler = getHandler()
         const result = await handler({
             user: { userId: 'user-1' },
             assetId: mediaAsset.assetId,
         })
 
-        expect(mocks.aiModel.getAiModel).toHaveBeenCalledWith({
-            provider: 'Anthropic',
-            model: 'claude-haiku-4-5',
-            omitPricing: true,
-        })
+        expect(mocks.aiModel.getDefaultAiModel).toHaveBeenCalledWith('media-descriptor')
+        expect(mocks.aiModel.getAiModel).not.toHaveBeenCalled()
         expect(mocks.mediaDescriptor.describeMediaStill).toHaveBeenCalledWith({
             provider: 'Anthropic',
-            modelVersion: 'claude-haiku-4-5',
-            inferenceCapabilities: mocks.settings.mediaDescriptor.defaultVlmInferenceCapabilities,
+            modelVersion: descriptorModel.modelVersion,
+            inferenceCapabilities: descriptorCapabilities,
             imageUrl: 'nats-obj://blob-bucket/blob-key',
             natsService: { connectionId: 'nats-1' },
             maxTokens: 4096,
@@ -201,8 +196,9 @@ describe('MEDIA_DESCRIBE request handling', () => {
         mocks.aiModel.getAiModel.mockResolvedValue({
             provider: 'OpenAI',
             model: 'gpt-4.1',
+            modelVersion: 'gpt-4.1',
             maxCompletionSize: 2048,
-            inferenceCapabilities: mocks.settings.mediaDescriptor.defaultVlmInferenceCapabilities,
+            inferenceCapabilities: descriptorCapabilities,
         })
 
         const handler = getHandler()
@@ -215,7 +211,7 @@ describe('MEDIA_DESCRIBE request handling', () => {
         expect(mocks.mediaDescriptor.describeTextContent).toHaveBeenCalledWith({
             provider: 'OpenAI',
             modelVersion: 'gpt-4.1',
-            inferenceCapabilities: mocks.settings.mediaDescriptor.defaultVlmInferenceCapabilities,
+            inferenceCapabilities: descriptorCapabilities,
             text: 'Launch notes and priorities',
             title: textAsset.title,
             natsService: { connectionId: 'nats-1' },
@@ -253,36 +249,31 @@ describe('MEDIA_DESCRIBE request handling', () => {
         expect(mocks.aiModel.getAiModel).not.toHaveBeenCalled()
     })
 
-    it('returns AI_MODEL_NOT_FOUND when the selected model cannot be loaded', async () => {
-        mocks.settings.mediaDescriptor.defaultVlmMaxTokens = undefined
-        mocks.aiModel.getAiModel.mockResolvedValue(undefined)
+    it('reports a missing catalog descriptor default before provider inference', async () => {
+        mocks.aiModel.getDefaultAiModel.mockRejectedValue(new Error('AI_MODEL_CATALOG_DEFAULT_MISSING:media-descriptor'))
         const handler = getHandler()
         const result = await handler({
             user: { userId: 'user-1' },
             assetId: mediaAsset.assetId,
         })
 
-        expect(result).toEqual({ error: 'AI_MODEL_NOT_FOUND:Anthropic:claude-haiku-4-5' })
+        expect(result).toEqual({ error: 'AI_MODEL_CATALOG_DEFAULT_MISSING:media-descriptor' })
         expect(mocks.mediaDescriptor.describeMediaStill).not.toHaveBeenCalled()
     })
 
-    it('falls back to default VLM token max when media model metadata has no maxCompletionSize', async () => {
-        mocks.aiModel.getAiModel.mockResolvedValue({
-            provider: 'Anthropic',
-            model: 'claude-haiku-4-5',
-            inferenceCapabilities: mocks.settings.mediaDescriptor.defaultVlmInferenceCapabilities,
+    it('rejects an incomplete catalog descriptor model before provider inference', async () => {
+        mocks.aiModel.getDefaultAiModel.mockResolvedValue({
+            ...descriptorModel,
+            maxCompletionSize: undefined,
         })
         const handler = getHandler()
-        await handler({
+        const result = await handler({
             user: { userId: 'user-1' },
             assetId: mediaAsset.assetId,
         })
 
-        expect(mocks.mediaDescriptor.describeMediaStill).toHaveBeenCalledWith(expect.objectContaining({
-            provider: 'Anthropic',
-            modelVersion: 'claude-haiku-4-5',
-            maxTokens: 8192,
-        }))
+        expect(result).toEqual({ error: 'AI_MODEL_NOT_FOUND:Anthropic:fixture-descriptor' })
+        expect(mocks.mediaDescriptor.describeMediaStill).not.toHaveBeenCalled()
     })
 
     it('returns an empty descriptor error when media captions are blank', async () => {

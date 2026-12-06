@@ -387,6 +387,15 @@ describe('dev console', () => {
             expect(problemsOf()).toEqual(['infrastructure/docker/services/messaging needs a docker-group.json.'])
         })
 
+        it('rejects start preparation outside the workspace action directory', () => {
+            writeWorkspaceFile('infrastructure/docker/docker-group.json', JSON.stringify({
+                label: 'Test',
+                startPreparation: 'local:../../outside',
+            }))
+
+            expect(problemsOf()).toEqual(['infrastructure/docker/docker-group.json must give "startPreparation" as local:<script-name>.'])
+        })
+
         it('reports a services partial the stack forgets to include', () => {
             writeWorkspaceFile('infrastructure/docker/services/messaging/nats/docker-compose.nats-cli.yml', 'services:\n    cli: {}\n')
 
@@ -793,6 +802,22 @@ describe('dev console', () => {
                 arguments: [],
             })
             expect(prompts.select).toHaveBeenCalledTimes(2)
+        })
+
+        it('uses start preparation from the selected workspace', async () => {
+            writeWorkspaceFile('infrastructure/docker/docker-group.json', JSON.stringify({
+                label: 'Test',
+                startPreparation: 'local:prepare-images',
+            }))
+            writeWorkspaceFile('dev-tools/dev-console/actions/prepare-images.sh', '#!/usr/bin/env bash\n')
+            answer('start', '.env.alice-local')
+            treePrompt.mockResolvedValueOnce(['web'])
+
+            expect(await run()).toMatchObject({
+                script: 'shared:start-services',
+                options: { prepare: 'local:prepare-images' },
+                selected: ['web'],
+            })
         })
 
         it('supports a page of options with no service tree', async () => {

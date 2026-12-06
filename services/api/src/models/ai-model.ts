@@ -19,8 +19,6 @@ import {
     type PricedAiModel,
 } from '@lixpi/usage-reporter'
 
-import { settings } from '../settings.ts'
-
 const {
     ORG_NAME,
     STAGE,
@@ -32,38 +30,6 @@ const modelHasGenerationModality = (
 ): boolean => model.modalities?.some(entry => entry.modality === modality) ?? false
 
 const modelIdFor = (model: Pick<AiModel, 'provider' | 'model'>): AiModelId => `${model.provider}:${model.model}` as AiModelId
-
-const findConfiguredCatalogModel = (
-    models: Array<AiModel>,
-    configuredModelId: AiModelId,
-    matchesCapability: (model: AiModel) => boolean,
-): AiModel | undefined => {
-    const exactModel = models.find(model => modelIdFor(model) === configuredModelId && matchesCapability(model))
-
-    if (exactModel)
-        return exactModel
-
-    const separatorIndex = configuredModelId.indexOf(':')
-    const configuredProvider = configuredModelId.slice(0, separatorIndex)
-    const configuredModelAlias = configuredModelId.slice(separatorIndex + 1)
-    const snapshotPrefix = `${configuredModelAlias}-`
-
-    return models.filter(model => {
-        if (
-            model.provider !== configuredProvider
-            || !matchesCapability(model)
-        )
-            return false
-
-        if (!model.model.startsWith(snapshotPrefix))
-            return false
-
-        return /^\d{8}$/.test(
-            model.model.slice(snapshotPrefix.length),
-        )
-    })
-        .sort((left, right) => right.model.localeCompare(left.model))[0]
-}
 
 const normalizeOptions = (
     options: ImageSizeOption[] | undefined,
@@ -244,53 +210,45 @@ const appendMatrixGroup = (
     )
 }
 
-// Derive the default model id per capability from the catalog. API-configured
-// defaults win when available, followed by synchronization flags and then
-// the first model matching the requested capability.
-const resolveDefaultModels = (models: Array<AiModel>): DefaultAiModelSelection => {
-    const isReasoningModel = (model: AiModel): boolean => !modelHasGenerationModality(model, 'image_generation') && !modelHasGenerationModality(
-        model,
-        'video_generation',
-    )
-
-    const resolve = (
-        capability: DefaultAiModelCapability,
-        matches: (model: AiModel) => boolean,
-        configuredModelId?: AiModelId,
-    ): AiModelId => {
-        const configured = configuredModelId
-            ? findConfiguredCatalogModel(
-                models,
-                configuredModelId,
-                matches,
-            )
-            : undefined
-        const flagged = models.find(model => model.isDefaultFor?.includes(capability))
-        const resolved = configured
-            ?? flagged
-            ?? models.find(matches)
-
-        return resolved ? modelIdFor(resolved) : ('' as AiModelId)
-    }
-
-    return {
-        reasoning: resolve(
-            'reasoning',
-            isReasoningModel,
-            settings.aiModels.defaultReasoningModelId,
-        ),
-        image: resolve(
-            'image',
-            model => modelHasGenerationModality(model, 'image_generation'),
-            settings.aiModels.defaultImageModelId,
-        ),
-        video: resolve(
-            'video',
-            model => modelHasGenerationModality(model, 'video_generation'),
-            settings.aiModels.defaultVideoModelId,
-        ),
-    }
+const defaultModelMatchesCapability: Record<DefaultAiModelCapability, (model: AiModel) => boolean> = {
+    reasoning: model => Boolean(model.modalities?.some(entry => entry.modality === 'text'))
+        && !modelHasGenerationModality(model, 'image_generation')
+        && !modelHasGenerationModality(model, 'video_generation'),
+    image: model => modelHasGenerationModality(model, 'image_generation'),
+    video: model => modelHasGenerationModality(model, 'video_generation'),
+    'media-descriptor': model => Boolean(model.inferenceCapabilities?.supportedInputKinds.includes('image')),
 }
+
+const resolveDefaultModel = (
+    models: readonly AiModel[],
+    capability: DefaultAiModelCapability,
+): AiModel => {
+    const flagged = models.filter(model => model.isDefaultFor?.includes(capability))
+    const [model] = flagged
+
+    if (!model)
+        throw new Error(`AI_MODEL_CATALOG_DEFAULT_MISSING:${capability}`)
+
+    if (flagged.length > 1)
+        throw new Error(`AI_MODEL_CATALOG_DEFAULT_AMBIGUOUS:${capability}`)
+
+    if (!defaultModelMatchesCapability[capability](model))
+        throw new Error(`AI_MODEL_CATALOG_DEFAULT_INCOMPATIBLE:${capability}`)
+
+    return model
+}
+
+const resolveDefaultModels = (models: readonly AiModel[]): DefaultAiModelSelection => ({
+    reasoning: modelIdFor(
+        resolveDefaultModel(models, 'reasoning'),
+    ),
+    image: modelIdFor(
+        resolveDefaultModel(models, 'image'),
+    ),
+    video: modelIdFor(
+        resolveDefaultModel(models, 'video'),
+    ),
+})
 
 const buildMediaGenerationConfigMatrix = (models: Array<AiModel>): MediaGenerationConfigMatrix => {
     const groupsByKey = new Map<string, MediaGenerationConfigGroup>()
@@ -332,20 +290,24 @@ const buildMediaGenerationConfigMatrix = (models: Array<AiModel>): MediaGenerati
     }
 }
 
+const readCatalogModels = async (origin: string): Promise<AiModel[]> => {
+    const availableAiModels = await dynamoDBService.scanItems({
+        tableName: getDynamoDbTableStageName(
+            'AI_MODELS_LIST',
+            ORG_NAME,
+            STAGE,
+        ),
+        limit: 25,
+        fetchAllItems: true,
+        origin,
+    })
+
+    return availableAiModels.items.map(item => withoutInferenceProviderPricing(item as PricedAiModel))
+}
+
 export default {
     getAvailableAiModels: async (): Promise<AiModelsCatalogResponse> => {
-        const availableAiModels = await dynamoDBService.scanItems({
-            tableName: getDynamoDbTableStageName(
-                'AI_MODELS_LIST',
-                ORG_NAME,
-                STAGE,
-            ),
-            limit: 25,
-            fetchAllItems: true,
-            origin: 'model::AiModel->getAvailableAiModels()',
-        })
-
-        const models = availableAiModels.items.map(item => withoutInferenceProviderPricing(item as PricedAiModel))
+        const models = (await readCatalogModels('model::AiModel->getAvailableAiModels()'))
             .sort((a, b) => a.sortingPosition - b.sortingPosition)
 
         return {
@@ -353,6 +315,33 @@ export default {
             mediaGenerationConfigMatrix: buildMediaGenerationConfigMatrix(models),
             defaultModels: resolveDefaultModels(models),
         }
+    },
+    getDefaultAiModel: async (capability: DefaultAiModelCapability): Promise<AiModel> => resolveDefaultModel(
+        await readCatalogModels('model::AiModel->getDefaultAiModel()'),
+        capability,
+    ),
+    getAiModelByVersion: async ({
+        provider,
+        modelVersion,
+    }: Pick<AiModel, 'provider' | 'modelVersion'>): Promise<AiModel | undefined> => {
+        const result = await dynamoDBService.queryItems({
+            tableName: getDynamoDbTableStageName(
+                'AI_MODELS_LIST',
+                ORG_NAME,
+                STAGE,
+            ),
+            keyConditions: { provider },
+            limit: 100,
+            fetchAllItems: true,
+            consistentRead: true,
+            origin: 'model::AiModel->getAiModelByVersion()',
+        })
+        const matches = (result?.items ?? []).filter(item => item.provider === provider && item.modelVersion === modelVersion)
+
+        if (matches.length !== 1)
+            return undefined
+
+        return withoutInferenceProviderPricing(matches[0] as PricedAiModel)
     },
     getAiModel: async ({
         provider,

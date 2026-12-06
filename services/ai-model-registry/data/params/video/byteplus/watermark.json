@@ -14,7 +14,7 @@
         "The field is supported by Seedance 2.0, Fast, Mini, and 2.5 and is sent independently for each selected model."
     ],
     "usage": {
-        "setIn": "services/api/src/llm/providers/byteplus-provider.ts, BytePlusProvider.runSeedanceGeneration",
+        "setIn": "services/harness/agents/lixpi/src/media/providers/byteplus-provider.ts",
         "code": "watermark: generationConfig.watermark === 'true'",
         "from": "state.videoGenerationConfig.watermark, validated from the Watermark toggle",
         "what": "Sends BytePlus's visible AI-generated watermark choice independently for each selected Seedance model."

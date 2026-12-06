@@ -59,9 +59,6 @@
 		"SESSION_REPORTS": "conversation.session.reports",
 		"STATUS": "conversation.status",
 		"DISPATCH": "conversation.internal.dispatch",
-		"NATIVE_MODEL_INVOKE": "conversation.internal.model.invoke",
-		"NATIVE_MODEL_CANCEL": "conversation.internal.model.cancel",
-		"NATIVE_MODEL_REPLY": "conversation.internal.model.reply",
 		"OPERATION_COMPLETED": "conversation.internal.operationCompleted"
 	},
 	"ASSET_SUBJECTS": {

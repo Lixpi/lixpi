@@ -9,11 +9,11 @@ import {
 
 import * as debugTools from '@lixpi/debug-tools'
 
-import { resolveMediaBranch } from './media-branch-resolver.ts'
+import { resolveMediaBranch } from '../testing/admitted-media-branch.ts'
 import {
     type ChatMessage,
     type ProviderState,
-} from './state.ts'
+} from '@lixpi/agent-runtime/media/graph/state'
 import {
     type VlmCallArgs,
     type VlmCallResult,
@@ -1041,29 +1041,20 @@ describe('resolveMediaBranch', () => {
         expect(publisher.mediaBranchResolutionError).toHaveBeenCalledOnce()
     })
 
-    it('honors resolver env override only when model is provided', async () => {
-        const previousProvider = process.env.MEDIA_BRANCH_RESOLVER_PROVIDER
-        const previousModel = process.env.MEDIA_BRANCH_RESOLVER_MODEL_VERSION
-        process.env.MEDIA_BRANCH_RESOLVER_PROVIDER = 'Google'
-        delete process.env.MEDIA_BRANCH_RESOLVER_MODEL_VERSION
+    it('uses the admitted reasoning model for branch analysis', async () => {
+        const {
+            deps,
+            callVlm,
+        } = createDeps(createParsedResolution({}))
+        const state = createState()
 
-        try {
-            const { deps } = createDeps(createParsedResolution({}))
+        await resolveMediaBranch(state, deps)
 
-            await expect(resolveMediaBranch(createState(), deps)).rejects.toThrow(
-                'Image branch resolver model is not configured for provider Google',
-            )
-        } finally {
-            if (previousProvider === undefined)
-                delete process.env.MEDIA_BRANCH_RESOLVER_PROVIDER
-             else
-                process.env.MEDIA_BRANCH_RESOLVER_PROVIDER = previousProvider
-
-            if (previousModel === undefined)
-                delete process.env.MEDIA_BRANCH_RESOLVER_MODEL_VERSION
-             else
-                process.env.MEDIA_BRANCH_RESOLVER_MODEL_VERSION = previousModel
-        }
+        expect(callVlm).toHaveBeenCalledWith(expect.objectContaining({
+            provider: state.provider,
+            modelVersion: state.modelVersion,
+            inferenceCapabilities: state.aiModelMetaInfo.inferenceCapabilities,
+        }))
     })
 
     it('rejects invalid decision roles from the VLM while retaining strict node-id validation', async () => {

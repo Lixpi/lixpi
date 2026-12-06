@@ -1,0 +1,80 @@
+x-agent-environment: &agent-environment
+    profiles: [agent-environments]
+    user: "0:0"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt:
+        - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, KILL, SETGID, SETUID]
+    environment:
+        LIXPI_NATIVE_ENVIRONMENT_CAPACITY: ${AGENT_ENVIRONMENT_CAPACITY:-4}
+    mem_limit: ${AGENT_ENVIRONMENT_MEMORY_LIMIT:-4g}
+    memswap_limit: ${AGENT_ENVIRONMENT_MEMORY_LIMIT:-4g}
+    cpus: ${AGENT_ENVIRONMENT_CPU_LIMIT:-8}
+    pids_limit: ${AGENT_ENVIRONMENT_PID_LIMIT:-768}
+    networks: [browser-terminal-egress]
+
+x-supervisor-health: &supervisor-health
+    interval: 2s
+    timeout: 2s
+    retries: 5
+
+services:
+    lixpi-lixpi-agent:
+        profiles: [agent-environments]
+        image: lixpi/lixpi-agent-environment:local
+        user: "10001:0"
+        restart: unless-stopped
+        init: true
+        read_only: true
+        network_mode: none
+        security_opt:
+            - no-new-privileges:true
+        cap_drop: [ALL]
+        environment:
+            LIXPI_AGENT_ENVIRONMENT_SOCKET: /run/lixpi-agent-environment/agent.sock
+            LIXPI_AGENT_ENVIRONMENT_CAPACITY: ${AGENT_ENVIRONMENT_CAPACITY:-4}
+            AGENT_TURN_TIMING_DEBUG: ${AGENT_TURN_TIMING_DEBUG:-false}
+        mem_limit: ${AGENT_ENVIRONMENT_MEMORY_LIMIT:-4g}
+        memswap_limit: ${AGENT_ENVIRONMENT_MEMORY_LIMIT:-4g}
+        cpus: ${AGENT_ENVIRONMENT_CPU_LIMIT:-8}
+        pids_limit: ${AGENT_ENVIRONMENT_PID_LIMIT:-768}
+        healthcheck:
+            <<: *supervisor-health
+            test: [CMD, node, --experimental-transform-types, --input-type=module, -e, "import { openAgentEnvironment } from './src/environment/client.ts'; await openAgentEnvironment(process.env.LIXPI_AGENT_ENVIRONMENT_SOCKET, AbortSignal.timeout(1200)).ready"]
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,noexec,size=16m
+        volumes:
+            - lixpi-agent-environment-control:/run/lixpi-agent-environment
+
+    lixpi-claude-code:
+        <<: *agent-environment
+        image: lixpi/agent-sandbox-claude-code${AGENT_ENVIRONMENT_CLAUDE_IMAGE_SUFFIX:-:latest}
+        entrypoint: [node, --disable-warning=ExperimentalWarning, --experimental-transform-types, /opt/agent-sandbox/src/claude-environment.ts]
+        healthcheck:
+            <<: *supervisor-health
+            test: [CMD, node, /opt/lixpi/src/native-environments/check-health.ts, /run/lixpi-native-environments/claude-code.sock]
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,size=16m
+            - /run/lixpi-claude-workspaces:rw,nosuid,nodev,size=256m
+            - /home/claude:rw,nosuid,nodev,size=256m,mode=0700
+        volumes:
+            - agent-environment-control:/run/lixpi-native-environments
+            - agent-environment-relays:/run/lixpi-native-relays:ro
+            - browser-terminal-profiles:/var/lib/lixpi-shared-claude-profiles
+
+    lixpi-codex:
+        <<: *agent-environment
+        image: lixpi/agent-sandbox-codex${AGENT_ENVIRONMENT_CODEX_IMAGE_SUFFIX:-:latest}
+        entrypoint: [node, --disable-warning=ExperimentalWarning, --experimental-transform-types, /opt/agent-sandbox/src/codex-environment.ts]
+        healthcheck:
+            <<: *supervisor-health
+            test: [CMD, node, /opt/lixpi/src/native-environments/check-health.ts, /run/lixpi-native-environments/codex.sock]
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,size=16m
+            - /run/lixpi-codex-workspaces:rw,nosuid,nodev,size=256m
+        volumes:
+            - agent-environment-control:/run/lixpi-native-environments
+            - agent-environment-relays:/run/lixpi-native-relays:ro

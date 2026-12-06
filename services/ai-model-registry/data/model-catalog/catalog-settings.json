@@ -5,39 +5,62 @@
         "anthropic": {
             "title": "Anthropic",
             "kind": "vendor-api",
-            "servesCatalogDirectories": ["anthropic"]
+            "servesCatalogDirectories": [
+                "anthropic"
+            ]
         },
         "openai": {
             "title": "OpenAI",
             "kind": "vendor-api",
-            "servesCatalogDirectories": ["openai"]
+            "servesCatalogDirectories": [
+                "openai"
+            ]
         },
         "google": {
             "title": "Google",
             "kind": "vendor-api",
-            "servesCatalogDirectories": ["google"]
+            "servesCatalogDirectories": [
+                "google"
+            ]
         },
         "stability": {
             "title": "Stability AI",
             "kind": "vendor-api",
-            "servesCatalogDirectories": ["stability"]
+            "servesCatalogDirectories": [
+                "stability"
+            ]
         },
         "byteplus": {
             "title": "BytePlus ModelArk",
             "kind": "vendor-api",
-            "servesCatalogDirectories": ["byteplus"]
+            "servesCatalogDirectories": [
+                "byteplus"
+            ]
         },
         "aws-bedrock": {
             "title": "AWS Bedrock",
             "kind": "cloud-platform",
-            "servesCatalogDirectories": ["anthropic", "stability"],
+            "servesCatalogDirectories": [
+                "anthropic",
+                "stability",
+                "openai"
+            ],
             "listedUnderProviderName": {
                 "anthropic": "Anthropic",
-                "stability": "Stability AI"
+                "stability": "Stability AI",
+                "openai": "OpenAI"
             },
             "selectedForDirectoryWhenEnvFlagIsTrue": {
                 "anthropic": "ANTHROPIC_USE_AWS_BEDROCK_INFERENCE",
-                "stability": "STABILITY_USE_AWS_BEDROCK_INFERENCE"
+                "stability": "STABILITY_USE_AWS_BEDROCK_INFERENCE",
+                "openai": {
+                    "flag": "OPENAI_USE_AWS_BEDROCK_INFERENCE",
+                    "models": [
+                        "gpt-5.6-luna",
+                        "gpt-5.6-sol",
+                        "gpt-5.6-terra"
+                    ]
+                }
             }
         }
     },

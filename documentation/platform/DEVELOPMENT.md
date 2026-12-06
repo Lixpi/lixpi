@@ -13,7 +13,8 @@ This guide gets Lixpi running locally. Everything runs in **Docker** via Docker 
 |---------|------|---------|
 | **web-ui** | `services/web-ui/` | TypeScript SPA — canvas, ProseMirror editors, AI chat UI |
 | **web-ui-user-portal** | `services/web-ui-user-portal/` | TypeScript account-management SPA with Gentelella UI on `http://localhost:3002` |
-| **api** | `services/api/` | Node.js / TypeScript gateway — auth, CRUD, DynamoDB, plus the in-process LangGraph LLM workflow (pipeline events, ProseMirror transcript steps, image generation, video generation) |
+| **api** | `services/api/` | Node.js / TypeScript gateway for application auth, CRUD, DynamoDB, runner callbacks, and browser stream projection |
+| **agent-runner** | `services/harness/runner/` | Executes the built-in agent graph and provider workflows. The local runner uses the `agent-runner` Compose profile. [Runner configuration](../../services/harness/runner/README.md) |
 | **nats** | `services/nats/` | NATS message bus (3-node cluster) |
 | **localauth0** | `services/localauth0/` | Mock Auth0 for zero-config offline dev (Rust — vendored `primait/localauth0` image) |
 | **ai-model-registry** | `services/ai-model-registry/` | Development-only provider model and parameter registry; all administration runs inside `lixpi-ai-model-registry` |

@@ -10,14 +10,6 @@ import { createEcsEc2Cluster } from './resources/ECS-EC2-cluster.ts'
 import { createNatsClusterService } from './resources/NATS-cluster/NATS-cluster.ts'
 import { createNatsCredentialSecret } from './resources/NATS-cluster/credentials.ts'
 import { createMainApiService } from './resources/main-api-service.ts'
-import {
-    createNativeModelWorker,
-    getNativeModelWorkerConfig,
-} from './resources/native-model-worker.ts'
-import {
-    createNativeGraphWorker,
-    getNativeGraphWorkerConfig,
-} from './resources/native-graph-worker.ts'
 import { createHostedAgentRunner } from './resources/hosted-agent-runner.ts'
 import { getHostedAgentRunnerConfig } from './resources/hosted-agent-runner-config.ts'
 import { createNexNodeService } from './resources/nex-node/nex-node.ts'
@@ -45,6 +37,7 @@ const {
     AWS_ROUTE53_HOSTED_ZONE_ID, // Child or root hosted zone (if exists)
     AWS_ROUTE53_PARENT_HOSTED_ZONE_ID, // Optional parent zone for delegation
     OPENAI_API_KEY,
+    OPENAI_USE_AWS_BEDROCK_INFERENCE,
     ANTHROPIC_API_KEY,
     ANTHROPIC_USE_AWS_BEDROCK_INFERENCE,
     STAGE,
@@ -143,21 +136,6 @@ export const createInfrastructure = async () => {
 
     // Everything below is for real AWS deployments only
     const hostedRunnerConfig = getHostedAgentRunnerConfig(process.env.AGENT_RUNNER_HOSTED_CONFIG)
-    const nativeModelWorkerConfig = getNativeModelWorkerConfig(process.env.AGENT_NATIVE_WORKER_CONFIG)
-    const nativeGraphWorkers = getNativeGraphWorkerConfig(process.env.AGENT_NATIVE_GRAPH_WORKER_CONFIG, process.env.NATS_GRAPH_WORKER_ENROLLMENTS)
-    const graphWorkerEnabled = process.env.AGENT_NATIVE_GRAPH_WORKER_ENABLED ?? 'false'
-
-    if (
-        graphWorkerEnabled !== 'false'
-        && graphWorkerEnabled !== 'true'
-    )
-        throw new Error('AGENT_NATIVE_GRAPH_WORKER_ENABLED must be true or false')
-
-    if (
-        graphWorkerEnabled === 'true'
-        && !nativeGraphWorkers.length
-    )
-        throw new Error('Hosted native graph execution requires AGENT_NATIVE_GRAPH_WORKER_CONFIG')
 
     const ssmParameters = createSsmParameters()
 
@@ -392,6 +370,25 @@ export const createInfrastructure = async () => {
         vpc: networkInfrastructure.vpc,
         privateSubnets: networkInfrastructure.privateSubnets,
         natsUrl: natsClusterService.outputs.natsUrl,
+        anthropicUseBedrock: ANTHROPIC_USE_AWS_BEDROCK_INFERENCE?.trim().toLowerCase() === 'true',
+        openAiUseBedrock: OPENAI_USE_AWS_BEDROCK_INFERENCE?.trim().toLowerCase() === 'true',
+        stabilityUseBedrock: [STABILITY_USE_AWS_BEDROCK_INFERENCE, process.env.STABLE_DIFFUSION_USE_AWS_BEDROCK_INFERENCE].some(
+            value => value?.trim().toLowerCase() === 'true',
+        ),
+        providerCredentials: {
+            ANTHROPIC_API_KEY,
+            OPENAI_API_KEY,
+            GOOGLE_API_KEY,
+            STABLE_DIFFUSION_API_KEY,
+            ARK_API_KEY: ARK_API_KEY || BYTEPLUS_ARK_API_KEY,
+        },
+        providerSettings: {
+            BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL: process.env.BYTEPLUS_IDENTITY_VERIFICATION_SESSION_URL || process.env.BYTEPLUS_IDENTITY_VERIFICATION_URL,
+            BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL: process.env.BYTEPLUS_IDENTITY_VERIFICATION_EXCHANGE_URL,
+            BYTEPLUS_PROJECT_NAME: process.env.BYTEPLUS_PROJECT_NAME,
+            GOOGLE_VEO_PERSON_GENERATION_PROFILE,
+            LLM_TIMEOUT_SECONDS,
+        },
     })
 
     const mainApiService = await createMainApiService({
@@ -406,8 +403,6 @@ export const createInfrastructure = async () => {
         serviceName: 'api',
         agentRunnerAutoScalingGroupName: hostedAgentRunner?.autoScalingGroupName,
         containerPort: 3000,
-        // Bumped from 256/512 since the API now hosts the LangGraph LLM
-        // workflow in-process (previously a separate llm-api Fargate task).
         cpu: 512,
         memory: 1024,
         desiredCount: 1,
@@ -456,13 +451,10 @@ export const createInfrastructure = async () => {
             STAGE: STAGE!,
             ORG_NAME: ORG_NAME!,
             ENVIRONMENT: ENVIRONMENT!,
-
             NATS_SERVERS: natsClusterService.outputs.natsUrl,
             NATS_API_NKEY_SEED: process.env.NATS_API_NKEY_SEED!,
             NATS_APPLICATION_REGISTRATION: process.env.NATS_APPLICATION_REGISTRATION!,
             NATS_AGENT_RUNNER_ENROLLMENTS: process.env.NATS_AGENT_RUNNER_ENROLLMENTS,
-            NATS_GRAPH_WORKER_ENROLLMENTS: process.env.NATS_GRAPH_WORKER_ENROLLMENTS,
-            AGENT_NATIVE_GRAPH_WORKER_ENABLED: graphWorkerEnabled,
             AGENT_NATIVE_SANDBOX_RUNNER_ID: process.env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
             AGENT_NATIVE_SANDBOX_PROFILE_ID: process.env.AGENT_NATIVE_SANDBOX_PROFILE_ID,
             NATS_REGISTRATION_PASSWORD: process.env.NATS_REGISTRATION_PASSWORD!,
@@ -476,63 +468,15 @@ export const createInfrastructure = async () => {
             METRICS_FAIL_OPEN: 'false',
             METRICS_REQUEST_TIMEOUT_MS: '3000',
             SAVE_LLM_RESPONSES_TO_DEBUG_DIR: SAVE_LLM_RESPONSES_TO_DEBUG_DIR!,
-            ...(nativeModelWorkerConfig && { AGENT_NATIVE_WORKER_ENABLED: 'true' }),
             AGENT_MAX_MODEL_CALLS: process.env.AGENT_MAX_MODEL_CALLS ?? '24',
             AGENT_MAX_TOOL_CALLS: process.env.AGENT_MAX_TOOL_CALLS ?? '64',
             AGENT_MAX_SPECIALIST_CALLS: process.env.AGENT_MAX_SPECIALIST_CALLS ?? '4',
             AGENT_MAX_DELEGATION_CALLS: process.env.AGENT_MAX_DELEGATION_CALLS ?? '8',
             AGENT_DELEGATION_WAIT_MS: process.env.AGENT_DELEGATION_WAIT_MS ?? '120000',
-            OPENAI_API_KEY: OPENAI_API_KEY!,
-            // An api key may be empty when its provider runs through Bedrock and signs with the task role.
-            ANTHROPIC_API_KEY: ANTHROPIC_API_KEY ?? '',
-            ANTHROPIC_USE_AWS_BEDROCK_INFERENCE: ANTHROPIC_USE_AWS_BEDROCK_INFERENCE ?? 'false',
-            GOOGLE_API_KEY: GOOGLE_API_KEY ?? '',
-            // Veo person-generation policy profile for the deployment region. The Google
-            // media profile fails every Veo run when it is unset, so it is not defaulted.
-            GOOGLE_VEO_PERSON_GENERATION_PROFILE: GOOGLE_VEO_PERSON_GENERATION_PROFILE ?? '',
-            STABLE_DIFFUSION_API_KEY: STABLE_DIFFUSION_API_KEY ?? '',
-            STABILITY_USE_AWS_BEDROCK_INFERENCE: STABILITY_USE_AWS_BEDROCK_INFERENCE ?? 'false',
-            // BytePlus ModelArk (Seedance video). Accept either env name and emit the
-            // canonical ARK_API_KEY on the task def; || (not ??) so an empty string from
-            // one name falls through to the other. The provider reads ARK_API_KEY as a fallback.
-            ARK_API_KEY: ARK_API_KEY || BYTEPLUS_ARK_API_KEY || '',
-            LLM_TIMEOUT_SECONDS: LLM_TIMEOUT_SECONDS ?? '1200',
         },
         dockerBuildContext: '/usr/src/service',
         dockerfilePath: '/usr/src/service/services/api/Dockerfile',
     })
-
-    const nativeModelWorker = nativeModelWorkerConfig && createNativeModelWorker({
-        name: formatStageResourceName(
-            'agent-model-worker',
-            ORG_NAME!,
-            STAGE!,
-        ),
-        config: nativeModelWorkerConfig,
-        vpc: networkInfrastructure.vpc,
-        privateSubnets: networkInfrastructure.privateSubnets,
-        cluster: ecsCluster.outputs.clusterId,
-        image: mainApiService.imageRef,
-        natsUrl: natsClusterService.outputs.natsUrl,
-        natsPort: natsClusterService.outputs.clientPort,
-    })
-
-    const nativeGraphWorkerServices = nativeGraphWorkers.map(
-        config => createNativeGraphWorker({
-            name: formatStageResourceName(
-                `agent-graph-${config.instanceId}`,
-                ORG_NAME!,
-                STAGE!,
-            ),
-            config,
-            vpc: networkInfrastructure.vpc,
-            privateSubnets: networkInfrastructure.privateSubnets,
-            cluster: ecsCluster.outputs.clusterId,
-            image: mainApiService.imageRef,
-            natsUrl: natsClusterService.outputs.natsUrl,
-            natsPort: natsClusterService.outputs.clientPort,
-        }),
-    )
 
     // Deploy the NATS NEX execution-engine node (internal, single instance).
     // The internal CloudMap URL uses the configured plain TCP listener on 4222.
@@ -612,6 +556,7 @@ export const createInfrastructure = async () => {
             MODEL_CATALOG_WRITE_FILES: 'false',
             MODEL_CATALOG_WRITE_DYNAMODB: 'true',
             OPENAI_API_KEY: OPENAI_API_KEY!,
+            OPENAI_USE_AWS_BEDROCK_INFERENCE: OPENAI_USE_AWS_BEDROCK_INFERENCE ?? 'false',
             ANTHROPIC_API_KEY: ANTHROPIC_API_KEY ?? '',
             // With Bedrock inference on there may be no Anthropic key at all, so the
             // registry lists Anthropic models from the Bedrock catalog instead.
@@ -781,8 +726,6 @@ export const createInfrastructure = async () => {
         cloudMapNamespace,
         ...(createdHostedZone && { createdHostedZone }),
         ...(hostedAgentRunner && { hostedAgentRunner }),
-        ...(nativeModelWorker && { nativeModelWorker }),
-        ...(nativeGraphWorkerServices.length && { nativeGraphWorkerServices }),
         ...(delegationRecord && { delegationRecord }),
     }
 }

@@ -10,9 +10,10 @@
         ],
         "hasDataForThisModel": true,
         "inferenceProvidersWithData": [
-            "openai"
+            "openai",
+            "aws-bedrock"
         ],
-        "fetchedAt": "2026-09-08T00:55:53.259Z"
+        "fetchedAt": "2026-12-06T00:06:58.880Z"
     },
     "byInferenceProvider": {
         "openai": {
@@ -25,13 +26,31 @@
                     "pricePer": "1000000",
                     "tiers": {
                         "default": {
-                            "prompt": "4.00",
-                            "completion": "20.00"
+                            "prompt": "5.00",
+                            "completion": "30.00"
                         }
                     }
                 }
             },
             "modelKeyAtSource": "gpt-5.6-sol"
+        },
+        "aws-bedrock": {
+            "contextWindow": 922000,
+            "maxCompletionSize": 128000,
+            "pricing": {
+                "currency": "USD",
+                "text": {
+                    "measuringUnit": "tokens",
+                    "pricePer": "1000000",
+                    "tiers": {
+                        "default": {
+                            "prompt": "5.00",
+                            "completion": "30.00"
+                        }
+                    }
+                }
+            },
+            "modelKeyAtSource": "global.openai.gpt-5.6-sol"
         }
     }
 }

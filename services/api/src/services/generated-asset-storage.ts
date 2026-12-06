@@ -15,7 +15,10 @@ import {
     type MediaRunLineageAssignment,
     type WorkspaceContextSnapshot,
 } from '@lixpi/constants'
-import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
+import {
+    isTransactionConditionalCheckFailure,
+    type TransactOperation,
+} from '@lixpi/dynamodb-service'
 
 import AssetModel, {
     assertAssetComponents,
@@ -41,6 +44,8 @@ const {
     ORG_NAME,
     STAGE,
 } = process.env
+
+export type GeneratedAssetPublicationCheck = () => Promise<Extract<TransactOperation, { type: 'check' }> | void>
 
 const isRetryableCanvasAttachmentConflict = (error: unknown): boolean => {
     return isTransactionConditionalCheckFailure(error)
@@ -121,6 +126,7 @@ export const ensurePendingGeneratedAssets = async ({
     ownerUserId,
     mediaBranchCandidateSnapshot,
     workspaceContextSnapshot,
+    assertCurrent,
 }: {
     lineagePlan: MediaBranchLineagePlan
     workspaceId: string
@@ -129,6 +135,7 @@ export const ensurePendingGeneratedAssets = async ({
     ownerUserId: string
     mediaBranchCandidateSnapshot?: MediaBranchCandidateSnapshot
     workspaceContextSnapshot?: WorkspaceContextSnapshot
+    assertCurrent?: GeneratedAssetPublicationCheck
 }): Promise<void> => {
     const assetIdByNodeId = new Map<string, string>()
 
@@ -152,6 +159,7 @@ export const ensurePendingGeneratedAssets = async ({
 
     await Promise.all(
         lineagePlan.runAssignments.map(async assignment => {
+            await assertCurrent?.()
             const parentAssetId = assignment.parentMediaNodeId
                 ? assetIdByNodeId.get(assignment.parentMediaNodeId)
                 : undefined
@@ -212,6 +220,7 @@ export const ensurePendingGeneratedAssets = async ({
                     lineage,
                     generatedOutputReview: { status: 'candidate' },
                     subjectIdentity,
+                    ...(assertCurrent && { assertCurrent }),
                     states: {
                         lifecycle: 'creating',
                         media: 'processing',
@@ -229,6 +238,7 @@ export const ensurePendingGeneratedAssets = async ({
                 if (!isTransactionConditionalCheckFailure(error))
                     throw error
 
+                await assertCurrent?.()
                 assertMatchingPendingAsset(await getAssetRecord(assignment.assetId))
             }
         }),
@@ -247,6 +257,7 @@ export const settleGeneratedAssetOriginal = async ({
     generationSeed,
     posterBuffer,
     representativeFrameBuffer,
+    assertCurrent,
 }: {
     generationRun: MediaGenerationRunMeta
     workspaceId: string
@@ -259,6 +270,7 @@ export const settleGeneratedAssetOriginal = async ({
     generationSeed?: number
     posterBuffer?: Buffer | null
     representativeFrameBuffer?: Buffer | null
+    assertCurrent?: GeneratedAssetPublicationCheck
 }): Promise<{
     assetId: string
     organizationId: string
@@ -282,6 +294,7 @@ export const settleGeneratedAssetOriginal = async ({
     )
         throw new Error(`GENERATED_ASSET_MEDIA_POLICY_MISMATCH:${mimeType}`)
 
+    await assertCurrent?.()
     const blob = await BlobModel.store({
         organizationId: asset.organizationId,
         bytes: buffer,
@@ -293,6 +306,8 @@ export const settleGeneratedAssetOriginal = async ({
     if (existingOriginal?.status === 'ready') {
         if (existingOriginal.blobHash !== blob.blobHash)
             throw new Error('GENERATED_ASSET_ORIGINAL_CONFLICT')
+
+        await assertCurrent?.()
 
         if (asset.states.media === 'processing')
             await enqueueRenditionRetry({
@@ -394,10 +409,13 @@ export const settleGeneratedAssetOriginal = async ({
         updatedAt: now,
     }
     const referenceKey = `asset#${assetId}#rendition#original`
+    const projectionOperations = await buildAssetProjectionOperations(next)
+    const publicationFence = await assertCurrent?.()
 
     try {
         await dynamoDBService.transactWrite({
             operations: [
+                ...(publicationFence ? [publicationFence] : []),
                 ...buildBlobReferenceOperations({
                     blob,
                     reference: {
@@ -454,7 +472,7 @@ export const settleGeneratedAssetOriginal = async ({
                         ':creating': 'creating',
                     },
                 },
-                ...await buildAssetProjectionOperations(next),
+                ...projectionOperations,
             ],
             logConditionalCheckFailures: false,
             origin: 'settleGeneratedAssetOriginal',
@@ -471,6 +489,8 @@ export const settleGeneratedAssetOriginal = async ({
             || concurrentOriginal.blobHash !== blob.blobHash
         )
             throw error
+
+        await assertCurrent?.()
 
         if (concurrent.states.media === 'processing')
             await enqueueRenditionRetry({
@@ -519,8 +539,10 @@ export const settleGeneratedAssetOriginal = async ({
 export const settleGeneratedAssetComposition = async ({
     generationRun,
     composition: inputComposition,
+    assertCurrent,
 }: {
     generationRun: MediaGenerationRunMeta
+    assertCurrent?: GeneratedAssetPublicationCheck
     composition: {
         kind: string
         capabilityId: string
@@ -641,9 +663,13 @@ export const settleGeneratedAssetComposition = async ({
         }),
     )
 
+    const projectionOperations = await buildAssetProjectionOperations(next)
+    const publicationFence = await assertCurrent?.()
+
     try {
         await dynamoDBService.transactWrite({
             operations: [
+                ...(publicationFence ? [publicationFence] : []),
                 ...buildBlobReferenceBatchOperations({
                     additions,
                     now,
@@ -668,7 +694,7 @@ export const settleGeneratedAssetComposition = async ({
                     },
                     expressionAttributeValues: { ':expectedRevision': asset.revision },
                 },
-                ...await buildAssetProjectionOperations(next),
+                ...projectionOperations,
             ],
             logConditionalCheckFailures: false,
             origin: 'settleGeneratedAssetComposition',
@@ -710,6 +736,7 @@ export const attachGeneratedAssetNode = async ({
     aspectRatio,
     generationRun,
     conversationAssetId,
+    assertCurrent,
 }: {
     assetId: string
     workspaceId: string
@@ -717,6 +744,7 @@ export const attachGeneratedAssetNode = async ({
     aspectRatio: number
     generationRun: MediaGenerationRunMeta
     conversationAssetId: string
+    assertCurrent?: GeneratedAssetPublicationCheck
 }): Promise<CanvasGeometryUpdate> => {
     const maxAttempts = 5
     let lastError: unknown
@@ -749,6 +777,7 @@ export const attachGeneratedAssetNode = async ({
             ?? workspace.updatedAt
             ?? 0
         const existingProjectedNode = workspace.canvasState.nodes.find(node => node.nodeId === projection.nodeId)
+        await assertCurrent?.()
 
         if (
             asset.media?.renditions.original?.status !== 'ready'
@@ -782,6 +811,7 @@ export const attachGeneratedAssetNode = async ({
                     organizationIds: [asset.organizationId],
                 },
                 nodeId: projection.nodeId,
+                ...(assertCurrent && { assertCurrent }),
                 workspaceMutation: {
                     expectedCanvasStateUpdatedAt: workspace.canvasStateUpdatedAt,
                     canvasStateUpdatedAt,
@@ -819,10 +849,12 @@ export const attachPlannedGeneratedAssetNodes = async ({
     lineagePlan,
     workspaceId,
     conversationAssetId,
+    assertCurrent,
 }: {
     lineagePlan: MediaBranchLineagePlan
     workspaceId: string
     conversationAssetId: string
+    assertCurrent?: GeneratedAssetPublicationCheck
 }): Promise<CanvasGeometryUpdate | null> => {
     let canvasGeometry: CanvasGeometryUpdate | null = null
 
@@ -860,6 +892,7 @@ export const attachPlannedGeneratedAssetNodes = async ({
             aspectRatio: asset?.media?.aspectRatio ?? 1,
             generationRun,
             conversationAssetId,
+            ...(assertCurrent && { assertCurrent }),
         })
     }
 

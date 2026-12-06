@@ -1,76 +1,95 @@
 import {
-    type BaseMessage,
-} from '@langchain/core/messages'
+    type AgentEnvironment,
+    type AgentGraphSpec,
+    type AgentInputOutcome,
+    type AgentInputSpec,
+    type AgentScopedBackendPorts,
+} from '@lixpi/agent-runtime/wire'
 import {
     type AgentAttemptHeartbeat,
 } from '@lixpi/constants'
 import {
-    AgentScopedBackend,
-    createAgentHarness,
-    type AgentHarnessOptions,
-    type AgentScopedBackendPorts,
-} from './agent-harness.ts'
+    type BaseMessage,
+} from '@langchain/core/messages'
+import {
+    type ClientTool,
+} from '@langchain/core/tools'
+import {
+    type BaseCheckpointSaver,
+} from '@langchain/langgraph-checkpoint'
+import {
+    type AgentModelAuthority,
+} from './agent-model-authority.ts'
 
-export type ConversationGraphOwnerPorts = Pick<
-    AgentHarnessOptions,
-    'assertCurrent' | 'authorizeTool' | 'beforeModel' | 'beforeTool' | 'checkpointer' | 'consumeToolBudget' | 'model' | 'tools'
-> & {
+// What the application answers while a runner executes the agent.
+export type ConversationGraphOwnerPorts = {
+    model: AgentModelAuthority
+    tools: ClientTool[]
+    checkpointer: BaseCheckpointSaver
     scratch: AgentScopedBackendPorts
     seed: () => Promise<BaseMessage[]>
+    assertCurrent: () => Promise<void>
+    beforeModel?: (messages: BaseMessage[]) => Promise<BaseMessage[]>
+    beforeTool?: () => Promise<void>
+    authorizeTools?: (names: string[]) => Promise<string[]>
+    authorizeTool: (
+        name: string,
+        args: Record<string, unknown>,
+    ) => Promise<boolean>
+    consumeToolBudget: (
+        name: string,
+        callId: string,
+    ) => Promise<void>
 }
 
-export type ConversationGraphInvocation = Omit<AgentHarnessOptions, keyof ConversationGraphOwnerPorts | 'backend'> & {
-    checkpointThreadId: string
-    signal: AbortSignal
+export type ConversationInputOwnerPorts = Pick<ConversationGraphOwnerPorts, 'assertCurrent' | 'checkpointer'>
+
+// `key` names one ownership epoch of one conversation. A run started while
+// another run of the same key is being served becomes its child.
+export type ConversationRunScope = {
+    authority: {
+        key: string
+        customerId: string
+    }
     heartbeat?: AgentAttemptHeartbeat
+    environmentRunnerId?: string
+    signal: AbortSignal
     host?: {
+        admit: (
+            nonce: string,
+            executionNonce: string,
+        ) => Promise<void>
         assigned: (
             nonce: string,
-            scope?: string,
+            scope: string,
         ) => Promise<void>
         exited: (nonce: string) => Promise<void>
     }
 }
 
+export type ConversationAgentRunScope = ConversationRunScope & {
+    environment: AgentEnvironment
+}
+
+export type ConversationGraphInvocation = AgentGraphSpec & ConversationAgentRunScope & {
+    privateSandboxLaunchRequestId?: string
+}
+
+export type ConversationInputInvocation = AgentInputSpec & ConversationAgentRunScope
+
+export type ConversationAgentDriver = {
+    graph: (
+        invocation: ConversationGraphInvocation,
+        owner: ConversationGraphOwnerPorts,
+    ) => Promise<BaseMessage[]>
+    input: (
+        invocation: ConversationInputInvocation,
+        owner: ConversationInputOwnerPorts,
+    ) => Promise<AgentInputOutcome>
+}
+
 export class ConversationGraphWorkerUnavailable extends Error {
     constructor() {
         super('CONVERSATION_GRAPH_WORKER_UNAVAILABLE')
-    }
-}
-
-export type ConversationGraphDriver = (
-    invocation: ConversationGraphInvocation,
-    owner: ConversationGraphOwnerPorts,
-) => Promise<() => Promise<BaseMessage[]>>
-
-export const prepareConversationGraph: ConversationGraphDriver = async (
-    {
-        checkpointThreadId,
-        signal,
-        heartbeat: _heartbeat,
-        host: _host,
-        ...invocation
-    },
-    {
-        scratch,
-        seed,
-        ...owner
-    },
-) => {
-    const harness = createAgentHarness({
-        ...invocation,
-        ...owner,
-        backend: new AgentScopedBackend(scratch),
-    })
-    const config = {
-        configurable: { thread_id: checkpointThreadId },
-        signal,
-    }
-    const checkpoint = await owner.checkpointer.getTuple(config)
-
-    return async () => {
-        const result = await harness.invoke(checkpoint ? null : { messages: await seed() }, config)
-
-        return result.messages as BaseMessage[]
     }
 }
