@@ -23,7 +23,7 @@ import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
 import { warn } from '@lixpi/debug-tools'
 
 import AssetModel, {
-    getWorkspaceMutationOperations,
+    composeAssetCreateWithWorkspaceMutation,
     publishAssetEvent,
 } from '../models/asset.ts'
 import BlobModel from '../models/blob.ts'
@@ -304,7 +304,9 @@ class CanvasAgentAdapter {
                                     surfaceIds: [`document#${assetId}`],
                                 },
                             })
-                            const operations = await getWorkspaceMutationOperations({
+                            const operations = await composeAssetCreateWithWorkspaceMutation({
+                                createOperations: prepared.operations,
+                                organizationId,
                                 workspaceId,
                                 assetId,
                                 nodeId: node.nodeId,
@@ -312,7 +314,7 @@ class CanvasAgentAdapter {
                                 mutation: workspaceMutation(state, revision),
                             })
                             await dynamoDBService.transactWrite({
-                                operations: [...prepared.operations, ...operations],
+                                operations,
                                 origin: 'CanvasAgentAdapter.createDocument',
                             })
                             publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)

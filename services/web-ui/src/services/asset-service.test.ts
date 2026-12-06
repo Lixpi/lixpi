@@ -9,6 +9,7 @@ import {
     getAssetEventSubject,
     NATS_SUBJECTS,
     type Asset,
+    type CanvasState,
 } from '@lixpi/constants'
 
 import AssetService from './asset-service.ts'
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     getTokenSilently: vi.fn(),
     request: vi.fn(),
     getWorkspace: vi.fn(),
+    listenWorkspace: vi.fn(),
     getAsset: vi.fn(),
     setLoading: vi.fn(),
     setAssets: vi.fn(),
@@ -60,6 +62,7 @@ vi.mock('$src/stores/assetDocumentsStore.ts', () => ({
 vi.mock('$src/stores/workspaceStore.ts', () => ({
     workspaceStore: {
         getData: mocks.getWorkspace,
+        listen: mocks.listenWorkspace,
     },
 }))
 
@@ -135,10 +138,103 @@ describe('AssetService.refresh', () => {
 })
 
 describe('AssetService.startWorkspaceSynchronization', () => {
+    const stopWorkspace = vi.fn()
+    let workspaceChanged = () => {}
+    let workspace: {
+        workspaceId: string
+        canvasState: CanvasState
+    }
+    const documentCanvas = (assetIds: string[]): CanvasState => ({
+        nodes: assetIds.map(assetId => ({
+            nodeId: `node-${assetId}`,
+            type: 'document',
+            assetId,
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 300,
+                height: 200,
+            },
+        })),
+        edges: [],
+        viewport: {
+            x: 0,
+            y: 0,
+            zoom: 1,
+        },
+    })
+    const assetRequests = () => mocks.request.mock.calls.filter(([subject]) => subject === NATS_SUBJECTS.ASSET_SUBJECTS.GET)
+
     beforeEach(() => {
         vi.clearAllMocks()
         mocks.subscribe.mockReturnValue({ unsubscribe: mocks.unsubscribe })
         mocks.getAsset.mockReturnValue(undefined)
+        mocks.getTokenSilently.mockResolvedValue('token')
+        workspace = {
+            workspaceId: 'workspace-1',
+            canvasState: documentCanvas([]),
+        }
+        mocks.getWorkspace.mockImplementation((key?: keyof typeof workspace) => key ? workspace[key] : workspace)
+        mocks.listenWorkspace.mockImplementation((run: () => void) => {
+            workspaceChanged = run
+
+            return stopWorkspace
+        })
+    })
+
+    it('loads the Asset of a new canvas placement when the canvas changes, without reloading the workspace', async () => {
+        const placed = makeAsset({
+            assetId: 'placed',
+            title: 'Placed document',
+        })
+        mocks.request.mockResolvedValue(placed)
+        const service = createAssetService()
+        const loadWorkspaceAssets = vi.spyOn(service, 'loadWorkspaceAssets')
+        const stop = service.startWorkspaceSynchronization('workspace-1')
+        expect(assetRequests()).toHaveLength(0)
+
+        workspace.canvasState = documentCanvas(['placed'])
+        workspaceChanged()
+
+        await vi.waitFor(() => expect(mocks.upsert).toHaveBeenCalledWith(placed))
+        expect(assetRequests()).toEqual([[
+            NATS_SUBJECTS.ASSET_SUBJECTS.GET,
+            {
+                token: 'token',
+                assetId: 'placed',
+                workspaceId: 'workspace-1',
+            },
+            undefined,
+        ]])
+        expect(loadWorkspaceAssets).not.toHaveBeenCalled()
+        stop()
+        expect(stopWorkspace).toHaveBeenCalledOnce()
+    })
+
+    it('leaves referenced Assets to a full workspace load in progress', async () => {
+        const placed = makeAsset({
+            assetId: 'placed',
+            title: 'Placed document',
+        })
+        let respond!: (asset: Asset) => void
+        mocks.request.mockImplementationOnce(() => new Promise(resolve => void (respond = resolve)))
+        mocks.setAssets.mockImplementation(() => mocks.getAsset.mockImplementation(id => id === 'placed' ? placed : undefined))
+        workspace.canvasState = documentCanvas(['placed'])
+        const service = createAssetService()
+        const load = service.loadWorkspaceAssets('workspace-1')
+        const stop = service.startWorkspaceSynchronization('workspace-1')
+        workspaceChanged()
+
+        await vi.waitFor(() => expect(assetRequests()).toHaveLength(1))
+        respond(placed)
+        await load
+        expect(assetRequests()).toHaveLength(1)
+        expect(mocks.setAssets).toHaveBeenCalledWith('workspace-1', [placed])
+        stop()
+        mocks.setAssets.mockReset()
+        mocks.getAsset.mockReset()
     })
 
     it('does not reload the workspace catalog for events about unloaded Assets', () => {

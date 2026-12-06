@@ -904,6 +904,7 @@ export const getWorkspaceMutationOperations = async ({
     nodeId,
     operation,
     allowExistingTargetMembership = false,
+    organizationId,
 }: {
     workspaceId: string
     mutation: AssetWorkspaceMutation
@@ -911,8 +912,17 @@ export const getWorkspaceMutationOperations = async ({
     nodeId: string
     operation: 'attach' | 'detach'
     allowExistingTargetMembership?: boolean
+    // Fences the workspace's organization in the same update, so a caller
+    // that also prepares an Asset can drop that Asset's separate workspace touch.
+    organizationId?: string
 }): Promise<TransactOperation[]> => {
     const workspace = assertAssetMutationWorkspace(await readAssetMutationWorkspace(workspaceId, operation), mutation.expectedCanvasStateUpdatedAt)
+
+    if (
+        organizationId !== undefined
+        && workspace.organizationId !== organizationId
+    )
+        throw new Error('ORGANIZATION_BOUNDARY_VIOLATION')
 
     assertSingleAssetMembershipMutation({
         beforeNodes: workspace.canvasState?.nodes ?? [],
@@ -931,12 +941,47 @@ export const getWorkspaceMutationOperations = async ({
         }
     }
 
-    return buildAssetWorkspaceWrite(workspaceId, mutation)
+    return buildAssetWorkspaceWrite(
+        workspaceId,
+        mutation,
+        organizationId,
+    )
+}
+
+// A transaction may touch each item once. Asset preparation guards its origin
+// workspace with a no-op update, so creating an Asset and changing that
+// workspace's canvas replaces the touch with an organization-fenced mutation.
+export const composeAssetCreateWithWorkspaceMutation = async ({
+    createOperations,
+    organizationId,
+    ...workspaceMutation
+}: Parameters<typeof getWorkspaceMutationOperations>[0] & {
+    createOperations: TransactOperation[]
+    organizationId: string
+}): Promise<TransactOperation[]> => {
+    const workspacesTable = getDynamoDbTableStageName(
+        'WORKSPACES',
+        ORG_NAME,
+        STAGE,
+    )
+
+    const isWorkspaceTouch = (operation: TransactOperation): boolean => operation.type === 'update'
+        && operation.tableName === workspacesTable
+        && operation.key.workspaceId === workspaceMutation.workspaceId
+
+    return [
+        ...createOperations.filter(operation => !isWorkspaceTouch(operation)),
+        ...await getWorkspaceMutationOperations({
+            ...workspaceMutation,
+            organizationId,
+        }),
+    ]
 }
 
 const buildAssetWorkspaceWrite = (
     workspaceId: string,
     mutation: AssetWorkspaceMutation,
+    organizationId?: string,
 ): TransactOperation[] => [
     {
         type: 'update',
@@ -951,13 +996,17 @@ const buildAssetWorkspaceWrite = (
             canvasStateUpdatedAt: mutation.canvasStateUpdatedAt,
             updatedAt: mutation.canvasStateUpdatedAt,
         },
-        conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
+        conditionExpression: `(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)${organizationId === undefined ? '' : ' AND #organizationId = :organizationId'}`,
         expressionAttributeNames: {
             '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
             '#updatedAt': 'updatedAt',
             '#deletingAt': 'deletingAt',
+            ...(organizationId === undefined ? {} : { '#organizationId': 'organizationId' }),
         },
-        expressionAttributeValues: { ':expectedCanvasStateUpdatedAt': mutation.expectedCanvasStateUpdatedAt },
+        expressionAttributeValues: {
+            ':expectedCanvasStateUpdatedAt': mutation.expectedCanvasStateUpdatedAt,
+            ...(organizationId === undefined ? {} : { ':organizationId': organizationId }),
+        },
     },
     {
         type: 'update',

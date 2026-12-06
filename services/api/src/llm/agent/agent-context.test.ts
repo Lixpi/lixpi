@@ -215,6 +215,68 @@ describe('attributable conversation context', () => {
         expect(keys.filter(key => key.startsWith('MESSAGE_CONTEXT#'))).toEqual(['MESSAGE_CONTEXT#02-reply'])
     })
 
+    it.each(['explicit', 'discovery'] as const)('omits runtime failure notices from model history while keeping real replies in %s mode', async mode => {
+        const f = await fixture(mode)
+        const failure = {
+            code: 'AGENT_MODEL_AUTHORIZATION_UNAVAILABLE',
+            message: 'The model request could not start because the request authorization service is unavailable. No model call was made.',
+            recoverable: true,
+        }
+        await f.repository.commit([
+            f.repository.replace(f.owner.partition, 'TURN#prior', {
+                ...f.turn,
+                turnId: 'prior',
+                commandSeq: 1,
+            }),
+            ...[
+                {
+                    id: '01-user',
+                    role: 'user',
+                    text: 'Write a poem.',
+                },
+                {
+                    id: '02-failure',
+                    role: 'assistant',
+                    text: failure.message,
+                    failure,
+                },
+                {
+                    id: '03-user',
+                    role: 'user',
+                    text: 'Write a poem.',
+                },
+                {
+                    id: '04-reply',
+                    role: 'assistant',
+                    text: 'A poem.',
+                },
+            ].map(({
+                id,
+                ...message
+            }) => f.repository.put(f.owner.partition, `MESSAGE#${id}`, {
+                ...message,
+                messageId: id,
+                turnId: 'prior',
+                complete: true,
+                createdAt: 1,
+            })),
+            // Attribution would admit both assistant messages in any mode, so
+            // only the failure marker can exclude the notice.
+            ...['02-failure', '04-reply'].map(id => f.repository.put(f.owner.partition, `MESSAGE_CONTEXT#${id}`, {
+                revision: 1,
+                turnId: 'prior',
+                sources: [],
+            })),
+        ])
+
+        await f.context.initialize()
+        const history = await f.context.history()
+
+        expect(history.map(message => message.id)).toEqual(['01-user', '03-user', '04-reply', f.turn.clientMessageId])
+        expect(history.some(message => message.text === failure.message)).toBe(false)
+        await expect(f.repository.read(f.owner.partition, 'MESSAGE#02-failure')).resolves.toMatchObject({ failure })
+    })
+
     it.each(['explicit', 'mixed', 'discovery'] as const)('restores accepted image identities before pinned context without relying on an assistant reply in %s mode', async mode => {
         const f = await historicalImage(mode)
         await f.context.initialize()

@@ -477,9 +477,13 @@ export class AgentContext {
         const history = recent.reverse().flatMap(message => {
             const turn = turns.get(`TURN#${message.turnId}`)
 
+            // A failure notice is written by the runtime, not the model. It
+            // stays in storage and the transcript, but replaying it as an
+            // assistant reply leads the model to repeat the notice.
             if (
                 !turn
                 || turn.commandSeq > this.turn.commandSeq
+                || message.failure
             )
                 return []
 

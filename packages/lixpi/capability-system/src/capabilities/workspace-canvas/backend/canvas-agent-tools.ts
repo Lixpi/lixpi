@@ -401,7 +401,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editConnection(input as CanvasConnectionEdit),
     },
     create_canvas_node: {
-        description: 'Create a workspace document and place it on the canvas, place an available Asset, or duplicate the placement of an existing Asset. Supply a location in world coordinates or relative to the specified parent. Omit the location to place at your camera center with overlap resolution. The duplicate shares its Asset content and title.',
+        description: 'Create a workspace document and place it on the canvas, place an available Asset, or duplicate the placement of an existing Asset. Use it when the person asks for a canvas result or the active workflow needs a shared placement; otherwise deliver requested content in the conversation reply. Supply a location in world coordinates or relative to the specified parent. Omit the location to place at your camera center with overlap resolution. The duplicate shares its Asset content and title.',
         schema: union([
             object(
                 {
