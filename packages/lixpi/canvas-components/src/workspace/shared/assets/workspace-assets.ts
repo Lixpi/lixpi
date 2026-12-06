@@ -366,6 +366,11 @@ export type WorkspaceAssetSynchronizationPorts = {
     subscribe: (listener: (event: WorkspaceAssetEvent) => void) => () => void
     onReconnect?: (listener: () => void) => () => void
     needsRecovery?: () => boolean
+    // The current canvas of this workspace. Return undefined while a full
+    // workspace load owns asset loading, and report through `observeCanvas`
+    // when the canvas changes or that load settles.
+    readCanvas: () => CanvasState | undefined
+    observeCanvas: (changed: () => void) => () => void
     setInterval: (
         callback: () => void,
         delayMs: number,
@@ -385,9 +390,20 @@ export type WorkspaceAssetSynchronizationPorts = {
     reportError: (error: unknown) => void
 }
 
+type ReferenceLoad = 'pending' | 'loaded' | 'failed'
+
+// Keeps the Assets this workspace's canvas references current. An Asset
+// event refreshes a cached Asset or one the canvas references, and a canvas
+// change loads newly referenced Assets that are not cached. An event about
+// an Asset the canvas does not reference is ignored, so organization-wide
+// events never load unrelated Assets.
 export class WorkspaceAssetSynchronization {
     private readonly cleanup: (() => void)[] = []
     private readonly revisions = new Map<string, number>()
+    // Referenced Assets this owner loaded, keyed to the last load's outcome.
+    // A failed load waits for an Asset event, a reconnect or the periodic
+    // reload instead of retrying on every canvas change.
+    private readonly references = new Map<string, ReferenceLoad>()
     private stopEvents: (() => void) | undefined
     private closed = false
     private loading = false
@@ -408,6 +424,10 @@ export class WorkspaceAssetSynchronization {
             this.cleanup.push(
                 ports.setInterval(() => void this.synchronize(), 5 * 60000),
             )
+            this.cleanup.push(
+                ports.observeCanvas(this.reconcile),
+            )
+            this.reconcile()
         } catch (error) {
             try {
                 this.destroy()
@@ -425,6 +445,7 @@ export class WorkspaceAssetSynchronization {
 
         this.closed = true
         this.revisions.clear()
+        this.references.clear()
         const errors: unknown[] = []
 
         for (const release of this.cleanup.splice(0).reverse()) {
@@ -446,6 +467,10 @@ export class WorkspaceAssetSynchronization {
         try {
             this.stopEvents?.()
             this.stopEvents = this.ports.subscribe(this.onEvent)
+            // Events missed while disconnected may have changed any
+            // referenced Asset, so failed loads get another attempt.
+            this.references.clear()
+            this.reconcile()
 
             if (this.ports.needsRecovery?.())
                 void this.synchronize()
@@ -461,13 +486,82 @@ export class WorkspaceAssetSynchronization {
         )
             return
 
-        const revision = (this.revisions.get(event.assetId) ?? 0) + 1
-        this.revisions.set(event.assetId, revision)
+        if (event.deleted) {
+            this.revisions.set(event.assetId, (this.revisions.get(event.assetId) ?? 0) + 1)
 
-        if (event.deleted)
+            if (this.references.has(event.assetId))
+                this.references.set(event.assetId, 'failed')
+
             this.ports.remove(event.assetId)
-        else if (this.ports.read(event.assetId))
-            void this.refresh(event.assetId, revision)
+
+            return
+        }
+
+        const referenced = getWorkspaceCanvasAssetIds(
+            this.ports.readCanvas(),
+        ).includes(event.assetId)
+
+        if (
+            referenced
+            || this.ports.read(event.assetId)
+        )
+            this.request(event.assetId, referenced)
+    }
+
+    // Loads referenced Assets that are not cached. The event for a new
+    // placement can arrive before or after the canvas change that adds it,
+    // and an event that arrives first is ignored because nothing references
+    // the Asset yet, so the canvas change starts the load.
+    private reconcile = (): void => {
+        if (this.closed)
+            return
+
+        const referenced = new Set(
+            getWorkspaceCanvasAssetIds(
+                this.ports.readCanvas(),
+            ),
+        )
+
+        for (const assetId of this.references.keys()) {
+            if (!referenced.has(assetId))
+                this.references.delete(assetId)
+        }
+
+        for (const assetId of referenced) {
+            const load = this.references.get(assetId)
+
+            if (
+                load === 'pending'
+                || load === 'failed'
+                || this.ports.read(assetId)
+            )
+                continue
+
+            this.request(assetId, true)
+        }
+    }
+
+    private request(
+        assetId: string,
+        referenced: boolean,
+    ): void {
+        const revision = (this.revisions.get(assetId) ?? 0) + 1
+        this.revisions.set(assetId, revision)
+
+        if (referenced)
+            this.references.set(assetId, 'pending')
+
+        void this.refresh(assetId, revision)
+    }
+
+    // Records the outcome before publishing it, because publishing can
+    // report a canvas change that reconciles synchronously.
+    private settle(
+        assetId: string,
+        load: ReferenceLoad,
+    ): void {
+        if (this.references.has(assetId))
+            this.references.set(assetId, load)
     }
 
     private async refresh(
@@ -483,18 +577,22 @@ export class WorkspaceAssetSynchronization {
                 return
 
             if ('error' in result) {
+                this.settle(assetId, 'failed')
                 this.ports.remove(assetId)
 
                 return
             }
 
+            this.settle(assetId, 'loaded')
             this.ports.publish(result)
 
             if (current())
                 await this.ports.hydrate([result], current)
         } catch (error) {
-            if (current())
+            if (current()) {
+                this.settle(assetId, 'failed')
                 this.ports.reportError(error)
+            }
         }
     }
 

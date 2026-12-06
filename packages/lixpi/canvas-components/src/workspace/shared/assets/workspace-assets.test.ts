@@ -83,7 +83,16 @@ const synchronization = (overrides: Partial<WorkspaceAssetSynchronizationPorts> 
     const stopReconnect = vi.fn()
     let reconnect = () => {}
     let tick = () => {}
+    let canvasState: CanvasState | undefined
+    let canvasChanged = () => {}
+    const stopCanvas = vi.fn()
     const ports: WorkspaceAssetSynchronizationPorts = {
+        readCanvas: () => canvasState,
+        observeCanvas: vi.fn(changed => {
+            canvasChanged = changed
+
+            return stopCanvas
+        }),
         subscribe: vi.fn(listener => {
             onEvent = listener
 
@@ -119,6 +128,13 @@ const synchronization = (overrides: Partial<WorkspaceAssetSynchronizationPorts> 
         }),
         tick: () => tick(),
         reconnect: () => reconnect(),
+        // Replaces the canvas and reports the change, as a collaboration
+        // update or the end of a full workspace load does.
+        place: (next: CanvasState | undefined) => {
+            canvasState = next
+            canvasChanged()
+        },
+        stopCanvas,
         stopReconnect,
         unsubscribe,
         cancelTimer,
@@ -347,6 +363,91 @@ describe('WorkspaceAssetSynchronization', () => {
         expect(fixture.ports.load).not.toHaveBeenCalled()
         expect(fixture.unsubscribe).toHaveBeenCalledTimes(1)
         expect(fixture.cancelTimer).toHaveBeenCalledTimes(1)
+        expect(fixture.stopCanvas).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+        ['before', true],
+        ['after', false],
+    ] as const)('loads and hydrates a new uncached placement when its Asset event arrives %s the canvas change', async (_order, eventFirst) => {
+        const cache = new Map<string, Asset>()
+        const fixture = synchronization({
+            read: id => cache.get(id),
+            publish: vi.fn(published => void cache.set(published.assetId, published)),
+        })
+
+        if (eventFirst) {
+            fixture.event('placed')
+            expect(fixture.ports.fetch).not.toHaveBeenCalled()
+        }
+
+        fixture.place(canvas(['placed']))
+
+        if (!eventFirst)
+            fixture.event('placed')
+
+        await vi.waitFor(() => expect(fixture.ports.hydrate).toHaveBeenCalled())
+        expect(fixture.ports.fetch).toHaveBeenCalledWith('placed', 'workspace')
+        expect(fixture.ports.fetch).toHaveBeenCalledTimes(eventFirst ? 1 : 2)
+        expect(fixture.ports.hydrate).toHaveBeenLastCalledWith([asset('placed')], expect.any(Function))
+        expect(cache.get('placed')).toEqual(asset('placed'))
+        fixture.owner.destroy()
+    })
+
+    it('loads only referenced Assets that are not cached and ignores events about unrelated Assets', async () => {
+        const fixture = synchronization({ read: id => id === 'cached' ? asset(id) : undefined })
+        fixture.place(canvas(['cached', 'new']))
+        fixture.event('another-workspace-asset')
+        fixture.place(canvas(['cached', 'new']))
+
+        await vi.waitFor(() => expect(fixture.ports.hydrate).toHaveBeenCalledOnce())
+        expect(fixture.ports.fetch).toHaveBeenCalledExactlyOnceWith('new', 'workspace')
+        fixture.owner.destroy()
+    })
+
+    it('waits for a full workspace load, then loads what it did not cover', async () => {
+        const fixture = synchronization({ read: () => undefined })
+        fixture.place(undefined)
+        expect(fixture.ports.fetch).not.toHaveBeenCalled()
+        fixture.place(canvas(['missed']))
+
+        await vi.waitFor(() => expect(fixture.ports.fetch).toHaveBeenCalledExactlyOnceWith('missed', 'workspace'))
+        fixture.owner.destroy()
+    })
+
+    it('does not retry a rejected reference on every canvas change, and retries after an event or reconnect', async () => {
+        const fixture = synchronization({
+            read: () => undefined,
+            fetch: vi.fn(async () => ({ error: 'NOT_FOUND' })),
+        })
+        fixture.place(canvas(['denied']))
+        await vi.waitFor(() => expect(fixture.ports.remove).toHaveBeenCalledOnce())
+        fixture.place(canvas(['denied', 'other']))
+        await vi.waitFor(() => expect(fixture.ports.remove).toHaveBeenCalledTimes(2))
+        fixture.place(canvas(['denied', 'other']))
+        expect(fixture.ports.fetch).toHaveBeenCalledTimes(2)
+        expect(fixture.ports.publish).not.toHaveBeenCalled()
+
+        fixture.event('denied')
+        await vi.waitFor(() => expect(fixture.ports.fetch).toHaveBeenCalledTimes(3))
+        fixture.reconnect()
+        await vi.waitFor(() => expect(fixture.ports.fetch).toHaveBeenCalledTimes(5))
+        fixture.owner.destroy()
+    })
+
+    it('does not reload a referenced Asset after its deletion event', async () => {
+        const cache = new Map<string, Asset>()
+        const fixture = synchronization({
+            read: id => cache.get(id),
+            publish: vi.fn(published => void cache.set(published.assetId, published)),
+            remove: vi.fn(id => void cache.delete(id)),
+        })
+        fixture.place(canvas(['removed']))
+        await vi.waitFor(() => expect(fixture.ports.hydrate).toHaveBeenCalledOnce())
+        fixture.event('removed', true)
+        fixture.place(canvas(['removed']))
+        expect(fixture.ports.fetch).toHaveBeenCalledOnce()
+        fixture.owner.destroy()
     })
 
     it('rebinds browser subscriptions on reconnect and reloads only when hydration is incomplete', async () => {

@@ -15,7 +15,7 @@ vi.mock('@lixpi/nats-service', () => ({
     default: { getInstance: vi.fn(() => undefined) },
 }))
 vi.mock('./blob.ts', () => ({
-    default: {},
+    default: { get: vi.fn() },
     buildBlobReferenceBatchOperations: vi.fn(async () => []),
 }))
 vi.mock('../services/blob-storage.ts', () => ({
@@ -25,8 +25,10 @@ vi.mock('../services/asset-maintenance-queue.ts', () => ({
     enqueueAssetDeletion: vi.fn(),
 }))
 
+import BlobModel, { buildBlobReferenceBatchOperations } from './blob.ts'
 import AssetModel, {
     buildAssetSearchRecord,
+    composeAssetCreateWithWorkspaceMutation,
     buildAssetWorkspaceReferenceKey,
     normalizeAssetTitle,
 } from './asset.ts'
@@ -1019,4 +1021,117 @@ describe('Asset prompt-reference search', () => {
             })]),
         }))
     })
+})
+
+// =============================================================================
+// ASSET CREATION WITH A CANVAS ATTACH
+// =============================================================================
+
+describe('Asset creation with a canvas attach', () => {
+    const attachedCanvas = {
+        viewport: {
+            x: 0,
+            y: 0,
+            zoom: 1,
+        },
+        nodes: [{
+            nodeId: 'node-1',
+            type: 'document',
+            assetId: 'asset-1',
+        }],
+        edges: [],
+    }
+    const compose = async (organizationId: string) => {
+        const prepared = await AssetModel.prepareCreate({
+            assetId: 'asset-1',
+            organizationId: 'organization-1',
+            title: 'Cat poem',
+            scope: 'workspace',
+            scopeOwnerId: 'workspace-1',
+            originWorkspaceId: 'workspace-1',
+            ownerUserId: 'user-1',
+            documents: { content: asset.documents.content },
+            workspaceReference: {
+                workspaceId: 'workspace-1',
+                nodeIds: ['node-1'],
+                surfaceIds: [],
+            },
+        })
+
+        return await composeAssetCreateWithWorkspaceMutation({
+            createOperations: prepared.operations,
+            organizationId,
+            workspaceId: 'workspace-1',
+            assetId: 'asset-1',
+            nodeId: 'node-1',
+            operation: 'attach',
+            mutation: {
+                expectedCanvasStateUpdatedAt: 5,
+                canvasStateUpdatedAt: 6,
+                canvasState: attachedCanvas,
+            },
+        })
+    }
+
+    beforeEach(() => {
+        vi.mocked(BlobModel.get).mockResolvedValue({
+            blobKey: 'blob-1',
+            blobHash: 'a'.repeat(64),
+            organizationId: 'organization-1',
+        } as never)
+        vi.mocked(buildBlobReferenceBatchOperations).mockReturnValue({ operations: [] } as never)
+        dynamo.getItem.mockResolvedValue({
+            workspaceId: 'workspace-1',
+            organizationId: 'organization-1',
+            canvasState: {
+                viewport: attachedCanvas.viewport,
+                nodes: [],
+                edges: [],
+            },
+            canvasStateUpdatedAt: 5,
+        })
+    })
+
+    it('writes each transaction item once', async () => {
+        const operations = await compose('organization-1')
+        const items = operations.map(operation => JSON.stringify([
+            operation.tableName,
+            operation.type === 'put' ? operation.item : operation.key,
+        ]))
+        const workspaceWrites = operations.filter(operation => operation.type !== 'put' && operation.tableName.includes('Workspaces') && !operation.tableName.includes('Meta'))
+
+        expect(new Set(items).size).toBe(items.length)
+        expect(workspaceWrites).toHaveLength(1)
+    })
+
+    it('keeps the organization, deletion and canvas revision guards on the workspace update', async () => {
+        const operations = await compose('organization-1')
+        const workspace = operations.find(operation => operation.type === 'update' && operation.tableName.includes('Workspaces') && !operation.tableName.includes('Meta'))
+
+        expect(workspace).toMatchObject({
+            key: { workspaceId: 'workspace-1' },
+            updates: expect.objectContaining({ canvasStateUpdatedAt: 6 }),
+            expressionAttributeNames: expect.objectContaining({
+                '#organizationId': 'organizationId',
+                '#deletingAt': 'deletingAt',
+                '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
+            }),
+            expressionAttributeValues: {
+                ':expectedCanvasStateUpdatedAt': 5,
+                ':organizationId': 'organization-1',
+            },
+        })
+
+        const condition = workspace?.type === 'update' ? workspace.conditionExpression ?? '' : ''
+
+        for (const guard of [
+            '#organizationId = :organizationId',
+            'attribute_not_exists(#deletingAt)',
+            '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt',
+        ])
+            expect(condition.includes(guard), `workspace condition should contain ${guard}`).toBe(true)
+    })
+
+    it('rejects a workspace owned by another organization', async () =>
+        await expect(compose('organization-2')).rejects.toThrow('ORGANIZATION_BOUNDARY_VIOLATION'))
 })

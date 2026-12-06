@@ -116,6 +116,33 @@ describe('WorkspaceDocumentNodes', () => {
         expect(element.isConnected).toBe(true)
     })
 
+    it.each([
+        ['without content', []],
+        ['with content', [loaded]],
+    ] as const)('keeps the mounting editor and no loading lease when the mount publishes documents %s', (_label, published) => {
+        const fixture = createFixture()
+        fixture.mountEditor.mockImplementationOnce(options => {
+            // An editor that publishes store changes while mounting reaches
+            // the same node again before its mount returns.
+            fixture.nodes.syncDocuments(published)
+            options.container.textContent = options.document.title
+            const editor = { destroy: vi.fn() }
+            fixture.editors.push(editor)
+
+            return editor
+        })
+        const element = fixture.nodes.create(node, undefined)
+        document.body.append(element)
+        fixture.nodes.syncDocuments([loaded])
+        fixture.nodes.syncDocuments([])
+
+        expect(fixture.mountEditor).toHaveBeenCalledOnce()
+        expect(fixture.editors[0]!.destroy).not.toHaveBeenCalled()
+        expect(fixture.beginLoading).toHaveBeenCalledOnce()
+        expect(fixture.loading.destroy).toHaveBeenCalledOnce()
+        expect(element.textContent).toBe(loaded.title)
+    })
+
     it('owns two editors independently when the same Asset has two placements', () => {
         const fixture = createFixture()
         fixture.nodes.create(node, loaded)

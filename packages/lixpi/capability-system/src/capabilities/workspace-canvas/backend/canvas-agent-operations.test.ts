@@ -365,6 +365,17 @@ describe('canvas agent operations', () => {
         expect(session.detachAsset).not.toHaveBeenCalled()
     })
 
+    it('tells the model to keep requested content in the reply unless a canvas result is needed', () => {
+        const { session } = fixture()
+        const description = createCanvasAgentTools(async () => session).find(tool => tool.name === 'create_canvas_node')?.description ?? ''
+
+        for (const guidance of [
+            'when the person asks for a canvas result or the active workflow needs a shared placement',
+            'deliver requested content in the conversation reply',
+        ])
+            expect(description.includes(guidance), `create_canvas_node description should contain: ${guidance}`).toBe(true)
+    })
+
     it('uses tool schemas that reject mismatched placement and document branches', () => {
         const { session } = fixture()
         const tools = createCanvasAgentTools(async () => session)

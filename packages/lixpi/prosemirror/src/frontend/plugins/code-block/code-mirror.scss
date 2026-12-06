@@ -1,15 +1,24 @@
 @use "@lixpi/themes/scope";
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as light;
 
+// The wrapper only rounds the corners of the editor, so it clips instead of
+// scrolling. `overflow: hidden` would make it a scroll container, and the shared
+// scrollbar styles set overscroll-behavior: none on every element, which ends a
+// wheel scroll at the first scroll container under the pointer.
 .code-block-wrapper {
     border-radius: 7px;
-    overflow: hidden;
+    overflow: clip;
     // box-shadow: 1px 3px 7px 0 rgb(0 0 0 / 25%);
     font-weight: 400;
     margin: 1rem 0;
     font-size: scope.token("code-size", light.$roles);
-    .cm-scroller {
-        font-family: scope.token("font-mono", light.$roles) !important;
-        padding: 0.3rem 0.3rem;
-    }
+}
+
+// A code block grows to its content, so its scroller has no vertical range of
+// its own and a vertical wheel scroll must continue into the page or panel
+// around it. Horizontal overscroll stays contained for long unwrapped lines.
+.code-block-wrapper .cm-scroller {
+    font-family: scope.token("font-mono", light.$roles) !important;
+    padding: 0.3rem 0.3rem;
+    overscroll-behavior-y: auto;
 }

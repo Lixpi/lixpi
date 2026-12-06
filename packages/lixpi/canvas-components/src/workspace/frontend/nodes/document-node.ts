@@ -106,6 +106,7 @@ class WorkspaceDocumentNode {
     private contentLifetime: Lifetime
     private document: WorkspaceDocument | undefined
     private mounted = false
+    private mounting = false
 
     constructor(
         private readonly node: DocumentCanvasNode,
@@ -142,18 +143,27 @@ class WorkspaceDocumentNode {
             return
 
         this.document = document
+
+        // Mounting an editor can publish store changes that reach this node
+        // again before the mount returns. The mount in progress owns the
+        // content, so a nested update must not start a loading lease that
+        // nothing would release once the node counts as mounted.
+        if (this.mounting)
+            return
+
         this.contentLifetime.destroy()
-        this.contentLifetime = this.lifetime.child()
+        const content = this.lifetime.child()
+        this.contentLifetime = content
         this.container.replaceChildren()
 
         if (document?.content === undefined) {
             const loading = this.options.beginLoading()
-            this.contentLifetime.own(() => loading.destroy())
+            content.own(() => loading.destroy())
 
             return
         }
 
-        const content = this.contentLifetime
+        this.mounting = true
 
         try {
             const editor = this.options.mountEditor({
@@ -184,6 +194,8 @@ class WorkspaceDocumentNode {
             })
             this.contentLifetime.own(() => placeholder.destroy())
             this.container.replaceChildren(placeholder.dom)
+        } finally {
+            this.mounting = false
         }
     }
 

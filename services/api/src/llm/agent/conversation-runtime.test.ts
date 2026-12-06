@@ -1674,6 +1674,60 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         expect(fixture.respond).not.toHaveBeenCalled()
     })
 
+    it('retries after an authorization outage without showing the model the stored failure notice', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const test = await runtimeFixture()
+        const notice = 'The model request could not start because the request authorization service is unavailable. No model call was made.'
+        test.metrics.authorizeRequest.mockResolvedValueOnce({
+            authorized: false,
+            reason: 'authorization_unavailable',
+        })
+        const failed = await test.service.submit(test.request('outage', 'Write a cat poem.'), 'user')
+
+        expect(await test.runtime.execute(await test.dispatch(failed))).toBe('done')
+        expect(fixture.respond).not.toHaveBeenCalled()
+
+        fixture.respond.mockResolvedValueOnce(answer('A cat poem.'))
+        const retried = await test.service.submit(test.request('retry', 'Write a cat poem.'), 'user')
+
+        expect(await test.runtime.execute(await test.dispatch(retried))).toBe('done')
+        expect(fixture.respond).toHaveBeenCalledOnce()
+        const sent = JSON.stringify((fixture.respond.mock.calls[0][0] as MessageCreateParamsNonStreaming).messages)
+        expect(sent.includes(notice), 'model request should not contain the failure notice').toBe(false)
+        expect(sent.includes('Write a cat poem.'), 'model request should contain the retried instruction').toBe(true)
+
+        const query = test.request('retry')
+        const snapshot = await test.service.get({
+            protocolVersion: 1,
+            workspaceId: query.workspaceId,
+            conversationAssetId: query.conversationAssetId,
+        }, 'user')
+        expect(snapshot.run).toMatchObject({ state: 'completed' })
+        expect(snapshot.messages).toContainEqual(expect.objectContaining({
+            role: 'assistant',
+            text: notice,
+            failure: expect.objectContaining({ code: 'AGENT_MODEL_AUTHORIZATION_UNAVAILABLE' }),
+        }))
+        expect(snapshot.messages).toContainEqual(expect.objectContaining({
+            role: 'assistant',
+            text: 'A cat poem.',
+        }))
+        expect(snapshot.messages.find(message => message.text === 'A cat poem.')?.failure).toBeUndefined()
+    })
+
+    it('tells the model to deliver content in its reply and to change the shared workspace only for a reason', async () => {
+        const test = await runtimeFixture()
+        fixture.respond.mockResolvedValueOnce(answer('A cat poem.'))
+        const accepted = await test.service.submit(test.request('reply', 'Write a cat poem.'), 'user')
+
+        expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
+        expect(fixture.respond).toHaveBeenCalledOnce()
+        const system = JSON.stringify((fixture.respond.mock.calls[0][0] as MessageCreateParamsNonStreaming).system)
+        expect(system).toContain('Write what you produce directly in your reply')
+        expect(system).toContain('Changing the shared workspace is a separate action that every participant sees.')
+        expect(system).toContain('Earlier workspace actions in this conversation served earlier requests and do not set a default for new ones.')
+    })
+
     it.each([false, true])('runs a queued turn after provider authorization becomes available, report pickup: %s', async reportPickup => {
         const test = await runtimeFixture()
         test.metrics.authorizeRequest.mockResolvedValueOnce({

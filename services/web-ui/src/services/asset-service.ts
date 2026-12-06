@@ -75,6 +75,10 @@ export class AssetService {
     private readonly workspaceAssets: WorkspaceAssetProjection
     private readonly workspaceAssetReads = new Map<string, Promise<Asset | { error: string }>>()
     private readonly workspaceDocumentReads = new Map<string, Promise<AssetDocumentSnapshot>>()
+    // Full workspace loads in progress, counted per workspace, and the
+    // listeners told when one settles.
+    private readonly workspaceLoads = new Map<string, number>()
+    private readonly workspaceLoadSettled = new Set<() => void>()
 
     constructor(private readonly config: AssetServiceConfig) {
         this.workspaceAssets = new WorkspaceAssetProjection({
@@ -376,6 +380,30 @@ export class AssetService {
                     && this.workspaceAssets.needsHydration(
                         workspaceStore.getData('canvasState'),
                     ),
+                // A full load already covers the canvas it started from, so
+                // referenced Assets are reconciled after it settles.
+                readCanvas: () => workspaceStore.getData('workspaceId') === workspaceId
+                    && !this.workspaceLoads.has(workspaceId)
+                    ? workspaceStore.getData('canvasState')
+                    : undefined,
+                observeCanvas: changed => {
+                    const notify = (): void => void changed()
+                    this.workspaceLoadSettled.add(notify)
+                    let stopWorkspace: () => void
+
+                    try {
+                        stopWorkspace = workspaceStore.listen(notify)
+                    } catch (error) {
+                        this.workspaceLoadSettled.delete(notify)
+
+                        throw error
+                    }
+
+                    return () => {
+                        this.workspaceLoadSettled.delete(notify)
+                        stopWorkspace()
+                    }
+                },
                 setInterval: (callback, delay) => {
                     const timer = setInterval(callback, delay)
 
@@ -442,11 +470,25 @@ export class AssetService {
         if (workspace?.workspaceId !== workspaceId)
             return []
 
-        return this.workspaceAssets.load(
-            workspaceId,
-            canvasState ?? workspace.canvasState,
-            () => current() && workspaceStore.getData('workspaceId') === workspaceId,
-        )
+        this.workspaceLoads.set(workspaceId, (this.workspaceLoads.get(workspaceId) ?? 0) + 1)
+
+        try {
+            return await this.workspaceAssets.load(
+                workspaceId,
+                canvasState ?? workspace.canvasState,
+                () => current() && workspaceStore.getData('workspaceId') === workspaceId,
+            )
+        } finally {
+            const remaining = (this.workspaceLoads.get(workspaceId) ?? 1) - 1
+
+            if (remaining > 0)
+                this.workspaceLoads.set(workspaceId, remaining)
+            else
+                this.workspaceLoads.delete(workspaceId)
+
+            for (const settled of [...this.workspaceLoadSettled])
+                settled()
+        }
     }
 
     async resumeDocument({
