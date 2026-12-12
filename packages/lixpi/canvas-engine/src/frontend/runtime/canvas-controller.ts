@@ -1174,7 +1174,7 @@ export class CanvasController {
             handles.update(
                 this.scene.getNodeGeometry(node.nodeId)!.worldBounds,
                 this.connections ? node.ports : [],
-                this.selection.has(node.nodeId),
+                this.selection.has(node.nodeId) && Boolean(this.options.registry.get(node.type)?.geometry.resize),
                 this.scene.viewport.zoom,
             )
         }
@@ -1327,7 +1327,7 @@ export class CanvasController {
 
         const policy = this.options.registry.get(node.type)?.geometry
 
-        if (!policy)
+        if (!policy?.resize)
             return
 
         event.preventDefault()

@@ -2797,7 +2797,7 @@ describe('workspace connectors — PIXI owns visible pixels', () => {
         expectSourceToContain(managerTs, 'getEdgeMidpointRect(edgeId: string)')
         expectSourceToContain(managerTs, 'addConnectorDatum(edgeConfig, isSelected)')
         expectSourceToContain(managerTs, 'addConnectorDatum(tempEdge, false)')
-        expectSourceToContain(managerTs, 'addConnectorDatum(ghostEdge, false)')
+        expectSourceToContain(managerTs, 'ghostPlan ? PROXIMITY_SPREAD_ID : undefined')
     })
 
     it('renders PIXI connectors in an unscaled screen-space layer', () => {

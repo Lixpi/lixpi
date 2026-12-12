@@ -33,6 +33,7 @@ import {
 ```
 
 Scene nodes have an open type key, component data, position, dimensions, optional parent, and named connector ports. Geometry helpers also accept structural node types, so callers can retain their own payload fields without converting their stored data. Geometry updates preserve omitted parent relationships; an explicit `parentId: null` removes a parent.
+A node geometry policy can omit resize constraints to disable automatic resize handles and resize gestures for that node type.
 
 Shared modules contain:
 

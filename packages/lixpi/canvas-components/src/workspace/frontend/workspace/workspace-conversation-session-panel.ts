@@ -70,6 +70,7 @@ const recoveryLabels: Record<ConversationSessionRecovery['state'], string> = {
 }
 const commandLabels: Record<ConversationSessionCommand['kind'], string> = {
     promote: 'Change lead',
+    'make-connected-lead': 'Make connected agent lead',
     steer: 'Steer work',
     'request-child': 'Start a helper',
     'claim-task': 'Claim work',

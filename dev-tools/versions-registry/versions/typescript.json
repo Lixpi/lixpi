@@ -184,6 +184,7 @@
         "@lixpi/ui-kit-gentelella": "0.0.1",
         "@lixpi/ui-primitives": "0.0.1",
         "@lixpi/svg-primitives": "0.0.1",
+        "@lixpi/svg-shapes-library": "0.0.1",
         "@lixpi/usage-reporter": "0.0.1",
         "@lixpi/user-portal": "0.0.1",
         "@lixpi/web-client-service-factory": "0.0.1",

@@ -141,9 +141,17 @@ describe('createInfoBubble', () => {
     })
 
     it('retains trailing alignment for dropdown menus', () => {
-        const { anchor, infoBubble } = createBubble('dropdown-alignment')
+        const {
+            anchor,
+            infoBubble,
+        } = createBubble('dropdown-alignment')
         infoBubble.dom.classList.add('dropdown-menu-popover')
-        anchor.getBoundingClientRect = vi.fn(() => createRect({ left: 300, right: 380, top: 100, bottom: 124 }))
+        anchor.getBoundingClientRect = vi.fn(() => createRect({
+            left: 300,
+            right: 380,
+            top: 100,
+            bottom: 124,
+        }))
         infoBubble.open()
         expect(infoBubble.dom.style.left).toBe('197px')
         infoBubble.destroy()

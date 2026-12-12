@@ -229,6 +229,29 @@ afterEach(() => {
 })
 
 describe('CanvasController', () => {
+    it('hides resize handles when the node geometry does not allow resizing', () => {
+        const registry = new NodeRegistry().register({
+            type: 'note',
+            geometry: {
+                ...geometry,
+                resize: undefined,
+            },
+            mount: () => ({
+                update: vi.fn(),
+                setGeometry: vi.fn(),
+                setSelected: vi.fn(),
+                setVisible: vi.fn(),
+                destroy: vi.fn(),
+            }),
+        })
+        const {
+            canvas,
+            root,
+        } = fixture([node('a')], { registry })
+        canvas.setSelected(['a'])
+        expect(root.querySelectorAll('.canvas-resize-handle')).toHaveLength(0)
+    })
+
     it('hands native pointer input to a node drag when the compatibility mouse press takes its lock', () => {
         const {
             root,

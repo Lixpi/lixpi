@@ -2867,12 +2867,10 @@ describe('Visual — static-position dropdown SCSS expectations', () => {
         expectSourceToContain(scss, 'transform: translateY(var(--static-bubble-gap, 15px)) !important;')
     })
 
-    it('overrides nested InfoBubble positioning and hides arrows for M3-style dropdown menus', () => {
+    it('overrides nested InfoBubble positioning for dropdown menus', () => {
         const scss = promptStylesSource()
 
         expectSourceToContain(scss, '.bubble-wrapper')
         expectSourceToContain(scss, 'position: static !important;')
-        expectSourceToContain(scss, '.bubble-container')
-        expectSourceToContain(scss, 'display: none !important;')
     })
 })

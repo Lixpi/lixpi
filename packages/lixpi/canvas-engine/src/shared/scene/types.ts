@@ -105,7 +105,7 @@ export type NodeGeometryPolicy<Data = unknown> = {
         collisionBounds: CanvasEngineRect
         connectorBounds: CanvasEngineRect
     }
-    resize: {
+    resize?: {
         min: CanvasEngineSize
         max?: CanvasEngineSize
         preserveAspectRatio: boolean

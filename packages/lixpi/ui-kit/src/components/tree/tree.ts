@@ -61,7 +61,18 @@ export class Tree {
                     <span
                         aria-hidden="true"
                         className="ui-tree-disclosure"
-                    ></span>${item.iconUrl ? html`<img className="ui-tree-icon" src=${item.iconUrl} alt="" width="20" height="20" loading="lazy" />` : ''}<span>${item.label}</span>
+                    ></span>${
+                        item.iconUrl ? html`
+                            <img
+                                className="ui-tree-icon"
+                                src=${item.iconUrl}
+                                alt=""
+                                width="20"
+                                height="20"
+                                loading="lazy"
+                            />
+                        ` : ''
+                    }<span>${item.label}</span>
                 </div>
                 ` as HTMLElement
                 row.style.setProperty(
