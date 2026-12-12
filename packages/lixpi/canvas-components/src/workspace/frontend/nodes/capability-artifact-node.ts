@@ -26,7 +26,9 @@ export type WorkspaceCapabilityEditorOptions = EditorRequest & {
     onContentChange: () => void
 }
 export type WorkspaceCapabilityNodePorts = {
-    beginLoading: () => { destroy: () => void }
+    // Receives the element the Artifact will fill, so loading can be shown
+    // inside the node instead of over the whole workspace.
+    beginLoading: (host: HTMLElement) => { destroy: () => void }
     ensureStyles: (document: Document) => void
     getAsset: (assetId: string) => Asset | undefined
     getDocument: (assetId: string) => {
@@ -139,7 +141,7 @@ export class WorkspaceCapabilityNode {
             !asset
             || !snapshot
         ) {
-            const loading = this.ports.beginLoading()
+            const loading = this.ports.beginLoading(this.host)
             content.own(() => loading.destroy())
 
             return false

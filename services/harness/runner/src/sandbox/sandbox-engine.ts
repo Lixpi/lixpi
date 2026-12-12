@@ -134,6 +134,12 @@ export type SandboxEngine = {
         actor: CodexAccountActor,
         forLogin:boolean,
     ) => Promise<NativeJsonLines>
+    quiesceNative?: (
+        id: string,
+        runnerId: string,
+        instanceId: string,
+        timeoutSeconds: number,
+    ) => Promise<void>
     removeCompanions?: (
         runnerId: string,
         instanceId: string,
@@ -974,7 +980,7 @@ export class DockerSandboxEngine implements SandboxEngine {
 
     private async controlNative(
         id: string,
-        kind: 'start' | 'pause' | 'interrupt' | 'remove' | 'renew',
+        kind: 'start' | 'pause' | 'interrupt' | 'quiesce' | 'remove' | 'renew',
         expiresAt?: number,
     ): Promise<boolean> {
         for (const [name, shared] of this.sharedByName) {
@@ -1023,6 +1029,55 @@ export class DockerSandboxEngine implements SandboxEngine {
         id: string,
         timeoutSeconds: number,
     ): Promise<void> => void (await this.execute(['container', 'stop', '--time', String(timeoutSeconds), id]))
+
+    quiesceNative = async (
+        id: string,
+        runnerId: string,
+        instanceId: string,
+        timeoutSeconds: number,
+    ): Promise<void> => {
+        const label = `label=${SANDBOX_LABELS.instanceId}=${instanceId}`
+        const accountCompanions = async () =>
+            (await Promise.all(
+                (await this.findIds(label)).map(candidate => this.inspectId(candidate)),
+            )).filter(
+                candidate =>
+                    candidate.labels[SANDBOX_LABELS.runnerId] === runnerId
+                    && candidate.labels[SANDBOX_LABELS.instanceId] === instanceId
+                    && candidate.labels['lixpi.sandbox.codex-account'] === 'true',
+            )
+
+        for (const companion of await accountCompanions())
+            await this.remove(companion.id)
+
+        if ((await accountCompanions()).length)
+            throw engineFailure()
+
+        if (await this.controlNative(id, 'quiesce'))
+            return
+
+        const current = await this.inspectId(id)
+
+        if (
+            current.labels[SANDBOX_LABELS.runnerId] !== runnerId
+            || current.labels[SANDBOX_LABELS.instanceId] !== instanceId
+        )
+            throw engineFailure()
+
+        if (
+            current.state === 'running'
+            || current.state === 'paused'
+        )
+            await this.stopDirectTerminal(id, timeoutSeconds)
+
+        const stopped = await this.inspectId(id)
+
+        if (
+            stopped.state !== 'exited'
+            && stopped.state !== 'created'
+        )
+            throw engineFailure()
+    }
 
     interrupt = async (id: string): Promise<void> => {
         if (!(await this.controlNative(id, 'interrupt')))

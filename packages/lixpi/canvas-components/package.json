@@ -28,6 +28,14 @@
             "default": "./src/frontend/loading/loading-overlay.scss"
         },
         "./connectors": "./src/frontend/connectors/connector-settings.ts",
+        "./nodes/basic": "./src/frontend/nodes/basic-node.ts",
+        "./nodes/service": "./src/frontend/nodes/service-node.ts",
+        "./styles/basic-node": {
+            "types": "./src/styles.d.ts",
+            "sass": "./src/frontend/nodes/basic-node.scss",
+            "style": "./src/frontend/nodes/basic-node.scss",
+            "default": "./src/frontend/nodes/basic-node.scss"
+        },
         "./nodes/shell": "./src/frontend/nodes/node-shell.ts",
         "./styles/node-shell": {
             "types": "./src/styles.d.ts",
@@ -168,6 +176,7 @@
         "test:run": "vitest run"
     },
     "dependencies": {
+        "@lixpi/svg-primitives": "workspace:*",
         "@lixpi/canvas-engine": "workspace:*",
         "@lixpi/capability-system": "workspace:*",
         "@lixpi/constants": "workspace:*",
@@ -175,7 +184,8 @@
         "@lixpi/themes": "workspace:*",
         "@lixpi/ui-kit": "workspace:*",
         "@lixpi/ui-primitives": "workspace:*",
-        "d3-selection": "3.0.0"
+        "d3-selection": "3.0.0",
+        "dom-to-image-more": "3.11.0"
     },
     "devDependencies": {
         "vitest": "5.0.5",

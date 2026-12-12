@@ -4,6 +4,7 @@ import {
 import { authenticateTokenOnRequest } from '../../helpers/auth.ts'
 import { NATS_SUBJECTS } from '@lixpi/constants'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { ACCOUNT_SETUP_CONFLICT } from '../../services/standalone-account-bootstrap.ts'
 
 // JWT Authentication Middleware for NATS
 export const jwtAuthMiddleware: NatsMiddleware = async (
@@ -31,6 +32,7 @@ export const jwtAuthMiddleware: NatsMiddleware = async (
         if (
             error === 'ACCOUNT_ADMISSION_DENIED'
             || error === 'ACCOUNT_ADMISSION_UNAVAILABLE'
+            || error === ACCOUNT_SETUP_CONFLICT
         )
             throw new Error(error)
 
@@ -60,6 +62,7 @@ export const jwtAuthMiddleware: NatsMiddleware = async (
         if (
             error.message === 'ACCOUNT_ADMISSION_DENIED'
             || error.message === 'ACCOUNT_ADMISSION_UNAVAILABLE'
+            || error.message === ACCOUNT_SETUP_CONFLICT
         )
             throw error
 

@@ -37,7 +37,7 @@ export const startMediaRenderWorkload = async (compiler: MediaRenderCompilerPort
         timeoutSeconds: Number(process.env.MEDIA_RENDER_TIMEOUT_SECONDS ?? defaultMediaRenderLimits.timeoutSeconds),
     }
     const subjects = NATS_SUBJECTS.MEDIA_RENDER_SUBJECTS
-    const scopes = new AccountWorkScopes(process.env.ACCOUNT_ADMISSION_ENABLED === 'true')
+    const scopes = AccountWorkScopes.fromEnvironment()
     let worker: MediaRenderWorker
     const service = await NatsService.init({
         servers,

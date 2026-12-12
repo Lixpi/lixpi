@@ -8,7 +8,10 @@ export {
 } from '../../shared/connectors/paths/index.ts'
 export * from './connector-renderer.ts'
 export * from './connector-datum.ts'
+export * from './connector-sides.ts'
 export * from './connector-spread.ts'
+export * from './floating-edge-plan.ts'
+export * from './floating-endpoint-motion.ts'
 export * from './connection-types.ts'
 export * from './connection-manager.ts'
 

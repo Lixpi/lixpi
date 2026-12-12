@@ -252,6 +252,12 @@ export class Documentation {
     }
 
     private navigateDomain(domain: DocumentationDomain): void {
+        if (domain.section === 'product') {
+            this.router.navigateTo('/product/:pageId', { params: { pageId: domain.id.slice('product-'.length) } })
+
+            return
+        }
+
         const exampleId = this.selectedExamples.get(domain.id)
 
         if (exampleId) {
@@ -308,7 +314,11 @@ export class Documentation {
                 && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
             ) {
                 const exampleId = this.selectedExamples.get(domain.id)
-                const href = exampleId ? `/domains/${domain.id}/${exampleId}` : `/domains/${domain.id}`
+                const href = domain.section === 'product'
+                    ? `/product/${domain.id.slice('product-'.length)}`
+                    : exampleId
+                        ? `/domains/${domain.id}/${exampleId}`
+                        : `/domains/${domain.id}`
                 window.open(
                     href,
                     '_blank',
@@ -380,7 +390,9 @@ export class Documentation {
             return
         }
 
-        const domainId = String(route.routeParams.domainId ?? '')
+        const domainId = route.routeParams.pageId
+            ? `product-${String(route.routeParams.pageId)}`
+            : String(route.routeParams.domainId ?? '')
         const requestedId = String(route.routeParams.exampleId ?? '')
         const domain = domainId ? documentationDomains.find(candidate => candidate.id === domainId) : getDocumentationDomain(requestedId)
         const id = requestedId || (domain ? this.selectedExamples.get(domain.id) ?? domain.examples[0] : '')
@@ -426,6 +438,7 @@ export class Documentation {
 
         this.activeDomain = domain
         this.activeExample = example
+        void this.inspectorPanel?.setOpen(!['product', 'svg-shapes-library'].includes(domain.section), { animate: false })
         this.selectedExamples.set(domain.id, example.id)
         this.title.textContent = canvasNodeExamples.some(candidate => candidate.id === example.id) ? example.title : domain.title
         this.stage.ariaLabel = `${domain.title}: ${example.title}`

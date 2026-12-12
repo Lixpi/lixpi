@@ -13,9 +13,26 @@ import {
 import {
     type WorkspaceConversationPorts,
 } from './workspace-conversation-controller.ts'
+import { WorkspaceAgentConfiguration } from './workspace-agent-configuration.ts'
+import { WorkspaceAgentConfigurationDecision } from './workspace-agent-configuration-decision.ts'
+import {
+    type WorkspaceAgentMonitor,
+} from './workspace-agent-monitor.ts'
+import {
+    type WorkspaceAgentsCanvas,
+} from './workspace-agents-canvas.ts'
 
 type Page = 'main' | 'agents'
-type AgentsView = { destroy(): void }
+type AgentsPage = 'overview' | 'activity'
+type AgentsActivityMount = {
+    view?: WorkspaceAgentsCanvas
+    monitor?: WorkspaceAgentMonitor
+}
+type AgentsView = {
+    refreshInventory?(): Promise<void>
+    setVisible?(visible: boolean): void
+    destroy(): void
+}
 type MountAgents = (
     container: HTMLElement,
     workspaceId: string,
@@ -33,57 +50,240 @@ export type WorkspaceAgentsPagePorts = {
     theme?: CanvasThemeSource
 }
 
-export const workspaceAgentsPage = ({
-    conversations,
-    mountOutputPreview,
-    appearance,
-    theme,
-}: WorkspaceAgentsPagePorts): MountAgents =>
+class WorkspaceAgentsPage implements AgentsView {
+    private readonly overview: WorkspaceAgentsCanvas
+    private readonly configuration: WorkspaceAgentConfiguration
+    private readonly decision: WorkspaceAgentConfigurationDecision
+    private readonly activityHost: HTMLElement
+    private readonly activityStatus: HTMLElement
+    private readonly switchHost: HTMLElement
+    private readonly switcher: SlidingSwitchInstance<AgentsPage>
+    private page: AgentsPage = 'overview'
+    private visible = false
+    private activity?: AgentsActivityMount
+
+    constructor(
+        container: HTMLElement,
+        private readonly workspaceId: string,
+        private readonly ports: WorkspaceAgentsPagePorts,
+        private readonly Canvas: typeof WorkspaceAgentsCanvas,
+    ) {
+        const document = container.ownerDocument
+        const html = createDocumentHtml(document)
+        this.configuration = new WorkspaceAgentConfiguration(
+            workspaceId,
+            ports.conversations.agentConfiguration,
+            this.updateConfiguration,
+        )
+        this.overview = new Canvas(
+            document,
+            {
+                appearance: ports.appearance,
+                theme: ports.theme,
+                overview: true,
+                workspaceId,
+                changeLead: lead => this.configuration.changeLead(lead),
+                changeModelRouting: routing => this.configuration.changeModelRouting(routing),
+                changeNativeSubagents: (harness, enabled) => this.configuration.changeNativeSubagents(harness, enabled),
+                readInventory: ports.conversations.agentHarnessInventory,
+            },
+        )
+        this.activityStatus = html`
+            <p
+                class="workspace-agents-status"
+                role="status"
+            ></p>
+        ` as HTMLElement
+        this.activityHost = html`
+            <div
+                class="workspace-agents-activity"
+                hidden
+            >${this.activityStatus}</div>
+        ` as HTMLElement
+        this.switchHost = html`<div class="workspace-agents-view-switch"></div>` as HTMLElement
+        const svg = select(this.switchHost)
+            .append<SVGSVGElement>('svg:svg')
+            .attr('width', 164)
+            .attr('height', 30)
+            .attr('aria-label', 'Agents canvas view')
+        this.switcher = createSlidingSwitch<AgentsPage>(
+            svg,
+            {
+                id: 'workspace-agents-views',
+                x: 0,
+                y: 0,
+                width: 164,
+                height: 30,
+                options: [{
+                    label: 'Overview',
+                    value: 'overview',
+                }, {
+                    label: 'Activity',
+                    value: 'activity',
+                }],
+                selectedValue: 'overview',
+                onChange: page => this.show(page),
+            },
+        )
+        container.append(
+            this.overview.element,
+            this.activityHost,
+            this.switchHost,
+        )
+        this.decision = new WorkspaceAgentConfigurationDecision(container, this.configuration)
+        this.updateConfiguration()
+    }
+
+    private readonly updateConfiguration = (): void => {
+        const {
+            state,
+            busy,
+            message,
+        } = this.configuration
+        const phase = state?.pending?.phase
+        const messages = {
+            'decision-required': 'A workspace editor must decide when to apply the change.',
+            draining: 'Scheduled to apply after current work finishes.',
+            interrupting: 'Interrupting current work before applying the change.',
+            applying: 'Applying workspace agent settings.',
+        }
+        const status = message || (busy
+            ? 'Saving workspace agent settings.'
+            : state?.pending?.blockedReason
+                ? 'The editor who requested this change must reopen the Agents overview to resume it.'
+                : phase
+                    ? messages[phase]
+                    : '')
+        this.overview.updateConfiguration(
+            state,
+            busy,
+            status,
+        )
+        this.decision.update(this.visible && this.page === 'overview')
+    }
+
+    refreshInventory(): Promise<void> {
+        return this.page === 'overview' ? this.overview.refreshInventory() : Promise.resolve()
+    }
+
+    setVisible(visible: boolean): void {
+        this.visible = visible
+        this.configuration.setVisible(visible && this.page === 'overview')
+        this.decision.update(visible && this.page === 'overview')
+
+        if (
+            visible
+            && this.page === 'activity'
+        )
+            void this.mountActivity()
+        else
+            this.unmountActivity()
+    }
+
+    private show(page: AgentsPage): void {
+        if (this.page === page)
+            return
+
+        this.page = page
+        this.overview.element.inert = page !== 'overview'
+        this.activityHost.hidden = page !== 'activity'
+        this.configuration.setVisible(this.visible && page === 'overview')
+        this.decision.update(this.visible && page === 'overview')
+
+        if (
+            page === 'activity'
+            && this.visible
+        )
+            void this.mountActivity()
+        else {
+            this.unmountActivity()
+            void this.refreshInventory()
+        }
+    }
+
+    private async mountActivity(): Promise<void> {
+        if (this.activity)
+            return
+
+        const activity: AgentsActivityMount = {}
+        this.activity = activity
+        this.activityStatus.hidden = false
+        this.activityStatus.textContent = 'Loading agent activity'
+
+        try {
+            const { WorkspaceAgentMonitor } = await import('./workspace-agent-monitor.ts')
+
+            if (this.activity !== activity)
+                return
+
+            const {
+                appearance,
+                theme,
+                conversations,
+                mountOutputPreview,
+            } = this.ports
+            const view = new this.Canvas(
+                this.activityHost.ownerDocument,
+                {
+                    appearance,
+                    theme,
+                    readNativeActivity: conversations.session?.nativeAgentActivity,
+                    mountOutputPreview: mountOutputPreview && ((assetId, target) => mountOutputPreview(
+                        this.workspaceId,
+                        assetId,
+                        target,
+                    )),
+                },
+            )
+            const monitor = new WorkspaceAgentMonitor(this.workspaceId, conversations)
+            activity.view = view
+            activity.monitor = monitor
+            this.activityHost.prepend(view.element)
+            this.activityStatus.hidden = true
+            monitor.onChange(() => view.update(monitor.state))
+            view.update(monitor.state)
+            await monitor.start()
+        } catch {
+            if (this.activity === activity) {
+                this.unmountActivity()
+                this.activityStatus.hidden = false
+                this.activityStatus.textContent = 'The Activity canvas could not load.'
+            }
+        }
+    }
+
+    private unmountActivity(): void {
+        this.activity?.monitor?.destroy()
+        this.activity?.view?.destroy()
+        this.activity = undefined
+    }
+
+    destroy(): void {
+        this.unmountActivity()
+        this.configuration.destroy()
+        this.decision.destroy()
+        this.switcher.destroy()
+        this.overview.destroy()
+        this.activityHost.remove()
+        this.switchHost.remove()
+    }
+}
+
+export const workspaceAgentsPage = (ports: WorkspaceAgentsPagePorts): MountAgents =>
 async (
     container,
     workspaceId,
     signal,
 ) => {
-    const [{ WorkspaceAgentMonitor }, { WorkspaceAgentsCanvas }] = await Promise.all([
-        import('./workspace-agent-monitor.ts'),
-        import('./workspace-agents-canvas.ts'),
-    ])
+    const { WorkspaceAgentsCanvas: Canvas } = await import('./workspace-agents-canvas.ts')
     signal.throwIfAborted()
-    const monitor = new WorkspaceAgentMonitor(workspaceId, conversations)
-    const view = new WorkspaceAgentsCanvas(
-        container.ownerDocument,
-        {
-            appearance,
-            theme,
-            expandWorkflow: true,
-            selectModelConfiguration: monitor.selectModelConfiguration.bind(monitor),
-            listModelProfiles: monitor.listModelProfiles.bind(monitor),
-            mountOutputPreview: mountOutputPreview && ((assetId, target) => mountOutputPreview(
-                workspaceId,
-                assetId,
-                target,
-            )),
-        },
+
+    return new WorkspaceAgentsPage(
+        container,
+        workspaceId,
+        ports,
+        Canvas,
     )
-    container.append(view.element)
-    const update = () => view.update(monitor.state)
-    const unsubscribe = monitor.onChange(update)
-    const destroy = () => {
-        unsubscribe()
-        monitor.destroy()
-        view.destroy()
-    }
-
-    try {
-        update()
-        void monitor.start()
-
-        return { destroy }
-    } catch (error) {
-        destroy()
-
-        throw error
-    }
 }
 
 export class WorkspaceCanvasPages {
@@ -162,12 +362,14 @@ export class WorkspaceCanvasPages {
         this.main.inert = page !== 'main'
         this.main.classList.toggle('workspace-main-canvas-inactive', page !== 'main')
         this.agents.inert = page !== 'agents'
+        this.mounted?.setVisible?.(page === 'agents')
 
-        if (
-            page === 'agents'
-            && !this.mounting
-            && !this.mounted
-        )
+        if (page !== 'agents')
+            return
+
+        if (this.mounted)
+            void this.mounted.refreshInventory?.()
+        else if (!this.mounting)
             void this.mount()
     }
 
@@ -192,8 +394,13 @@ export class WorkspaceCanvasPages {
 
             if (signal.aborted)
                 view.destroy()
-            else
+            else {
                 this.mounted = view
+                view.setVisible?.(!this.agents.inert)
+
+                if (!this.agents.inert)
+                    void view.refreshInventory?.()
+            }
         } catch {
             if (!signal.aborted)
                 container.replaceChildren(html`<p role="status">The Agents canvas could not load.</p>` as HTMLElement)

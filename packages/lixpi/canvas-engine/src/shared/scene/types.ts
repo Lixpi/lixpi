@@ -34,6 +34,10 @@ export type EdgeEndpoint = {
     portId: string
 }
 export type ConnectorPathType = 'bezier' | 'straight' | 'smoothstep' | 'horizontal-bezier' | 'orthogonal'
+// 'off' draws from the stored ports. 'perimeter' moves both endpoints to the
+// node sides that face each other and slides them along those sides.
+// 'side-center' uses the same sides but attaches at their centers.
+export type ConnectorFloatingEndpointMode = 'off' | 'perimeter' | 'side-center'
 
 export type EngineEdge<Data = unknown> = {
     edgeId: string
@@ -41,6 +45,9 @@ export type EngineEdge<Data = unknown> = {
     target: EdgeEndpoint
     path: ConnectorPathType
     bendPoints?: CanvasEnginePoint[]
+    // Overrides the canvas connector setting for this edge. Omit it to inherit.
+    // Floating changes only drawing; the stored ports stay the edge's identity.
+    floatingEndpoints?: ConnectorFloatingEndpointMode
     data: Data
 }
 

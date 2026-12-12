@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import {
     type ConversationEvent,
@@ -142,10 +143,14 @@ export class ConversationProjector {
                     failure = failures.get(message.turnId)
                 }
 
+                const settledResponse = message.complete !== false
+                    && existing?.attrs?.isReceivingAnimation === false
+                    && isDeepStrictEqual(existing.attrs?.responseMetadata ?? null, message.responseMetadata ?? null)
+
                 if (
                     existing
                     && (!failure || JSON.stringify(existing.attrs?.failure) === JSON.stringify(failure))
-                    && (message.role === 'user' || (message.complete !== false && existing.attrs?.isReceivingAnimation === false))
+                    && (message.role === 'user' || settledResponse)
                 ) {
                     content.push(existing)
 
@@ -200,6 +205,10 @@ export class ConversationProjector {
                             ...response.attrs,
                             id: message.messageId,
                             failure: failure ?? existing?.attrs?.failure ?? null,
+                            // The assembler needs a provider to parse Markdown.
+                            // The node names only the provider the reply recorded.
+                            aiProvider: message.responseMetadata?.provider ?? '',
+                            ...(message.responseMetadata ? { responseMetadata: message.responseMetadata } : {}),
                             ...(message.authorLabel ? { authorLabel: message.authorLabel } : {}),
                             ...(message.participantId ? { participantId: message.participantId } : {}),
                             isInitialRenderAnimation: false,
@@ -370,7 +379,6 @@ export class ConversationProjector {
                         version,
                         step,
                         msgId: `agent-document:${meta.conversationAssetId}:${version}:${hash}`,
-                        aiProvider: 'anthropic',
                     })
                     state = {
                         subjectSeq: result.envelope.subjectSeq,

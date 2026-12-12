@@ -1,6 +1,6 @@
 import { lixpiLightTheme } from '@lixpi/themes'
 import { xIcon } from '../../svg/svgIcons.ts'
-import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { appendSvgPathIcon } from '@lixpi/svg-primitives'
 
 export type TagPillVariant = 'neutral' | 'explicit' | 'auto'
 export type TagPillCloseVisibility = 'always' | 'hover'

@@ -5,6 +5,7 @@ import {
 } from '@lixpi/capability-system/backend'
 import {
     AGENT_OWNER_LEASE_MS,
+    CONVERSATION_MCP_IMAGE_CHUNK_METHOD,
     activeAgentModelProfile,
     type ConversationAttemptIdentity,
     type ConversationParticipantBinding,
@@ -28,6 +29,15 @@ import { ConversationNativeWorkerFundingLineage } from '../llm/agent/conversatio
 import { ConversationExternalDelegation } from '../llm/agent/conversation-external-delegation.ts'
 import { ConversationApprovals } from '../llm/agent/conversation-approvals.ts'
 import { AgentToolInvocation } from '../llm/agent/agent-tool-invocation.ts'
+import {
+    AgentToolImages,
+    agentToolImageAttachmentId,
+    agentToolImageProblem,
+} from '../llm/agent/agent-tool-images.ts'
+import {
+    allowsWorkspaceToolImages,
+    authorizeToolImageSources,
+} from '../llm/agent/agent-tool-image-sources.ts'
 import {
     type ConversationFileLocks,
 } from '../llm/agent/conversation-file-locks.ts'
@@ -102,6 +112,7 @@ type Receipt = {
     output?:string
     readAssetIds?:string[]
     isError?:boolean
+    imageAttachmentId?: string
 }
 
 export class ParticipantMcp {
@@ -551,6 +562,136 @@ export class ParticipantMcp {
                     ))),
             )
 
+            const createdAssetIds = new Set<string>()
+            const readAssetIds = new Set<string>()
+            const assetKey = (assetId: string) =>
+                `MCP_ASSET#${digest([binding.sessionGeneration, binding.participantId, identity.attemptId, assetId])}`
+            let nativeContext: Promise<AgentContext> | undefined
+            const assertReadTargets = async (ids: readonly string[]) => {
+                if (!turn)
+                    throw new Error('PARTICIPANT_SOURCE_UNAVAILABLE')
+
+                await assertCurrent()
+
+                for (const assetId of ids) {
+                    if (createdAssetIds.has(assetId)) {
+                        readAssetIds.add(assetId)
+
+                        continue
+                    }
+
+                    const source = turn.references.find(ref => ref.assetId === assetId)
+
+                    if (source) {
+                        const access = await this.authorize(
+                            binding.workspaceId,
+                            userId,
+                            false,
+                        )
+                        await this.authorizeSource(
+                            this.repository,
+                            sourcePartition,
+                            turn.turnId,
+                            source,
+                            access,
+                        )
+                    } else if ((await this.repository.read<{ assetId: string }>(
+                        pk,
+                        assetKey(assetId),
+                    ))?.assetId !== assetId) {
+                        if (!nativeContext) {
+                            const context = new AgentContext(
+                                this.repository,
+                                {
+                                    partition: sourcePartition,
+                                    job: {
+                                        organizationId: binding.organizationId,
+                                        workspaceId: binding.workspaceId,
+                                        conversationAssetId: sourceConversationAssetId,
+                                        userId,
+                                    },
+                                    fences,
+                                    read: assertCurrent,
+                                },
+                                turn,
+                            )
+                            nativeContext = (async () => {
+                                await context.initialize()
+
+                                return context
+                            })()
+                        }
+
+                        await (await nativeContext).assertReadTarget(assetId)
+                    }
+
+                    readAssetIds.add(assetId)
+                }
+            }
+            const imageScope = (signal: AbortSignal) => ({
+                workspaceId: binding.workspaceId,
+                organizationId: binding.organizationId,
+                conversationAssetId: binding.conversationAssetId,
+                userId,
+                runId: identity.attemptId,
+                continuationEpoch: identity.ownershipEpoch,
+                signal,
+                assertCurrent,
+                assertReadTargets: async (assetIds: readonly string[], mode: 'context' | 'workspace') => await authorizeToolImageSources(
+                    {
+                        workspaceId: binding.workspaceId,
+                        organizationId: binding.organizationId,
+                        userId,
+                    },
+                    allowsWorkspaceToolImages(turn, !!task || !!privateSource),
+                    assertReadTargets,
+                    assetIds,
+                    mode,
+                ),
+            })
+            const toolCallId = (requestId: unknown) => digest([binding.sessionGeneration, binding.participantId, identity.attemptId, requestId])
+
+            if (rpc.method === CONVERSATION_MCP_IMAGE_CHUNK_METHOD) {
+                const params = object(rpc.params) ? rpc.params : {}
+
+                if (
+                    !acceptedWork
+                    || typeof params.callRpcId !== 'string'
+                    || !/^[a-f0-9]{64}$/u.test(params.callRpcId)
+                    || typeof params.index !== 'number'
+                    || !Number.isSafeInteger(params.index)
+                )
+                    return error(-32602, 'Tool image unavailable')
+
+                const callId = toolCallId(params.callRpcId)
+                const saved = await this.repository.read<Receipt>(pk, `MCP_EFFECT#${callId}`)
+
+                if (
+                    !saved?.imageAttachmentId
+                    || saved.imageAttachmentId !== params.attachmentId
+                    || saved.isError
+                )
+                    return error(-32602, 'Tool image unavailable')
+
+                try {
+                    const bytes = await new AgentToolImages().chunk(
+                        imageScope(
+                            AbortSignal.timeout(10_000),
+                        ),
+                        callId,
+                        saved.imageAttachmentId,
+                        params.index,
+                    )
+
+                    return result({
+                        index: params.index,
+                        data: Buffer.from(bytes).toString('base64'),
+                    })
+                } catch {
+                    return error(-32001, 'Tool image unavailable')
+                }
+            }
+
             if (
                 rpc.method === 'resources/list'
                 || rpc.method === 'resources/read'
@@ -728,39 +869,8 @@ export class ParticipantMcp {
             )
                 return error(-32602, 'Tool or arguments unavailable')
 
-            const callId = digest([binding.sessionGeneration, binding.participantId, identity.attemptId, id])
+            const callId = toolCallId(id)
             const key = `MCP_EFFECT#${callId}`
-            const createdAssetIds = new Set<string>()
-            const readAssetIds = new Set<string>()
-            let nativeContext: Promise<AgentContext> | undefined
-            const contextForRead = async () => {
-                if (!nativeContext) {
-                    nativeContext = (async () => {
-                        const context = new AgentContext(
-                            this.repository,
-                            {
-                                partition:sourcePartition,
-                                job:{
-                                    organizationId:binding.organizationId,
-                                    workspaceId:binding.workspaceId,
-                                    conversationAssetId:sourceConversationAssetId,
-                                    userId,
-                                },
-                                fences,
-                                read:assertCurrent,
-                            },
-                            turn,
-                        )
-                        await context.initialize()
-
-                        return context
-                    })()
-                }
-
-                return await nativeContext
-            }
-            const assetKey = (assetId:string) =>
-                `MCP_ASSET#${digest([binding.sessionGeneration, binding.participantId, identity.attemptId, assetId])}`
             const assertMutationTargets = async (ids: readonly string[]) => {
                 if (!legacy)
                     return
@@ -785,52 +895,55 @@ export class ParticipantMcp {
                     created,
                 )
             }
-            const assertReadTargets = async (ids:readonly string[]) => {
-                await assertCurrent()
-
-                for (const assetId of ids) {
-                    if (!createdAssetIds.has(assetId)) {
-                        const source = turn.references.find(ref => ref.assetId === assetId)
-
-                        if (source) {
-                            const access = await this.authorize(
-                                binding.workspaceId,
-                                userId,
-                                false,
-                            )
-                            await this.authorizeSource(
-                                this.repository,
-                                sourcePartition,
-                                turn.turnId,
-                                source,
-                                access,
-                            )
-                        } else {
-                            const prior = await this.repository.read<{assetId:string}>(
-                                pk,
-                                assetKey(assetId),
-                            )
-
-                            if (prior?.assetId !== assetId)
-                                await (await contextForRead()).assertReadTarget(assetId)
-                        }
-                    }
-
-                    readAssetIds.add(assetId)
-                }
-            }
             const fingerprint = conversationPayloadHash([entry.name, args])
-            const wrap = (
+            const wrap = async (
                 text:string,
                 isError = false,
-            ) =>
-                result({
-                    isError,
-                    content:[{
-                        type:'text',
-                        text,
-                    }],
-                })
+                attachmentId?: string,
+                signal = AbortSignal.timeout(10_000),
+            ) => {
+                const plain = (
+                    text: string,
+                    isError: boolean,
+                ) =>
+                    result({
+                        isError,
+                        content:[{
+                            type:'text',
+                            text,
+                        }],
+                    })
+
+                if (
+                    !attachmentId
+                    || isError
+                )
+                    return plain(text, isError)
+
+                try {
+                    const manifest = await new AgentToolImages().manifest(
+                        imageScope(signal),
+                        callId,
+                        attachmentId,
+                    )
+
+                    return result({
+                        isError: false,
+                        content: [{
+                            type: 'text',
+                            text,
+                        }],
+                        _meta: { lixpiImageAttachment: manifest },
+                    })
+                } catch {
+                    return plain(
+                        JSON.stringify(
+                            agentToolImageProblem('AGENT_TOOL_IMAGE_UNAVAILABLE'),
+                        ),
+                        true,
+                    )
+                }
+            }
             const statusKey = `TOOL_EFFECT#${binding.sessionGeneration}#${callId}`
             const trackEffect = entry.intent === 'execute'
             const status = {
@@ -874,7 +987,11 @@ export class ParticipantMcp {
 
                 return saved.fingerprint === fingerprint
                     && saved.output !== undefined
-                    ? wrap(saved.output, saved.isError)
+                    ? await wrap(
+                        saved.output,
+                        saved.isError,
+                        saved.imageAttachmentId,
+                    )
                     : error(-32001, 'Outcome unknown or request ID already used')
             }
 
@@ -932,6 +1049,7 @@ export class ParticipantMcp {
                             fences,
                         },
                         continuationEpoch:identity.ownershipEpoch,
+                        allowWorkspaceImageSources: allowsWorkspaceToolImages(turn, !!task || !!privateSource),
                         createdAssetIds,
                         observeResource:trackEffect ? observeResource : undefined,
                         documentEffectFence: (
@@ -983,6 +1101,10 @@ export class ParticipantMcp {
                     return error(-32001, 'Result exceeds transport limit')
 
                 const isError = object(output) && output.status === 'error'
+                const attachmentId = !isError
+                    && entry.modelOutput === 'image'
+                    ? agentToolImageAttachmentId(output)
+                    : undefined
                 const release: TransactOperation = {
                     type:"delete",
                     tableName:this.repository.tableName,
@@ -1012,11 +1134,17 @@ export class ParticipantMcp {
                         output:text,
                         readAssetIds:[...readAssetIds],
                         isError,
+                        ...(attachmentId && { imageAttachmentId: attachmentId }),
                     },
                     1,
                 )])
 
-                return wrap(text, isError)
+                return await wrap(
+                    text,
+                    isError,
+                    attachmentId,
+                    abort.signal,
+                )
             } finally {
                 clearTimeout(monitor)
                 abort.abort()

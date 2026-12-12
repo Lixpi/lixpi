@@ -29,6 +29,10 @@ import {
     setLlmModule,
 } from './NATS/subscriptions/ai-interaction-subjects.ts'
 import { mediaDescriptorSubjects } from './NATS/subscriptions/media-descriptor-subjects.ts'
+import {
+    configureWorkspaceAgentConfiguration,
+    createWorkspaceAgentConfiguration,
+} from './llm/agent/workspace-agent-configuration-adapters.ts'
 import { workspaceSubjects } from './NATS/subscriptions/workspace-subjects.ts'
 import { canvasCollaboration } from './services/canvas-collaboration.ts'
 import { workspaceTreeService } from './services/workspace-tree-service.ts'
@@ -70,7 +74,10 @@ import { ProviderCallAccounting } from './services/provider-call-accounting.ts'
 import { CapabilityRunEventRelay } from './services/capability-run-event-log.ts'
 import { getCapabilityDispatcher } from './capability-system/capability-runtime.ts'
 import { asCapabilityArguments } from './capability-system/capability-state-resolver.ts'
-import { AccountAdmissionRuntime } from './services/account-admission-runtime.ts'
+import {
+    AccountAdmissionRuntime,
+    assertAccountAdmissionRegistration,
+} from './services/account-admission-runtime.ts'
 import { AccountRequestContext } from './services/account-request-context.ts'
 import { AccountWorkPolicy } from './services/account-work-policy.ts'
 import { randomBytes } from 'node:crypto'
@@ -89,6 +96,8 @@ import { ParticipantMcp } from './capability-system/participant-mcp.ts'
 import User from './models/user.ts'
 import { AgentRunnerExecutionSubscriber } from './services/agent-runner-execution-subscriber.ts'
 import { ConversationParticipantExecutionEndpoint } from './llm/agent/conversation-participant-execution-endpoint.ts'
+import { catalogResponseModel } from './llm/agent/conversation-response-models.ts'
+import AiModel from './models/ai-model.ts'
 import { ConversationAdapters } from './llm/agent/conversation-adapters.ts'
 import { ConversationNatsParticipantCaller } from './llm/agent/conversation-participant-nats.ts'
 import {
@@ -132,6 +141,20 @@ if (
 }
 
 const providerUsageOptions = providerUsageOptionsFromEnv()
+
+if (![undefined, '', 'false', 'true'].includes(env.ACCOUNT_ADMISSION_ENABLED))
+    throw new Error('ACCOUNT_ADMISSION_ENABLED must be true or false')
+
+const accountAdmissionEnabled = env.ACCOUNT_ADMISSION_ENABLED === 'true'
+const accountAdmissionStream = accountAdmissionEnabled ? env.ACCOUNT_ADMISSION_STREAM : undefined
+
+if (
+    accountAdmissionEnabled
+    && !accountAdmissionStream
+)
+    throw new Error('ACCOUNT_ADMISSION_ENABLED=true requires ACCOUNT_ADMISSION_STREAM')
+
+assertAccountAdmissionRegistration(env)
 
 // Set the global DynamoDB service instance to be used across the application for database operations
 global.dynamoDBService = new AccountDatabaseService(
@@ -243,19 +266,20 @@ const connectApiNats = async () => {
 
 const apiNatsService = await connectApiNats()
 
-if (env.ACCOUNT_ADMISSION_STREAM)
-    await new AccountControlStream(apiNatsService).prepare(
-        env.ACCOUNT_ADMISSION_STREAM,
-        Number(env.NATS_STREAM_REPLICAS || 3),
-    )
-
-const accountAdmissionRuntime = env.ACCOUNT_ADMISSION_ENABLED === 'true'
+const accountAdmissionRuntime = accountAdmissionStream
     ? new AccountAdmissionRuntime(
         apiNatsService,
         global.dynamoDBService,
         env,
     )
     : undefined
+
+if (accountAdmissionStream)
+    await new AccountControlStream(apiNatsService).prepare(
+        accountAdmissionStream,
+        Number(env.NATS_STREAM_REPLICAS || 3),
+    )
+
 await accountAdmissionRuntime?.start()
 const accountWorkPolicy = accountAdmissionRuntime ? new AccountWorkPolicy(apiNatsService) : undefined
 accountWorkPolicy?.start()
@@ -354,6 +378,7 @@ configureAccountOrchestrationOptions({
     listLocalModels: runnerDirectory.localModels,
     listProfiles: runnerDirectory.listEnrolledProfiles,
     listLiveProfiles: runnerDirectory.listLiveProfiles,
+    workspaceAgentRunnerId: env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
     readWorkspaceAgentInventory: createWorkspaceAgentInventory({
         stage: env.STAGE!,
         runnerId: env.AGENT_NATIVE_SANDBOX_RUNNER_ID,
@@ -398,6 +423,13 @@ const runnerLifecycle = new AgentRunnerLifecycle(
     providerUsageConnection,
     participantAdapters,
 )
+const agentWorkspaceConfiguration = createWorkspaceAgentConfiguration(
+    conversationRepository,
+    participantAdapters,
+    runnerLifecycle,
+)
+configureWorkspaceAgentConfiguration(agentWorkspaceConfiguration)
+
 const loadOrchestrationPreferences = async (userId: string): Promise<AccountAgentOrchestration | undefined> =>
     (await User.get(userId))?.preferences?.orchestration
 const runnerTakeover = new AgentRunnerTakeover(
@@ -448,6 +480,7 @@ const runnerExecution = new AgentRunnerExecutionSubscriber(
         {
             authorize:participantAdapters.authorize,
             modelProfile: participantAdapters.modelProfile,
+            responseModel: modelId => catalogResponseModel(modelId, AiModel.listAiModels),
             publish:participantAdapters.publish,
             dispatchScheduled:dueAt => ConversationDispatcher.scheduled(dueAt),
             heartbeat:sessionMaintenance.heartbeat,
@@ -523,7 +556,9 @@ const conversationRuntime: ConversationRuntime = new ConversationRuntime(
 const conversationDispatcher = new ConversationDispatcher(
     providerUsageConnection,
     conversationRepository,
-    job => conversationRuntime.execute(job),
+    job => job.purpose === 'workspace-agent-configuration'
+        ? agentWorkspaceConfiguration.dispatch(job)
+        : conversationRuntime.execute(job),
 )
 
 await conversationDispatcher.start()

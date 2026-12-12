@@ -52,6 +52,7 @@ import {
 } from './conversation-participant-nats.ts'
 import { sessionIntentJobId } from './conversation-session-outbox.ts'
 import { ConversationApprovals } from './conversation-approvals.ts'
+import { validNativeAgentObservations } from './conversation-native-agent-observations.ts'
 import { runnerSignInAllows } from '../../services/agent-runner-bindings.ts'
 import {
     type ConversationService,
@@ -153,6 +154,10 @@ const validRequest = (input: unknown): input is ConversationParticipantExecution
             )
         case 'late-result':
             return positiveInteger(request.ownershipEpoch) && validLateEvidence(request.evidence)
+        case 'native-agent-observations':
+            return positiveInteger(request.ownershipEpoch)
+                && boundedText(request.nativeTurnId, 512)
+                && validNativeAgentObservations(request.observations)
         case 'text':
             return (
                 positiveInteger(request.ownershipEpoch)
@@ -266,42 +271,46 @@ export class ConversationParticipantExecutionEndpoint {
         const account = dispatch?.userId === intent.actorUserId ? (dispatch.account ?? intent.account) : intent.account
 
         try {
-            return await AccountRequestContext.resumeWork(account, async () => {
-                const access = await this.ports.authorize(
-                    binding.workspaceId,
-                    intent.actorUserId!,
-                    true,
-                )
+            return await AccountRequestContext.resumeWork(
+                account,
+                async () => {
+                    const access = await this.ports.authorize(
+                        binding.workspaceId,
+                        intent.actorUserId!,
+                        true,
+                    )
 
-                if (
-                    access.organizationId !== binding.organizationId
-                    || access.workspaceId !== binding.workspaceId
-                    || access.userId !== intent.actorUserId
-                )
-                    return unavailable()
+                    if (
+                        access.organizationId !== binding.organizationId
+                        || access.workspaceId !== binding.workspaceId
+                        || access.userId !== intent.actorUserId
+                    )
+                        return unavailable()
 
-                if (!runnerSignInAllows(
-                    binding,
-                    access.userId,
-                    access.account,
-                ))
-                    return unavailable()
+                    if (!runnerSignInAllows(
+                        binding,
+                        access.userId,
+                        access.runnerIdentity ?? access.account,
+                    ))
+                        return unavailable()
 
-                const scope = {
-                    organizationId: binding.organizationId,
-                    conversationAssetId: binding.conversationAssetId,
-                    userId: access.userId,
-                    account: access.account,
-                } satisfies ConversationExecutionScope
+                    const scope = {
+                        organizationId: binding.organizationId,
+                        conversationAssetId: binding.conversationAssetId,
+                        userId: access.userId,
+                        account: access.account,
+                    } satisfies ConversationExecutionScope
 
-                return await this.handle(
-                    binding,
-                    scope,
-                    pk,
-                    intent,
-                    input,
-                )
-            })
+                    return await this.handle(
+                        binding,
+                        scope,
+                        pk,
+                        intent,
+                        input,
+                    )
+                },
+                intent.actorUserId,
+            )
         } catch (error) {
             if (
                 error instanceof Error
@@ -592,6 +601,17 @@ export class ConversationParticipantExecutionEndpoint {
                 scope,
                 identity,
                 request.nativeThreadId,
+                request,
+            )
+
+        if (request.kind === 'native-agent-observations')
+            return await this.ledger.observeNativeAgents(
+                scope,
+                {
+                    ...identity,
+                    taskId,
+                },
+                binding,
                 request,
             )
 

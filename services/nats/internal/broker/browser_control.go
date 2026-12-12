@@ -188,6 +188,10 @@ func (c *browserControls) accept(ctx context.Context, request *jwt.Authorization
 	}
 
 	if selected == nil || selected.Admission == nil {
+		if selected != nil && c.deployment != nil {
+			return fmt.Errorf("require signed browser admission policy: %w", auth.ErrDenied)
+		}
+
 		if grant != nil {
 			return fmt.Errorf("reject unexpected browser grant: %w", auth.ErrDenied)
 		}

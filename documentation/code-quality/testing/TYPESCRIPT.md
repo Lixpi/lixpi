@@ -146,6 +146,20 @@ For the account inventory proof, use the enrolled Shelby-local account after con
 docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_WORKSPACE_AGENT_INVENTORY_RUNTIME_TEST=true -v "$PWD/.env.shelby-local:/run/nats-test.env:ro" lixpi-typescript-test-runner api src/NATS/workspace-agent-inventory.runtime.test.ts
 ```
 
+For the connected lead proof, use the same signed-in profiles and mount the existing runner configuration read-only. The test reserves two chats in a disposable workspace, selects Codex and then Claude Code through the workspace configuration API, and verifies that both chats report the shared logical lead while their transcripts and queues stay empty. Selecting a lead does not launch per-chat runtimes; delivery prepares the selected runtime when a message needs it. It clears both sessions and waits for runner cleanup before deleting the workspace.
+
+```bash
+docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_WORKSPACE_CONNECTED_LEAD_RUNTIME_TEST=true -v "$PWD/.env.shelby-local:/run/nats-test.env:ro" -v lixpi_agent-runner-config:/run/live-proof-runner:ro lixpi-typescript-test-runner api src/NATS/workspace-agent-inventory.runtime.test.ts
+```
+
+The idle native subagent proof needs one available, signed-in Codex launch profile in Shelby-local. It enables native subagents in a disposable workspace, launches Codex with no file grants, then turns native subagents off while the agent is idle. The participant endpoint must report `native-allowed` and then `managed-only` for the same participant and session generation. The proof sends no prompts. The provider resume handle stays private, so handle continuity is covered by the runner tests.
+
+```bash
+docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_WORKSPACE_NATIVE_AGENTS_RUNTIME_TEST=true -v "$PWD/.env.shelby-local:/run/nats-test.env:ro" lixpi-typescript-test-runner api src/NATS/workspace-native-agents.runtime.test.ts
+```
+
+To verify real observations, replace the runtime flag with `LIXPI_WORKSPACE_NATIVE_AGENTS_INFERENCE_TEST=true`. That case sends one prompt to Codex to start one native child and checks its terminal state and visible result through the authenticated activity endpoint. Both cases clear the disposable chat and delete its workspace.
+
 ### Hosted helper completion and runner loss
 
 Use two fresh conversations in one disposable workspace on an allowlisted hosted deployment. Reserve two separately enrolled hosted runners, A and B, with the supported native helper profiles, a compatible model tier and spare capacity on each. Both profiles need the same disposable progress resource and the scoped session tools. Use the deployment's existing approved authentication mode. Customer API-key profiles require an already provisioned key for the exact customer, organization, mode, billing principal and harness. The customer runner's Settings subscription capability applies only to customer placement.

@@ -11,7 +11,7 @@ The request names the model actually invoked. A reasoning call uses token modali
 
 ## LocalAuth0 usage
 
-The enabled integration remains active for LocalAuth0. In an explicitly local deployment, the paired responder can issue a durable authorization for the verified local account without checking, reserving or debiting a balance. It records measured usage and, when the current catalog can price it, computed cost in separate local records. An unavailable tariff does not discard the local measurement. No funds or placeholder balance are required. The existing request, measurement and completion contracts are unchanged.
+A deployment using LocalAuth0 can opt in to usage reporting. In an explicitly local deployment, the paired responder can issue a durable authorization for the verified local account without checking, reserving or debiting a balance. It records measured usage and, when the current catalog can price it, computed cost in separate local records. An unavailable tariff does not discard the local measurement. No funds or placeholder balance are required. The existing request, measurement and completion contracts are unchanged.
 
 The responder derives this policy from the main deployment's local authentication configuration and checks the coherent fixture account. Request payloads, headers, model output and organization names cannot select it. The API still verifies the user's identity and workspace access, and its private service connection owns the metrics requests. Hosted identities use normal authorization even when the services run locally. Nonlocal deployments reject local policy configuration and local authorization receipts.
 
@@ -27,7 +27,7 @@ Video uses the called inference provider's catalog usage unit. Per-second models
 
 ## Results and logs
 
-The result contains `authorized`, an optional opaque `authorizationId`, and an optional neutral reason. The ID accompanies later usage records. `logRequestAuthorization()` records the model, modality, quantity, estimate basis, decision, and correlation fields.
+The result contains `authorized`, an optional opaque `authorizationId`, and an optional neutral reason. Enabled usage reporting requires the ID on approval and includes it in later usage records. `logRequestAuthorization()` records the model, modality, quantity, estimate basis, decision, and correlation fields.
 
 A provisional video frame size logs at warning level because its token estimate uses provisional dimensions. Estimates remain distinct from measured usage.
 

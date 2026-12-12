@@ -13,8 +13,23 @@ import {
     type NativeTurnResult,
 } from '@lixpi/agent-runtime/native-harness'
 
+import { ClaudeNativeAgents } from './claude-native-agents.ts'
+
 const PROBE_TIMEOUT_MS = 15000
 const MAX_REPLY_TEXT = 16000
+
+// Claude Code 2.1.323 accepts Agent in --tools and lists the enabled
+// subagent tool as Task when a turn starts.
+const SUBAGENT_TOOLS = new Set([
+    'Agent',
+    'Task',
+])
+
+// Settings-backed participants have no other built-in tools.
+export const claudeRestrictedToolArguments = (nativeSubagents: boolean): string[] => ['--tools', nativeSubagents ? 'Agent' : '']
+
+// API-key participants keep their default tools and deny only the subagent tool.
+export const claudeApiKeyToolArguments = (nativeSubagents: boolean): string[] => (nativeSubagents ? [] : ['--disallowedTools', 'Agent', 'Task'])
 
 type OpenClaude = (
     args: string[],
@@ -57,7 +72,9 @@ export class ClaudeSubscriptionSignInRequired extends Error {
 export class ClaudeCodeCli implements NativeHarness {
     private readonly pendingControls = new Map<string, PromiseWithResolvers<NativeMessage>>()
     private process?: NativeJsonLines
+    private readonly nativeAgents?: ClaudeNativeAgents
     private authProcess?: NativeJsonLines
+    private restartProcess?: NativeJsonLines
     private session?: NativeHarnessSession
     private active?: ActiveClaudeTurn
     private starting = false
@@ -69,7 +86,15 @@ export class ClaudeCodeCli implements NativeHarness {
         private readonly mcpArguments: string[] = [],
         private readonly authentication: 'api_key' | 'claude.ai' = 'api_key',
         private readonly disconnectMcpClients?: () => void,
-    ) {}
+        private readonly nativeSubagents = false,
+    ) {
+        if (nativeSubagents)
+            this.nativeAgents = new ClaudeNativeAgents()
+    }
+
+    get agentObservations() {
+        return this.nativeAgents?.log
+    }
 
     private verifyAuthentication = async (): Promise<void> => {
         const auth = await this.probe(
@@ -111,6 +136,7 @@ export class ClaudeCodeCli implements NativeHarness {
                 throw new Error('Claude Code cannot prepare this session.')
 
             const sessionId = resumeHandle ?? randomUUID()
+            this.nativeAgents?.bind(sessionId)
             const process = this.openClaude([
                 '-p', '--verbose',
                 '--input-format', 'stream-json',
@@ -125,8 +151,10 @@ export class ClaudeCodeCli implements NativeHarness {
             void this.read(process)
 
             const initialized = await this.control({ subtype: 'initialize' })
-            const settings = await this.control({ subtype: 'get_settings' })
-            const modelId = nativeIdentifier(nativeObject(settings.applied)?.model)
+            const {
+                modelId,
+                reasoningEffort,
+            } = await this.appliedModelSettings()
 
             if (
                 !modelId
@@ -136,11 +164,17 @@ export class ClaudeCodeCli implements NativeHarness {
 
             this.session = {
                 modelId,
+                ...(reasoningEffort && { reasoningEffort }),
                 resumeHandle: sessionId,
                 operations: Array.isArray(initialized.capabilities)
                     && initialized.capabilities.includes('interrupt_receipt_v1')
                     ? ['prompt', 'interrupt']
                     : ['prompt'],
+                nativeDelegation: {
+                    control: 'supported',
+                    observation: this.nativeAgents ? 'supported' : 'unsupported',
+                    effectiveMode: this.nativeSubagents ? 'native-allowed' : 'managed-only',
+                },
             }
 
             return this.session
@@ -229,6 +263,18 @@ export class ClaudeCodeCli implements NativeHarness {
                     throw new Error('Claude Code did not reconnect the scoped MCP relay.')
             }
 
+            stage = 'model-settings'
+            const {
+                modelId,
+                reasoningEffort,
+            } = await this.appliedModelSettings()
+
+            if (
+                modelId !== session.modelId
+                || reasoningEffort !== session.reasoningEffort
+            )
+                throw new Error('Claude Code changed the model or reasoning effort for this session.')
+
             stage = 'prompt-submit'
 
             if (this.process !== transport)
@@ -299,6 +345,22 @@ export class ClaudeCodeCli implements NativeHarness {
         }
     }
 
+    private appliedModelSettings = async (): Promise<Pick<NativeHarnessSession, 'modelId' | 'reasoningEffort'>> => {
+        const settings = await this.control({ subtype: 'get_settings' })
+        const applied = nativeObject(settings.applied)
+
+        return {
+            modelId: nativeIdentifier(applied?.model),
+            reasoningEffort: nativeIdentifier(applied?.effort),
+        }
+    }
+
+    // Claude Code lists its tools when a turn starts. A turn whose subagent
+    // tool contradicts the launch setting does not continue.
+    private subagentToolsMatch = (tools: unknown): boolean => Array.isArray(tools)
+        && tools.every(tool => typeof tool === 'string')
+        && tools.some(tool => SUBAGENT_TOOLS.has(tool)) === this.nativeSubagents
+
     private control = async (request: NativeMessage): Promise<NativeMessage> => {
         const process = this.process
 
@@ -359,8 +421,10 @@ export class ClaudeCodeCli implements NativeHarness {
                         pending?.reject(
                             new Error('Claude Code did not confirm the requested native state.'),
                         )
-                } else
+                } else {
+                    this.nativeAgents?.observe(message)
                     this.receiveTurnMessage(message)
+                }
             }
         } catch {
             // Closing the transport settles its pending controls and active turn.
@@ -387,6 +451,7 @@ export class ClaudeCodeCli implements NativeHarness {
             if (
                 message.session_id !== session.resumeHandle
                 || message.model !== session.modelId
+                || !this.subagentToolsMatch(message.tools)
             ) {
                 this.close()
 
@@ -501,7 +566,14 @@ export class ClaudeCodeCli implements NativeHarness {
 
     isAvailable = (): boolean => !!this.session && !!this.process
 
+    closeGracefully = async (): Promise<boolean> => {
+        this.restartProcess ??= this.process
+
+        return (await this.restartProcess?.closeGracefully?.()) === true
+    }
+
     close = (): void => {
+        this.nativeAgents?.log.close()
         this.closed = true
         const process = this.process
         this.process = undefined

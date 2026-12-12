@@ -4,9 +4,9 @@ Dependency versions in `package.json` are generated from [the version registry](
 
 Provider request authorization, upper-bound usage estimates, measured provider usage, and helpers for inference-provider tariff metadata.
 
-The API calls `ProviderUsageClient.authorizeRequest()` before provider transport and `recordUsage()` after completion. Disabled integration authorizes requests and discards records without network calls. Enabled integration uses the paired NATS responder's neutral authorization and acknowledgement contracts. Authorization preserves the existing `request_denied`, `invalid_request` and `authorization_unavailable` reasons, so an unavailable responder is not reported as an account denial. Transport diagnostics record the error type without logging request credentials.
+Usage reporting defaults to disabled in every deployment. The API uses its configured providers directly in this mode. Set `METRICS_ENABLED=true` to require authorization from the NATS usage responder before submitting a provider request. The client requires a valid authorization ID to proceed and returns `authorization_unavailable` when the responder cannot supply a decision. It preserves the distinct `request_denied` and `invalid_request` reasons. Transport diagnostics record the error type without logging request credentials.
 
-LocalAuth0 uses the enabled integration with a responder-owned local policy that records usage without checking or changing balances. It requires a verified local fixture and explicit local deployment configuration; client payloads cannot select it. Hosted environments require enabled, closed-on-failure authorization. See [request authorization](documentation/REQUEST-AUTHORIZATION.md) for that boundary.
+A deployment using LocalAuth0 may enable usage reporting with a responder policy that records usage for its verified fixture account. The deployment configures the policy on the responder. See [request authorization](documentation/REQUEST-AUTHORIZATION.md).
 
 The API supplies a durable outbox for usage and request completion. `completeRequest()` identifies the measurements that must be recorded before the responder can acknowledge completion. The [port documentation](documentation/METERING-PORT.md) covers delivery, unresolved calls and coordinated rollout.
 

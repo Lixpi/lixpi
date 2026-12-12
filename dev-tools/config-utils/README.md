@@ -85,6 +85,10 @@ The setup command requires `ENVIRONMENT=local` and an existing signed registrati
 
 Run `./run.sh` and choose **Create or edit a configuration**. That action starts `infrastructure/docker/utilities/setup/docker-compose.config-utils.yml`. The shared runner creates `env.lixpi`, then the Lixpi adapter creates or updates `.env.<developer>-<environment>` and optional `.aws/config` files.
 
+New local configurations default to LocalAuth0 with account admission and usage reporting disabled. `ACCOUNT_ADMISSION_ENABLED` and `METRICS_ENABLED` control separate integrations. The account service supports hosted account admission. The usage responder authorizes provider requests and records usage.
+
+Both the API Compose service and Pulumi default to disabled usage reporting. Before redeploying a hosted stack that previously relied on Pulumi enabling usage reporting automatically, set `METRICS_ENABLED=true` in its deployment configuration. Enabled deployments require `METRICS_FAIL_OPEN=false`, the default. `METRICS_REQUEST_TIMEOUT_MS` defaults to 3000.
+
 The Lixpi wizard offers **Generate new** and **Edit existing**. Existing files can be replaced or edited by group. Partial edits preserve unrelated variables, comments, quoting, interpolation, multiline values, and line endings. NATS keys and passwords are reused unless replacement is selected. Every save regenerates or refreshes the signed NATS application registration from the resulting configuration.
 
 To enable built-in agent execution on an existing local runner, add `built-in-agent` to its public enrollment's `capabilities` in `NATS_AGENT_RUNNER_ENROLLMENTS` and set `AGENT_NATIVE_SANDBOX_RUNNER_ID` to that runner ID. Refresh the registration using the same authority and runner identity. [Signed runner permissions](../../packages/lixpi/nats-subject-registry/README.md#agent-runner-enrollment)

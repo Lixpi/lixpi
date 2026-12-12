@@ -11,6 +11,7 @@ import {
     type default as NatsService,
 } from '@lixpi/nats-service'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import { departedFailureWakeTurn } from './conversation-delivery-failures.ts'
 import {
     conversationDueKey,
@@ -21,6 +22,10 @@ import {
     type ConversationDispatchResult,
     type ConversationMeta,
 } from './conversation-repository.ts'
+import {
+    readWorkspaceAgentConfiguration,
+    workspaceAgentDispatchPartition,
+} from './workspace-agent-configuration.ts'
 import { DueSweepScheduler } from './due-sweep-scheduler.ts'
 
 const dispatchStream = 'AGENT_CONVERSATIONS'
@@ -158,11 +163,27 @@ export class ConversationDispatcher {
                     dispatchConsumer,
                     async message => {
                         const job = message.data
-                        const key = conversationPartition(job.organizationId, job.conversationAssetId)
+                        const key = job.purpose === 'workspace-agent-configuration'
+                            ? workspaceAgentDispatchPartition(job)
+                            : conversationPartition(job.organizationId, job.conversationAssetId)
                         const stored = await this.repository.read<ConversationDispatch>(key, `DISPATCH#${job.jobId}`)
 
                         if (!stored)
                             return
+
+                        if (stored.purpose === 'workspace-agent-configuration') {
+                            const configuration = await readWorkspaceAgentConfiguration(this.repository, stored)
+
+                            if (configuration?.dispatchJobId !== stored.jobId) {
+                                await this.removeDispatched(
+                                    key,
+                                    `DISPATCH#${stored.jobId}`,
+                                    stored,
+                                )
+
+                                return
+                            }
+                        }
 
                         if (
                             !stored.purpose
@@ -194,10 +215,17 @@ export class ConversationDispatcher {
                                     return { nakDelayMs: 2_000 }
                             }
 
-                            if (await this.isTerminalOrRecoveryWork(key, stored))
-                                return await execute()
+                            if (await this.isTerminalOrRecoveryWork(key, stored)) {
+                                const identity = await RunnerAccountIdentity.forStoredSubject(stored.userId)
 
-                            return await AccountRequestContext.resumeWork(stored.account, execute)
+                                return await RunnerAccountIdentity.run(identity, execute)
+                            }
+
+                            return await AccountRequestContext.resumeWork(
+                                stored.account,
+                                execute,
+                                stored.userId,
+                            )
                         } catch (error) {
                             if (
                                 !(error instanceof Error)
@@ -205,7 +233,8 @@ export class ConversationDispatcher {
                             )
                                 throw error
 
-                            await this.pauseDenied(stored)
+                            if (stored.purpose !== 'workspace-agent-configuration')
+                                await this.pauseDenied(stored)
 
                             return { nakDelayMs: 30_000 }
                         }

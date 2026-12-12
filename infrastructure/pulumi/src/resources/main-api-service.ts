@@ -63,9 +63,9 @@ export type MainApiServiceArgs = {
         AUTH0_API_IDENTIFIER: string
         ACCOUNT_ADMISSION_ENABLED: string
         ACCOUNT_ADMISSION_STREAM: string
-        METRICS_ENABLED: 'true'
-        METRICS_FAIL_OPEN: 'false'
-        METRICS_REQUEST_TIMEOUT_MS: string
+        METRICS_ENABLED?: string
+        METRICS_FAIL_OPEN?: string
+        METRICS_REQUEST_TIMEOUT_MS?: string
         SAVE_LLM_RESPONSES_TO_DEBUG_DIR: string
         AGENT_MAX_MODEL_CALLS: string
         AGENT_MAX_TOOL_CALLS: string
@@ -97,20 +97,38 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
         dockerfilePath,
     } = args
 
-    if (
-        environment.METRICS_ENABLED !== 'true'
-        || environment.METRICS_FAIL_OPEN !== 'false'
-    )
-        throw new Error('Hosted API deployment requires enabled, fail-closed provider usage')
+    const {
+        METRICS_ENABLED: metricsEnabled = 'false',
+        METRICS_FAIL_OPEN: metricsFailOpen = 'false',
+        METRICS_REQUEST_TIMEOUT_MS: metricsRequestTimeoutMs = '3000',
+    } = environment
 
-    const metricsTimeoutMs = Number(environment.METRICS_REQUEST_TIMEOUT_MS)
+    if (
+        metricsEnabled !== 'true'
+        && metricsEnabled !== 'false'
+    )
+        throw new Error('METRICS_ENABLED must be true or false')
+
+    if (
+        metricsFailOpen !== 'true'
+        && metricsFailOpen !== 'false'
+    )
+        throw new Error('METRICS_FAIL_OPEN must be true or false')
+
+    if (
+        metricsEnabled === 'true'
+        && metricsFailOpen === 'true'
+    )
+        throw new Error('Enabled provider usage reporting requires fail-closed authorization')
+
+    const metricsTimeoutMs = Number(metricsRequestTimeoutMs)
 
     if (
         !Number.isSafeInteger(metricsTimeoutMs)
         || metricsTimeoutMs <= 0
         || metricsTimeoutMs > 2147483647
     )
-        throw new Error('Hosted API deployment requires a valid METRICS_REQUEST_TIMEOUT_MS')
+        throw new Error('METRICS_REQUEST_TIMEOUT_MS must be a positive integer within the timer range')
 
     // Format names consistently
     const formattedServiceName = formatStageResourceName(
@@ -304,6 +322,9 @@ export const createMainApiService = async (args: MainApiServiceArgs) => {
                         }],
                         environment: Object.entries({
                             ...environment,
+                            METRICS_ENABLED: metricsEnabled,
+                            METRICS_FAIL_OPEN: metricsFailOpen,
+                            METRICS_REQUEST_TIMEOUT_MS: metricsRequestTimeoutMs,
                             ...(agentRunnerAutoScalingGroupName && {
                                 AGENT_RUNNER_HOSTED_AUTO_SCALING_GROUP_NAME: agentRunnerAutoScalingGroupName,
                             }),

@@ -31,9 +31,13 @@ import {
     canAddressConversationParticipant,
     type WorkspaceConversationSessionPorts,
 } from './workspace-conversation-session.ts'
+import {
+    type WorkspaceAgentConfigurationPorts,
+} from './workspace-agent-configuration.ts'
 
 export type WorkspaceConversationPorts = {
     session?: WorkspaceConversationSessionPorts
+    agentConfiguration?: WorkspaceAgentConfigurationPorts
     agentHarnessInventory?: () => Promise<AgentHarnessInventoryEntry[]>
     enrolledAgentProfiles?: () => Promise<AgentOrchestrationOptions>
     listLocalReasoningModels?: () => Promise<AgentLocalModelDescriptor[]>
@@ -67,11 +71,20 @@ export type WorkspaceConversationPorts = {
     ) => () => void
 }
 
+// How often a message waiting for a new conversation's inherited lead is sent
+// again, and how long it waits before reporting that the lead is still starting.
+const inheritedLeadPollMs = 1000
+const inheritedLeadWaitMs = 120_000
+
+class ConversationSubmissionCancelled extends Error {}
+
 export class WorkspaceConversationController {
     conversations: ConversationSnapshot[] = []
     current?: ConversationSnapshot
     error = ''
     submitting = false
+    // The name of the inherited lead a submitted message is waiting for.
+    waitingForLead?: string
     selecting = false
     loadingEarlier = false
     readonly operations = new Map<string, ConversationOperationSummary>()
@@ -256,8 +269,8 @@ export class WorkspaceConversationController {
 
     async create(forSubmission = false): Promise<void> {
         if (
-            this.submitting
-            && !forSubmission
+            this.destroyed
+            || (this.submitting && !forSubmission)
         )
             return
 
@@ -384,7 +397,8 @@ export class WorkspaceConversationController {
     }
 
     reportSubmissionError(error: Error): void {
-        this.fail(error)
+        if (!(error instanceof ConversationSubmissionCancelled))
+            this.fail(error)
     }
 
     get pendingHumanAction(): {
@@ -484,15 +498,28 @@ export class WorkspaceConversationController {
             if (!this.current)
                 await this.create(true)
 
+            if (this.destroyed)
+                throw new ConversationSubmissionCancelled('The chat closed before the message could be sent.')
+
             if (!this.current)
                 throw new Error(this.error || 'A conversation could not be created.')
 
             const conversationAssetId = this.current.conversationAssetId
+            const generation = this.generation
+            const requireSelectedConversation = (): void => {
+                if (
+                    this.destroyed
+                    || generation !== this.generation
+                    || this.current?.conversationAssetId !== conversationAssetId
+                )
+                    throw new ConversationSubmissionCancelled('The chat changed before the message could be sent.')
+            }
 
             // Preferences are settings only. They never pre-create generation work.
             if (!conversationModelPreferencesEqual(models, this.current.settings.models))
                 await this.changeSettings({ models })
 
+            requireSelectedConversation()
             const selectedRecipient = this.session?.recipientParticipantId
 
             if (
@@ -535,24 +562,30 @@ export class WorkspaceConversationController {
                 && JSON.stringify(previous.references) === JSON.stringify(references)
                 ? previous
                 : request
-            this.writePending(conversationAssetId, this.pendingSubmission)
-            let acknowledgement: ConversationAcknowledgement
+            const submission = this.pendingSubmission
+            this.writePending(conversationAssetId, submission)
+            let acknowledgement = await this.deliver(conversationAssetId, submission)
+            requireSelectedConversation()
+            const waitUntil = Date.now() + inheritedLeadWaitMs
 
-            try {
-                acknowledgement = await this.ports.submit(this.pendingSubmission)
-            } catch (error) {
-                const snapshot = await this.ports.get({
-                    protocolVersion: 1,
-                    workspaceId: this.workspaceId,
-                    conversationAssetId,
-                    clientMessageId: this.pendingSubmission.clientMessageId,
-                })
-
-                if (!snapshot.acknowledgement)
-                    throw error
-
-                acknowledgement = snapshot.acknowledgement
+            // A new conversation's inherited lead may still be starting. The
+            // same message is sent again once the API has promoted it.
+            while (
+                acknowledgement.status === 'rejected'
+                && acknowledgement.error.code === 'CONVERSATION_INHERITED_LEAD_PENDING'
+                && Date.now() < waitUntil
+            ) {
+                this.waitingForLead = this.session?.status?.inheritedLead?.displayName ?? 'Lead agent'
+                this.emit()
+                await new Promise(resolve => setTimeout(resolve, inheritedLeadPollMs))
+                requireSelectedConversation()
+                await this.session?.refresh()
+                requireSelectedConversation()
+                acknowledgement = await this.deliver(conversationAssetId, submission)
+                requireSelectedConversation()
             }
+
+            this.waitingForLead = undefined
 
             if (acknowledgement.status === 'rejected') {
                 this.pendingSubmission = undefined
@@ -570,12 +603,40 @@ export class WorkspaceConversationController {
                 this.fail(error)
             }
         } catch (error) {
-            this.fail(error)
+            if (
+                !(error instanceof ConversationSubmissionCancelled)
+                && !this.destroyed
+            )
+                this.fail(error)
 
             throw error
         } finally {
             this.submitting = false
+            this.waitingForLead = undefined
             this.emit()
+        }
+    }
+
+    // Sends one submission. After a lost reply, the conversation is read back
+    // to learn whether the API accepted it.
+    private async deliver(
+        conversationAssetId: string,
+        request: ConversationSubmitRequest,
+    ): Promise<ConversationAcknowledgement> {
+        try {
+            return await this.ports.submit(request)
+        } catch (error) {
+            const snapshot = await this.ports.get({
+                protocolVersion: 1,
+                workspaceId: this.workspaceId,
+                conversationAssetId,
+                clientMessageId: request.clientMessageId,
+            })
+
+            if (!snapshot.acknowledgement)
+                throw error
+
+            return snapshot.acknowledgement
         }
     }
 

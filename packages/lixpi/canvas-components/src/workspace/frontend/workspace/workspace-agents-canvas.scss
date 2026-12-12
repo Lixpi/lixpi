@@ -13,6 +13,67 @@
     clip-path: inset(50%);
 }
 
+.workspace-agents-status {
+    position: absolute;
+    inset: auto 16px 24px;
+    z-index: 3;
+    margin: 0;
+    color: var(--canvas-text, #26343a);
+    font-size: 13px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.workspace-agent-change-obstacles {
+    overflow-wrap: anywhere;
+}
+
+.workspace-agent-change-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.workspace-agent-pending-action {
+    position: absolute;
+    inset: auto 16px 48px auto;
+    z-index: 3;
+}
+
+.workspace-native-activity-title,
+.workspace-native-activity-status {
+    margin: 0;
+}
+
+.workspace-native-activity-title,
+.workspace-native-activity-entry {
+    overflow-wrap: anywhere;
+}
+
+.workspace-native-activity-list {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.workspace-native-activity-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.workspace-native-activity-text {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.workspace-native-activity-actions {
+    display: flex;
+    gap: 8px;
+}
+
 .workspace-agents-node {
     --agent-ink: var(--canvas-text, #26343a);
     --agent-signal: var(--canvas-text-muted, #66747a);
@@ -33,6 +94,10 @@
     }
 
     &[aria-expanded] {
+        cursor: pointer;
+    }
+
+    &[data-kind="native-agent"][role="button"] {
         cursor: pointer;
     }
 
@@ -162,11 +227,39 @@
     line-height: 14px;
 }
 
-.workspace-agents-model-profile {
+.workspace-agents-node-lead {
+    .workspace-agents-glyph {
+        border: 2px solid var(--canvas-accent, #366cf2);
+    }
+
+    .workspace-agents-node-state {
+        color: var(--canvas-accent, #366cf2);
+        font-weight: 600;
+    }
+}
+
+.workspace-agents-node > .button[hidden] {
+    display: none;
+}
+
+.workspace-agents-menu {
     max-width: 100%;
-    color: var(--canvas-text, #26343a);
-    font: inherit;
-    pointer-events: auto;
+    min-width: 0;
+}
+
+.workspace-agents-profile {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    max-width: 100%;
+}
+
+.workspace-agents-profile-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    max-width: 100%;
 }
 
 .workspace-agents-output-preview:empty {

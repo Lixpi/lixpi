@@ -13,7 +13,7 @@ import {
     type ConnectionNode,
     type ConnectionEdge,
 } from './connection-types.ts'
-import { flattenSvgPath } from '@lixpi/ui-primitives/svg'
+import { flattenSvgPath } from '@lixpi/svg-primitives'
 import { portElementData } from './port-elements.ts'
 
 const nodes: ConnectionNode[] = [
@@ -652,6 +652,25 @@ describe('ConnectionManager gesture ownership', () => {
 
 
 describe('ConnectionManager live settings', () => {
+    it.each(['off', 'perimeter'] as const)('renders both arrowheads on one %s connector when a source marker is supplied', floatingEndpoints => {
+        const sourceMarker = vi.fn(() => 'arrowhead' as const)
+        const {
+            manager,
+            onConnectorGeometry,
+        } = setup(0, { sourceMarker })
+        manager.syncEdges([{
+            ...existingEdge,
+            floatingEndpoints,
+        }])
+        manager.render()
+        const geometry = onConnectorGeometry.mock.lastCall![0]
+
+        expect(geometry).toHaveLength(1)
+        expect(geometry[0].arrowStart?.baseScreenSize).toBe(12)
+        expect(geometry[0].arrowEnd?.baseScreenSize).toBe(12)
+        expect(sourceMarker).toHaveBeenCalledWith(expect.objectContaining({ nodeId: 'a' }), false, expect.objectContaining({ edgeId: 'ab' }))
+    })
+
     it('applies updated connector presentation and isolates settings from caller mutation', () => {
         const {
             manager,
@@ -727,7 +746,7 @@ describe('ConnectionManager live settings', () => {
     })
 })
 describe('ConnectionManager orthogonal routing failures', () => {
-    it('reports a failed route, omits its geometry, and retries after nodes change', () => {
+    it('reports a blocked route, keeps its drawing, and retries after nodes change', () => {
         const {
             manager,
             onConnectorGeometry,
@@ -752,7 +771,7 @@ describe('ConnectionManager orthogonal routing failures', () => {
 
         expect(() => manager.render()).not.toThrow()
         expect(config.onError).toHaveBeenCalledTimes(1)
-        expect(onConnectorGeometry).toHaveBeenLastCalledWith([])
+        expect(onConnectorGeometry.mock.lastCall?.[0]).toEqual([expect.objectContaining({ id: existingEdge.edgeId })])
 
         manager.syncNodes(nodes)
         manager.render()

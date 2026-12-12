@@ -6,6 +6,7 @@ import { canEditWorkspace } from '../../services/workspace-navigation/access.ts'
 
 import Organization from '../../models/organization.ts'
 import Workspace from '../../models/workspace.ts'
+import { workspaceAgentConfiguration } from '../../llm/agent/workspace-agent-configuration-adapters.ts'
 import { workspaceTreeService } from '../../services/workspace-tree-service.ts'
 
 const treeHandlers = createWorkspaceTreeHandlers(workspaceTreeService)
@@ -19,6 +20,14 @@ export const workspaceSubjects = createNatsSubscriptions(
     'workspace',
     {
         ...treeHandlers,
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.GET)]: async (data: any) =>
+            await workspaceAgentConfiguration().read(data.workspaceId, data.user.userId),
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.UPDATE)]: async (data: any) =>
+            await workspaceAgentConfiguration().update(data, data.user.userId),
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.DECIDE)]: async (data: any) =>
+            await workspaceAgentConfiguration().decide(data, data.user.userId),
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.CANCEL)]: async (data: any) =>
+            await workspaceAgentConfiguration().cancel(data, data.user.userId),
         [createWorkspacePath]: async (data: any) => {
             if (
                 data.organizationId

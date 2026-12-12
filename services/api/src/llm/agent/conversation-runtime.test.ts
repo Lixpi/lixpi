@@ -25,6 +25,7 @@ import {
 } from './conversation-graph-driver.ts'
 import { createConversationAgentDriver } from './conversation-graph-worker.ts'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import { ConversationSessionMaintenance } from './conversation-session-maintenance.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
 import { ConversationOwner } from './conversation-owner.ts'
@@ -685,6 +686,10 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             provider: 'OpenAI',
             model: 'gpt-5.6-terra',
             modelVersion: 'gpt-5.6-terra',
+            title: 'GPT-5.6 Terra',
+            shortTitle: 'Terra',
+            iconName: 'gptIcon',
+            colorIconName: 'gptColorIcon',
             inferenceProviderCalledByThePlatform: endpoint,
             inferenceProviders: { [endpoint]: {
                 ...fixture.profile.inferenceProviders['aws-bedrock'],
@@ -772,6 +777,18 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         expect(graph).toHaveBeenCalledTimes(1)
         expect(test.metrics.authorizeRequest).toHaveBeenCalledWith(expect.objectContaining({ model: 'gpt-5.6-terra' }))
         expect(fixture.respond).not.toHaveBeenCalled()
+        const { items } = await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')
+        expect(items.find(message => message.role === 'assistant')?.responseMetadata).toEqual({
+            harness: 'lixpi',
+            provider: 'OpenAI',
+            modelId: 'gpt-5.6-terra',
+            modelTitle: 'GPT-5.6 Terra',
+            modelShortTitle: 'Terra',
+            iconName: 'gptColorIcon',
+            reasoningEffort: 'low',
+            reasoningVerbosity: 'high',
+            ...(reasoningMode && { reasoningMode }),
+        })
     })
 
     it.each([true, false])('uses the explicit local route only for its accepted account: %s', async authorized => {
@@ -828,23 +845,36 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         const accepted = await test.service.submit(request, 'user')
         const job = await test.dispatch(accepted)
 
-        expect(await runtime.execute({
+        const stored = {
             ...job,
             account: {
-                identityKey: 'verified-account',
-                issuer: 'https://auth.test',
-                subject: authorized ? 'user' : 'unrelated-user',
+                identityKey: 'stale-hosted-account',
+                issuer: 'https://old-auth.test',
+                subject: 'user',
                 epoch: 1,
                 personalOrganizationId: 'org',
                 tokenExpiresAt: Date.now() + 60_000,
             },
-        })).toBe('done')
+        }
+        const identity = authorized ? {
+            identityKey: 'verified-account',
+            subject: 'user',
+        } : undefined
+
+        expect(await RunnerAccountIdentity.run(identity, () => runtime.execute(stored))).toBe('done')
         expect((await test.meta()).run?.state).toBe(authorized ? 'completed' : 'failed')
         expect(graph).toHaveBeenCalledTimes(authorized ? 1 : 0)
         expect(readLocalModels).toHaveBeenCalledTimes(authorized ? 1 : 0)
 
-        if (authorized)
+        if (authorized) {
             expect(readLocalModels).toHaveBeenCalledWith(getAgentRunnerCustomerId('verified-account'))
+            const { items } = await test.repository.query<ConversationMessage>(test.partition, 'MESSAGE#')
+            expect(items.find(message => message.role === 'assistant')?.responseMetadata).toEqual({
+                harness: 'lixpi',
+                modelId,
+                modelTitle: 'My local model',
+            })
+        }
 
         expect(fixture.respond).not.toHaveBeenCalled()
         expect(test.metrics.authorizeRequest).not.toHaveBeenCalled()
@@ -1051,7 +1081,7 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         expect(fixture.respond).toHaveBeenCalledTimes(2)
     })
 
-    it('returns malformed draft arguments as a paired tool error and executes only the corrected call', async () => {
+    it('returns paired errors for seventeen malformed calls and executes only the corrected call', async () => {
         const save = vi.fn(async () => ({
             status: 'completed',
             data: { pipelineId: 'saved-draft' },
@@ -1070,23 +1100,33 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             clientMutationId: 'draft-call',
             patch: { name: 'Blue hold' },
         }
+        const invalidIds = Array.from({ length: 17 }, (_, index) => `invalid-draft-${index}`)
         fixture.respond.mockImplementation(async (request: MessageCreateParamsNonStreaming) => {
             if (fixture.respond.mock.calls.length === 1)
-                return response([{
-                    type: 'tool_use',
-                    id: 'invalid-draft',
+                return response(invalidIds.map(id => ({
+                    type: 'tool_use' as const,
+                    id,
                     name: 'save_pipeline',
                     input: {
                         ...valid,
                         patch: {},
                     },
-                }])
+                })))
 
             if (fixture.respond.mock.calls.length === 2) {
                 const results = request.messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(block => block.type === 'tool_result')
-                expect(results).toHaveLength(1)
-                expect(results[0]).toMatchObject({ tool_use_id: 'invalid-draft' })
-                expect(String(results[0].content)).toContain('Error invoking tool')
+                expect(results.map(result => result.tool_use_id)).toEqual(invalidIds)
+
+                for (const result of results)
+                    expect(JSON.parse(String(result.content))).toMatchObject({
+                        status: 'error',
+                        error: {
+                            code: 'AGENT_TOOL_INPUT_INVALID',
+                            issues: [expect.stringContaining('patch')],
+                            recoverable: true,
+                        },
+                    })
+
                 expect(save).not.toHaveBeenCalled()
 
                 return response([{
@@ -1103,6 +1143,7 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         const disposition = await test.runtime.execute(await test.dispatch(accepted))
         expect(disposition, JSON.stringify((await test.meta()).run)).toBe('done')
         expect((await test.meta()).run?.state).toBe('completed')
+        expect((await test.meta()).run?.budget.toolCalls).toBe(18)
         expect(save).toHaveBeenCalledOnce()
         expect(save.mock.calls[0][0]).toEqual(valid)
         expect(fixture.respond).toHaveBeenCalledTimes(3)

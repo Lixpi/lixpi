@@ -35,6 +35,22 @@ const message = () => ({
 })
 
 describe('conversation protocol trust boundary', () => {
+    it('accepts an optional saved profile ID when creating a conversation', () => {
+        const request = {
+            protocolVersion: 1,
+            workspaceId: 'workspace-1',
+            clientConversationId: 'new-chat',
+            modelProfileId: 'profile-a',
+        }
+        expect(protocol.parse('create', request)).toEqual(request)
+
+        for (const modelProfileId of [null, '', 'invalid profile', 'a'.repeat(65)])
+            expect(() => protocol.parse('create', {
+                ...request,
+                modelProfileId,
+            })).toThrow('ACCOUNT_MODEL_PROFILE_INVALID')
+    })
+
     it('accepts a user fragment without inventing a generation request', () => {
         const command = protocol.parse('submit', message())
         expect(command).toEqual(message())

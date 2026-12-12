@@ -39,6 +39,8 @@ Omit `createDependencies` for a client such as the AI Model Registry browser UI 
 
 Import `@lixpi/web-client-service-factory/styles/foundation` once before application styles. The document foundation suppresses browser focus outlines for both HTML and SVG controls; keyboard focus, tab order and component selection behavior remain active. It also loads the shared overlay scrollbar styles from `@lixpi/ui-primitives/styles/scrollbars`. A started service holds a document scrollbar lease from `start()` until `destroy()`, including after a failed startup, so every application gets the same scrollbars without its own setup. Build Vite and Vitest configuration through `@lixpi/web-client-service-factory/vite`.
 
+The foundation sets body text to `15px` with a `1.65` line height. Components can use the same scale through `--web-client-font-body`, `--web-client-font-small`, `--web-client-font-heading`, `--web-client-font-section`, `--web-client-font-metric`, `--web-client-font-title` and `--web-client-line-height-body`.
+
 Read [Using the Web Client Service Factory](documentation/USING-WEB-CLIENT-SERVICE-FACTORY.md) for dependency injection, startup hooks, route views, Vite, Sass, and cleanup.
 
 Web client profiling is opt-in. The shared Vite config omits the reporter import and guarded timing code when profiling is disabled, including in production builds. See [Profiling the Web UI](../../../documentation/platform/DEVELOPMENT.md#profiling-the-web-ui).

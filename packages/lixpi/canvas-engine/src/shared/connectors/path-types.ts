@@ -24,6 +24,13 @@ export type EdgeAnchor = {
         x?: number
         y?: number
     } // Fine-tune anchor position in pixels
+    // Unit vector pointing out of the node at this anchor. Defaults to the
+    // side's normal. A floating endpoint turning around a corner sets it so the
+    // marker gap, bezier handle and arrowhead turn with it.
+    normal?: {
+        x: number
+        y: number
+    }
 }
 
 // Edge configuration with source/target and styling

@@ -1,0 +1,31 @@
+{
+    "name": "lixpi-canvas-renderer",
+    "version": "0.0.1",
+    "private": true,
+    "type": "module",
+    "license": "MIT",
+    "scripts": {
+        "build": "vite build",
+        "start": "node src/main.ts"
+    },
+    "dependencies": {
+        "@lixpi/capability-system": "workspace:*",
+        "@lixpi/debug-tools": "workspace:*",
+        "playwright-core": "1.65.2"
+    },
+    "devDependencies": {
+        "@lixpi/canvas-components": "workspace:*",
+        "@lixpi/canvas-engine": "workspace:*",
+        "@lixpi/constants": "workspace:*",
+        "@lixpi/prosemirror": "workspace:*",
+        "@lixpi/themes": "workspace:*",
+        "@lixpi/ui-kit": "workspace:*",
+        "@lixpi/web-client-service-factory": "workspace:*",
+        "@types/node": "26.6.6",
+        "pixi.js": "8.22.0",
+        "sass": "1.107.0",
+        "typescript": "7.0.2",
+        "vite": "8.3.5",
+        "vitest": "5.0.5"
+    }
+}

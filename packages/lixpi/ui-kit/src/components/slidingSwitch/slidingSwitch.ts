@@ -5,7 +5,7 @@ import 'd3-transition'
 import { easeCubicOut } from 'd3-ease'
 import { xIcon } from '../../svg/svgIcons.ts'
 import { lixpiLightTheme } from '@lixpi/themes'
-import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { appendSvgPathIcon } from '@lixpi/svg-primitives'
 
 export type SlidingSwitchOption<Value extends string = string> = {
     label: string

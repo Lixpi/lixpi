@@ -336,6 +336,14 @@ const extractBoxShadowValues = (block: string): string[] => {
     return matches.map(m => m[1].trim())
 }
 
+// Workspace node shells are basic node frames, so a node type chooses its
+// shadow through the frame's custom property instead of `box-shadow`.
+const extractFrameShadowValues = (block: string): string[] => {
+    const matches = [...block.matchAll(/--canvas-basic-node-shadow:\s*([^;]+);/g)]
+
+    return matches.map(m => m[1].trim())
+}
+
 const extractFunctionBody = (source: string, functionName: string): string => {
     const declarations = [
         `private ${functionName} =`,
@@ -638,8 +646,22 @@ describe('workspace node CSS — box-shadow consistency', () => {
     const docNodeBlock = extractBlock(scss, '.workspace-document-node')
     const imageNodeBlock = extractBlock(scss, '.workspace-image-node')
 
+    it('draws every workspace node shell as a basic node frame', () => {
+        const shellScss = readSourceFile('../../packages/lixpi/canvas-components/src/workspace/frontend/nodes/workspace-node-shells.scss')
+        const frameBlock = extractBlock(
+            readSourceFile('../../packages/lixpi/canvas-components/src/frontend/nodes/basic-node.scss'),
+            '.canvas-basic-node',
+        )
+
+        expectExcerptToContain(shellScss, '@import "../../../frontend/nodes/basic-node.scss";', 'workspace node shell stylesheet')
+        expectExcerptToContain(frameBlock, 'box-shadow: var(--canvas-basic-node-shadow,', '.canvas-basic-node')
+        expectExcerptToContain(frameBlock, 'background: var(--canvas-basic-node-fill,', '.canvas-basic-node')
+        expect(extractBoxShadowValues(docNodeBlock)).toHaveLength(0)
+        expect(extractBoxShadowValues(imageNodeBlock)).toHaveLength(0)
+    })
+
     it('.workspace-document-node uses separate base and selected theme shadows', () => {
-        const allShadows = extractBoxShadowValues(docNodeBlock)
+        const allShadows = extractFrameShadowValues(docNodeBlock)
         expect(allShadows).toHaveLength(2)
         expect(allShadows[0]).toContain('var(--canvas-shadow')
         expect(allShadows[1]).toContain('var(--canvas-selected-shadow')
@@ -648,14 +670,16 @@ describe('workspace node CSS — box-shadow consistency', () => {
     it('no hover box-shadow override on any node', () => {
         const hoverDocBlock = extractBlock(docNodeBlock, '&:hover')
         expect(extractBoxShadowValues(hoverDocBlock)).toHaveLength(0)
+        expect(extractFrameShadowValues(hoverDocBlock)).toHaveLength(0)
 
         const hoverImgBlock = extractBlock(imageNodeBlock, '&:hover')
         expect(extractBoxShadowValues(hoverImgBlock)).toHaveLength(0)
+        expect(extractFrameShadowValues(hoverImgBlock)).toHaveLength(0)
     })
 
     it('keeps document selected/focus styling from adding box-shadow', () => {
         expect(docNodeBlock).toContain('outline: none;')
-        expect(docNodeBlock).toContain('box-shadow: var(--canvas-selected-shadow,')
+        expect(docNodeBlock).toContain('--canvas-basic-node-shadow: var(--canvas-selected-shadow,')
     })
 
     it('no box-shadow transition on any node', () => {
@@ -663,7 +687,7 @@ describe('workspace node CSS — box-shadow consistency', () => {
         expectExcerptNotToContain(docNodeBlock, 'transition:box-shadow')
     })
 
-    it('.workspace-image-node base uses the theme-configured default box-shadow', () => void expect(imageNodeBlock).toMatch(/^\s*box-shadow:\s*var\(--canvas-shadow, var\(--workspace-media-node-default-box-shadow\)\);/m))
+    it('.workspace-image-node base uses the theme-configured default box-shadow', () => void expect(imageNodeBlock).toMatch(/^\s*--canvas-basic-node-shadow:\s*var\(--canvas-shadow, var\(--workspace-media-node-default-box-shadow\)\);/m))
 
     it('keeps generated media model controls free of badge and button shadows', () => {
         const badgeBlock = extractBlock(loadMediaModelBadgeScss(), '.media-model-badge')
@@ -678,7 +702,7 @@ describe('workspace node CSS — box-shadow consistency', () => {
 
     it('uses a theme-configured shadow for selected image nodes', () => {
         const selectedBlock = extractBlockContainingSelector(imageNodeBlock, '&.is-selected')
-        expectExcerptToContain(selectedBlock, 'box-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow))', 'selected image selector block')
+        expectExcerptToContain(selectedBlock, '--canvas-basic-node-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow))', 'selected image selector block')
         expectExcerptNotToContain(selectedBlock, 'outline:', 'selected image selector block')
     })
 
@@ -3058,5 +3082,27 @@ describe('Workspace canvas — branch marker trace references', () => {
             'promptHandles: this.branchMarkerProjection.getPromptTraceHandles(node, threadPreview)',
             'createBranchMarkerGlobalProgress',
         )
+    })
+})
+
+// =============================================================================
+// NODE CONTENT LOADING
+// =============================================================================
+
+describe('Workspace canvas — node content loading', () => {
+    it('keeps nodes added to a presented workspace from covering the whole pane', () => {
+        const source = loadTs()
+
+        // Document and Artifact nodes go through the presentation-aware
+        // loader instead of acquiring the pane-wide layer directly.
+        expectSourceNotToContain(source, 'beginLoading: () => this.loadingLayer!.acquire({ visible: true })')
+        expectSourceToContain(source, 'mountEditor: this.mountDocumentEditor,\n                    beginLoading: host => this.nodeContentLoading.begin(host),')
+        expectSourceToContain(source, 'ensureStyles: this.host.capabilities.ensureStyles,\n                beginLoading: host => this.nodeContentLoading.begin(host),')
+        expectSourceToContain(source, 'isScenePresented: () => Boolean(this.workspaceId) && this.presentedWorkspaceId === this.workspaceId,')
+
+        // The scene counts as presented only after its first render, both in
+        // the constructor and when a workspace render finishes.
+        expectSourceToContain(source, 'this.renderNodes()\n\n            if (this.currentCanvasState)\n                this.presentedWorkspaceId = this.workspaceId')
+        expectSourceToContain(source, 'this.renderedWorkspaceId = workspaceId\n                    this.presentedWorkspaceId = workspaceId')
     })
 })

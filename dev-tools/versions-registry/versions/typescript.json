@@ -2,6 +2,7 @@
     "node": "24.22.2",
     "pnpm": "12.16.1",
     "npmPackages": {
+        "marked": "18.4.1",
         "@anthropic-ai/bedrock-sdk": "0.36.0",
         "@anthropic-ai/sdk": "0.137.0",
         "@auth0/auth0-spa-js": "2.30.0",
@@ -98,6 +99,7 @@
         "d3-selection": "3.0.0",
         "d3-transition": "3.0.1",
         "decimal.js": "10.6.0",
+        "dom-to-image-more": "3.11.0",
         "dotenv": "18.0.9",
         "dprint": "0.64.3",
         "dprint-plugin-malva": "0.16.0",
@@ -123,6 +125,7 @@
         "oxlint": "1.90.0",
         "parse5": "8.0.1",
         "pixi.js": "8.22.0",
+        "playwright-core": "1.65.2",
         "postcss-scss": "4.0.9",
         "postcss-value-parser": "4.2.0",
         "prettier": "3.9.10",
@@ -159,6 +162,7 @@
         "yargs": "18.2.0"
     },
     "workspacePackages": {
+        "lixpi-canvas-renderer": "0.0.1",
         "@lixpi/agent-runtime": "0.0.1",
         "@lixpi/auth-client": "0.0.1",
         "@lixpi/auth-service": "0.0.1",
@@ -179,6 +183,7 @@
         "@lixpi/ui-kit": "0.0.1",
         "@lixpi/ui-kit-gentelella": "0.0.1",
         "@lixpi/ui-primitives": "0.0.1",
+        "@lixpi/svg-primitives": "0.0.1",
         "@lixpi/usage-reporter": "0.0.1",
         "@lixpi/user-portal": "0.0.1",
         "@lixpi/web-client-service-factory": "0.0.1",

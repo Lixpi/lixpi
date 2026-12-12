@@ -169,6 +169,29 @@ describe('agent model calls', () => {
         expect((await f.owner.read()).run?.budget.modelCalls).toBe(1)
     })
 
+    it('requires usage authorization when resuming a standalone receipt that never submitted', async () => {
+        const f = await fixture()
+        const calls = new AgentModelCalls(f.owner, f.repository, f.payloads, f.metrics as unknown as ProviderUsageClient, 0, true)
+        const unavailable = {
+            authorized: false,
+            reason: 'authorization_unavailable',
+        } as const
+        f.metrics.authorizeRequest.mockResolvedValueOnce(unavailable)
+
+        await expect(calls.execute(f.input)).rejects.toThrow('AGENT_MODEL_AUTHORIZATION_PENDING')
+        const receipt = [...f.database.rows.values()].find(row => String(row.sk).startsWith('MODEL#'))!
+        expect(receipt.state).toBe('prepared')
+        receipt.state = 'authorized'
+        f.metrics.authorizeRequest.mockResolvedValueOnce(unavailable)
+
+        await expect(calls.execute(f.input)).rejects.toThrow('AGENT_MODEL_AUTHORIZATION_PENDING')
+        expect(f.invoke).not.toHaveBeenCalled()
+        await expect(calls.execute(f.input)).resolves.toEqual({ text: 'Finished' })
+        expect(f.metrics.authorizeRequest).toHaveBeenCalledTimes(3)
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ authorizationId: 'authorization' }))
+        expect((await f.owner.read()).run?.budget.modelCalls).toBe(1)
+    })
+
     it('quarantines an ambiguous submission and never invokes it again', async () => {
         const {
             calls,

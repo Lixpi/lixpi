@@ -1,0 +1,26 @@
+services:
+    lixpi-canvas-renderer:
+        container_name: lixpi-canvas-renderer
+        profiles: ["canvas-renderer"]
+        image: lixpi/canvas-renderer
+        build:
+            dockerfile: services/canvas-renderer/Dockerfile
+            context: ../../../..
+        network_mode: none
+        read_only: true
+        tmpfs:
+            - /tmp:size=256m
+        shm_size: 256m
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+        init: true
+        mem_limit: 1g
+        pids_limit: 128
+        restart: on-failure
+        environment:
+            CANVAS_RENDERER_SOCKET_PATH: /run/lixpi-canvas-renderer/render.sock
+            HOME: /tmp
+        volumes:
+            - canvas-renderer-socket:/run/lixpi-canvas-renderer

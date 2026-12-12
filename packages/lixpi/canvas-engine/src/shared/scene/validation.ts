@@ -2,8 +2,17 @@ import {
     type CanvasEngineRect,
 } from '../geometry/index.ts'
 import {
+    type ConnectorFloatingEndpointMode,
     type SceneSnapshot,
 } from './types.ts'
+
+const floatingEndpointModes = new Set<unknown>([
+    'off',
+    'perimeter',
+    'side-center',
+] satisfies ConnectorFloatingEndpointMode[])
+
+export const isConnectorFloatingEndpointMode = (value: unknown): value is ConnectorFloatingEndpointMode => floatingEndpointModes.has(value)
 
 export type CanvasDiagnostic = {
     code: 'invalid-geometry' | 'duplicate-node' | 'invalid-parent' | 'cyclic-parent' | 'invalid-port' | 'invalid-edge' | 'unknown-node-type'
@@ -131,6 +140,7 @@ export const validateScene = (scene: SceneSnapshot): void => {
             || source.role === 'input'
             || target.role === 'output'
             || edge.bendPoints?.some(point => ![point.x, point.y].every(Number.isFinite))
+            || (edge.floatingEndpoints !== undefined && !isConnectorFloatingEndpointMode(edge.floatingEndpoints))
         )
             throw new CanvasDiagnosticError({
                 code: 'invalid-edge',

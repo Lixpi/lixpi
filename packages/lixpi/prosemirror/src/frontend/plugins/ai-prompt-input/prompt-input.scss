@@ -98,15 +98,6 @@ $ai-prompt-input-ring-width: 4px;
         .bubble-body .submenu {
             max-height: min(280px, var(--static-bubble-max-height, 280px));
         }
-
-        // Kill the arrow — M3 menus don't have arrows
-        .bubble-container {
-            &:before,
-            &:after {
-                display: none !important;
-                content: none !important;
-            }
-        }
     }
 
     // Make sure it fills the editor area, leaving a small gap for the gradient to show

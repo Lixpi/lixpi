@@ -8,6 +8,7 @@ import {
 } from '@lixpi/constants'
 import { NativeJsonLinesProcess } from './native-json-lines.ts'
 import { CODEX_ACCOUNT_PATH } from 'lixpi-codex/account-session'
+import { codexNativeSubagentArguments } from 'lixpi-codex/adapter'
 import { codexMcpArguments } from './sandbox-mcp-relay.ts'
 import {
     type SandboxVolume,
@@ -30,6 +31,7 @@ export type CodexParticipantAccount = {
     pids: number
     tmpBytes: number
     relay?: boolean
+    nativeSubagents?: boolean
 }
 
 export const codexAccountVolume = (
@@ -109,6 +111,7 @@ export const codexAccountArguments = (
         '--mount',`type=volume,source=${runtime.volume},target=${CODEX_ACCOUNT_PATH},volume-nocopy`,
         ...(shared ? ['--env', `LIXPI_CODEX_EXEC_PORT=${shared.port}`, '--env', `LIXPI_CODEX_EXEC_TOKEN=${shared.token}`] : []),
         '--entrypoint','/usr/local/bin/node',runtime.image,'/opt/agent-sandbox/src/codex-account-app.ts',instanceId ? 'participant':'account',
+        ...(instanceId ? codexNativeSubagentArguments(runtime.nativeSubagents === true) : []),
         ...(runtime.relay ? [
             ...codexMcpArguments(shared ? `${SHARED_RELAY_DIRECTORY}/mcp/${instanceId}` : undefined),
             '--config', 'mcp_servers.lixpi.environment_id="workspace"',

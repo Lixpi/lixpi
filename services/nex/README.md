@@ -27,6 +27,8 @@ The image uses an Alpine Node.js base and builds a static `nex` binary from the 
 
 The entrypoint starts one file-conversion workload per node on every boot. NEX state persistence is disabled.
 
+Account admission defaults to disabled. The node forwards `ACCOUNT_ADMISSION_ENABLED` to file conversion. The workload rejects any nonempty value other than `true` or `false` at startup.
+
 With `ACCOUNT_ADMISSION_ENABLED=true`, conversion requests must carry the account context created by the API after authentication. The workers ask the private API policy to recheck the original identity, epoch and token expiry before starting work, accessing object storage, or starting a subprocess. Policy leases last at most 30 seconds and renew during work. Account changes and connection loss abort active jobs; subprocesses receive `SIGKILL`. Native image or ONNX calls can finish internally after cancellation, but their late results cannot proceed to storage or replies. Queued rendition retries retain the original epoch and expiry.
 
 ## Run it locally

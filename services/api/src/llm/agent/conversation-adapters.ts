@@ -1,5 +1,4 @@
 import {
-    getConfiguredModelProfile,
     hasModelProfile,
     listModelProfiles,
 } from '../../services/account-model-profiles.ts'
@@ -27,12 +26,17 @@ import AssetModel, {
 } from '../../models/asset.ts'
 import BlobModel, { buildBlobReferenceBatchOperations } from '../../models/blob.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import {
     workspaceAccessResolver,
     workspaceTreeRepository,
 } from '../../services/workspace-tree.ts'
 import { ConversationDispatcher } from './conversation-dispatcher.ts'
 import { ConversationFileLocks } from './conversation-file-locks.ts'
+import {
+    resolveWorkspaceAgentLeadTemplate,
+    resolveWorkspaceAgentModelProfile,
+} from './workspace-agent-configuration-adapters.ts'
 import { ConversationMigration } from './conversation-migration.ts'
 import {
     NATIVE_WORKER_ASSET_PREFIX,
@@ -122,6 +126,7 @@ export class ConversationAdapters {
                 }
             },
             modelProfile: this.modelProfile,
+            workspaceLeadTemplate: resolveWorkspaceAgentLeadTemplate,
             getAgentPreferences: async userId => {
                 const user = await User.get(userId)
 
@@ -244,7 +249,7 @@ export class ConversationAdapters {
         return new ConversationService(this.repository, ports)
     }
 
-    readonly modelProfile = async (meta: ConversationMeta) => await getConfiguredModelProfile(meta.ownerUserId, meta.sessionModelProfileId)
+    readonly modelProfile = async (meta: ConversationMeta) => await resolveWorkspaceAgentModelProfile(this.repository, meta)
 
     private readonly clarificationRecipient = async (
         meta: ConversationMeta,
@@ -302,12 +307,14 @@ export class ConversationAdapters {
 
         AccountRequestContext.assertActive()
         const account = AccountRequestContext.workContext()
+        const runnerIdentity = RunnerAccountIdentity.current(userId)
 
         return {
             userId,
             organizationId: workspace.organizationId,
             workspaceId,
             ...(account ? { account } : {}),
+            ...(runnerIdentity ? { runnerIdentity } : {}),
             // A revoked or changed grant, a move or a deletion of this
             // workspace or an ancestor fences out later agent writes.
             fences: workspaceTreeRepository().accessFenceOperations({

@@ -48,6 +48,9 @@ import {
     workspaceAgentsPage,
     type WorkspaceAgentsPagePorts,
 } from './workspace-canvas-pages.ts'
+import {
+    type WorkspaceConversationController,
+} from './workspace-conversation-controller.ts'
 
 export type WorkspaceCanvasDocument = {
     documentId: string
@@ -89,6 +92,7 @@ export type WorkspaceCanvasRendererOptions = {
     canvasState: CanvasState | null
     documents: WorkspaceCanvasDocument[]
     aiChatThreads: WorkspaceCanvasConversation[]
+    onConversationControllerChange?: (controller?: WorkspaceConversationController) => void
     onViewportChange: (viewport: Viewport) => void
     onPresenceChange?: (presence: CanvasCollaborationPresence) => void
     onConnectionDraft?: (connector: CanvasCollaborationPresence['connector']) => void

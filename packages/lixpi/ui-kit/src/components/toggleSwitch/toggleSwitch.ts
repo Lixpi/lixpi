@@ -3,7 +3,7 @@ import 'd3-transition'
 // @ts-ignore - runtime import
 import { easeCubicOut } from 'd3-ease'
 import { checkMarkIcon } from '../../svg/svgIcons.ts'
-import { extractSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { extractSvgPathIcon } from '@lixpi/svg-primitives'
 
 export type ToggleSwitchAppearance = {
     activeFill: string

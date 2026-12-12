@@ -253,7 +253,7 @@ export const MAX_UPLOAD_FILE_SIZE = 1024 * 1024 * 1024
 // NOTE: 'document' is an editable content-Asset node (server-authoritative ProseMirror).
 // Uploaded documents use the distinct 'mediaDocument' type to avoid colliding
 // with it. 'audio' is the uploaded-audio node.
-export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact'
+export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact' | 'shape'
 
 export type CanvasNodePosition = {
     x: number
@@ -1651,7 +1651,44 @@ export type BranchLineCanvasNode = CanvasNodeParentingFields & {
     temporary: true
 }
 
-export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode
+// The configuration of a native canvas shape. An absent field uses the
+// canvas theme, and null removes that part of the frame.
+export type CanvasShapeKind = 'rectangle' | 'ellipse'
+export type CanvasShapeBorderStyle = 'solid' | 'dashed' | 'dotted'
+
+export type CanvasShapeBorder = {
+    width: number
+    style: CanvasShapeBorderStyle
+    color: string
+}
+
+export type CanvasShapeShadow = {
+    offsetX: number
+    offsetY: number
+    blur: number
+    spread: number
+    color: string
+}
+
+export type CanvasShapeStyle = {
+    fill?: string | null
+    radius?: number
+    border?: CanvasShapeBorder | null
+    shadow?: CanvasShapeShadow | null
+}
+
+export type ShapeCanvasNode = CanvasNodeParentingFields & {
+    nodeId: string
+    type: 'shape'
+    shape: CanvasShapeKind
+    style: CanvasShapeStyle
+    text?: string
+    textColor?: string
+    position: CanvasNodePosition
+    dimensions: CanvasNodeDimensions
+}
+
+export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode | ShapeCanvasNode
 
 export type CanvasViewport = {
     x: number

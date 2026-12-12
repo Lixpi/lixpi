@@ -9,6 +9,8 @@
         "preview": "vite preview --host 0.0.0.0"
     },
     "dependencies": {
+        "@lixpi/svg-primitives": "workspace:*",
+        "marked": "18.4.1",
         "@codemirror/lang-javascript": "6.2.5",
         "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.43.15",
@@ -19,6 +21,7 @@
         "@lixpi/debug-tools": "workspace:*",
         "@lixpi/prosemirror": "workspace:*",
         "@lixpi/prosemirror-themes": "workspace:*",
+        "@lixpi/svg-shapes-library": "workspace:*",
         "@lixpi/ui-kit": "workspace:*",
         "@lixpi/ui-primitives": "workspace:*",
         "@lixpi/web-client-service-factory": "workspace:*",
@@ -29,6 +32,7 @@
         "@lixpi/themes": "workspace:*"
     },
     "devDependencies": {
+        "happy-dom": "21.0.4",
         "@types/d3-selection": "3.0.12",
         "sass": "1.107.0",
         "typescript": "7.0.2",

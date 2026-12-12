@@ -66,6 +66,8 @@ const fixture = () => {
     return value
 }
 afterEach(() => {
+    vi.unstubAllEnvs()
+
     for (const f of active.splice(0)) {
         f.scopes.stop()
         f.transport.statusUpdate.resolve({ type: 'close' })
@@ -73,6 +75,23 @@ afterEach(() => {
 })
 
 describe('worker account execution', () => {
+    it.each([undefined, '', 'false'])('runs standalone work with account admission set to %s', async value => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', value)
+        const scopes = AccountWorkScopes.fromEnvironment()
+        await expect(scopes.run(undefined, async () => 'completed')).resolves.toBe('completed')
+    })
+
+    it('keeps work closed when account admission is enabled and the policy is unavailable', async () => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'true')
+        const scopes = AccountWorkScopes.fromEnvironment()
+        await expect(scopes.run({ accountContext: account }, async () => 'completed')).rejects.toThrow('ACCOUNT_ADMISSION_DENIED')
+    })
+
+    it.each(['TRUE', 'false ', '1'])('rejects an invalid account admission flag (%s)', value => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', value)
+        expect(() => AccountWorkScopes.fromEnvironment()).toThrow('ACCOUNT_ADMISSION_ENABLED must be true or false')
+    })
+
     it.each(['job', 'account'])('propagates %s cancellation into an active Object Store read', async cause => {
         const f = fixture()
         const caller = new AbortController()

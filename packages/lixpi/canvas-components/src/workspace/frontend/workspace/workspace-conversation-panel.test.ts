@@ -314,17 +314,7 @@ it('shows participant actions only when the attempt advertises them and waits fo
             parentParticipantId:"lixpi",
         })})))
         await vi.waitFor(() => expect(f.controller.session?.sending).toBe(false))
-        button('Make lead')!.click()
-
-        await vi.waitFor(() => expect(f.panel.element.textContent).toContain('Request accepted.'))
-        expect(command).toHaveBeenCalledWith(expect.objectContaining({
-            sessionGeneration: 1,
-            command: {
-                kind: 'promote',
-                participantId: 'helper',
-                expectedLeadRevision: 9,
-            },
-        }))
+        expect(button('Make lead')).toBeUndefined()
         expect(f.controller.session?.status?.leadParticipantId).toBe('lixpi')
         button('View activity')!.click()
         expect(f.panel.element.textContent).toContain('Assistant · move_node')
@@ -883,6 +873,34 @@ describe('WorkspaceConversationPanel presentation', () => {
             f.ports.list = async () => ({ conversations: [f.current] })
             await f.controller.refreshList()
             expect(f.panel.element.hidden).toBe(true)
+        } finally {
+            f.panel.destroy()
+        }
+    })
+
+    it('shows the starting lead while a first message waits', async () => {
+        const f = fixture({
+            messages: [],
+            documentRevision: 0,
+        })
+
+        try {
+            f.controller.submitting = true
+            f.controller.waitingForLead = 'Claude Code'
+            await f.controller.refreshList()
+            const status = f.panel.element.querySelector<HTMLElement>('.workspace-conversation-state')!
+            expect(f.panel.element.hidden).toBe(false)
+            expect(status.getAttribute('role')).toBe('status')
+            expect(status.textContent).toBe('Waiting for Claude Code to start before sending your message.')
+            expect(status.dataset.error).toBe('false')
+
+            f.controller.waitingForLead = undefined
+            await f.controller.refreshList()
+            expect(status.textContent).toBe('Sending...')
+
+            f.controller.submitting = false
+            await f.controller.refreshList()
+            expect(status.hidden).toBe(true)
         } finally {
             f.panel.destroy()
         }

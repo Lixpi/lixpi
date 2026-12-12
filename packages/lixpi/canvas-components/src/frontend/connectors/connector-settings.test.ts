@@ -9,25 +9,26 @@ import {
 } from './connector-settings.ts'
 
 describe('diagram connector settings', () => {
-    it('keeps workspace connector sizing intact and uses compact diagram sizing', () => {
+    it('shares the package line and arrow defaults across workspace and diagram factories', () => {
         const workspace = createCanvasConnectorSettings()
         const compact = createDiagramConnectorSettings()
         const compactWithMarkers = createDiagramConnectorSettings({ markers: true })
 
         expect(workspace.scaling).toMatchObject({
-            strokeWidth: 3,
-            markerSize: 23,
+            strokeWidth: 2,
+            markerSize: 13.8,
             markerOffset: {
                 source: 15,
                 target: 15,
             },
             clickAreaWidth: 24,
         })
+        expect(workspace.lineCurve).toBe('orthogonal')
         expect(compact).toMatchObject({
             lineCurve: 'bezier',
             scaling: {
-                strokeWidth: 1.5,
-                markerSize: 6,
+                strokeWidth: workspace.scaling.strokeWidth,
+                markerSize: workspace.scaling.markerSize,
                 markerOffset: {
                     source: 0,
                     target: 0,
@@ -36,7 +37,7 @@ describe('diagram connector settings', () => {
             },
         })
         expect(compactWithMarkers.scaling).toMatchObject({
-            markerSize: 6,
+            markerSize: workspace.scaling.markerSize,
             markerOffset: {
                 source: 6,
                 target: 6,

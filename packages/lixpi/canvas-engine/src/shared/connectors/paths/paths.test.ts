@@ -65,6 +65,53 @@ describe('connector path compatibility with captured 0.0.82 output', () => {
 })
 
 
+describe('bezier anchor normals', () => {
+    const sides = {
+        left: {
+            x: -1,
+            y: 0,
+        },
+        right: {
+            x: 1,
+            y: 0,
+        },
+        top: {
+            x: 0,
+            y: -1,
+        },
+        bottom: {
+            x: 0,
+            y: 1,
+        },
+    } as const
+
+    it.each(Object.entries(sides))('matches the %s side handle when given that side normal', (side, normal) => {
+        const position = side as keyof typeof sides
+        const args = [
+            'bezier',
+            40,
+            60,
+            -120,
+            210,
+            position,
+            position,
+            0.25,
+            8,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            0,
+            1,
+        ] as const
+
+        expect(computePath(...args, {
+            source: normal,
+            target: normal,
+        })).toEqual(computePath(...args))
+    })
+})
+
 describe('orthogonal connector obstacle routing', () => {
 
     it('keeps the demonstrated bridge-record route clear of conditions and review nodes', () => {
@@ -177,6 +224,95 @@ describe('orthogonal connector obstacle routing', () => {
 
         expect(result.path).not.toBe('M 0,50 L 300,50')
         expect(result.path).toContain('L 80,115')
+    })
+
+    // One obstacle above the target and beside the source. The lane nearest the
+    // midpoint passes above the obstacle and would drop through it.
+    const routeBehind = (targetY: number) => getOrthogonalRoutePoints(
+        880,
+        275,
+        700,
+        targetY,
+        'bottom',
+        'top',
+        24,
+        undefined,
+        [{
+            id: 'blocker',
+            x: 300,
+            y: 350,
+            width: 400,
+            height: 100,
+        }],
+        'source',
+        'target',
+        0,
+        1,
+    )
+
+    it('uses a farther clear lane with two bends before it detours', () => {
+        const points = routeBehind(480)
+
+        expect(points).toHaveLength(4)
+        expect(points[1]!.y).toBeGreaterThan(450)
+        expect(points[1]!.y).toBeLessThan(480)
+    })
+
+    it('keeps a straight run into an endpoint close behind a detoured node', () => {
+        const points = getOrthogonalRoutePoints(
+            630,
+            275,
+            430,
+            474,
+            'bottom',
+            'top',
+            24,
+            undefined,
+            [{
+                id: 'blocker',
+                x: 300,
+                y: 350,
+                width: 400,
+                height: 100,
+            }],
+            'source',
+            'target',
+            0,
+            1,
+        )
+
+        expect(points).toHaveLength(6)
+        const lane = points.at(-2)!.y
+        expect(lane).toBeGreaterThan(460)
+        expect(474 - lane).toBeGreaterThan(lane - 460)
+    })
+
+    it('shortens an outward lead that would run into a node ahead', () => {
+        const obstacle = {
+            id: 'ahead',
+            x: 340,
+            y: 200,
+            width: 220,
+            height: 100,
+        }
+        const points = getOrthogonalRoutePoints(
+            285,
+            90,
+            315,
+            250,
+            'left',
+            'right',
+            24,
+            undefined,
+            [obstacle],
+            'source',
+            'target',
+            0,
+            1,
+        )
+
+        expect(isOrthogonalRouteClear(points, [obstacle])).toBe(true)
+        expect(points.at(-2)!.x).toBeGreaterThan(315)
     })
 
     it('raises a typed error when the bounded local detour cannot escape an obstacle', () => {

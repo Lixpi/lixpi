@@ -17,6 +17,8 @@ import {
     type AgentHelperLaunchProfile,
     type AgentOrchestrationAuthMode,
     type ConversationParticipant,
+    type ConversationNativeDelegation,
+    type WorkspaceNativeHarness,
     type ConversationParticipantHarness,
     type ConversationParticipantBindingScope,
     type ConversationSessionCommand,
@@ -46,6 +48,10 @@ import {
     type ConversationMeta,
     type ConversationRepository,
 } from '../llm/agent/conversation-repository.ts'
+import {
+    defaultWorkspaceAgentSettings,
+    readWorkspaceAgentConfiguration,
+} from '../llm/agent/workspace-agent-configuration.ts'
 import User from '../models/user.ts'
 import {
     getAgentRunnerClaudeProfileScope,
@@ -102,12 +108,18 @@ type Instance = RunnerTarget & {
     availability: string
     leaseExpiresAt: number
     harness?: ConversationParticipant['harness']
+    restartEpoch?: number
+    restartQuiesced?: boolean
+    restartContainerId?: string
+    restartResumeHandle?: string
     nativePreparationFailure?: 'claude-sign-in-required'
     nativeBinding?: {
         customProtocolVersion?: 1
         modelId?: string
+        reasoningEffort?: string
         supportedOperations: string[]
         nativeResumeHandle?: string
+        nativeDelegation?: ConversationNativeDelegation
     }
 }
 type ControlReply = {
@@ -182,6 +194,27 @@ const needsClaudeSignIn = (
     && instance.harness === 'claude-code'
     && !instance.nativeBinding
     && instance.nativePreparationFailure === 'claude-sign-in-required'
+
+const verifiedNativeDelegation = (
+    value: ConversationNativeDelegation | undefined,
+    requested: boolean,
+): ConversationNativeDelegation | undefined => {
+    const expected = requested ? 'native-allowed' : 'managed-only'
+
+    if (
+        !value
+        || !['supported', 'unsupported', 'unknown'].includes(value.control)
+        || !['supported', 'unsupported', 'unknown'].includes(value.observation)
+        || (value.effectiveMode !== undefined && (value.control !== 'supported' || value.effectiveMode !== expected))
+    )
+        return undefined
+
+    return {
+        control: value.control,
+        observation: value.observation,
+        ...(value.effectiveMode && { effectiveMode: value.effectiveMode }),
+    }
+}
 
 const sameTarget = (
     expected: RunnerTarget,
@@ -304,15 +337,17 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             true,
         )
 
+        const identity = access.runnerIdentity ?? access.account
+
         if (
-            !access.account
+            identity?.subject !== intent.actorUserId
             || access.organizationId !== scope.organizationId
             || access.workspaceId !== scope.workspaceId
             || access.userId !== intent.actorUserId
         )
             return waiting('ACCOUNT_RUNNER_ENROLLMENT_UNAVAILABLE')
 
-        const customerId = getAgentRunnerCustomerId(access.account.identityKey)
+        const customerId = getAgentRunnerCustomerId(identity.identityKey)
         const launchRequestId = fingerprint([scope, intent.commandId])
 
         if (
@@ -381,7 +416,7 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
 
         const profileScope = (selection.harness === 'claude-code' || choice.codexSettingsSignIn === true)
             && choice.authMode === 'customer-sign-in'
-            ? getAgentRunnerClaudeProfileScope(process.env.STAGE!, access.account.identityKey)
+            ? getAgentRunnerClaudeProfileScope(process.env.STAGE!, identity.identityKey)
             : undefined
 
         if (
@@ -476,12 +511,20 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             instanceId: _instanceId,
             ...launchScope
         } = target(ticket)
-        const leaseExpiresAt = () => Math.min(Date.now() + AGENT_OWNER_LEASE_MS, access.account.tokenExpiresAt)
+        const leaseExpiresAt = () => Math.min(Date.now() + AGENT_OWNER_LEASE_MS, access.account?.tokenExpiresAt ?? Infinity)
         const expiresAt = leaseExpiresAt()
 
         if (expiresAt <= Date.now())
             return waiting('ACCOUNT_ADMISSION_DENIED')
 
+        const nativeHarness = selection.harness === 'codex'
+            || selection.harness === 'claude-code'
+            ? selection.harness
+            : undefined
+        const workspace = nativeHarness ? await readWorkspaceAgentConfiguration(this.repository, ticket) : undefined
+        const nativeSubagents = nativeHarness
+            ? (workspace?.applied.settings ?? defaultWorkspaceAgentSettings).nativeSubagents[nativeHarness]
+            : undefined
         const acknowledged = await this.control(
             ticket.runnerId,
             {
@@ -491,6 +534,7 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
                     launchRequestId,
                     profileId: ticket.profileId,
                     grants: ticket.fileGrants ?? [],
+                    ...(nativeSubagents !== undefined && { nativeSubagents }),
                     authMode: ticket.authMode,
                     billingPrincipalId: ticket.billingPrincipalId,
                     ...(ticket.profileScope && { profileScope: ticket.profileScope }),
@@ -594,6 +638,13 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         const validModelId = typeof binding?.modelId === 'string'
             && binding.modelId.trim().length > 0
             && Buffer.byteLength(binding.modelId) <= 256
+        const reasoningEffort = binding?.reasoningEffort
+        const validReasoningEffort = reasoningEffort === undefined
+            || (
+                typeof reasoningEffort === 'string'
+                && reasoningEffort.trim().length > 0
+                && Buffer.byteLength(reasoningEffort) <= 256
+            )
 
         if (
             !binding
@@ -609,9 +660,10 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
                       binding.supportedOperations.includes('prompt') &&
                       binding.supportedOperations.every(operation => ['prompt', 'steer', 'interrupt', 'mcp'].includes(operation)) &&
                       new Set(binding.supportedOperations).size === binding.supportedOperations.length &&
-                      (binding.modelId === undefined || validModelId)
+                      (binding.modelId === undefined || validModelId) &&
+                      reasoningEffort === undefined
                   )
-                : !validModelId || binding.customProtocolVersion !== undefined)
+                : !validModelId || !validReasoningEffort || binding.customProtocolVersion !== undefined)
         ) {
             if (
                 instance.availability === 'starting'
@@ -709,6 +761,9 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
         if (!sameBilling(ticket, bound.instance))
             return this.stopBillingMismatch(ticket)
 
+        const nativeDelegation = nativeSubagents === undefined
+            ? undefined
+            : verifiedNativeDelegation(binding.nativeDelegation, nativeSubagents)
         const record: BoundRunnerParticipant = {
             ...scope,
             runnerId: ticket.runnerId,
@@ -727,8 +782,11 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
             fileGrants: isAgentFileGrantSelectionList(ticket.fileGrants) ? ticket.fileGrants : [],
             harness: selection.harness,
             ...(binding.modelId && { modelId: binding.modelId }),
+            ...(reasoningEffort && { reasoningEffort }),
             ...(custom && { customProtocolVersion: 1 }),
             supportedOperations: binding.supportedOperations,
+            ...(nativeDelegation && { nativeDelegation }),
+            ...(binding.nativeResumeHandle && { nativeResumeHandle: binding.nativeResumeHandle }),
             ...(tier && { modelClass: tier }),
         }
 
@@ -1251,6 +1309,124 @@ export class AgentRunnerLifecycle implements ConversationParticipantLifecyclePor
                 throw error
 
             return unknown('CONVERSATION_LAUNCH_RESERVATION_RETRY')
+        }
+    }
+
+    async restartNative(
+        binding: BoundRunnerParticipant,
+        harness: WorkspaceNativeHarness,
+        restartEpoch: number,
+        nativeSubagents: boolean,
+        interruptActive = false,
+    ): Promise<{
+        ready: boolean
+        quiesced?: boolean
+    }> {
+        const pk = conversationPartition(binding.organizationId, binding.conversationAssetId)
+        const ticket = await this.repository.read<Ticket>(
+            pk,
+            agentRunnerLaunchKey(binding),
+        )
+
+        if (
+            !ticket
+            || ticket.runnerId !== binding.runnerId
+            || instanceIdFor(ticket) !== binding.instanceId
+            || binding.harness !== harness
+            || !binding.nativeResumeHandle
+        )
+            return { ready: false }
+
+        const reply = await this.control(
+            binding.runnerId,
+            {
+                kind: 'restart-native',
+                target: target(ticket),
+                restartEpoch,
+                nativeSubagents,
+                ...(interruptActive && { interruptActive: true }),
+            },
+        )
+        const instance = reply.instance
+
+        if (
+            !reply.ok
+            || !instance
+            || instance.restartEpoch !== restartEpoch
+            || instance.harness !== harness
+            || !belongs(ticket, instance)
+            || !sameBilling(ticket, instance)
+        )
+            return { ready: false }
+
+        const quiesced = interruptActive
+            && instance.restartQuiesced === true
+            && !!instance.restartContainerId
+            && instance.restartResumeHandle === binding.nativeResumeHandle
+
+        if (
+            instance.availability !== 'ready'
+            || instance.nativeBinding?.nativeResumeHandle !== binding.nativeResumeHandle
+        )
+            return {
+                ready: false,
+                quiesced,
+            }
+
+        const delegation = verifiedNativeDelegation(instance.nativeBinding?.nativeDelegation, nativeSubagents)
+
+        if (!delegation?.effectiveMode)
+            return {
+                ready: false,
+                quiesced,
+            }
+
+        const operations: TransactOperation[] = [
+            {
+                pk,
+                sk: bindingKey(binding),
+            },
+            {
+                pk: `RUNNER_INSTANCES#${binding.runnerId}`,
+                sk: `INSTANCE#${binding.instanceId}`,
+            },
+        ].map(
+            key => ({
+                type: 'update',
+                tableName: this.repository.tableName,
+                key,
+                conditionExpression: '#instance = :instance AND #resume = :resume AND (attribute_not_exists(#epoch) OR #epoch <= :epoch)',
+                updateExpression: 'SET #delegation = :delegation, #epoch = :epoch',
+                expressionAttributeNames: {
+                    '#instance': 'instanceId',
+                    '#resume': 'nativeResumeHandle',
+                    '#epoch': 'nativeRestartEpoch',
+                    '#delegation': 'nativeDelegation',
+                },
+                expressionAttributeValues: {
+                    ':instance': binding.instanceId,
+                    ':resume': binding.nativeResumeHandle,
+                    ':epoch': restartEpoch,
+                    ':delegation': delegation,
+                },
+            }),
+        )
+
+        try {
+            await this.repository.commit(operations)
+        } catch (error) {
+            if (isTransactionConditionalCheckFailure(error))
+                return {
+                    ready: false,
+                    quiesced,
+                }
+
+            throw error
+        }
+
+        return {
+            ready: true,
+            quiesced,
         }
     }
 

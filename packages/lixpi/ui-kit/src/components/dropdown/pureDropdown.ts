@@ -41,6 +41,7 @@ export type PureDropdownConfig<Option extends DropdownOption = DropdownOption> =
     theme?: string
     buttonIcon?: string
     triggerContent?: HTMLElement
+    triggerButton?: HTMLButtonElement
     triggerLabel?: string
     ignoreColorValuesForOptions?: boolean
     ignoreColorValuesForSelectedValue?: boolean
@@ -90,7 +91,9 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
     private readonly renderTitleForSelectedValue: boolean
     private readonly triggerContent: HTMLElement | undefined
     private readonly triggerLabel: string | undefined
+    private readonly originalTriggerAttributes?: ReadonlyArray<readonly [string, string | null]>
     private readonly onSelect: (option: Option) => void
+    private destroyed = false
 
     constructor(config: PureDropdownConfig<Option>) {
         const {
@@ -100,6 +103,7 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
             theme = 'dark',
             buttonIcon = chevronDownIcon,
             triggerContent,
+            triggerButton,
             triggerLabel,
             ignoreColorValuesForOptions = false,
             ignoreColorValuesForSelectedValue = false,
@@ -120,8 +124,10 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
         this.renderIconForSelectedValue = renderIconForSelectedValue
         this.renderIconForOptions = renderIconForOptions
         this.renderTitleForSelectedValue = renderTitleForSelectedValue
-        this.triggerContent = triggerContent
+        this.triggerContent = triggerButton ? undefined : triggerContent
         this.triggerLabel = triggerLabel
+            ?? triggerButton?.getAttribute('aria-label')
+            ?? undefined
         this.onSelect = onSelect
         this.availableTags = config.availableTags || []
         this.currentSelectedValue = selectedValue
@@ -178,28 +184,38 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
                 contenteditable="false"
             >
                 <span class="dots-dropdown-menu">
-                    <button
-                        type="button"
-                        class="dropdown-trigger-button"
-                        aria-label=${triggerLabel || selectedValue.title || 'Options'}
-                        aria-haspopup="menu"
-                        aria-controls=${`dropdown-menu-${id}`}
-                        aria-expanded="false"
-                        onmousedown=${this.preventProseMirrorEdit}
-                        contenteditable="false"
-                    >
-                        <span class="selected-option-icon dropdown-trigger-selected-icon"></span>
-                        <span class="title"></span>
-                        <span
-                            class="state-indicator dropdown-trigger-state-indicator"
-                            innerHTML=${buttonIcon}
-                        ></span>
-                    </button>
+                    ${
+                        triggerButton ?? html`
+                            <button
+                                type="button"
+                                class="dropdown-trigger-button"
+                                contenteditable="false"
+                            >
+                            <span class="selected-option-icon dropdown-trigger-selected-icon"></span>
+                            <span class="title"></span>
+                            <span
+                                class="state-indicator dropdown-trigger-state-indicator"
+                                innerHTML=${buttonIcon}
+                            ></span>
+                        </button>
+                        `
+                    }
                 </span>
             </div>
         ` as HTMLElement
-        this.button = this.dom.querySelector('button') as HTMLButtonElement
+        this.button = triggerButton ?? this.dom.querySelector('button')!
         this.dotsMenu = this.dom.querySelector('.dots-dropdown-menu') as HTMLElement
+
+        if (triggerButton)
+            this.originalTriggerAttributes = ['aria-label', 'aria-haspopup', 'aria-controls', 'aria-expanded'].map(
+                name => [name, triggerButton.getAttribute(name)] as const,
+            )
+
+        this.button.setAttribute('aria-haspopup', 'menu')
+        this.button.setAttribute('aria-controls', this.bodyContent.id)
+        this.button.setAttribute('aria-expanded', 'false')
+        this.button.addEventListener('mousedown', this.preventProseMirrorEdit)
+        this.button.addEventListener('click', this.preventDisabledActivation)
 
         if (this.triggerContent)
             this.button.replaceChildren(this.triggerContent, html`
@@ -209,7 +225,10 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
                 ></span>
             `)
 
-        const positioningAnchor = this.triggerContent ? this.button : (this.dom.querySelector('.state-indicator') as HTMLElement)
+        const positioningAnchor = triggerButton
+            || this.triggerContent
+            ? this.button
+            : (this.dom.querySelector('.state-indicator') as HTMLElement)
         this.infoBubble = createInfoBubble({
             id: `dropdown-${id}`,
             anchor: this.button,
@@ -266,6 +285,11 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
         e.stopImmediatePropagation()
     }
 
+    private readonly preventDisabledActivation = (event: MouseEvent): void => {
+        if (this.button.disabled)
+            event.stopImmediatePropagation()
+    }
+
     // Handle option click
     private optionClickHandler = (
         e: Event,
@@ -274,6 +298,12 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
         e.preventDefault()
         e.stopPropagation()
         e.stopImmediatePropagation()
+
+        if (this.button.disabled) {
+            this.infoBubble.close()
+
+            return
+        }
 
         // Update local state
         this.currentSelectedValue = option
@@ -441,8 +471,8 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
 
     // Update selected value display
     private updateSelectedDisplay = () => {
-        const titleEl = this.dom.querySelector<HTMLElement>('.title')
-        const iconWrap = this.dom.querySelector<HTMLElement>('.selected-option-icon')
+        const titleEl = this.originalTriggerAttributes ? null : this.dom.querySelector<HTMLElement>('.title')
+        const iconWrap = this.originalTriggerAttributes ? null : this.dom.querySelector<HTMLElement>('.selected-option-icon')
         const activeErrorState = this.currentErrorState
             && this.currentErrorState.enabled !== false
             ? this.currentErrorState
@@ -518,6 +548,9 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
             return
         }
 
+        if (this.button.disabled)
+            return
+
         if (
             event.key === 'Enter'
             || event.key === ' '
@@ -582,6 +615,12 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
     }
 
     destroy = (): void => {
+        if (this.destroyed)
+            return
+
+        this.destroyed = true
+        this.button.removeEventListener('mousedown', this.preventProseMirrorEdit)
+        this.button.removeEventListener('click', this.preventDisabledActivation)
         this.button.removeEventListener('keydown', this.handleKeyDown)
         this.bodyContent.removeEventListener('keydown', this.handleKeyDown)
         document.removeEventListener(
@@ -590,6 +629,12 @@ class PureDropdown<Option extends DropdownOption> implements PureDropdownInstanc
             true,
         )
         this.infoBubble.destroy()
+
+        for (const [name, value] of this.originalTriggerAttributes ?? [])
+            if (value === null)
+                this.button.removeAttribute(name)
+            else
+                this.button.setAttribute(name, value)
     }
 
     setErrorState = (errorState?: DropdownErrorState): void => {

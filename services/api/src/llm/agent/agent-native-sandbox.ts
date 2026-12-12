@@ -21,6 +21,7 @@ import {
     type CapabilityAgentRegistration,
 } from '@lixpi/capability-system/backend'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
 import { AgentExecutionScope } from './agent-execution-scope.ts'
 import { AgentToolInvocation } from './agent-tool-invocation.ts'
@@ -125,9 +126,10 @@ export class AgentNativeSandbox {
         repository: ConversationRepository,
         approvals: ConversationApprovals,
     ): AgentNativeSandbox | undefined {
-        const account = AccountRequestContext.current()?.account
+        const userId = owner.job.userId
+        const account = RunnerAccountIdentity.current(userId) ?? AccountRequestContext.current()?.account
 
-        if (!account)
+        if (account?.subject !== userId)
             return undefined
 
         const transport = configuredTransport(account.identityKey)

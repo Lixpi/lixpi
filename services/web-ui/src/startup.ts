@@ -1,4 +1,5 @@
 import {
+    AccountSetupConflict,
     AuthenticationFailure,
     type AuthClientInstance,
     type AuthClientSession,
@@ -110,7 +111,10 @@ export class WebUiStartup {
         } catch (error) {
             // A rejected session also fails startup. Offering to reload would
             // only lead to the sign-in screen after one more click.
-            if (!this.config.auth.authStore.getMeta('isAuthenticated')) {
+            if (
+                !(error instanceof AccountSetupConflict)
+                && !this.config.auth.authStore.getMeta('isAuthenticated')
+            ) {
                 this.showSignIn(true)
 
                 return
@@ -129,7 +133,7 @@ export class WebUiStartup {
         this.panel = undefined
     }
 
-    private showSignIn(failed = false): void {
+    private showSignIn(failed: boolean | AccountSetupConflict = false): void {
         if (
             this.destroyed
             || this.config.auth.authStore.getMeta('isRedirecting')
@@ -143,6 +147,12 @@ export class WebUiStartup {
     private showWorkspaceError(error: unknown): void {
         if (this.destroyed)
             return
+
+        if (error instanceof AccountSetupConflict) {
+            this.showSignIn(error)
+
+            return
+        }
 
         console.error('Workspace startup failed:', error instanceof Error ? error.message : 'Unknown startup error')
         this.clearView()

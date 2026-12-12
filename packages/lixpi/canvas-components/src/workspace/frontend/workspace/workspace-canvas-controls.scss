@@ -45,7 +45,8 @@
 }
 
 .workspace-main-canvas-inactive,
-.workspace-agents-page[inert] {
+.workspace-agents-page[inert],
+.workspace-agents-page-content > .workspace-canvas[inert] {
     visibility: hidden;
     pointer-events: none;
 }
@@ -60,7 +61,13 @@
     height: 100%;
 }
 
+.workspace-agents-activity {
+    position: absolute;
+    inset: 0;
+}
+
 .workspace-canvas-page-switch,
+.workspace-agents-view-switch,
 .workspace-canvas-follow {
     --workspace-follow-left-inset: var(--application-panel-left-inset, 0px);
     --workspace-follow-right-inset: 0px;
@@ -84,15 +91,23 @@
     background: var(--canvas-surface-raised, #fff);
 }
 
-.workspace-canvas-page-switch {
+.workspace-canvas-page-switch,
+.workspace-agents-view-switch {
     --workspace-follow-width: 164px;
 }
 
-.workspace-canvas-pages .workspace-canvas-follow {
+.workspace-canvas-pages .workspace-canvas-follow,
+.workspace-agents-view-switch {
     margin-block-start: 38px;
 }
 
+// The participant switch stays visible on Agents and owns the second row.
+.workspace-canvas-pages:has(> .workspace-canvas-follow) .workspace-agents-view-switch {
+    margin-block-start: 76px;
+}
+
 .workspace-canvas-page-switch svg,
+.workspace-agents-view-switch svg,
 .workspace-canvas-follow svg {
     display: block;
 }

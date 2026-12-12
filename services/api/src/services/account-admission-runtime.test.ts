@@ -27,40 +27,52 @@ afterEach(() => {
     vi.unstubAllEnvs()
 })
 
+const createRuntime = () => {
+    const issuer = 'https://identity.example/'
+    const audience = 'https://api.example'
+    const stream = 'ACCOUNT_ADMISSION'
+    const registration = {
+        payload: Buffer.from(JSON.stringify({ browsers: [{
+            issuer,
+            audience,
+            admission: {
+                subject: ACCOUNT_ADMISSION_CHECK_SUBJECT,
+                claim: ACCOUNT_ADMISSION_CLAIM,
+                stream,
+            },
+        }] })).toString('base64'),
+    }
+    const connection = {
+        subscribe: vi.fn(() => ({ unsubscribe: vi.fn() })),
+        flush: vi.fn(async () => {}),
+    }
+    const runtime = new AccountAdmissionRuntime(
+        { getConnection: () => connection } as unknown as NatsService,
+        { transactRead: vi.fn() },
+        {
+            AUTH0_DOMAIN: issuer,
+            AUTH0_API_IDENTIFIER: audience,
+            ACCOUNT_ADMISSION_STREAM: stream,
+            NATS_APPLICATION_REGISTRATION: JSON.stringify(registration),
+            ORG_NAME: 'test',
+            STAGE: 'test',
+        },
+    )
+    runtimes.push(runtime)
+
+    return {
+        runtime,
+        connection,
+    }
+}
+
 describe('account admission runtime readiness', () => {
     it('rejects replay during startup and feed interruption without reporting account revocation, then resumes the same authenticated session', async () => {
         vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'true')
-        const issuer = 'https://identity.example/'
-        const audience = 'https://api.example'
-        const stream = 'ACCOUNT_ADMISSION'
-        const registration = {
-            payload: Buffer.from(JSON.stringify({ browsers: [{
-                issuer,
-                audience,
-                admission: {
-                    subject: ACCOUNT_ADMISSION_CHECK_SUBJECT,
-                    claim: ACCOUNT_ADMISSION_CLAIM,
-                    stream,
-                },
-            }] })).toString('base64'),
-        }
-        const connection = {
-            subscribe: vi.fn(() => ({ unsubscribe: vi.fn() })),
-            flush: vi.fn(async () => {}),
-        }
-        const runtime = new AccountAdmissionRuntime(
-            { getConnection: () => connection } as unknown as NatsService,
-            { transactRead: vi.fn() },
-            {
-                AUTH0_DOMAIN: issuer,
-                AUTH0_API_IDENTIFIER: audience,
-                ACCOUNT_ADMISSION_STREAM: stream,
-                NATS_APPLICATION_REGISTRATION: JSON.stringify(registration),
-                ORG_NAME: 'test',
-                STAGE: 'test',
-            },
-        )
-        runtimes.push(runtime)
+        const {
+            runtime,
+            connection,
+        } = createRuntime()
         let ready = false
         let finishStartup = () => {}
         const startupGate = new Promise<void>(resolve => void (finishStartup = resolve))
@@ -96,5 +108,23 @@ describe('account admission runtime readiness', () => {
         await expect(request()).rejects.toThrow(/^ACCOUNT_ADMISSION_DENIED$/)
         runtime.stop()
         await expect(request()).rejects.toThrow(/^ACCOUNT_ADMISSION_UNAVAILABLE$/)
+    })
+
+    it('preserves the control feed startup error and leaves admission unavailable', async () => {
+        const {
+            runtime,
+            connection,
+        } = createRuntime()
+        const cause = new Error('maximum consumers limit reached')
+        vi.spyOn(runtime.feed, 'start').mockRejectedValueOnce(cause)
+        const stop = vi.spyOn(runtime.feed, 'stop')
+
+        await expect(runtime.start()).rejects.toMatchObject({
+            message: 'Account admission startup failed',
+            cause,
+        })
+        expect(stop).toHaveBeenCalledOnce()
+        expect(connection.subscribe).not.toHaveBeenCalled()
+        expect(runtime.status().ready).toBe(false)
     })
 })

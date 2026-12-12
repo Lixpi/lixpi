@@ -22,6 +22,7 @@ export {
 } from '../capabilities/workspace-canvas/backend/canvas-generation-recovery-tools.ts'
 export type { CanvasComposerAccess } from '../capabilities/workspace-canvas/backend/canvas-composer-ports.ts'
 export { createWorkspaceCanvasModule } from '../capabilities/workspace-canvas/backend/index.ts'
+export type { CanvasImageCaptureAccess } from '../capabilities/workspace-canvas/backend/canvas-image-tool.ts'
 export type {
     CanvasExtendedAccess,
     CanvasExtendedSession,

@@ -56,6 +56,10 @@ describe('workspace canvas styles', () => {
         })
 
         expect(result.css).toContain('.workspace-pane')
+        const shapeRule = result.css.match(/\.workspace-shape-node \{([^}]+)\}/u)?.[1]
+        expect(shapeRule).toContain('overflow: visible;')
+        expect(result.css).toContain('.canvas-basic-node')
+        expect(result.css).toMatch(/\.workspace-agents-page-content > \.workspace-canvas\[inert\] \{\s*visibility: hidden;/u)
     })
 
     it('loads private editor styles with the workspace application', async () => {

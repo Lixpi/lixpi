@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @import "@lixpi/ui-primitives/styles/transitions";
 
 @import "./branch-reference-resolution.scss";
@@ -109,9 +110,9 @@
 .workspace-branch-origin-node:has(> .workspace-branch-marker-content.has-progress),
 .workspace-branch-fork-node:has(> .workspace-branch-marker-content.has-progress),
 .workspace-branch-line-node:has(> .workspace-branch-marker-content.has-progress) {
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
+    --canvas-basic-node-border-color: transparent;
+    --canvas-basic-node-fill: transparent;
+    --canvas-basic-node-shadow: none;
 }
 
 .workspace-branch-marker-content.has-progress .workspace-branch-marker-main {
@@ -299,13 +300,7 @@
     width: 92%;
     height: 1px;
     margin: 3px auto;
-    background: var(
-        --canvas-border,
-        var(
-            --canvas-node-footer-separator-gradient,
-            linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.18) 10%, rgba(255, 255, 255, 0.34) 26%, rgba(255, 255, 255, 0.62) 50%, rgba(255, 255, 255, 0.34) 74%, rgba(255, 255, 255, 0.18) 90%, rgba(255, 255, 255, 0) 100%)
-        )
-    );
+    @include gradientSeparator.paint;
     border-radius: 999px;
 }
 

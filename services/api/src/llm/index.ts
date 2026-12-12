@@ -18,6 +18,7 @@ import {
 } from '@lixpi/usage-reporter'
 import { AccountRequestContext } from '../services/account-request-context.ts'
 import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 import { settleMediaGenerationRequestOnCanvas } from '../services/asset-canvas-projection.ts'
 import { settlePersistedAiChatGenerationRequest } from '../prosemirror/ai-chat-stream-assembler.ts'
 import {
@@ -83,7 +84,8 @@ export const createLlmModule = (deps: LlmModuleDeps): LlmModule => {
         const account = AccountRequestContext.current()
         const controller = new AbortController()
         const signal = account ? AbortSignal.any([controller.signal, account.signal]) : controller.signal
-        const scope = createRunnerInferenceScope(signal, account ? getAgentRunnerCustomerId(account.account.identityKey) : '')
+        const identity = RunnerAccountIdentity.current() ?? account?.account
+        const scope = createRunnerInferenceScope(signal, identity ? getAgentRunnerCustomerId(identity.identityKey) : '')
         const {
             assetLeaseId,
             assetLeaseHolderId,

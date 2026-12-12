@@ -150,6 +150,12 @@
 		"GET_USER_WORKSPACE_NAVIGATION": "workspace.getUserWorkspaceNavigation",
 		"SAVE_WORKSPACE_NAVIGATION": "workspace.saveWorkspaceNavigation",
 		"UPDATE_CANVAS_STATE": "workspace.updateCanvasState",
+		"AGENT_CONFIGURATION": {
+			"GET": "workspace.agentConfiguration.get",
+			"UPDATE": "workspace.agentConfiguration.update",
+			"DECIDE": "workspace.agentConfiguration.decide",
+			"CANCEL": "workspace.agentConfiguration.cancel"
+		},
 		"CANVAS_COLLABORATE": "workspace.canvas.collaborate",
 		"CANVAS_EVENTS": "workspace.canvas.events",
 		"CANVAS_INTERNAL_PRESENCE": "workspace.canvas.internalPresence",

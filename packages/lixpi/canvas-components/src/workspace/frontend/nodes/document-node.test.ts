@@ -79,7 +79,7 @@ const createFixture = () => {
     })
     const onError = vi.fn()
     const loading = { destroy: vi.fn() }
-    const beginLoading = vi.fn(() => loading)
+    const beginLoading = vi.fn<WorkspaceDocumentNodesOptions['beginLoading']>(() => loading)
     const nodes = new WorkspaceDocumentNodes(shells, {
         beginLoading,
         mountEditor,
@@ -104,6 +104,8 @@ describe('WorkspaceDocumentNodes', () => {
         const element = fixture.nodes.create(node, undefined)
         document.body.append(element)
         expect(fixture.beginLoading).toHaveBeenCalledOnce()
+        // Loading is placed in the editor area so it can stay inside the node.
+        expect(fixture.beginLoading).toHaveBeenCalledWith(element.querySelector('.document-node-editor'))
         expect(fixture.loading.destroy).not.toHaveBeenCalled()
         expect(fixture.mountEditor).not.toHaveBeenCalled()
         fixture.nodes.syncDocuments([loaded])

@@ -15,6 +15,7 @@ import { canvasComposerAccess } from './capability-system/canvas-composer-adapte
 import { createCanvasGenerationRecoveryAccess } from './capability-system/canvas-generation-recovery-adapter.ts'
 import { canvasHandoffAccess } from './capability-system/canvas-handoff-adapter.ts'
 import { canvasAgentAccess } from './capability-system/canvas-agent-adapter.ts'
+import { CanvasImageAdapter } from './capability-system/canvas-image-adapter.ts'
 import { createCanvasExtendedAccess } from './services/canvas-extended-agent-adapter.ts'
 
 export type InstalledCapabilityDependencies = {
@@ -42,6 +43,7 @@ export const createDefaultCapabilityModuleCatalog = (dependencies: InstalledCapa
             canvasHandoffAccess,
             canvasComposerAccess,
             createCanvasGenerationRecoveryAccess(regeneratePipeline),
+            new CanvasImageAdapter().access,
         ),
     )
 

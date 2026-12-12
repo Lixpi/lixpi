@@ -24,6 +24,9 @@ import {
     type WorkspaceCanvasConversation,
     type WorkspaceCanvasDocument,
 } from './workspace-canvas-surface.ts'
+import {
+    type WorkspaceConversationController,
+} from './workspace-conversation-controller.ts'
 
 export type ResizeHandle = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 
@@ -39,6 +42,7 @@ export type DragStartOptions = {
 }
 
 export type WorkspaceCanvasCallbacks = {
+    onConversationControllerChange?: (controller?: WorkspaceConversationController) => void
     onViewportChange?: (viewport: Viewport) => void
     onPresenceChange?: (presence: CanvasCollaborationPresence) => void
     onConnectionDraft?: (connector: CanvasCollaborationPresence['connector']) => void

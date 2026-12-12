@@ -116,6 +116,7 @@ vi.mock('../models/blob.ts', () => ({ default: { store: async input => ({
 vi.mock('../services/asset-maintenance-queue.ts', () => ({ enqueueRenditionRetry: mocks.enqueue }))
 vi.mock('../services/account-request-context.ts', () => ({ AccountRequestContext: {
     assertActive: () => {},
+    current: () => undefined,
     prepareCleanup: callback => callback,
 } }))
 
@@ -221,6 +222,24 @@ const fixture = async () => {
 beforeEach(() => vi.resetAllMocks())
 
 describe('durable Stability pipeline executor', () => {
+    it('requires usage authorization when resuming a standalone image receipt that never submitted', async () => {
+        const f = await fixture()
+        f.metrics.authorizeRequest.mockRejectedValueOnce(new Error('Usage authorization unavailable'))
+        const execute = async () => await AgentExecutionScope.run(f.scope, () => f.handler.ensure(f.request))
+
+        await expect(execute()).rejects.toThrow('Usage authorization unavailable')
+        const receipt = f.database.rows.get(`${f.owner.partition}|OPERATION#image-operation`)!
+        expect(receipt.state).toBe('prepared')
+        receipt.state = 'authorized'
+        f.metrics.authorizeRequest.mockRejectedValueOnce(new Error('Usage authorization unavailable'))
+
+        await expect(execute()).rejects.toThrow('Usage authorization unavailable')
+        expect(mocks.invoke).not.toHaveBeenCalled()
+        await expect(execute()).resolves.toMatchObject({ state: 'succeeded' })
+        expect(f.metrics.authorizeRequest).toHaveBeenCalledTimes(3)
+        expect(f.metrics.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ authorizationId: 'authorization' }))
+    })
+
     it('settles zero usage when the runner refuses before admitting provider submission', async () => {
         const f = await fixture()
         mocks.admit.mockImplementation(async operation => {

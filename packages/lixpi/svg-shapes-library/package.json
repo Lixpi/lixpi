@@ -1,0 +1,22 @@
+{
+    "name": "@lixpi/svg-shapes-library",
+    "version": "0.0.1",
+    "private": true,
+    "type": "module",
+    "sideEffects": false,
+    "main": "./src/client.ts",
+    "exports": {
+        ".": "./src/client.ts",
+        "./contracts": "./src/contracts.ts",
+        "./publisher": "./src/publisher.ts"
+    },
+    "scripts": {
+        "test:run": "vitest run"
+    },
+    "dependencies": {
+        "@lixpi/svg-primitives": "workspace:*"
+    },
+    "devDependencies": {
+        "vitest": "5.0.5"
+    }
+}

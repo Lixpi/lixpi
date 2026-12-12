@@ -7,7 +7,6 @@
     "exports": {
         ".": "./src/index.ts",
         "./dom": "./src/dom/index.ts",
-        "./svg": "./src/svg/index.ts",
         "./animation": "./src/animation/index.ts",
         "./gradients": "./src/gradients/index.ts",
         "./scrollbars": "./src/scrollbars/documentScrollbars.ts",

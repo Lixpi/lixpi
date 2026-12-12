@@ -367,7 +367,7 @@ describe('durable conversation acceptance', () => {
     it('retains only the reservation after activation fails', async () => {
         vi.mocked(ports.activate).mockRejectedValueOnce(new Error('Storage unavailable'))
         await expect(service.submit(submit(), 'user-1')).rejects.toThrow('Storage unavailable')
-        expect(database.rows.size).toBe(1)
+        expect([...database.rows.values()].map(row => row.sk)).toEqual(['META', `CONVERSATION#${conversationAssetId}`])
         expect(await service.submit(submit(), 'user-1')).toMatchObject({ status: 'accepted' })
     })
 

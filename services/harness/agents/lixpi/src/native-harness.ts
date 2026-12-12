@@ -1,6 +1,10 @@
 import {
+    type ConversationNativeDelegation,
     type ConversationPendingApproval,
 } from '@lixpi/constants'
+import {
+    type NativeAgentObservationSource,
+} from './native-agent-observations.ts'
 
 export type NativeApproval = Pick<ConversationPendingApproval, 'kind' | 'preview'> & { signal: AbortSignal }
 export type NativeClarification = {
@@ -16,13 +20,18 @@ export type NativeJsonLines = {
     send: (message: NativeMessage) => Promise<void>
     sendText: (text: string) => Promise<void>
     endInput: () => void
+    closeGracefully?: () => Promise<boolean>
     close: () => void
 }
 
 export type NativeHarnessSession = {
     modelId?: string
+    reasoningEffort?: string
     resumeHandle: string
     operations: readonly string[]
+    // The control and observation support the harness reports for its own
+    // subagents, and the mode applied to this process when it is known.
+    nativeDelegation?: ConversationNativeDelegation
 }
 
 export type NativeTurnResult = {
@@ -58,7 +67,11 @@ export type NativeHarness = {
         turnId: string,
         text: string,
     ) => Promise<void>
+    // Observational activity of the harness's own subagents. It never
+    // carries hidden reasoning or Lixpi participant authority.
+    agentObservations?: NativeAgentObservationSource
     isAvailable: () => boolean
+    closeGracefully?: () => Promise<boolean>
     close: () => void
 }
 

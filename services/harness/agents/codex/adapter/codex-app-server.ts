@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { CodexNativeAgents } from './codex-native-agents.ts'
 import { warn } from '@lixpi/debug-tools'
 import {
     isConversationApprovalPreview,
@@ -23,12 +24,28 @@ const MAX_TEXT_SIZE = 16000
 const REQUEST_TIMEOUT_MS = 15000
 const MCP_REFRESH_TIMEOUT_MS = 5000
 const MCP_REFRESH_POLL_MS = 100
+const NEUTRAL_THREAD_NAME = 'Lixpi conversation'
+
+// Codex writes an empty root thread to disk only once it has a title.
+const threadTitle = (value: unknown): string => typeof value === 'string'
+    && value.trim()
+    ? value
+    : NEUTRAL_THREAD_NAME
 
 const textInput = (text: string) => [{
     type: 'text',
     text,
     text_elements: [],
 }]
+
+// Codex 0.172.0 removes its collaboration tools for the v2 model catalog
+// when disable_native_tools is set. The multi_agent switch is meant for the
+// earlier catalog and has not been verified at runtime.
+export const codexNativeSubagentArguments = (enabled: boolean): string[] => [
+    ...(!enabled ? ['--config', 'features.multi_agent=false'] : []),
+    '--config',
+    `features.multi_agent_v2.disable_native_tools=${!enabled}`,
+]
 
 type PendingRequest = {
     result: PromiseWithResolvers<NativeMessage>
@@ -67,6 +84,7 @@ export class CodexAppServer implements NativeHarness {
     private readonly requests = new Map<number, PendingRequest>()
     private readonly earlyTurnMessages: NativeMessage[] = []
     private threadId?: string
+    private readonly nativeAgents?: CodexNativeAgents
     private activeTurn?: ActiveTurn
     private closed = false
 
@@ -78,8 +96,16 @@ export class CodexAppServer implements NativeHarness {
         private readonly subscriptionWorkspace = false,
         private readonly disconnectMcpClients?: () => void,
         private readonly workspace = '/workspace',
+        private readonly nativeSubagents = false,
     ) {
+        if (nativeSubagents)
+            this.nativeAgents = new CodexNativeAgents(async (method, params) => await this.request(method, params))
+
         void this.read()
+    }
+
+    get agentObservations() {
+        return this.nativeAgents?.log
     }
 
     prepare = async (
@@ -135,6 +161,7 @@ export class CodexAppServer implements NativeHarness {
             )
         const threadId = nativeIdentifier(nativeObject(thread.thread)?.id)
         const modelId = nativeIdentifier(thread.model)
+        const reasoningEffort = nativeIdentifier(thread.reasoningEffort)
         const provider = nativeObject(thread.thread)?.modelProvider ?? thread.modelProvider
 
         if (
@@ -145,13 +172,75 @@ export class CodexAppServer implements NativeHarness {
         )
             throw new Error('Codex did not return a verified thread and model.')
 
+        if (!resumeHandle)
+            await this.request(
+                'thread/name/set',
+                {
+                    threadId,
+                    name: threadTitle(nativeObject(thread.thread)?.name),
+                },
+            )
+
         this.threadId = threadId
+        this.nativeAgents?.bind(threadId, resumeHandle !== undefined)
+        const catalog = await this.nativeAgentCatalog(modelId)
 
         return {
             modelId,
+            ...(reasoningEffort && { reasoningEffort }),
             resumeHandle: threadId,
             operations: ['prompt', 'steer', 'interrupt', ...(this.approve ? ['approval'] : []), ...(this.clarify ? ['clarification'] : [])],
+            nativeDelegation: {
+                control: catalog === 'v2'
+                    ? 'supported'
+                    : catalog === 'disabled'
+                        ? 'unsupported'
+                        : 'unknown',
+                observation: this.nativeAgents ? 'supported' : 'unsupported',
+                ...(catalog === 'v2' && { effectiveMode: this.nativeSubagents ? 'native-allowed' as const : 'managed-only' as const }),
+            },
         }
+    }
+
+    private async nativeAgentCatalog(modelId: string): Promise<string | undefined> {
+        let cursor: string | undefined
+
+        try {
+            for (let page = 0; page < 4; page++) {
+                const response = await this.request(
+                    'model/list',
+                    {
+                        modelProvider: 'openai',
+                        includeHidden: true,
+                        limit: 100,
+                        ...(cursor && { cursor }),
+                    },
+                    2500,
+                )
+
+                if (!Array.isArray(response.data))
+                    return undefined
+
+                const model = response.data.map(nativeObject).find(entry => entry?.id === modelId || entry?.model === modelId)
+
+                if (model)
+                    return nativeIdentifier(model.multiAgentVersion)
+
+                const next = nativeIdentifier(response.nextCursor)
+
+                if (
+                    !next
+                    || next === cursor
+                )
+                    return undefined
+
+                cursor = next
+            }
+        } catch {
+            // Older catalogs may omit model capability evidence.
+        }
+
+        return undefined
     }
 
     private verifyAccount = async (): Promise<void> => {
@@ -291,9 +380,12 @@ export class CodexAppServer implements NativeHarness {
                 throw new Error('Codex did not confirm the native turn.')
 
             active.id = turnId
+            this.nativeAgents?.begin(turnId)
 
-            for (const message of this.earlyTurnMessages.splice(0))
+            for (const message of this.earlyTurnMessages.splice(0)) {
+                this.nativeAgents?.observe(message.method, message.params)
                 this.handleTurnNotification(message, active)
+            }
 
             return {
                 turnId,
@@ -483,10 +575,10 @@ export class CodexAppServer implements NativeHarness {
             return
         }
 
-        if (!this.activeTurn)
-            return
-
-        if (message.method === 'account/rateLimits/updated') {
+        if (
+            this.activeTurn
+            && message.method === 'account/rateLimits/updated'
+        ) {
             const limits = nativeObject(nativeObject(message.params)?.rateLimits)
             const windows = [nativeObject(limits?.primary), nativeObject(limits?.secondary)]
             const resets = windows.flatMap(
@@ -507,16 +599,24 @@ export class CodexAppServer implements NativeHarness {
             return
         }
 
-        if (this.activeTurn.id) {
-            this.handleTurnNotification(message, this.activeTurn)
+        // Native child events wait for the confirmed root turn, so each one is
+        // attributed to the root attempt that caused it.
+        if (
+            this.activeTurn
+            && !this.activeTurn.id
+        ) {
+            if (this.earlyTurnMessages.length >= 128)
+                throw new Error('Codex sent too many events before turn start was confirmed.')
+
+            this.earlyTurnMessages.push(message)
 
             return
         }
 
-        if (this.earlyTurnMessages.length >= 128)
-            throw new Error('Codex sent too many events before turn start was confirmed.')
+        this.nativeAgents?.observe(message.method, message.params)
 
-        this.earlyTurnMessages.push(message)
+        if (this.activeTurn)
+            this.handleTurnNotification(message, this.activeTurn)
     }
 
     private async answerClarification(message: NativeMessage): Promise<void> {
@@ -830,7 +930,11 @@ export class CodexAppServer implements NativeHarness {
 
     isAvailable = (): boolean => !this.closed && !!this.threadId
 
+    closeGracefully = async (): Promise<boolean> => (await this.transport.closeGracefully?.()) === true
+
     close = (): void => {
+        this.nativeAgents?.close()
+
         if (this.closed)
             return
 
