@@ -7,6 +7,8 @@ export {
     applyOffset,
 } from '../../shared/connectors/paths/index.ts'
 export * from './connector-renderer.ts'
+export * from './connector-label-layout.ts'
+export * from './automatic-ports.ts'
 export * from './connector-datum.ts'
 export * from './connector-sides.ts'
 export * from './connector-spread.ts'

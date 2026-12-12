@@ -10,12 +10,13 @@ import {
     type EngineNode,
     type SceneSnapshot,
 } from '@lixpi/canvas-engine/shared'
-import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'
-import { canvasThemeConnectorSettings } from '@lixpi/canvas-components/theme'
 import {
+    createServiceNodeRegistration,
+    serviceNodeDimensions,
     type ServiceCardData,
     type ServiceCardAppearance,
-} from '@lixpi/ui-kit/components/service-card'
+} from '@lixpi/canvas-components/nodes/service'
+import { canvasThemeConnectorSettings } from '@lixpi/canvas-components/theme'
 import {
     createArrowRightMarker,
     arrowRightMarkerBodyLengthFraction,
@@ -31,12 +32,7 @@ export class ServiceNodeExample {
     private radius = 12
     private border = true
     private showMetadata = true
-    private appearance: ServiceCardAppearance = {
-        iconSize: 48,
-        titleSize: 18,
-        bodySize: 14,
-        metadataSize: 13,
-    }
+    private appearance: ServiceCardAppearance = {}
 
     constructor(host: HTMLElement) {
         try {
@@ -88,14 +84,8 @@ export class ServiceNodeExample {
                         x: 80 + index * 440,
                         y: 100,
                     },
-                    dimensions: {
-                        width: 320,
-                        height: 208,
-                    },
-                    ports: createCanvasSidePorts({
-                        width: 320,
-                        height: 208,
-                    }),
+                    dimensions: { ...serviceNodeDimensions },
+                    ports: createCanvasSidePorts(serviceNodeDimensions),
                 }),
             )
             this.canvas = new CanvasController({
@@ -151,12 +141,23 @@ export class ServiceNodeExample {
                 },
             )
 
-            for (const [key, label] of [
-                ['iconSize', 'Artwork size'], ['titleSize', 'Title size'], ['bodySize', 'Description size'], ['metadataSize', 'Metadata size'],
+            const styles = getComputedStyle(this.frame.stage)
+
+            for (const [key, label, initial] of [
+                ['iconSize', 'Artwork size', 40],
+                ['titleSize', 'Title size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-heading'),
+                )],
+                ['bodySize', 'Description size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-body'),
+                )],
+                ['metadataSize', 'Metadata size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-small'),
+                )],
             ] as const)
                 this.frame.number(
                     label,
-                    { value: this.appearance[key]! },
+                    { value: initial },
                     value => {
                         if (
                             !Number.isFinite(value)
@@ -206,7 +207,7 @@ export class ServiceNodeExample {
                 () => [
                     "import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'",
                     "import '@lixpi/canvas-components/styles/basic-node'",
-                    "import '@lixpi/ui-kit/styles/service-card'",
+                    "import '@lixpi/canvas-components/styles/service-node'",
                     '',
                     'const registration = createServiceNodeRegistration({',
                     '    getContent: node => node.data,',

@@ -157,6 +157,7 @@ const projectConnectionEdges = (snapshot: SceneSnapshot): ConnectionEdge[] =>
             targetNodeId: edge.target.nodeId,
             targetHandle: edge.target.portId,
             pathType: edge.path,
+            ...(edge.label === undefined ? {} : { label: edge.label }),
             bendPoints: edge.bendPoints,
             ...(edge.floatingEndpoints === undefined ? {} : { floatingEndpoints: edge.floatingEndpoints }),
             data: edge.data,

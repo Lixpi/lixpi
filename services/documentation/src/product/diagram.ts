@@ -18,10 +18,7 @@ import {
     lixpiLogo,
     inlineCodeIcon,
 } from '@lixpi/ui-kit/svg'
-import {
-    html,
-    applyStyle,
-} from '@lixpi/ui-primitives/dom'
+import { html } from '@lixpi/ui-primitives/dom'
 import { getExampleTheme } from '../examples/example-theme.ts'
 import { arrangeProductDiagramScene } from './scene.ts'
 import {
@@ -75,7 +72,11 @@ export class ProductDiagramView {
             const {
                 scene,
                 bounds,
-            } = arrangeProductDiagramScene(diagram, `product-${crypto.randomUUID()}`)
+            } = arrangeProductDiagramScene(
+                diagram,
+                `product-${crypto.randomUUID()}`,
+                settings.connector,
+            )
             const runtime = window as Window & { LIXPI_SHAPES_BASE_URL?: string }
             const endpoint = new URL(runtime.LIXPI_SHAPES_BASE_URL ?? '/shape-library/', window.location.href)
 
@@ -164,30 +165,6 @@ export class ProductDiagramView {
                         },
                     }),
                 ),
-                extensions: [{
-                    id: 'product-diagram-annotations',
-                    mount: context => {
-                        const annotations = html`<div className="documentation-product-annotations"></div>` as HTMLElement
-
-                        for (const { label } of diagram.edges) {
-                            if (!label)
-                                continue
-
-                            const caption = html`<span className="documentation-product-connection-label">${label.text}</span>` as HTMLElement
-                            applyStyle(
-                                caption,
-                                {
-                                    left: `${label.x}px`,
-                                    top: `${label.y}px`,
-                                    width: `${label.width}px`,
-                                },
-                            )
-                            annotations.append(caption)
-                        }
-
-                        return context.mountOverlay(annotations, 'world')
-                    },
-                }],
                 scene,
                 viewport: {
                     x: 0,

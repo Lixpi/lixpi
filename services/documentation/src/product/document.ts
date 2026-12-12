@@ -39,21 +39,8 @@ export type ProductDiagram = {
         source: string
         target: string
         kind: 'forward' | 'relation' | 'feedback'
-        sourcePort?: 'left' | 'right' | 'top' | 'bottom'
-        targetPort?: 'left' | 'right' | 'top' | 'bottom'
-        sourceOffset?: number
-        targetOffset?: number
         bidirectional?: boolean
-        bendPoints?: {
-            x: number
-            y: number
-        }[]
-        label?: {
-            text: string
-            x: number
-            y: number
-            width: number
-        }
+        label?: string
     }[]
     columns: string[][]
 }
@@ -158,21 +145,8 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
         ))
             throw new Error(`${value.title}: an edge needs a forward, relation or feedback kind`)
 
-        for (const port of [edge.sourcePort, edge.targetPort])
-            if (
-                port !== undefined
-                && !['left', 'right', 'top', 'bottom'].includes(
-                    String(port),
-                )
-            )
-                throw new Error(`${value.title}: invalid connection port`)
-
-        for (const offset of [edge.sourceOffset, edge.targetOffset])
-            if (
-                offset !== undefined
-                && (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0 || offset > 1)
-            )
-                throw new Error(`${value.title}: connection offsets must be between zero and one`)
+        if (['bendPoints', 'sourceOffset', 'targetOffset', 'sourcePort', 'targetPort'].some(key => key in edge))
+            throw new Error(`${value.title}: the canvas routes connections automatically`)
 
         if (
             edge.bidirectional !== undefined
@@ -181,16 +155,10 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
             throw new Error(`${value.title}: bidirectional must be a boolean`)
 
         if (
-            edge.bendPoints !== undefined
-            && (!Array.isArray(edge.bendPoints) || !edge.bendPoints.every(point))
-        )
-            throw new Error(`${value.title}: invalid connection bend points`)
-
-        if (
             edge.label !== undefined
-            && (!point(edge.label) || !record(edge.label) || !text(edge.label.text) || !Number.isFinite(edge.label.width) || Number(edge.label.width) <= 0)
+            && !text(edge.label)
         )
-            throw new Error(`${value.title}: invalid connection label`)
+            throw new Error(`${value.title}: a connector label must be nonempty text`)
     }
 
     if (

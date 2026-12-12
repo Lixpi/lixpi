@@ -44,6 +44,7 @@ export type EngineEdge<Data = unknown> = {
     source: EdgeEndpoint
     target: EdgeEndpoint
     path: ConnectorPathType
+    label?: string
     bendPoints?: CanvasEnginePoint[]
     // Overrides the canvas connector setting for this edge. Omit it to inherit.
     // Floating changes only drawing; the stored ports stay the edge's identity.

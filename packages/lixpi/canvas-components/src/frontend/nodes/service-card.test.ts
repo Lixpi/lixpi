@@ -1,8 +1,50 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { ServiceCard } from './serviceCard.ts'
+import { ServiceCard } from './service-card.ts'
 
 describe('ServiceCard', () => {
+    it('keeps the description and facts together and hides only missing content on update', () => {
+        const title = 'NATS cluster'
+        const description = 'Routes scoped traffic and retains work.'
+        const metadata = [{
+            label: 'Admission',
+            value: 'Embedded verifier',
+        }]
+        const card = new ServiceCard({
+            document,
+            data: {
+                title,
+                description,
+                metadata,
+            },
+        })
+        const body = () => card.element.querySelector<HTMLElement>('.ui-service-card-body')!
+        expect(body().querySelector('p')?.textContent).toBe(description)
+        expect(body().querySelector('dt')?.textContent).toBe(metadata[0].label)
+        expect(body().querySelector('dd')?.textContent).toBe(metadata[0].value)
+
+        card.update({
+            title,
+            metadata,
+        })
+        expect(body().hidden).toBe(false)
+        expect(body().querySelector('p')?.hidden).toBe(true)
+        expect(body().querySelector('dl')?.hidden).toBe(false)
+
+        card.update({
+            title,
+            description,
+        })
+        expect(body().hidden).toBe(false)
+        expect(body().querySelector('p')?.hidden).toBe(false)
+        expect(body().querySelector('dl')?.hidden).toBe(true)
+
+        card.update({ title })
+        expect(body().hidden).toBe(true)
+        expect(card.element.querySelector('header')?.textContent).toContain(title)
+        card.destroy()
+    })
+
     it('updates service identity and metadata without retaining old artwork or fields', () => {
         const card = new ServiceCard({
             document,

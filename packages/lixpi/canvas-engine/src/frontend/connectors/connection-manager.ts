@@ -6,6 +6,7 @@ import {
 } from '../../shared/connectors/geometry-types.ts'
 
 import { ConnectionGeometry } from './connection-geometry.ts'
+import { ConnectorLabels } from './connector-labels.ts'
 import { PortMeasurement } from './port-measurement.ts'
 
 import { ElementStyleLease } from '@lixpi/ui-primitives/dom'
@@ -17,13 +18,12 @@ import {
     type PathPoint,
 } from '@lixpi/svg-primitives'
 import {
-    getAdaptiveBoundedZoomScalingOptions,
-    getEdgeScaledSizes,
     type CanvasGeometryNode,
 } from '../../shared/index.ts'
 import {
     computeConnectorDatum,
     computeConnectorEndpoints,
+    getConnectorWorldSizes,
     computeObstructedConnectorDatum,
     registeredConnectorAnchor,
     type ConnectorDatumStyle,
@@ -96,7 +96,9 @@ type CachedEdgeConfig = {
     settledEdgeConfig?: EdgeConfig
 }
 
-type EdgeScale = Pick<ConnectorDatumStyle, 'markerOffset' | 'worldMarkerSize'>
+type EdgeScale = Pick<ConnectorDatumStyle, 'markerOffset' | 'worldMarkerSize'> & {
+    worldStrokeWidth: number
+}
 
 const PROXIMITY_SPREAD_ID = '__canvas-proximity-temp'
 const PROXIMITY_EDGE_ID = '__canvas-proximity-edge'
@@ -163,6 +165,8 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
     private nodeElements: Map<string, HTMLElement> = new Map()
     private nodes: Node[] = []
     private edges: ConnectionEdge[] = []
+    private readonly labelText = new Map<string, string>()
+    private labels?: ConnectorLabels
 
     private selectedEdgeId: string | null = null
     private remoteSelectedEdges: ReadonlySet<string> = new Set()
@@ -411,6 +415,17 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             return
 
         this.edges = edges
+        this.labelText.clear()
+
+        for (const edge of edges)
+            if (edge.label)
+                this.labelText.set(edge.edgeId, edge.label)
+
+        if (!this.labelText.size) {
+            this.labels?.destroy()
+            this.labels = undefined
+        }
+
         this.endpointMotion.retain(
             new Set([
                 ...edges.map(edge => edge.edgeId),
@@ -1399,6 +1414,36 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         }
     }
 
+    private presentConnectors(
+        data: ConnectorRenderDatum[],
+        nodes: ReadonlyMap<string, NodeConfig>,
+        scale: EdgeScale,
+    ): void {
+        if (this.labelText.size) {
+            this.labels ??= new ConnectorLabels(this.config.viewportEl)
+            this.labels.render(
+                this.labelText,
+                {
+                    nodes: [...nodes.values()],
+                    routes: data.map(
+                        edge => ({
+                            id: edge.id,
+                            points: this.getFlattenedEdgePath(edge),
+                            arrowStart: edge.arrowStart,
+                            arrowEnd: edge.arrowEnd,
+                        }),
+                    ),
+                    scale: {
+                        markerSize: scale.worldMarkerSize,
+                        strokeWidth: scale.worldStrokeWidth,
+                    },
+                },
+            )
+        }
+
+        this.config.onConnectorGeometry?.(data)
+    }
+
     public render() {
         if (this.destroyed)
             return
@@ -1448,33 +1493,14 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         // Get current zoom for proportional scaling
         const transform = this.config.getTransform()
         const zoom = transform[2]
-        const connectorScaling = this.config.settings.scaling
-
-        // Marker offsets and hit areas are part of edge geometry/hit testing, so
-        // they stay in world units. Stroke width and arrowhead size are screen
-        // pixels for the drawing backend renderer and must not be pre-scaled here.
-        const edgeScaledSizes = this.config.settings.useZoomCompensatedScaling
-            ? getEdgeScaledSizes(
-                zoom,
-                {
-                    baseStrokeWidth: connectorScaling.strokeWidth,
-                    baseMarkerSize: connectorScaling.markerSize,
-                    baseMarkerOffset: connectorScaling.markerOffset,
-                    baseClickAreaWidth: connectorScaling.clickAreaWidth,
-                    zoomScaling: getAdaptiveBoundedZoomScalingOptions(connectorScaling.zoomScaling),
-                },
-            )
-            : {
-                markerOffset: connectorScaling.markerOffset,
-                clickAreaWidth: connectorScaling.clickAreaWidth,
-                markerSize: connectorScaling.markerSize,
-            }
+        const edgeScaledSizes = getConnectorWorldSizes(this.config.settings, zoom)
         const scaledMarkerOffset = edgeScaledSizes.markerOffset
         const scaledClickAreaWidth = edgeScaledSizes.clickAreaWidth
         const scaledMarkerSizeWorld = edgeScaledSizes.markerSize
         const edgeScale: EdgeScale = {
             markerOffset: scaledMarkerOffset,
             worldMarkerSize: scaledMarkerSizeWorld,
+            worldStrokeWidth: edgeScaledSizes.strokeWidth,
         }
         this.currentEdgeClickAreaWidth = scaledClickAreaWidth
 
@@ -2033,14 +2059,18 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
 
         this.endpointMotion.retain(floatingKeys)
         this.movingEdgeIds = movingEdgeIds
-        this.config.onConnectorGeometry?.(connectorData)
+        this.cachedFlattenedEdgePaths.clear()
+        this.presentConnectors(
+            connectorData,
+            worldNodeMap,
+            edgeScale,
+        )
         this.config.onDraftChange?.(draft)
         this.cachedEdgeConfigs = drawingEdgeConfigsForCache
         this.cachedEdgeScale = edgeScale
         this.cachedWorldNodeMap = worldNodeMap
         this.drawingIsMotionOrigin = true
         this.cachedConnectorData = connectorData
-        this.cachedFlattenedEdgePaths.clear()
 
         this.attachEdgeInteractionHandlers()
     }
@@ -2057,31 +2087,16 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         )
             return false
 
-        const connectorScaling = this.config.settings.scaling
         // Recompute world-space offsets/hit areas on zoom changes. The cached
         // drawing backend edge datum still carries base screen pixels for stroke/arrow sizes;
         // `ConnectorRenderer` applies the matching adaptive bounded curve during
         // paint so path geometry and rendered controls stay in sync.
-        const edgeScaledSizes = this.config.settings.useZoomCompensatedScaling
-            ? getEdgeScaledSizes(
-                zoom,
-                {
-                    baseStrokeWidth: connectorScaling.strokeWidth,
-                    baseMarkerSize: connectorScaling.markerSize,
-                    baseMarkerOffset: connectorScaling.markerOffset,
-                    baseClickAreaWidth: connectorScaling.clickAreaWidth,
-                    zoomScaling: getAdaptiveBoundedZoomScalingOptions(connectorScaling.zoomScaling),
-                },
-            )
-            : {
-                markerOffset: connectorScaling.markerOffset,
-                clickAreaWidth: connectorScaling.clickAreaWidth,
-                markerSize: connectorScaling.markerSize,
-            }
+        const edgeScaledSizes = getConnectorWorldSizes(this.config.settings, zoom)
         this.currentEdgeClickAreaWidth = edgeScaledSizes.clickAreaWidth
         const edgeScale: EdgeScale = {
             markerOffset: edgeScaledSizes.markerOffset,
             worldMarkerSize: edgeScaledSizes.markerSize,
+            worldStrokeWidth: edgeScaledSizes.strokeWidth,
         }
         // A held drawing keeps its marker gaps, so it is reused only when the
         // zoom leaves them unchanged.
@@ -2110,7 +2125,11 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         this.movingEdgeIds = movingEdgeIds
         this.cachedConnectorData = connectorData
         this.cachedFlattenedEdgePaths.clear()
-        this.config.onConnectorGeometry(connectorData)
+        this.presentConnectors(
+            connectorData,
+            this.cachedWorldNodeMap,
+            edgeScale,
+        )
 
         return true
     }
@@ -2174,7 +2193,11 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             return
 
         this.cachedConnectorData = connectorData
-        this.config.onConnectorGeometry(connectorData)
+        this.presentConnectors(
+            connectorData,
+            this.cachedWorldNodeMap,
+            this.cachedEdgeScale,
+        )
     }
 
     private paneClickHandler: ((e: MouseEvent) => void) | null = null
@@ -2441,6 +2464,8 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         }
 
         this.geometry.clear()
+        this.labels?.destroy()
+        this.labelText.clear()
         this.endpointMotion.destroy()
         this.movingEdgeIds.clear()
         this.drawingIsMotionOrigin = false

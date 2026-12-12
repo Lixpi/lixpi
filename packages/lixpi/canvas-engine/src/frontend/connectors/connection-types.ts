@@ -20,6 +20,7 @@ export type ConnectionNode = ConnectionGeometryNode
 
 export type ConnectionEdge<Data = unknown> = SpreadEdge & {
     pathType?: PathType
+    label?: string
     bendPoints?: CanvasEnginePoint[]
     // Overrides ConnectionSettings.floatingEndpoints.mode for this edge.
     // 'off' keeps the stored ports even when the canvas default floats.

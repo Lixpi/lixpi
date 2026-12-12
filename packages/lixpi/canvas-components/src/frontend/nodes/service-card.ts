@@ -40,8 +40,8 @@ export type ServiceCardOptions = {
     appearance?: ServiceCardAppearance
 }
 
-// Accessible, text-heavy service information. The surrounding host owns its
-// frame and geometry; this component can also be used outside a canvas.
+// CanvasBasicNode owns the frame. The card keeps the service identity and
+// every label/value pair together when text wraps or the node is resized.
 export class ServiceCard {
     readonly element: HTMLElement
     private destroyed = false
@@ -98,6 +98,14 @@ export class ServiceCard {
                 </div>
             ` as HTMLElement)
 
+        const body = html`
+            <div className="ui-service-card-body">
+                ${description}
+                ${metadata}
+            </div>
+        ` as HTMLElement
+        body.hidden = description.hidden && metadata.hidden
+
         this.element.setAttribute('aria-label', data.title)
         this.element.replaceChildren(
             html`
@@ -109,8 +117,7 @@ export class ServiceCard {
                     </div>
                 </header>
             ` as HTMLElement,
-            description,
-            metadata,
+            body,
         )
     }
 

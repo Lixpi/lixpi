@@ -23,6 +23,35 @@ import {
     type CanvasPort,
     type EngineNode,
 } from '../../shared/scene/types.ts'
+import {
+    getAdaptiveBoundedZoomScalingOptions,
+    getEdgeScaledSizes,
+} from '../../shared/zoom-scaling/index.ts'
+import {
+    type ConnectionSettings,
+} from './connection-types.ts'
+
+// Layout, hit testing and label clearance use world units. The drawing
+// backend still takes the unscaled stroke and marker sizes in screen pixels.
+export const getConnectorWorldSizes = (
+    settings: Pick<ConnectionSettings, 'scaling' | 'useZoomCompensatedScaling'>,
+    zoom: number,
+) => {
+    const { scaling } = settings
+
+    return settings.useZoomCompensatedScaling
+        ? getEdgeScaledSizes(
+            zoom,
+            {
+                baseStrokeWidth: scaling.strokeWidth,
+                baseMarkerSize: scaling.markerSize,
+                baseMarkerOffset: scaling.markerOffset,
+                baseClickAreaWidth: scaling.clickAreaWidth,
+                zoomScaling: getAdaptiveBoundedZoomScalingOptions(scaling.zoomScaling),
+            },
+        )
+        : scaling
+}
 
 export const registeredConnectorAnchor = (
     node: Pick<EngineNode, 'nodeId' | 'dimensions'>,

@@ -40,7 +40,7 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -68,7 +68,7 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -96,7 +96,7 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -120,11 +120,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -148,11 +148,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -176,11 +176,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -204,11 +204,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 532
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -232,11 +232,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 532
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -245,121 +245,49 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       "source": "clients",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "NATS WebSocket\nRequests + events",
-        "x": 326,
-        "y": 307,
-        "width": 108
-      },
+      "label": "WebSocket",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "NATS commands\nReplies + events",
-        "x": 766,
-        "y": 307,
-        "width": 108
-      },
+      "label": "RPC + events",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "customer",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Runner dispatch\nand control",
-        "x": 613,
-        "y": 207,
-        "width": 82
-      },
+      "label": "Run control",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "nex",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Conversion jobs\nand Blob access",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      },
+      "label": "File jobs",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "records",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read + commit\nApplication records",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      },
+      "label": "Read / write",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "hosted",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Hosted dispatch\nand callbacks",
-        "x": 182,
-        "y": 199,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 490,
-          "y": 250
-        },
-        {
-          "x": 160,
-          "y": 250
-        }
-      ],
-      "sourceOffset": 0.15625
+      "label": "Dispatch",
+      "bidirectional": true
     },
     {
       "source": "registry",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Publish\ncatalog changes",
-        "x": 820,
-        "y": 248,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 945,
-          "y": 235
-        },
-        {
-          "x": 710,
-          "y": 235
-        }
-      ],
-      "sourceOffset": 0.203125,
-      "targetOffset": 0.84375
+      "label": "Catalog events"
     }
   ],
   "columns": [
@@ -416,7 +344,7 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -444,7 +372,7 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -472,7 +400,7 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -496,11 +424,11 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -524,11 +452,11 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -552,11 +480,11 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -580,11 +508,11 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -593,128 +521,49 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       "source": "browser",
       "target": "identity",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Sign in\nLogin JWT",
-        "x": 73,
-        "y": 215,
-        "width": 74
-      },
+      "label": "Sign-in JWT",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "cdn",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "left",
-      "label": {
-        "text": "Load workspace or\naccount portal",
-        "x": 225,
-        "y": 210,
-        "width": 136
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 245,
-          "y": 261
-        },
-        {
-          "x": 383,
-          "y": 261
-        },
-        {
-          "x": 383,
-          "y": 96
-        }
-      ],
-      "sourceOffset": 0.765625
+      "label": "Web app",
+      "bidirectional": true
     },
     {
       "source": "cdn",
       "target": "static",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Fetch static origin",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Static files",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "HTTPS files +\ndocument snapshots",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      },
+      "label": "HTTPS files",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Secure WebSocket\nCommands + events",
-        "x": 238,
-        "y": 506,
-        "width": 152
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 205,
-          "y": 557
-        },
-        {
-          "x": 381,
-          "y": 557
-        },
-        {
-          "x": 381,
-          "y": 696
-        }
-      ],
-      "sourceOffset": 0.640625
+      "label": "WebSocket",
+      "bidirectional": true
     },
     {
       "source": "api",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read + write\nObject Store",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      },
+      "label": "Blob access",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "ebs",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist JetStream files",
-        "x": 766,
-        "y": 645,
-        "width": 108
-      }
+      "label": "Stream files"
     }
   ],
   "columns": [
@@ -768,7 +617,7 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -796,7 +645,7 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -823,7 +672,7 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -847,11 +696,11 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -875,11 +724,11 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -903,11 +752,11 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "position": {
         "x": 0,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -916,95 +765,34 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       "source": "identity",
       "target": "dispatcher",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Connection\nchallenge",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Challenge",
       "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "local",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Local verification",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Local check",
       "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "peer",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Deadline-bound\npeer RPC",
-        "x": 685,
-        "y": 215,
-        "width": 120
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 670,
-          "y": 266
-        },
-        {
-          "x": 820,
-          "y": 266
-        },
-        {
-          "x": 820,
-          "y": 396
-        }
-      ],
-      "sourceOffset": 0.71875
+      "label": "Peer RPC",
+      "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "grant",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Install account +\nsubject permissions",
-        "x": 257,
-        "y": 220,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 505,
-          "y": 271
-        },
-        {
-          "x": 160,
-          "y": 271
-        }
-      ],
-      "sourceOffset": 0.203125
+      "label": "Permissions"
     },
     {
       "source": "grant",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Authorized subject\nRequest / reply",
-        "x": 173,
-        "y": 515,
-        "width": 148
-      },
+      "label": "API request",
       "bidirectional": true
     }
   ],
@@ -1071,7 +859,7 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1099,7 +887,7 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1127,7 +915,7 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1151,11 +939,11 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1179,11 +967,11 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1207,11 +995,11 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -1220,66 +1008,31 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       "source": "placement",
       "target": "reference",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit placement\n+ reference",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Placement"
     },
     {
       "source": "reference",
       "target": "asset",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Resolve Asset ID",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Asset ID"
     },
     {
       "source": "asset",
       "target": "retention",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Retain content\nreference",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Retain Blob"
     },
     {
       "source": "retention",
       "target": "blob",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Resolve Blob key",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Blob key"
     },
     {
       "source": "blob",
       "target": "bytes",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Fetch immutable\nbytes",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Read bytes"
     }
   ],
   "columns": [
@@ -1338,7 +1091,7 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1366,7 +1119,7 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1394,7 +1147,7 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1417,11 +1170,11 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1445,11 +1198,11 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1473,11 +1226,11 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -1486,90 +1239,37 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       "source": "editor",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Submit identified\nProseMirror steps",
-        "x": 326,
-        "y": 7,
-        "width": 108
-      }
+      "label": "Submit steps"
     },
     {
       "source": "api",
       "target": "log",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Append approved\nsteps",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Append steps"
     },
     {
       "source": "log",
       "target": "settle",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Replay over prior\nsnapshot",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Replay steps"
     },
     {
       "source": "log",
       "target": "relay",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Relay accepted\nstep envelopes",
-        "x": 754,
-        "y": 219,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 935,
-          "y": 270
-        },
-        {
-          "x": 600,
-          "y": 270
-        }
-      ],
-      "sourceOffset": 0.171875
+      "label": "Accepted steps"
     },
     {
       "source": "relay",
       "target": "editors",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Publish scoped\ndocument events",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Edit events"
     },
     {
       "source": "editors",
       "target": "editor",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Rebase pending\nsteps",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Rebase"
     }
   ],
   "columns": [
@@ -1628,7 +1328,7 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1655,7 +1355,7 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1683,7 +1383,7 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -1707,11 +1407,11 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1735,11 +1435,11 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1763,11 +1463,11 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -1776,66 +1476,31 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       "source": "output",
       "target": "project",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Apply scoped\nresult",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Apply result"
     },
     {
       "source": "project",
       "target": "commit",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit snapshot\n+ step record",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Save snapshot"
     },
     {
       "source": "commit",
       "target": "publish",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Drain committed\npublication",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Drain outbox"
     },
     {
       "source": "publish",
       "target": "steps",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Publish identified\nsteps",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Publish steps"
     },
     {
       "source": "steps",
       "target": "display",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Relay + replay\nversioned steps",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Step replay"
     }
   ],
   "columns": [
@@ -1893,7 +1558,7 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1921,7 +1586,7 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1949,7 +1614,7 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -1973,11 +1638,11 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -2001,11 +1666,11 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -2029,11 +1694,11 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -2042,66 +1707,31 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       "source": "command",
       "target": "outbox",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Conditional\nacceptance",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Accept task"
     },
     {
       "source": "outbox",
       "target": "queue",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Publish due\nwork",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Queue work"
     },
     {
       "source": "queue",
       "target": "owner",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Reload dispatch\nand take lease",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Take lease"
     },
     {
       "source": "owner",
       "target": "placement",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Persist runner\nassignment",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Assign runner"
     },
     {
       "source": "placement",
       "target": "result",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Typed callbacks",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Callbacks",
       "bidirectional": true
     }
   ],
@@ -2160,7 +1790,7 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2188,7 +1818,7 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2216,7 +1846,7 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2240,11 +1870,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2268,11 +1898,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2296,11 +1926,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2323,11 +1953,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 0,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2351,11 +1981,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2378,11 +2008,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2391,124 +2021,55 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       "source": "api",
       "target": "hosted",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Hosted inventory\nand controls",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Hosted pool",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "customer",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Customer inventory\nand controls",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Customer pool",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "controller",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Scoped dispatch\nto selected runner",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      },
+      "label": "Dispatch",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "graph",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Invoke graph\nUnix socket",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Unix socket",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "native",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Prepare and\nbind workload",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Bind workload",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Built-in\ninference",
-        "x": 218,
-        "y": 506,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 515,
-          "y": 557
-        },
-        {
-          "x": 160,
-          "y": 557
-        }
-      ],
-      "sourceOffset": 0.234375
+      "label": "Inference",
+      "bidirectional": true
     },
     {
       "source": "controller",
       "target": "scratch",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Apply sandbox\nlease + grants",
-        "x": 678,
-        "y": 515,
-        "width": 148
-      },
-      "sourceOffset": 0.703125,
-      "targetOffset": 0.703125
+      "label": "Sandbox grants"
     },
     {
       "source": "native",
       "target": "native-inference",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Native model\nrequests",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      },
+      "label": "Model calls",
       "bidirectional": true
     }
   ],
@@ -2566,7 +2127,7 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2594,7 +2155,7 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2621,7 +2182,7 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2644,11 +2205,11 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2672,11 +2233,11 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2700,11 +2261,11 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2713,70 +2274,35 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       "source": "graph",
       "target": "runner",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Unix socket\nTyped requests",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Unix socket",
       "bidirectional": true
     },
     {
       "source": "runner",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Submit admitted\nmodel request",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Model call",
       "bidirectional": true
     },
     {
       "source": "runner",
       "target": "authority",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Scoped NATS\ncallbacks",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      },
+      "label": "NATS callbacks",
       "bidirectional": true
     },
     {
       "source": "authority",
       "target": "tools",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Validate and invoke\nallowed operation",
-        "x": 326,
-        "y": 307,
-        "width": 108
-      },
+      "label": "Tool call",
       "bidirectional": true
     },
     {
       "source": "authority",
       "target": "checkpoint",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Read + commit\nexecution state",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Checkpoints",
       "bidirectional": true
     }
   ],
@@ -2837,7 +2363,7 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2865,7 +2391,7 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2893,7 +2419,7 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2917,11 +2443,11 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2944,11 +2470,11 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -2971,11 +2497,11 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2984,95 +2510,42 @@ Claude Code and Codex use runner-managed environments with their own native exec
       "source": "ledger",
       "target": "host",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Scoped offer\nand attempt grant",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Attempt grant",
       "bidirectional": true
     },
     {
       "source": "host",
       "target": "harness",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Start bound\nnative turn",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Start turn",
       "bidirectional": true
     },
     {
       "source": "harness",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Native model\nrequests",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      },
+      "label": "Inference",
       "bidirectional": true
     },
     {
       "source": "harness",
       "target": "relay",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "MCP tool calls\nwhen supported",
-        "x": 753,
-        "y": 220,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 930,
-          "y": 271
-        },
-        {
-          "x": 600,
-          "y": 271
-        }
-      ],
-      "sourceOffset": 0.15625
+      "label": "MCP calls",
+      "bidirectional": true
     },
     {
       "source": "relay",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Check scope\nand arguments",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Check scope",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "ledger",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Current attempt\nand access",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      },
+      "label": "Access check",
       "bidirectional": true
     }
   ],
@@ -3130,7 +2603,7 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3158,7 +2631,7 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3186,7 +2659,7 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3209,11 +2682,11 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3237,11 +2710,11 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3265,11 +2738,11 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -3278,79 +2751,37 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       "source": "lead",
       "target": "task",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Accept scoped\nassignment",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Assign task"
     },
     {
       "source": "task",
       "target": "attempt",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Deliver pending\nintent",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Send intent"
     },
     {
       "source": "attempt",
       "target": "report",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Submit report\nwith attempt identity",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Report"
     },
     {
       "source": "report",
       "target": "inbox",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Commit report\nand wake intent",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Report + wake"
     },
     {
       "source": "inbox",
       "target": "pickup",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Deliver retained\nreferences",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "References"
     },
     {
       "source": "pickup",
       "target": "lead",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Wake report\nrecipient",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Wake lead"
     }
   ],
   "columns": [
@@ -3406,7 +2837,7 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -3434,7 +2865,7 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -3458,11 +2889,11 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3486,11 +2917,11 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3513,11 +2944,11 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "position": {
         "x": 880,
-        "y": 150
+        "y": 123
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -3526,75 +2957,25 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       "source": "task-a",
       "target": "report-a",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit first\nresult",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "First result"
     },
     {
       "source": "task-b",
       "target": "report-b",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit second\nresult",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Second result"
     },
     {
       "source": "report-a",
       "target": "synthesis",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Pin first\nreport sequence",
-        "x": 770,
-        "y": 26,
-        "width": 96
-      },
-      "bendPoints": [
-        {
-          "x": 835,
-          "y": 96
-        },
-        {
-          "x": 835,
-          "y": 198
-        }
-      ],
-      "targetOffset": 0.25
+      "label": "Pin report A"
     },
     {
       "source": "report-b",
       "target": "synthesis",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Pin second\nreport sequence",
-        "x": 770,
-        "y": 409,
-        "width": 96
-      },
-      "bendPoints": [
-        {
-          "x": 835,
-          "y": 396
-        },
-        {
-          "x": 835,
-          "y": 294
-        }
-      ],
-      "targetOffset": 0.75
+      "label": "Pin report B"
     }
   ],
   "columns": [
@@ -3647,7 +3028,7 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3675,7 +3056,7 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3702,7 +3083,7 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3726,11 +3107,11 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3754,11 +3135,11 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3781,11 +3162,11 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -3794,67 +3175,32 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       "source": "correction",
       "target": "fence",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist correction\nor loss",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Record change"
     },
     {
       "source": "fence",
       "target": "exit",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Request stop\n+ reconcile",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Stop request",
       "bidirectional": true
     },
     {
       "source": "exit",
       "target": "effects",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Inspect verified\nprior work",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Verify effects"
     },
     {
       "source": "effects",
       "target": "successor",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Continue verified\nwork",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Resume"
     },
     {
       "source": "effects",
       "target": "unresolved",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Hold uncertain\neffect",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      }
+      "label": "Hold for review"
     }
   ],
   "columns": [
@@ -3907,7 +3253,7 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3930,11 +3276,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3957,11 +3303,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -3984,11 +3330,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4012,11 +3358,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
@@ -4040,11 +3386,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 440,
-        "y": 900
+        "y": 808
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4068,11 +3414,11 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "position": {
         "x": 880,
-        "y": 900
+        "y": 808
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -4081,161 +3427,49 @@ Capabilities supply domain behavior through registered contracts. A conversation
       "source": "module",
       "target": "tool",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "top",
-      "label": {
-        "text": "Own Tool\npackages",
-        "x": 256,
-        "y": 126,
-        "width": 108
-      },
-      "bendPoints": [
-        {
-          "x": 377,
-          "y": 96
-        },
-        {
-          "x": 377,
-          "y": 247
-        },
-        {
-          "x": 160,
-          "y": 247
-        }
-      ]
+      "label": "Tools"
     },
     {
       "source": "module",
       "target": "skill",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Own sealed\nSkill resources",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Skills"
     },
     {
       "source": "module",
       "target": "expert",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "top",
-      "label": {
-        "text": "Register domain\nexperts",
-        "x": 837,
-        "y": 126,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 824,
-          "y": 96
-        },
-        {
-          "x": 824,
-          "y": 245
-        },
-        {
-          "x": 1040,
-          "y": 245
-        }
-      ]
+      "label": "Experts"
     },
     {
       "source": "tool",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Expose Tool\nschema",
-        "x": 266,
-        "y": 505,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 160,
-          "y": 556
-        },
-        {
-          "x": 379,
-          "y": 556
-        },
-        {
-          "x": 379,
-          "y": 696
-        }
-      ]
+      "label": "Tool schema"
     },
     {
       "source": "skill",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read authorized\nSkill context",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      }
+      "label": "Skill context"
     },
     {
       "source": "expert",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "right",
-      "label": {
-        "text": "Expose expert\nentry",
-        "x": 805,
-        "y": 505,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 1040,
-          "y": 556
-        },
-        {
-          "x": 824,
-          "y": 556
-        },
-        {
-          "x": 824,
-          "y": 696
-        }
-      ]
+      "label": "Expert entry"
     },
     {
       "source": "registry",
       "target": "execute",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Validate proposed\noperation",
-        "x": 613,
-        "y": 815,
-        "width": 148
-      }
+      "label": "Validate"
     },
     {
       "source": "execute",
       "target": "artifact",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Record run or\ntyped Asset",
-        "x": 766,
-        "y": 945,
-        "width": 108
-      }
+      "label": "Save result"
     }
   ],
   "columns": [
@@ -4309,7 +3543,7 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4337,7 +3571,7 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4365,7 +3599,7 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4389,11 +3623,11 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4417,11 +3651,11 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
@@ -4445,11 +3679,11 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -4458,66 +3692,31 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       "source": "observe",
       "target": "fence",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist retirement\ncandidate",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Mark retiring"
     },
     {
       "source": "fence",
       "target": "move",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Prove placement\nexclusion",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Confirm fence"
     },
     {
       "source": "move",
       "target": "membership",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Verify replica\nhealth + drain",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Drain replicas"
     },
     {
       "source": "membership",
       "target": "verify",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Observe peer\nexclusion",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Verify peers"
     },
     {
       "source": "verify",
       "target": "terminate",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Verify safe\ntermination",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Terminate"
     }
   ],
   "columns": [

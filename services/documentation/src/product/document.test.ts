@@ -164,7 +164,12 @@ describe('Product Markdown', () => {
                 source: 'request',
                 target: 'api',
                 kind: 'forward',
-                sourceOffset: 2,
+                label: {
+                    text: 'Request',
+                    x: 20,
+                    y: 40,
+                    width: 80,
+                },
             }],
         },
         {
@@ -212,6 +217,7 @@ describe('Product content', () => {
                 expect(result.scene.nodes).toHaveLength(definition.nodes.length)
                 expect(result.scene.edges).toHaveLength(definition.edges.length)
                 expect(result.scene.edges.every(edge => edge.path === 'orthogonal')).toBe(true)
+                expect(scene.edges.map(edge => edge.label)).toEqual(definition.edges.map(edge => edge.label))
                 expect(result.bounds.width).toBeGreaterThan(0)
                 expect(result.bounds.height).toBeGreaterThan(0)
                 expect(result.bounds.width).toBeLessThanOrEqual(1200)
@@ -225,13 +231,6 @@ describe('Product content', () => {
                     for (const [index, box] of boxes.entries()) {
                         for (const other of boxes.slice(index + 1))
                             expect(rectanglesOverlap(box, other)).toBe(false)
-
-                        for (const { label } of definition.edges)
-                            if (label)
-                                expect(rectanglesOverlap(box, {
-                                    ...label,
-                                    height: 46,
-                                }), `${definition.title}: ${label.text} overlaps node at ${box.x}, ${box.y}`).toBe(false)
                     }
                 }
             }
