@@ -5,8 +5,13 @@ import {
 } from 'vitest'
 import {
     type CanvasCollaborationPresence,
+    type CanvasState,
+    type ShapeCanvasNode,
 } from '@lixpi/constants'
-import { readCanvasPresence } from './canvas-collaboration-input.ts'
+import {
+    applyCanvasChanges,
+    readCanvasPresence,
+} from './canvas-collaboration-input.ts'
 
 const playback = {
     nodeId: 'video-1',
@@ -140,4 +145,86 @@ describe('Canvas control presence', () => {
             controlId: 'x'.repeat(193),
         } }],
     ])('rejects %s', (_label, input) => void expect(() => readCanvasPresence(input as CanvasCollaborationPresence)).toThrow('INVALID_CANVAS_PRESENCE'))
+})
+
+const emptyState: CanvasState = {
+    viewport: {
+        x: 0,
+        y: 0,
+        zoom: 1,
+    },
+    nodes: [],
+    edges: [],
+}
+
+const shape: ShapeCanvasNode = {
+    nodeId: 'shape-a',
+    type: 'shape',
+    shape: 'ellipse',
+    style: {
+        fill: '#336699',
+        border: null,
+    },
+    text: 'Label',
+    position: {
+        x: 10,
+        y: 20,
+    },
+    dimensions: {
+        width: 120,
+        height: 120,
+    },
+}
+
+describe('Canvas graph changes — shape nodes', () => {
+    it('accepts a valid shape node', () => {
+        const parentedShape: ShapeCanvasNode = {
+            ...shape,
+            parentId: 'parent',
+            extent: [[0, 0], [500, 500]],
+            expandParent: true,
+        }
+
+        expect(applyCanvasChanges(emptyState, { nodes: [parentedShape] }).nodes).toEqual([parentedShape])
+    })
+
+    it.each([
+        ['an unknown shape kind', {
+            ...shape,
+            shape: 'triangle',
+        }],
+        ['a fill that is not a hex color', {
+            ...shape,
+            style: { fill: 'url(https://example.invalid/a.png)' },
+        }],
+        ['a malformed extent', {
+            ...shape,
+            extent: [],
+        }],
+        ['an invalid parent ID', {
+            ...shape,
+            parentId: 42,
+        }],
+        ['a null style', {
+            ...shape,
+            style: null,
+        }],
+        ['an Asset reference', {
+            ...shape,
+            assetId: 'asset',
+        }],
+        ['markup in an unknown field', {
+            ...shape,
+            svg: '<svg></svg>',
+        }],
+    ])('rejects a shape with %s', (_label, node) => void expect(() => applyCanvasChanges(emptyState, { nodes: [node as ShapeCanvasNode] })).toThrow('INVALID_CANVAS_CHANGES'))
+
+    it('rejects an unknown node type', () => {
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [{
+                ...shape,
+                type: 'circle',
+            } as unknown as ShapeCanvasNode],
+        })).toThrow('INVALID_CANVAS_CHANGES')
+    })
 })

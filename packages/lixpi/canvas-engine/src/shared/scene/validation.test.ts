@@ -140,4 +140,38 @@ describe('Scene validation', () => {
             }],
         })).toThrow(CanvasDiagnosticError)
     })
+
+    it('accepts known floating endpoint overrides and rejects unknown ones', () => {
+        const input = scene([node('a'), node('b')])
+        const edge = {
+            edgeId: 'ab',
+            source: {
+                nodeId: 'a',
+                portId: 'port',
+            },
+            target: {
+                nodeId: 'b',
+                portId: 'port',
+            },
+            path: 'straight' as const,
+            data: null,
+        }
+
+        for (const floatingEndpoints of ['off', 'perimeter', 'side-center'] as const)
+            expect(() => validateScene({
+                ...input,
+                edges: [{
+                    ...edge,
+                    floatingEndpoints,
+                }],
+            })).not.toThrow()
+
+        expect(() => validateScene({
+            ...input,
+            edges: [{
+                ...edge,
+                floatingEndpoints: 'anywhere' as 'off',
+            }],
+        })).toThrow(CanvasDiagnosticError)
+    })
 })

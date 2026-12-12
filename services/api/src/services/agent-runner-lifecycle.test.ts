@@ -51,6 +51,7 @@ const instanceFor = (request: {
     `sbx-${createHash('sha256').update(JSON.stringify([request.customerId, request.launchRequestId])).digest('hex').slice(0, 32)}`
 
 type FixtureOptions = {
+    standalone?: boolean
     claude?: boolean
     signedOut?: boolean
     preflightFailure?: 'claude-sign-in-required' | 'engine-failure'
@@ -67,6 +68,7 @@ type FixtureOptions = {
     inspectedLeaseMs?: number
     custom?: 'negotiated' | 'missing' | 'unversioned'
     customModelId?: string
+    reasoningEffort?: string
     fileGrants?: AgentFileGrantSelection[]
     parentParticipantId?: string
     expectedAuthMode?: 'customer-api-key' | 'customer-sign-in' | 'lixpi-metered'
@@ -354,6 +356,7 @@ const setup = (configuration: FixtureOptions = {}) => {
                         supportedOperations: ['prompt'],
                     } : {
                         modelId: 'gpt-6.2-sol',
+                        ...(configuration.reasoningEffort !== undefined && { reasoningEffort: configuration.reasoningEffort }),
                         supportedOperations: ['interrupt'],
                     },
                 }),
@@ -381,10 +384,18 @@ const setup = (configuration: FixtureOptions = {}) => {
                 organizationId: 'org',
                 workspaceId: 'space',
                 userId: 'user',
-                account: {
-                    identityKey: 'issuer-subject',
-                    tokenExpiresAt: Date.now() + 60_000,
-                },
+                ...(configuration.standalone ? {
+                    runnerIdentity: {
+                        identityKey: 'issuer-subject',
+                        subject: 'user',
+                    },
+                } : {
+                    account: {
+                        identityKey: 'issuer-subject',
+                        subject: 'user',
+                        tokenExpiresAt: Date.now() + 60_000,
+                    },
+                }),
                 fences: [],
             }),
             service: () => ({ sessions: { command: reconnect } }),
@@ -423,7 +434,7 @@ afterEach(() => {
 })
 
 describe('agent runner lifecycle', () => {
-    it('derives the Settings profile from the verified account for an explicitly enrolled local Claude subscription', async () => {
+    it.each([false, true])('derives the Settings profile for an enrolled Claude subscription (standalone %s)', async standalone => {
         vi.stubEnv('ENVIRONMENT', 'local')
         vi.stubEnv('STAGE', 'Shelby-local')
         vi.stubEnv('AGENT_NATIVE_SANDBOX_RUNNER_ID', 'runner')
@@ -432,6 +443,7 @@ describe('agent runner lifecycle', () => {
             request,
             rows,
         } = setup({
+            standalone,
             claude: true,
             mode: 'customer-sign-in',
         })
@@ -895,6 +907,32 @@ describe('agent runner lifecycle', () => {
             modelClass: 'sol',
         })
         expect(reconnect).toHaveBeenCalledTimes(2)
+    })
+
+    it('stores the reasoning effort attested by the native runner', async () => {
+        const {
+            service,
+            request,
+            rows,
+        } = setup({ reasoningEffort: 'high' })
+        await expect(service.apply(meta as never, intent as never)).resolves.toEqual({ status: 'delivered' })
+        expect(request.mock.calls.find(([, payload]) => payload.kind === 'bind')?.[1].binding).toMatchObject({
+            reasoningEffort: 'high',
+        })
+        expect(rows.get('PARTICIPANT_BINDING#1#helper')).toMatchObject({ reasoningEffort: 'high' })
+    })
+
+    it.each([' ', 'é'.repeat(129)])('keeps malformed native effort out of the binding', async reasoningEffort => {
+        const {
+            service,
+            request,
+            rows,
+        } = setup({ reasoningEffort })
+        await expect(service.apply(meta as never, intent as never)).resolves.toMatchObject({
+            reason: 'CONVERSATION_NATIVE_BINDING_PENDING',
+        })
+        expect(request.mock.calls.some(([, payload]) => payload.kind === 'bind')).toBe(false)
+        expect(rows.has('PARTICIPANT_BINDING#1#helper')).toBe(false)
     })
 
     it('uses the saved placement when it identifies one eligible profile', async () => {

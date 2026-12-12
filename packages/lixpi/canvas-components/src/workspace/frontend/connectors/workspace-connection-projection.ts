@@ -5,13 +5,17 @@ import {
 import {
     buildNodesById,
     computeWorldPosition,
+    getAdaptiveBoundedZoomScalingOptions,
+    getEdgeScaledSizes,
     type CanvasEngineRect,
     type EngineNode,
 } from '@lixpi/canvas-engine/shared'
 import {
     type ConnectionEdge,
     type ConnectionSettings,
+    type ConnectorSideOptions,
 } from '@lixpi/canvas-engine/frontend/connectors'
+import { arrowRightMarkerBodyLengthFraction } from '@lixpi/ui-kit/svg'
 import {
     computeSpreadTValues,
     type WorkspaceConnectionNodeData,
@@ -36,6 +40,43 @@ const fraction = (
         : fallback
 }
 
+// Zoom compensation makes world-space markers and gaps largest at the lowest
+// compensated zoom. Sides that fit them there fit at every other zoom. A side
+// shows an arrowhead when it fits at 100% zoom with a quarter left for the line.
+const connectorSideOptions = (settings: ConnectionSettings): ConnectorSideOptions => {
+    const {
+        markerOffset,
+        markerSize,
+        strokeWidth,
+        clickAreaWidth,
+        zoomScaling,
+    } = settings.scaling
+    const largest = settings.useZoomCompensatedScaling
+        ? getEdgeScaledSizes(
+            zoomScaling.minZoom,
+            {
+                baseStrokeWidth: strokeWidth,
+                baseMarkerSize: markerSize,
+                baseMarkerOffset: markerOffset,
+                baseClickAreaWidth: clickAreaWidth,
+                zoomScaling: getAdaptiveBoundedZoomScalingOptions(zoomScaling),
+            },
+        )
+        : {
+            markerOffset,
+            markerSize,
+        }
+
+    return {
+        style: {
+            markerOffset: largest.markerOffset,
+            worldMarkerSize: largest.markerSize,
+            markerBodyLengthFraction: arrowRightMarkerBodyLengthFraction,
+        },
+        minimumRoom: markerSize * arrowRightMarkerBodyLengthFraction * 1.25,
+    }
+}
+
 // Projects logical attachments onto each node's connector footprint. Port
 // coordinates remain local to the visual node in the published engine scene.
 export class WorkspaceConnectionProjection<Data extends WorkspaceConnectionNodeData> {
@@ -43,7 +84,7 @@ export class WorkspaceConnectionProjection<Data extends WorkspaceConnectionNodeD
     private edgeIds = new Set<string>()
 
     constructor(private readonly options: WorkspaceConnectionProjectionOptions<Data>) {
-        this.ports = new WorkspaceEdgePorts(options.settings.lineCurve)
+        this.ports = new WorkspaceEdgePorts(options.settings)
     }
 
     project(
@@ -82,15 +123,30 @@ export class WorkspaceConnectionProjection<Data extends WorkspaceConnectionNodeD
                 dimensions: node.dimensions,
             } as CanvasNode),
         )
+        const sides = this.ports.chooseSides(
+            connectionNodes,
+            edges,
+            connectorSideOptions(this.options.settings),
+        )
         const spread = computeSpreadTValues(
-            [...edges],
+            edges.map(edge => {
+                const chosen = sides.get(edge.edgeId)
+
+                return chosen ? {
+                    ...edge,
+                    sourceHandle: chosen.source,
+                    targetHandle: chosen.target,
+                } : edge
+            }),
             wireNodes,
             this.options.settings,
+            true,
         )
         const projected = this.ports.project(
             connectionNodes,
             edges,
             spread,
+            sides,
         )
         const connectionById = buildNodesById(projected.nodes)
         this.edgeIds = new Set(

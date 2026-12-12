@@ -1,0 +1,15 @@
+services:
+    lixpi-svg-shapes:
+        profiles: ["dev"]
+        image: lixpi/svg-shapes
+        build:
+            context: ../../../..
+            dockerfile: packages/lixpi/svg-shapes-library/Dockerfile
+        init: true
+        ports:
+            - '127.0.0.1:3004:3004'
+        volumes:
+            - ../../../../packages/lixpi/svg-shapes-library/library:/library:ro
+        read_only: true
+        security_opt:
+            - no-new-privileges:true

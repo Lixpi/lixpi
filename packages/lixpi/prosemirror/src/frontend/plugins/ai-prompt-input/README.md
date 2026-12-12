@@ -8,7 +8,7 @@
 2. Cmd/Ctrl+Enter, the injected submit button, or `SUBMIT_AI_PROMPT_META` starts submission.
 3. `extractContentJSON()` returns the input node children as ProseMirror JSON.
 4. `getInputAttrs()` reads the explicit image/video mode, reasoning and media model rows, configuration-matrix selections, and multi-model attrs from the input node.
-5. `onSubmit()` receives `{ contentJSON, mediaGenerationMode, aiReasoningModels, reasoningOptions, useMultipleReasoningModels, useMultipleImageModels, useMultipleVideoModels, imageOptions, videoOptions }`. `reasoningOptions.configGroups` carries the API-authored reasoning settings. `imageOptions.aiImageModels` and `videoOptions.aiVideoModels` are ordered arrays, and only the media options for `mediaGenerationMode` are included. Prompt wording never changes the selected media type. The three multi-model booleans are derived from the corresponding row count. Each selected reasoning or active media model keeps its own configuration selection. `contentJSON` retains typed `prompt_reference` atoms; the browser does not derive or send a second reference list.
+5. `onSubmit()` receives the prompt content, media mode, model selections, and configuration groups. When the host provides the profile menu and the user selects a saved profile, the payload also carries its `modelProfileId` for a new conversation. `reasoningOptions.configGroups` carries the API-authored reasoning settings. `imageOptions.aiImageModels` and `videoOptions.aiVideoModels` are ordered arrays, and only the media options for `mediaGenerationMode` are included. Prompt wording never changes the selected media type. The three multi-model booleans are derived from the corresponding row count. Each selected reasoning or active media model keeps its own configuration selection. `contentJSON` retains typed `prompt_reference` atoms; the browser does not derive or send a second reference list.
 6. Keyboard and button submission await the host acknowledgement before clearing an unchanged draft. Missing model selection and submission failures reach the optional `onSubmitError` callback; the host presents those errors and the draft remains available.
 7. The host routes the payload. The canvas-wide host creates a standalone hidden AI chat thread for the submitted user message and projects its pending branch marker. Capability-module atoms remain in the stored user message, and the marker renders them through the same `prompt-reference-chip-capability-module` factory used by the editable composer.
 
@@ -104,13 +104,12 @@ div.ai-prompt-input-wrapper[data-empty]
     ├── [button.ai-prompt-model-menu-trigger, unless externally mounted]
     └── [submit button from createSubmitButton()]
 └── div.bubble-menu.ai-prompt-model-menu-info-bubble
-    └── div.ai-prompt-model-menu-content
-        ├── section.ai-prompt-model-menu-section  Reasoning model
-        ├── section.ai-prompt-model-menu-section  Image model
-        └── section.ai-prompt-model-menu-section  Video model
+    └── [section.ai-prompt-model-profile-menu or div.ai-prompt-model-menu-content]
 ```
 
-The reasoning section mounts an `Add model` action and one API-authored configuration row per selected reasoning model. Each row has its own single-select model dropdown, any synchronized reasoning controls, and a removal control.
+Hosts that supply `createModelProfileMenu` mount it in the settings popup. The workspace composer uses the signed-in account's saved profiles. Its selection applies to new chats. Choosing the inherited profile leaves the API's usual inheritance in effect. Saved profile edits update the account record against its loaded revision and affect every chat using that profile. The Image / Video switch remains available next to the popup.
+
+The default popup for hosts without a profile menu mounts an `Add model` action and one API-authored configuration row per selected reasoning model. Each row has its own single-select model dropdown, any synchronized reasoning controls, and a removal control.
 
 The image section mounts an `Add model` action and one API-authored configuration row per selected image model. Each row has its own single-select sliding dropdown and removal control. It is visible only in image mode.
 
@@ -130,7 +129,7 @@ Model selectors use the ui-kit sliding dropdown. Every option renders its provid
 
 The model settings button is created by `createModelMenuTrigger()` and opens a shared `BubbleMenu` anchored to the trigger. Its visible summary subscribes to the AI model catalog so asynchronously loaded model metadata and matrix defaults replace temporary raw ids. With one selected media model, the summary contains that model's provider icon, name, and configuration values. With multiple selected media models, it says `Using multiple models`, follows the label with one provider icon for each selected model, and omits configuration values. The adjacent Image / Video switch already shows the active media mode. Aspect ratios use the same proportional rectangle glyph as the matrix control, durations use `clockIcon`, the model boundary uses the fading vertical separator from the canvas node footer, and configuration values use dot separators. Hosts may mount the button outside the prompt wrapper while the menu remains owned and positioned by the NodeView. In the workspace right control rail, the mode switch and model settings button share one pill. Hovering or opening the model settings activates one full-pill backing element at the bottom of the rail's stacking order. Both controls render above it. The Image / Video panel keeps an opaque white base between that backing element and its translucent SVG switch, so the model hover cannot recolor or interfere with the switch. The model trigger keeps its ARIA label, and the ui-kit help-tooltip provider renders that label as visible hover or focus help without a browser `title` tooltip. Its `aria-expanded` state suppresses that tooltip while the model settings menu is open. The workspace uses the expanded state to share menu visibility and can mirror the popup and an open nested control in follow mode without changing the local prompt or model settings.
 
-The menu content is built from three `ai-prompt-model-menu-section` blocks:
+The default model settings menu content uses three `ai-prompt-model-menu-section` blocks.
 
 - `Reasoning model`
 - `Image model`

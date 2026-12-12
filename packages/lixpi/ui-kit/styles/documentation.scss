@@ -80,6 +80,111 @@ textarea {
     display: none;
 }
 
+// Product guides render through a read-only ProseMirror document. Embedded
+// node views own native canvases while the document owns text and structure.
+.documentation-product-page {
+    box-sizing: border-box;
+    height: 100%;
+    overflow: auto;
+    padding: 48px 24px 24px;
+    color: var(--theme-text);
+    background: var(--theme-background);
+}
+
+.documentation-product-article {
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.documentation-product-embed {
+    white-space: normal;
+}
+
+.documentation-product-article > h2 {
+    margin-block: 32px 16px;
+    scroll-margin-top: 24px;
+}
+
+.documentation-product-article > blockquote {
+    margin-inline: 0;
+    padding-inline-start: 20px;
+    border-inline-start: 2px solid var(--theme-text-muted);
+    color: var(--theme-text-muted);
+}
+
+.documentation-product-article pre {
+    overflow: auto;
+}
+
+.documentation-product-article table {
+    display: block;
+    overflow: auto;
+    overscroll-behavior-y: auto;
+    border-collapse: collapse;
+}
+
+.documentation-product-article :is(td, th) {
+    padding: 12px;
+    text-align: start;
+    vertical-align: top;
+    border-bottom: 1px solid var(--theme-text-muted);
+}
+
+.documentation-product-figure {
+    margin: 32px 0;
+    padding-block: 0;
+    min-width: 0;
+}
+
+.documentation-product-canvas {
+    position: relative;
+    width: 100%;
+    min-height: 240px;
+    margin-block: 16px;
+    overflow: hidden;
+}
+
+.documentation-product-error {
+    color: var(--theme-text-muted);
+}
+
+.documentation-product-annotations {
+    pointer-events: none;
+    color: var(--canvas-text, inherit);
+}
+
+.documentation-product-node {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 10px;
+    text-align: center;
+    font-size: var(--web-client-font-heading, 18.75px);
+    font-weight: 600;
+    line-height: 1.2;
+
+    img {
+        object-fit: contain;
+    }
+}
+
+.documentation-product-node-title {
+    font-size: inherit;
+    font-weight: 600;
+}
+
+.documentation-product-connection-label {
+    position: absolute;
+    box-sizing: border-box;
+    padding: 0;
+    text-align: center;
+    font-size: var(--web-client-font-small, 14px);
+    line-height: 1.35;
+    white-space: pre-line;
+}
+
 .documentation-inspector-tabs-host {
     flex-shrink: 0;
 }

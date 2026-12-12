@@ -70,6 +70,7 @@ const recoveryLabels: Record<ConversationSessionRecovery['state'], string> = {
 }
 const commandLabels: Record<ConversationSessionCommand['kind'], string> = {
     promote: 'Change lead',
+    'make-connected-lead': 'Make connected agent lead',
     steer: 'Steer work',
     'request-child': 'Start a helper',
     'claim-task': 'Claim work',
@@ -429,22 +430,6 @@ export class WorkspaceConversationSessionPanel {
                     participant.execution?.activeAttemptId,
                 )
                 const task = participant.execution?.activeTaskId
-
-                if (
-                    active
-                    && available
-                    && !isLead
-                )
-                    buttons.push(
-                        this.button(
-                            'Make lead',
-                            () => void this.session.send({
-                                kind: 'promote',
-                                participantId,
-                                expectedLeadRevision: status.leadRevision,
-                            }),
-                        ),
-                    )
 
                 if (
                     active

@@ -10,7 +10,10 @@ import {
 import {
     type EngineNode,
 } from '@lixpi/canvas-engine/shared'
-import { WorkspaceEdgePorts } from './workspace-edge-ports.ts'
+import {
+    WorkspaceEdgePorts,
+    type WorkspaceEdgePortSettings,
+} from './workspace-edge-ports.ts'
 import {
     type WorkspaceConnectionNodeData,
 } from './workspace-connection-manager.ts'
@@ -36,6 +39,18 @@ const node = (nodeId: string, type: CanvasNode['type'] = 'document'): EngineNode
     }
 }
 
+const at = (
+    nodeId: string,
+    x: number,
+    y: number,
+): EngineNode<WorkspaceConnectionNodeData> => ({
+    ...node(nodeId),
+    position: {
+        x,
+        y,
+    },
+})
+
 const nodes = [node('source'), node('target'), node('other', 'image')]
 const edge: WorkspaceEdge = {
     edgeId: 'edge/a:b',
@@ -51,7 +66,7 @@ const edge: WorkspaceEdge = {
 
 describe('WorkspaceEdgePorts', () => {
     it('keeps distinct stored attachments on the same node and stable IDs across layout changes', () => {
-        const ports = new WorkspaceEdgePorts('straight')
+        const ports = new WorkspaceEdgePorts({ lineCurve: 'straight' })
         const second = {
             ...edge,
             edgeId: 'second',
@@ -79,7 +94,7 @@ describe('WorkspaceEdgePorts', () => {
     })
 
     it('accepts live message/layout anchors without rewriting untouched persisted attachments', () => {
-        const ports = new WorkspaceEdgePorts('straight')
+        const ports = new WorkspaceEdgePorts({ lineCurve: 'straight' })
         const graph = ports.project(nodes, [edge], new Map([[edge.edgeId, {
             sourceT: 0.9,
             targetT: 0.1,
@@ -100,8 +115,8 @@ describe('WorkspaceEdgePorts', () => {
         expect(changed.sourceMessageId).toBe('message')
     })
 
-    it('uses product defaults for unstated handles and does not accept ports belonging to another node', () => {
-        const ports = new WorkspaceEdgePorts('horizontal-bezier')
+    it('uses the media target policy for unstated handles and does not accept ports belonging to another node', () => {
+        const ports = new WorkspaceEdgePorts({ lineCurve: 'horizontal-bezier' })
         const graph = ports.project(nodes, [{
             edgeId: 'defaults',
             sourceNodeId: 'source',
@@ -119,9 +134,59 @@ describe('WorkspaceEdgePorts', () => {
         expect(graph.edges[0]!.path).toBe('horizontal-bezier')
     })
 
+    it('chooses facing sides from current geometry and reads the live path setting', () => {
+        const settings: WorkspaceEdgePortSettings = { lineCurve: 'orthogonal' }
+        const ports = new WorkspaceEdgePorts(settings)
+        const plain: WorkspaceEdge = {
+            edgeId: 'plain',
+            sourceNodeId: 'source',
+            targetNodeId: 'target',
+        }
+        const below = ports.project([at('source', 0, 0), at('target', 0, 500)], [plain])
+        expect(ports.resolve(below.edges[0]!.source)?.handle).toBe('bottom')
+        expect(ports.resolve(below.edges[0]!.target)?.handle).toBe('top')
+        expect(below.edges[0]!.path).toBe('orthogonal')
+        const beside = ports.project([at('source', 0, 0), at('target', 500, 0)], [plain])
+        expect(ports.resolve(beside.edges[0]!.source)?.handle).toBe('right')
+        expect(ports.resolve(beside.edges[0]!.target)?.handle).toBe('left')
+        settings.lineCurve = 'bezier'
+        expect(ports.project([at('source', 0, 0), at('target', 0, 500)], [plain]).edges[0]!.path).toBe('bezier')
+        expect(ports.project([at('source', 0, 0), at('target', 0, 500)], [{
+            ...plain,
+            pathType: 'straight',
+        }]).edges[0]!.path).toBe('straight')
+    })
+
+    it('keeps stored top and bottom handles and fractions', () => {
+        const ports = new WorkspaceEdgePorts({ lineCurve: 'straight' })
+        const graph = ports.project(nodes, [{
+            ...edge,
+            sourceHandle: 'bottom',
+            targetHandle: 'top',
+        }])
+        const source = graph.nodes[0]!.ports.find(port => port.id === graph.edges[0]!.source.portId)
+        const target = graph.nodes[1]!.ports.find(port => port.id === graph.edges[0]!.target.portId)
+        expect(source?.direction).toBe('bottom')
+        expect(source?.anchor).toEqual({
+            x: 20,
+            y: 200,
+        })
+        expect(target?.direction).toBe('top')
+        expect(target?.anchor).toEqual({
+            x: 80,
+            y: 0,
+        })
+        expect(ports.resolve(graph.edges[0]!.source)).toEqual({
+            nodeId: 'source',
+            handle: 'bottom',
+            t: 0.2,
+        })
+        expect(graph.edges[0]!.path).toBe('orthogonal')
+    })
+
     it('leaves valid bindings intact after rejected projection and clears only its own instance', () => {
-        const a = new WorkspaceEdgePorts('straight')
-        const b = new WorkspaceEdgePorts('straight')
+        const a = new WorkspaceEdgePorts({ lineCurve: 'straight' })
+        const b = new WorkspaceEdgePorts({ lineCurve: 'straight' })
         const graph = a.project(nodes, [edge])
         b.project(nodes, [edge])
         expect(() => a.project(nodes, [{

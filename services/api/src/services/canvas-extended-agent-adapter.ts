@@ -308,7 +308,10 @@ class CanvasExtendedAgentAdapter {
                     ),
                 )
             },
-            planGeneratedOutputReview: async review => reviewPlan(await canvas(), review),
+            planGeneratedOutputReview: async review => ({
+                ...reviewPlan(await canvas(), review),
+                requiresAtomicLayoutReview: true,
+            }),
             reviewGeneratedOutput: async (review, leases) => {
                 const request = reviewRequest(workspaceId, review)
                 const state = await canvas()

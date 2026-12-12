@@ -5,6 +5,10 @@ import {
     type ConversationEvent,
     type ConversationRun,
     type ConversationLaunchChoice,
+    type ConversationNativeAgentActivityPage,
+    type ConversationNativeAgentActivityReadRequest,
+    type ConversationNativeAgentTreePage,
+    type ConversationNativeAgentTreeReadRequest,
     type ConversationApprovalRequest,
     type ConversationApprovalResponse,
     type ConversationPendingApproval,
@@ -24,6 +28,8 @@ export type WorkspaceConversationSessionPorts = {
     participants: (request: ConversationSessionReadRequest) => Promise<ConversationParticipantsPage>
     status: (request: ConversationSessionReadRequest) => Promise<ConversationSessionStatus>
     activity: (request: ConversationSessionReadRequest) => Promise<ConversationActivityPage>
+    nativeAgents?: (request: ConversationNativeAgentTreeReadRequest) => Promise<ConversationNativeAgentTreePage>
+    nativeAgentActivity?: (request: ConversationNativeAgentActivityReadRequest) => Promise<ConversationNativeAgentActivityPage>
     reports: (request: ConversationSessionReadRequest) => Promise<ConversationReportsPage>
     command: (request: ConversationSessionCommandRequest) => Promise<ConversationSessionAcknowledgement>
     revokeHistory?: (conversationAssetId: string) => void

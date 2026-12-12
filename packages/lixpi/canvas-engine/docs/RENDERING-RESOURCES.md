@@ -37,6 +37,8 @@ See the [material validation and lifecycle tests](../src/frontend/rendering/pixi
 
 ## Captures and disposal
 
+The renderer's `exportDrawingLayer()` draws the current viewport and returns its GPU layers in a canvas. DOM nodes and native video are outside that canvas and must be composed separately. Wait for the required media to load before exporting; renderer readiness only covers initialization.
+
 A capture lists included layers/groups, excluded output groups, a coordinate space and bounds. Declare the effect's own output in `exclude` to avoid feedback. The backend orders captures by dependencies and rejects cycles. `sampleBounds` limits invalidation to the rectangles actually sampled; include displacement/filter margins. `enabled: false` pauses refresh while keeping the capture texture allocated. Enabling it requests fresh content before dependent drawing.
 
 `displace` samples a capture through a displacement texture and returns a disposer for that attachment. Captures and displacement inputs retain stable handles across bounds changes. Dispose the effect attachment before releasing its sampled resources, or let the owning scope dispose them together.

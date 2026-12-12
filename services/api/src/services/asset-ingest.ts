@@ -25,6 +25,21 @@ export type AssetIngestResult = {
     originalUrl: string
 }
 
+export const inspectAssetFile = async (
+    buffer: Buffer,
+    originalName: string,
+) => {
+    const detection = await detectFileType(buffer, originalName)
+
+    if (detection.rejected)
+        throw new AssetFileRejectedError(detection.reason)
+
+    if (!MEDIA_POLICY[detection.mimeType])
+        throw new AssetFileRejectedError('Unsupported file type')
+
+    return detection
+}
+
 export const ingestAssetFile = async ({
     organizationId,
     workspaceId,
@@ -34,6 +49,7 @@ export const ingestAssetFile = async ({
     expectedKind,
     assetId,
     withAssetWrite,
+    persistAsset = input => AssetModel.create(input),
 }: {
     organizationId: string
     workspaceId: string
@@ -43,16 +59,9 @@ export const ingestAssetFile = async ({
     expectedKind?: AssetMediaKind
     assetId?: string
     withAssetWrite?: <T>(write: () => Promise<T>) => Promise<T>
+    persistAsset?: (input: Parameters<typeof AssetModel.create>[0]) => ReturnType<typeof AssetModel.create>
 }): Promise<AssetIngestResult> => {
-    const detection = await detectFileType(buffer, originalName)
-
-    if (detection.rejected)
-        throw new AssetFileRejectedError(detection.reason)
-
-    const policy = MEDIA_POLICY[detection.mimeType]
-
-    if (!policy)
-        throw new AssetFileRejectedError('Unsupported file type')
+    const detection = await inspectAssetFile(buffer, originalName)
 
     if (
         expectedKind
@@ -68,7 +77,7 @@ export const ingestAssetFile = async ({
     })
     const now = Date.now()
     const createAsset = () =>
-        AssetModel.create({
+        persistAsset({
             ...(assetId ? { assetId } : {}),
             organizationId,
             title: originalName,

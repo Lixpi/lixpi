@@ -1,5 +1,6 @@
 import { AuthPanel } from '@lixpi/ui-kit/components/auth-panel'
 import { lixpiLogo } from '@lixpi/ui-kit/svg'
+import { AccountSetupConflict } from './users/userService.ts'
 
 // One hosted authentication entry for both existing and new accounts. Account
 // discovery and registration belong to Auth0 after proof of identity.
@@ -11,7 +12,7 @@ export class AuthenticationFailure {
 
     show(
         target: HTMLElement,
-        failed = false,
+        failed: boolean | AccountSetupConflict = false,
     ): void {
         this.destroy()
         this.view = new AuthPanel({
@@ -19,7 +20,11 @@ export class AuthenticationFailure {
             logo: lixpiLogo,
             title: 'Welcome to Lixpi',
             description: 'Sign in to continue to your workspace.',
-            message: failed ? 'Sign-in could not be completed. Please try again.' : undefined,
+            message: failed instanceof AccountSetupConflict
+                ? 'Ask your server administrator to set up this account.'
+                : failed
+                    ? 'Sign-in could not be completed. Please try again.'
+                    : undefined,
             actions: [{
                 label: 'Sign in',
                 onClick: () => void this.signIn(target),

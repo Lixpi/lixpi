@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 
@@ -133,7 +134,7 @@
         left: 50%;
         transform: translateX(-50%);
         width: var(--side-panel-resize-handle-width, #{themeScope.token("panel-resize-handle-width", themePalette.$roles)});
-        background-image: var(--side-panel-resize-handle-gradient, #{themeScope.token("panel-resize-handle-gradient", themePalette.$roles)});
+        @include gradientSeparator.paint(vertical);
         border-radius: #{themeScope.token("components-side-panel-elements-resize-handle-line-underlay-base-border-radius", themePalette.$roles)};
     }
 }

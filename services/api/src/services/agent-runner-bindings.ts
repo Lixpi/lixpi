@@ -27,19 +27,26 @@ import {
 import { allowsLocalClaudeRunner } from './agent-runner-directory.ts'
 import { getAgentRunnerClaudeProfileScope } from './account-orchestration-options.ts'
 import {
+    RunnerAccountIdentity,
+    type VerifiedRunnerAccount,
+} from './runner-account-identity.ts'
+import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
 
 export type BoundRunnerParticipant = ConversationParticipantBinding & {
     customerId: string
     userId: string
-    account: AccountWorkContext
+    account?: AccountWorkContext
     claudeProfileScope?: string
     codexProfileScope?: string
     billing?: AgentRunnerBillingAttribution
     modelId?: string
+    reasoningEffort?: string
     harness?: ConversationParticipantHarness
     customProtocolVersion?: 1
+    nativeResumeHandle?: string
+    nativeRestartEpoch?: number
     supportedOperations: string[]
     modelClass?: string
     profileId: string
@@ -54,7 +61,7 @@ export const runnerSignInAllows = (
         userId?: string
     },
     userId: string,
-    account?: AccountWorkContext,
+    account?: VerifiedRunnerAccount,
 ): boolean => {
     const {
         claudeProfileScope,
@@ -67,15 +74,18 @@ export const runnerSignInAllows = (
     )
         return true
 
+    const identity = RunnerAccountIdentity.current(userId)
+        ?? (process.env.ACCOUNT_ADMISSION_ENABLED === 'true' ? account : undefined)
+
     if (
         !process.env.STAGE
         || process.env.ENVIRONMENT !== 'local'
-        || !account
+        || identity?.subject !== userId
         || binding.userId !== userId
     )
         return false
 
-    const expected = getAgentRunnerClaudeProfileScope(process.env.STAGE, account.identityKey)
+    const expected = getAgentRunnerClaudeProfileScope(process.env.STAGE, identity.identityKey)
 
     return (!claudeProfileScope || claudeProfileScope === expected)
         && (!codexProfileScope || codexProfileScope === expected)
@@ -91,8 +101,8 @@ export const runnerBindingAdmissionFence = (
     const values: Record<string, unknown> = { ':now': now }
     const conditions = ['#expires > :now']
     const evidence = [
-        'instanceId', 'runnerId', 'profileId', 'userId', 'customerId', 'harness', 'modelId', 'modelClass', 'fileGrants',
-        'supportedOperations', 'claudeProfileScope', 'codexProfileScope', 'billing', 'customProtocolVersion',
+        'instanceId', 'runnerId', 'profileId', 'userId', 'customerId', 'harness', 'modelId', 'reasoningEffort', 'modelClass', 'fileGrants',
+        'supportedOperations', 'claudeProfileScope', 'codexProfileScope', 'billing', 'customProtocolVersion', 'nativeDelegation',
     ] as const
 
     for (const key of evidence) {

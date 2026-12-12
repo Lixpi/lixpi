@@ -20,14 +20,19 @@ import {
 } from './claude-settings-profile.ts'
 import {
     acceptsClaudeSignedOutExit,
+    claudeApiKeyToolArguments,
     ClaudeCodeCli,
+    claudeRestrictedToolArguments,
     ClaudeSubscriptionSignInRequired,
 } from 'lixpi-claude-code/adapter'
 import {
     codexAccountArguments,
     startCodexAccountProcess,
 } from './codex-account-process.ts'
-import { CodexAppServer } from 'lixpi-codex/adapter'
+import {
+    codexNativeSubagentArguments,
+    CodexAppServer,
+} from 'lixpi-codex/adapter'
 import { CustomAgentAdapter } from './custom-agent-adapter.ts'
 import {
     type NativeHarness,
@@ -82,6 +87,7 @@ const nativeSubject = (
 
 export class NativeRunnerParticipants {
     private readonly attached = new Map<string, Attached>()
+    private readonly restartReservations = new Set<string>()
     private readonly retryAfter = new Map<string, number>()
     private readonly preparationWarnings = new Map<string, string>()
     private pollWarning = false
@@ -98,6 +104,75 @@ export class NativeRunnerParticipants {
         private readonly sharedMcpRelays?: SandboxMcpRelays,
     ) {
         this.removeReconnectListener = connection.onReconnect(this.resubscribe)
+        runner.setNativeRestartGuard(this.reserveRestart)
+    }
+
+    private reserveRestart: Parameters<AgentRunner['setNativeRestartGuard']>[0] = (
+        target,
+        containerId,
+        epoch,
+        interrupt,
+    ) => {
+        const attached = this.attached.get(target.instanceId)
+        const execution = attached?.execution
+        const harness = attached?.harness
+
+        if (interrupt) {
+            if (
+                attached
+                && (attached.candidate.containerId !== containerId || attached.candidate.restartEpoch !== epoch)
+            )
+                return undefined
+
+            this.restartReservations.add(target.instanceId)
+            execution?.fenceForRestart()
+
+            return {
+                stop: async () => {
+                    if (this.attached.get(target.instanceId) === attached)
+                        this.detach(target.instanceId)
+
+                    this.restartReservations.delete(target.instanceId)
+
+                    return true
+                },
+            }
+        }
+
+        if (
+            !attached
+            || attached.candidate.containerId !== containerId
+            || attached.candidate.restartEpoch !== epoch
+            || !execution
+            || !harness?.closeGracefully
+            || !execution.pauseForRestart()
+        )
+            return undefined
+
+        this.restartReservations.add(target.instanceId)
+        let stopped = false
+
+        return {
+            stop: async () => {
+                if (stopped)
+                    return true
+
+                if (this.attached.get(target.instanceId) !== attached)
+                    return false
+
+                attached.unsubscribe?.()
+                attached.relay?.disconnectClients()
+
+                if (!(await harness.closeGracefully?.()))
+                    return false
+
+                stopped = true
+                this.detach(target.instanceId)
+                this.restartReservations.delete(target.instanceId)
+
+                return true
+            },
+        }
     }
 
     maintain = async (): Promise<void> => {
@@ -156,6 +231,12 @@ export class NativeRunnerParticipants {
             const attached = this.attached.get(instanceId)
 
             if (
+                candidate.restartPendingStop
+                || this.restartReservations.has(instanceId)
+            )
+                continue
+
+            if (
                 attached?.execution
                 && candidate.harness === 'custom'
                 && !attached.harness?.isAvailable()
@@ -192,6 +273,7 @@ export class NativeRunnerParticipants {
         const containerId = candidate.containerId
         const shared = candidate.sharedNative
         const relayDirectory = shared ? `${SHARED_RELAY_DIRECTORY}/mcp/${candidate.target.instanceId}` : undefined
+        const nativeSubagents = candidate.nativeSubagents === true
 
         if (candidate.harness === 'custom') {
             if (!candidate.customAdapter)
@@ -227,6 +309,7 @@ export class NativeRunnerParticipants {
                     true,
                     disconnectMcpClients,
                     shared?.workspace,
+                    nativeSubagents,
                 )
 
             const nativeLogin = candidate.authMode === 'customer-sign-in'
@@ -238,13 +321,15 @@ export class NativeRunnerParticipants {
                 NativeJsonLinesProcess.inSandbox(
                     this.socketPath,
                     containerId,
-                    ['/bin/sh', '-c', command, 'codex', ...(candidate.mcpRelay ? codexMcpArguments() : []), 'app-server'],
+                    ['/bin/sh', '-c', command, 'codex', ...(candidate.mcpRelay ? codexMcpArguments() : []), ...codexNativeSubagentArguments(nativeSubagents), 'app-server'],
                 ),
                 nativeLogin ? 'chatgpt' : 'apiKey',
                 approve,
                 clarify,
                 false,
                 disconnectMcpClients,
+                undefined,
+                nativeSubagents,
             )
         }
 
@@ -265,14 +350,14 @@ export class NativeRunnerParticipants {
 
                         return this.shared.openClaude(
                             shared.id,
-                            args,
+                            args[0] === '-p' ? [...args, ...claudeRestrictedToolArguments(nativeSubagents)] : args,
                             format,
                             acceptsExit,
                         )
                     }
 
                     const nativeOptions = args[0] === '-p' ? [
-                        '--restricted', '--tools', '', '--strict-mcp-config',
+                        '--restricted', ...claudeRestrictedToolArguments(nativeSubagents), '--strict-mcp-config',
                     ] : []
 
                     return NativeJsonLinesProcess.inSandbox(
@@ -289,6 +374,7 @@ export class NativeRunnerParticipants {
                 candidate.mcpRelay ? claudeMcpArguments(relayDirectory) : [],
                 'claude.ai',
                 disconnectMcpClients,
+                nativeSubagents,
             )
         }
 
@@ -301,12 +387,13 @@ export class NativeRunnerParticipants {
             (args, format) => NativeJsonLinesProcess.inSandbox(
                 this.socketPath,
                 containerId,
-                ['/bin/sh', '-c', command, 'claude', ...args],
+                ['/bin/sh', '-c', command, 'claude', ...args, ...(args[0] === '-p' ? claudeApiKeyToolArguments(nativeSubagents) : [])],
                 format,
             ),
             candidate.mcpRelay ? claudeMcpArguments() : [],
             'api_key',
             disconnectMcpClients,
+            nativeSubagents,
         )
     }
 
@@ -413,6 +500,7 @@ export class NativeRunnerParticipants {
                 {
                     ownerId: executionSubject,
                     toolsChanged: () => attached.relay?.listChanged(),
+                    disconnectMcpClients: attached.relay?.disconnectClients,
                     request: (input: ConversationParticipantExecutionRequest) => this.connection.request(executionSubject, input),
                     reserveSignal: (intentSeq: number) => this.state.reserveNativeSignal(instanceId, intentSeq),
                     fence: async () => {
@@ -430,6 +518,13 @@ export class NativeRunnerParticipants {
                 },
             )
             attached.execution = execution
+
+            if (
+                candidate.restartEpoch !== undefined
+                || this.restartReservations.has(instanceId)
+            )
+                execution.suspendAdmission()
+
             this.subscribe(attached)
             const nats = this.connection.getConnection?.()
 
@@ -461,15 +556,34 @@ export class NativeRunnerParticipants {
             }
 
             stage = 'bind'
-            this.runner.setNativeBinding(
-                candidate.target,
-                {
-                    ...(candidate.harness === 'custom' && { customProtocolVersion: 1 }),
-                    ...(session.modelId && { modelId: session.modelId }),
-                    nativeResumeHandle: session.resumeHandle,
-                    supportedOperations: [...operations, ...(attached.synadia ? ['synadia-delivery'] : [])],
-                },
-            )
+            const binding = {
+                ...(candidate.harness === 'custom' && { customProtocolVersion: 1 as const }),
+                ...(session.modelId && { modelId: session.modelId }),
+                ...(session.reasoningEffort && { reasoningEffort: session.reasoningEffort }),
+                nativeResumeHandle: session.resumeHandle,
+                ...(session.nativeDelegation && { nativeDelegation: session.nativeDelegation }),
+                supportedOperations: [...operations, ...(attached.synadia ? ['synadia-delivery'] : [])],
+            }
+            this.runner.setNativeBinding(candidate.target, binding)
+
+            if (candidate.restartEpoch !== undefined) {
+                const reply = await this.runner.control({
+                    kind: 'bind',
+                    target: candidate.target,
+                    binding,
+                })
+
+                if (
+                    !reply.ok
+                    || !('instance' in reply)
+                    || reply.instance.availability !== 'ready'
+                    || reply.instance.restartEpoch !== candidate.restartEpoch
+                )
+                    throw new Error('The native restart binding could not be confirmed.')
+
+                execution.resumeAdmission()
+            }
+
             this.preparationWarnings.delete(instanceId)
 
             if (discoveryUnavailable)
@@ -567,10 +681,12 @@ export class NativeRunnerParticipants {
     close = (): void => {
         this.closed = true
         this.removeReconnectListener()
+        this.runner.setNativeRestartGuard(undefined)
 
         for (const id of this.attached.keys())
             this.detach(id)
 
         this.preparationWarnings.clear()
+        this.restartReservations.clear()
     }
 }

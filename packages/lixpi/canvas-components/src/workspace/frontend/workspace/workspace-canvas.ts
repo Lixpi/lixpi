@@ -96,6 +96,7 @@ import {
     WorkspaceDocumentNodes,
     WorkspaceCapabilityNode,
     createBranchReferenceResolution,
+    WORKSPACE_SHAPE_NODE_MIN_SIZE,
     type WorkspaceDocumentEditorOptions,
 } from '@lixpi/canvas-components/workspace/nodes'
 import {
@@ -163,6 +164,7 @@ import {
     createWorkspaceLoadingOutline,
     createWorkspaceLoadingLayer,
     getWorkspaceLoadingPresentation,
+    WorkspaceNodeContentLoading,
     type WorkspaceLoadingOutlineInstance,
 } from '@lixpi/canvas-components/workspace/loading'
 import { WorkspaceCanvasLibraries } from './workspace-canvas-libraries.ts'
@@ -241,6 +243,11 @@ export class LixpiWorkspaceCanvas {
     private viewportBridge: ViewportBridge | null
     private lastWorkspaceLoadingStatus
     private renderedWorkspaceId: string | null
+    // Set once a workspace's first render has finished. The rendered id is
+    // set before the first render, so it cannot tell node loading apart from
+    // the scene's own first load.
+    private presentedWorkspaceId: string | null = null
+    private readonly nodeContentLoading: WorkspaceNodeContentLoading
     private mediaControlsViewportEl: HTMLDivElement | null
     private generatedOutputDetailsRefreshRaf: number | null
     private readonly nodeShells
@@ -492,11 +499,17 @@ export class LixpiWorkspaceCanvas {
                 clearTimer: handle => this.window.clearTimeout(handle),
             })
             this.nodeLayerManager = createNodeLayerManager()
+            this.nodeContentLoading = new WorkspaceNodeContentLoading({
+                getLayer: () => this.loadingLayer,
+                isScenePresented: () => Boolean(this.workspaceId) && this.presentedWorkspaceId === this.workspaceId,
+                getPresentation: () => getWorkspaceLoadingPresentation(this.host.settings),
+                onError: error => console.error('Failed to show node loading:', error),
+            })
             this.documentNodes = new WorkspaceDocumentNodes(
                 this.nodeShells,
                 {
                     mountEditor: this.mountDocumentEditor,
-                    beginLoading: () => this.loadingLayer!.acquire({ visible: true }),
+                    beginLoading: host => this.nodeContentLoading.begin(host),
                     onError: (error, nodeId) => console.error(
                         'Failed to create document editor:',
                         {
@@ -802,10 +815,15 @@ export class LixpiWorkspaceCanvas {
                             }
                         },
                         resize: {
-                            min: {
-                                width: type === 'image' ? 50 : 200,
-                                height: type === 'image' ? 1 : 150,
-                            },
+                            min: type === 'shape'
+                                ? {
+                                    width: WORKSPACE_SHAPE_NODE_MIN_SIZE,
+                                    height: WORKSPACE_SHAPE_NODE_MIN_SIZE,
+                                }
+                                : {
+                                    width: type === 'image' ? 50 : 200,
+                                    height: type === 'image' ? 1 : 150,
+                                },
                             preserveAspectRatio: type === 'image',
                         },
                         movable: true,
@@ -1684,7 +1702,10 @@ export class LixpiWorkspaceCanvas {
                 getWorkspaceId: () => this.workspaceId,
                 setWorkspaceId: workspaceId => void (this.workspaceId = workspaceId),
                 getRenderedWorkspaceId: () => this.renderedWorkspaceId,
-                setRenderedWorkspaceId: workspaceId => void (this.renderedWorkspaceId = workspaceId),
+                setRenderedWorkspaceId: workspaceId => {
+                    this.renderedWorkspaceId = workspaceId
+                    this.presentedWorkspaceId = workspaceId
+                },
                 getLoadingStatus: () => this.lastWorkspaceLoadingStatus as LoadingStatus,
                 setLoadingVisible: visible => this.workspaceLoadingOutline?.setVisible(visible),
                 getPendingVisualCommit: () => this.pendingLocalCanvasVisualCommit,
@@ -1815,6 +1836,10 @@ export class LixpiWorkspaceCanvas {
             // never drawn until a reload runs renderNodes() with a non-null state.
             this.ensureConnectionManager()
             this.renderNodes()
+
+            if (this.currentCanvasState)
+                this.presentedWorkspaceId = this.workspaceId
+
             this.reattachDetachedCanvasRunListenersForActiveMarkers()
             this.syncCanvasMediaLayer(this.currentCanvasState)
 
@@ -2412,6 +2437,7 @@ export class LixpiWorkspaceCanvas {
             this.host.createId,
         )
         this.agentConversation = controller
+        this.options.onConversationControllerChange?.(controller)
 
         if (this.options.conversationPanel !== false) {
             this.agentConversationPanel = new WorkspaceConversationPanel(
@@ -3753,7 +3779,7 @@ export class LixpiWorkspaceCanvas {
             this.nodeShells,
             {
                 ensureStyles: this.host.capabilities.ensureStyles,
-                beginLoading: () => this.loadingLayer!.acquire({ visible: true }),
+                beginLoading: host => this.nodeContentLoading.begin(host),
                 getAsset: assetId => this.host.assets.read(assetId),
                 getDocument: assetId => this.host.assets.readDocument(assetId, 'capabilityArtifact'),
                 refreshAsset: assetId => (this.host.assets.hydrateArtifact ?? this.host.assets.refresh)(assetId, this.workspaceId),
@@ -3939,6 +3965,7 @@ export class LixpiWorkspaceCanvas {
 
         this.agentConversationPanel = null
         this.agentConversation = null
+        this.options.onConversationControllerChange?.()
         this.detachedAiChatThreadEditors.clear()
         this.libraries.release()
         const composer = this.globalCanvasComposer
@@ -4525,6 +4552,8 @@ export class LixpiWorkspaceCanvas {
         this.rendererDestroyed = true
         destroyWorkspaceCanvasResources([
             () => {
+                this.options.onConversationControllerChange?.()
+
                 if (this.agentConversationPanel)
                     this.agentConversationPanel.destroy()
                 else

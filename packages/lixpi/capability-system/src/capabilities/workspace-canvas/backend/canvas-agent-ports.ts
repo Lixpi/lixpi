@@ -8,6 +8,8 @@ import {
     type CanvasNode,
     type CanvasNodeDimensions,
     type CanvasNodePosition,
+    type CanvasShapeKind,
+    type CanvasShapeStyle,
     type CanvasState,
     type CanvasViewport,
     type WorkspaceEdge,
@@ -50,11 +52,34 @@ type CanvasAgentPlacementMutation = {
     leases: CanvasCollaborationLease[]
 }
 
+export type CanvasAgentRouteAssessment = {
+    referenceZooms: number[]
+    blocked: Array<{
+        edgeId: string
+        zoom: number
+        authoritative: boolean
+    }>
+    unverifiedCount: number
+    unverifiedEdgeIds: string[]
+    crossingCount: number
+    crossings: Array<[string, string]>
+    routes: Array<{
+        edgeId: string
+        bends: number
+    }>
+}
+
+export type CanvasAgentPreparedImport = {
+    asset: Pick<CanvasAgentAsset, 'assetId' | 'documents' | 'artifact'> & { media?: Pick<NonNullable<CanvasAgentAsset['media']>, 'kind' | 'aspectRatio'> }
+    create?: (mutation: CanvasAgentPlacementMutation) => Promise<void>
+}
+
 export type CanvasAgentSession = {
     requestId: string
-    importPublicMedia: (url: string) => Promise<{ assetId: string }>
+    preparePublicMedia: (url: string) => Promise<CanvasAgentPreparedImport>
     signal: AbortSignal
     inspect: () => Promise<CanvasCollaborationSnapshot>
+    assessRoutes?: (state: CanvasState) => CanvasAgentRouteAssessment
     updatePresence: (presence: CanvasCollaborationPresence) => Promise<CanvasCollaborationSnapshot>
     follow: (actorId: string | null) => Promise<CanvasCollaborationSnapshot>
     acquire: (target: string) => Promise<CanvasCollaborationLease>
@@ -69,15 +94,12 @@ export type CanvasAgentSession = {
         title: string,
         doc: object,
     ) => Promise<void>
-    resolvePlacement: (
-        state: CanvasState,
-        node: CanvasNode,
-    ) => CanvasNodePosition
     prepareManagedRemoval: (
         state: CanvasState,
         node: CanvasNode,
     ) => Promise<{
         targets: string[]
+        requiresAtomicLayoutReview?: boolean
         execute: (leases: CanvasCollaborationLease[]) => Promise<boolean>
     } | undefined>
     attachAsset: (mutation: CanvasAgentPlacementMutation) => Promise<void>
@@ -136,6 +158,13 @@ export type CanvasCameraEdit = {
     offset?: CanvasNodePosition
     zoom?: CanvasViewport['zoom']
     focusNodeId?: string
+}
+
+export type CanvasShapePatch = {
+    shape?: CanvasShapeKind
+    style?: CanvasShapeStyle
+    text?: string | null
+    textColor?: string | null
 }
 
 export type CanvasPlacement = {

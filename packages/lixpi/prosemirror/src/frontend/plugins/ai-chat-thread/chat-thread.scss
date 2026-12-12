@@ -1,5 +1,8 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
+
+@use "./ai-response-metadata";
 
 // AI Chat Thread Styles
 @import "./message-bubbles";
@@ -754,7 +757,7 @@ $aiResponseMessageEmptyNodeMinHeight: 1.5rem;
                 right: 0;
                 height: 1px;
                 border-radius: #{themeScope.token("components-chat-thread-image-generation-tool-prompt-section-underlay-base-border-radius", themePalette.$roles)};
-                background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, color-mix(in srgb, var(--canvas-lixpi-chat-ink, #{themeScope.token("components-chat-thread-ink", themePalette.$roles)}) 4%, transparent) 10%, color-mix(in srgb, var(--canvas-lixpi-chat-ink, #{themeScope.token("components-chat-thread-ink", themePalette.$roles)}) 8%, transparent) 26%, color-mix(in srgb, var(--canvas-lixpi-chat-ink, #{themeScope.token("components-chat-thread-ink", themePalette.$roles)}) 14.000000000000002%, transparent) 50%, color-mix(in srgb, var(--canvas-lixpi-chat-ink, #{themeScope.token("components-chat-thread-ink", themePalette.$roles)}) 8%, transparent) 74%, color-mix(in srgb, var(--canvas-lixpi-chat-ink, #{themeScope.token("components-chat-thread-ink", themePalette.$roles)}) 4%, transparent) 90%, rgba(0, 0, 0, 0) 100%);
+                @include gradientSeparator.paint;
             }
         }
 

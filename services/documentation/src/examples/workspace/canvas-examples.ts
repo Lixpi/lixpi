@@ -1,7 +1,9 @@
-import { LoadingOverlay } from '@lixpi/canvas-components/loading'
 import { createLibraryWorkspaceControlsSettings } from '@lixpi/canvas-components/library'
 import { unionRectangles } from '@lixpi/canvas-engine/shared'
-import { getWorkspaceLoadingPresentation } from '@lixpi/canvas-components/workspace/loading'
+import {
+    getWorkspaceLoadingPresentation,
+    WorkspaceNodeContentLoading,
+} from '@lixpi/canvas-components/workspace/loading'
 import { Lifetime } from '@lixpi/canvas-engine/frontend/runtime'
 import {
     LixpiWorkspaceCanvas,
@@ -780,17 +782,17 @@ export class DocumentNodesExample extends NodeExample {
         this.view = new WorkspaceDocumentNodes(
             this.shells,
             {
-                beginLoading: () => {
+                // The example stands for a node added to a workspace already
+                // on screen, so the spinner stays inside the node.
+                beginLoading: host => {
                     this.frame.report('The document snapshot is missing. Choose Editable to complete hydration.')
 
-                    const overlay = new LoadingOverlay({
-                        root: this.frame.stage,
-                        ...getWorkspaceLoadingPresentation(this.fixtureHost.appearance),
+                    return new WorkspaceNodeContentLoading({
+                        getLayer: () => undefined,
+                        isScenePresented: () => true,
+                        getPresentation: () => getWorkspaceLoadingPresentation(this.fixtureHost.appearance),
                         onError: this.frame.error,
-                    })
-                    overlay.setVisible(true)
-
-                    return { destroy: () => overlay.destroy() }
+                    }).begin(host)
                 },
                 mountEditor: request => {
                     if (failOnce) {

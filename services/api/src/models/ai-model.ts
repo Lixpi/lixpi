@@ -316,6 +316,7 @@ export default {
             defaultModels: resolveDefaultModels(models),
         }
     },
+    listAiModels: async (): Promise<AiModel[]> => await readCatalogModels('model::AiModel->listAiModels()'),
     getDefaultAiModel: async (capability: DefaultAiModelCapability): Promise<AiModel> => resolveDefaultModel(
         await readCatalogModels('model::AiModel->getDefaultAiModel()'),
         capability,

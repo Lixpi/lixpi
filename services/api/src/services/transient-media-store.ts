@@ -26,6 +26,33 @@ const TRANSIENT_MEDIA_TTL_NANOS = 60 * 60 * 1000000000
 
 export const getTransientMediaBucketName = (organizationId: string): string => `transient-media-${organizationId}-files`
 
+export const ensureTransientMediaStorage = async (
+    natsService: NatsService,
+    organizationId: string,
+): Promise<void> => {
+    const bucketName = getTransientMediaBucketName(organizationId)
+
+    try {
+        await natsService.getObjectStore(bucketName)
+    } catch {
+        try {
+            await natsService.createObjectStore(
+                bucketName,
+                {
+                    description: `Transient generation and agent media for ${organizationId}`,
+                    ttl: TRANSIENT_MEDIA_TTL_NANOS,
+                },
+            )
+        } catch (creationError) {
+            try {
+                await natsService.getObjectStore(bucketName)
+            } catch {
+                throw creationError
+            }
+        }
+    }
+}
+
 export const isTransientMediaObjectKey = (objectKey: string): boolean => /^partial-[a-f0-9]{64}\.[a-z0-9]+$/.test(objectKey)
 
 export const getTransientMediaMimeType = (objectKey: string): string | undefined => {
@@ -70,29 +97,7 @@ export class TransientMediaStore {
     ) {}
 
     private ensureStorage(): Promise<void> {
-        this.storageReady ??= (async () => {
-            const bucketName = getTransientMediaBucketName(this.scope.organizationId)
-
-            try {
-                await this.natsService.getObjectStore(bucketName)
-            } catch {
-                try {
-                    await this.natsService.createObjectStore(
-                        bucketName,
-                        {
-                            description: `Transient generation media for ${this.scope.organizationId}`,
-                            ttl: TRANSIENT_MEDIA_TTL_NANOS,
-                        },
-                    )
-                } catch (creationError) {
-                    try {
-                        await this.natsService.getObjectStore(bucketName)
-                    } catch {
-                        throw creationError
-                    }
-                }
-            }
-        })()
+        this.storageReady ??= ensureTransientMediaStorage(this.natsService, this.scope.organizationId)
 
         return this.storageReady
     }

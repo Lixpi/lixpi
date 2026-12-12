@@ -931,3 +931,20 @@ describe('createContextPreviewTile — lifecycle', () => {
         expect(document.body.querySelector('.help-tooltip')).toBeNull()
     })
 })
+
+describe('frozen media previews', () => {
+    it('uses the authorized poster without loading a video stream', () => {
+        const environment = createMockEnvironment()
+        environment.staticMedia = true
+        const resolve = vi.spyOn(environment, 'resolveRenditionUrl')
+        const tile = createContextPreviewTile({
+            node: createVideoNode({ assetId: 'video-1' }),
+            environment,
+        })
+        expect(tile.dom.querySelector('video')).toBeNull()
+        expect(tile.dom.querySelector('.context-preview-video-mini img')?.getAttribute('src')).toBe('/api/assets/video-1/renditions/poster')
+        expect(tile.dom.querySelector('.context-preview-video-glyph')).not.toBeNull()
+        expect(resolve).not.toHaveBeenCalled()
+    })
+})
+

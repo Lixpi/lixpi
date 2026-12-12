@@ -11,7 +11,7 @@ import {
     getPointAtPathLength,
     roundedRectanglePath,
     svgToCssImageUrl,
-} from '@lixpi/ui-primitives/svg'
+} from '@lixpi/svg-primitives'
 import {
     TRANSITION_EASING_CSS,
     TRANSITION_EASINGS,
@@ -222,7 +222,7 @@ const createSvgIconExample = (host: HTMLElement): UiExample => {
     )
     example.frame.code(
         () => [
-            "import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'",
+            "import { appendSvgPathIcon } from '@lixpi/svg-primitives'",
             `import { ${iconName}Icon } from '@lixpi/ui-kit/svg'`,
             '',
             `appendSvgPathIcon(group, ${iconName}Icon, { x: 0, y: 0, size: ${size}, fill: '${fill}' })`,
@@ -315,7 +315,7 @@ const createPathExample = (host: HTMLElement): UiExample => {
     render()
     example.frame.code(
         () => [
-            "import { roundedRectanglePath, flattenSvgPath, getPathLength, getPointAtPathLength } from '@lixpi/ui-primitives/svg'",
+            "import { roundedRectanglePath, flattenSvgPath, getPathLength, getPointAtPathLength } from '@lixpi/svg-primitives'",
             '',
             `const d = roundedRectanglePath({ x: 20, y: 20, width: 320, height: 160 }, ${radius})`,
             'const points = flattenSvgPath(d)',

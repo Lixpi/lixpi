@@ -21,13 +21,13 @@ The request and result types live in [provider-usage-contract.ts](../src/provide
 |----------|---------|--------|
 | `METRICS_ENABLED` | `false` | Enables the NATS integration |
 | `METRICS_REQUEST_TIMEOUT_MS` | `3000` | Bounds each request/reply |
-| `METRICS_FAIL_OPEN` | unset | `true` permits execution when authorization is unavailable |
+| `METRICS_FAIL_OPEN` | `false` | Legacy setting. Enabled usage reporting rejects `true`. |
 
-Only `ENVIRONMENT=local` permits disabled integration or fail-open authorization. Every other environment requires `METRICS_ENABLED=true` and rejects `METRICS_FAIL_OPEN=true` during API startup, before service registration. The timeout must be a positive integer within the platform's timer range. Hosted deployment supplies enabled, closed-on-failure settings explicitly.
+Usage reporting is optional in every environment. Disabled reporting runs provider calls with the deployment's configured credentials and makes no usage requests. With reporting enabled, the API requires an affirmative responder decision with an opaque authorization ID. A missing, unavailable or invalid response denies the provider call. The timeout must be a positive integer within the platform's timer range.
 
-The default policy denies execution when authorization is unavailable. A valid negative decision always denies execution. Disabled local integration returns authorization without contacting a responder and discards usage records; it does not provide LocalAuth0 usage tracking. For LocalAuth0, keep the integration enabled and use the responder's [local usage policy](REQUEST-AUTHORIZATION.md), which records actual usage without requiring a balance.
+Deployments using LocalAuth0 can enable reporting with the responder's [local usage policy](REQUEST-AUTHORIZATION.md), which records actual usage without requiring a balance.
 
-The client validates authorization results and retains only the declared neutral fields. Transport errors are logged without responder error details. The API persists usage and completion messages in its file-backed `PROVIDER_USAGE_OUTBOX` JetStream workqueue before trying request/reply delivery. The durable consumer retries until the responder acknowledges the operation, with no age or delivery limit. Delivery is at least once, so the responder must deduplicate repeated records. Failure to persist a measurement surfaces as an error.
+The client validates authorization results and retains only the declared neutral fields. Transport errors are logged without responder error details. The API persists usage and completion messages in its file-backed `PROVIDER_USAGE_OUTBOX` JetStream workqueue before trying request/reply delivery. The durable consumer retries until the responder acknowledges the operation, with no age or delivery limit. Delivery is at least once, so the responder must deduplicate repeated records. Failure to persist a measurement surfaces as an error. A client without an outbox reports a delivery failure to its caller.
 
 Authorization replies carry an opaque correlation ID. The responder must recover the same authorization for retries of the same organization and workflow. Completion names the provider request IDs belonging to that authorization and is acknowledged only after those measurements are recorded. Usage and completion may arrive in either order; an early completion stays queued for retry.
 

@@ -1,4 +1,6 @@
 import {
+    CANVAS_NODE_TYPES,
+    isCanvasNodeType,
     type CanvasNode,
 } from '@lixpi/constants'
 import { applyStyle } from '@lixpi/ui-primitives/dom'
@@ -44,15 +46,15 @@ export type WorkspaceDomNodeView = {
 export type WorkspaceNodeRegistryOptions = {
     media: Pick<WorkspaceMediaNodes, 'registry' | 'project'>
     geometry: (type: CanvasNode['type']) => NodeGeometryPolicy<WorkspaceRegisteredNodeData>
+    mountContent?: (node: CanvasNode) => boolean
     mountDom: (
         node: CanvasNode,
         context: ComponentContext,
     ) => WorkspaceDomNodeView
 }
 
-const nodeTypes = ['document', 'mediaDocument', 'image', 'video', 'audio', 'operationStatus', 'branchOrigin', 'branchFork', 'branchLine', 'capabilityArtifact'] as const satisfies readonly CanvasNode['type'][]
-
-export const isWorkspaceNodeType = (type: string): type is CanvasNode['type'] => nodeTypes.some(candidate => candidate === type)
+// The workspace renders every persisted canvas node type.
+export const isWorkspaceNodeType = isCanvasNodeType
 
 // A single registration combines a node's media surface and DOM content. The
 // scene positions their shared content root; DOM children use local bounds.
@@ -60,15 +62,23 @@ export class WorkspaceNodeRegistry {
     readonly registry = new NodeRegistry()
 
     constructor(private readonly options: WorkspaceNodeRegistryOptions) {
-        for (const type of nodeTypes) {
+        for (const type of CANVAS_NODE_TYPES) {
             this.registry.register<WorkspaceRegisteredNodeData>({
                 type,
                 geometry: options.geometry(type),
-                mount: (node, context) => new WorkspaceRegisteredNodeView(
-                    node,
-                    context,
-                    options,
-                ),
+                mount: (node, context) => options.mountContent?.(node.data.node) === false
+                    ? {
+                        update: () => {},
+                        setGeometry: () => {},
+                        setSelected: () => {},
+                        setVisible: () => {},
+                        destroy: () => {},
+                    }
+                    : new WorkspaceRegisteredNodeView(
+                        node,
+                        context,
+                        options,
+                    ),
             })
         }
     }

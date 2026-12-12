@@ -6,6 +6,8 @@ Dependency versions in `package.json` are generated from [the version registry](
 
 Shared DOM templates come from `@lixpi/ui-primitives/dom`. Shared Sass transition helpers come from `@lixpi/ui-primitives/styles/transitions`; UI-kit does not keep private copies of either.
 
+The `styles/documentation` entry includes product diagram presentation and connection captions. The documentation host supplies their canvas coordinates and content.
+
 `@lixpi/ui-kit` owns Lixpi's framework-agnostic browser components and icon catalog. Shared DOM, SVG and animation utilities come from [UI Primitives](../ui-primitives/README.md). Consuming applications import public component or style subpaths from UI-kit.
 
 ```text
@@ -26,7 +28,7 @@ import { createProgressTimeline } from '@lixpi/ui-kit/components/progress-timeli
 import { createMediaModelBadge } from '@lixpi/ui-kit/components/media-model-badge'
 import { createBlockCardTilesList } from '@lixpi/ui-kit/components/block-card-tiles-list'
 import { xIcon } from '@lixpi/ui-kit/svg'
-import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { appendSvgPathIcon } from '@lixpi/svg-primitives'
 ```
 
 ```scss
@@ -54,7 +56,9 @@ A sliding dropdown can inherit a local host's theme while its SVG and chevron ar
 
 Import `@lixpi/ui-kit/styles/fonts` once to load the same bundled Söhne and Söhne Mono font faces used by the main web UI. The stylesheet defines the existing 200, 300, 400 and 500 normal and italic faces; application styles and theme settings choose the font family and size. Font URLs are package-relative and are handled by the consuming build.
 
-`@lixpi/ui-kit/styles/typography` supplies the web UI's existing application typography, including those bundled fonts, body text, headings, links and code. The web UI and documentation service import this same stylesheet so their application text uses the same families and rules.
+`@lixpi/ui-kit/styles/typography` supplies the web UI and documentation service with the same bundled fonts and styles for headings, links and code. Both services get their body text size and line height from the [Web Client Service Factory foundation](../web-client-service-factory/README.md).
+
+`@lixpi/ui-kit/styles/documentation` owns the documentation shell, component specimens and Product guide layout. Its `documentation-product-*` classes provide a scrolling read-only ProseMirror article and native-canvas node views using the available width and active application theme. Connection captions share this presentation. Service nodes use the reusable ServiceCard inside a basic canvas frame; conceptual diagrams can use plain text nodes. Product content and graph relationships belong to the documentation service; canvas nodes and rendering remain owned by the canvas packages.
 
 `@lixpi/ui-kit/styles/navigation-side-panel` supplies the navigation content inside an application panel: the `navigation-side-panel-row`, `navigation-side-panel-row-title` and `navigation-side-panel-row-active` row treatment, section headings, tags and the account avatar. These classes style plain controls such as the documentation service's Reset button. The documentation service mounts its actual catalogue navigation through `@lixpi/prosemirror/frontend/nested-list`. The Lixpi workspace sidebar renders its tree with the navigation outline from `@lixpi/prosemirror`, whose stylesheet reads the same `components.navigation` theme values, including the per-level heading values.
 
@@ -117,6 +121,7 @@ The [Gentelella adapter](../ui-kit-gentelella/README.md#shared-color-themes) pro
 
 ## Components
 
+- ServiceCard, accessible service identity and metadata for canvas nodes or ordinary application views. Import `ServiceCard` from `/components/service-card` and its `/styles/service-card` stylesheet once at the application root. Construct with `{ document, data, appearance? }`; `data` supplies `title`, optional `subtitle`, `description`, `icon` and `metadata: [{ label, value }]`. Icons accept `{ url, label? }` for lazy images or `{ svg, label? }` for trusted monochrome SVG rendered through SVG primitives. Missing artwork stays absent. `update(data)` replaces the content, `setAppearance(...)` controls icon, title, body and metadata sizes plus text, muted and icon colors, and `destroy()` releases the view. Defaults use 40px artwork and the shared Web Client Service Factory heading, body and small roles, respectively 18.75px, 15px and 14px. Compact header, description and metadata sections have separators and restrained surfaces derived from the active theme's accent. Metadata occupies two aligned columns. Optional `background`, `headerBackground`, `metadataBackground` and `dividerColor` appearance values customize these surfaces independently of content. Omitted appearance fields return to the component defaults. The `--service-card-*` properties expose the same choices for scoped styling; semantic canvas and application colors supply the defaults. The host owns the surrounding frame and dimensions.
 - Button, the one text button every Lixpi application uses. Import `/components/button` and `/styles/button`. `createButton` takes a label, an optional leading icon from `@lixpi/ui-kit/svg`, a `primary` or `secondary` variant and a size. `BUTTON_SIZES` lists them: small, medium and large each have three sizes, `xxx-small`, `xx-small`, `x-small`, `x-medium`, `xx-medium`, `xxx-medium`, `x-large`, `xx-large` and `xxx-large`; `xx-medium` is the default and the largest sizes are for a surface's one main action, such as signing in. Geometry comes from the theme's `button` size scale and paint from the preset's semantic roles, so a button looks the same everywhere. `className` is a host hook for placement only. `setLabel`, `setDisabled` and `destroy` cover its lifetime. Write a button by hand only when it is part of another component's own design, such as a menu item, a toggle or an icon control.
 - Text input and text area, the text fields every Lixpi application uses. Import `/components/text-input` and `/styles/text-input`. `createTextInput` covers text, search, number, email and URL fields and `createTextArea` covers multiline text; both read the theme's `textInput` profile. The element owns its value: `onInput` and `onChange` report what the user types, and `setValue` changes it without reporting. `setInvalid` marks a rejected value.
 - Auth panel, a responsive split layout for authentication and account setup with caller-owned actions and content. Its actions are large shared Buttons. Import `/components/auth-panel` and `/styles/auth-panel`. Its brand panel matches the company website's intro: the four-color sage palette, initial freeform gradient phase, translucent canvas and white glow, charcoal logo, and adjacent translucent white Herculanum wordmark. The gradient uses `ui-primitives`; the caller supplies the SVG logo. Call `destroy()` when replacing or removing it to release the gradient canvas and observers.
@@ -163,7 +168,7 @@ UI-kit's SVG catalog exports `progressRippleArtwork` and `videoControlIcons` for
 
 The catalog also exports `operationStatusDismissIcon`, the dismiss artwork used by Lixpi's operation-status canvas card. The card implementation lives in the Lixpi canvas package; the artwork stays in this catalog.
 
-`createContextPreviewPopover()` accepts trigger content, preview content and an optional `getPortal(element)` callback returning an explicit root and scale. `contentCssVariableNames` selects the theme properties copied from the trigger to portaled content. Inline previews manage focus, Escape and outside interaction; floating previews use the tooltip surface. Each instance owns its portal tracking and cancels it on hide or disposal. The component does not resolve Assets, documents or application routes.
+`createContextPreviewPopover()` accepts trigger content, preview content and an optional `getPortal(element)` callback returning an explicit root and scale. `contentCssVariableNames` selects the theme properties copied from the trigger to portaled content. Inline previews manage focus, Escape and outside interaction; floating previews use the tooltip surface. Each instance owns its portal tracking and cancels it on hide or disposal. The component does not resolve Assets, documents or application routes. Its video preview styles size native video elements and static poster images identically, allowing a frozen preview to retain the same layout and play glyph.
 
 ## Help Tooltips
 
@@ -197,3 +202,16 @@ const tooltip = createHelpTooltip({
 ```
 
 Both paths use the same portaled content and default directional-arrow geometry. The arrow is one surface-color triangle, follows the selected side, and stays aligned to the trigger when the tooltip is clamped to the viewport. Direct text help fits its content until it reaches the configured maximum width. Destroy directly created tooltips and the provider when their owning surface is disposed.
+
+## Gradient separators
+
+Import `createGradientSeparator` from `@lixpi/ui-kit/components/gradient-separator` and load `@lixpi/ui-kit/styles/gradient-separator`. Append the returned `element` and call `destroy()` to remove it. The component is decorative and hidden from assistive technology; interactive resize handles retain their own semantics.
+
+The default is a horizontal, full-length, 1px line with a symmetric fade confined to the first and last 10%; the middle 80% keeps the full divider color. The center color follows the theme's divider role. `direction` accepts `horizontal` or `vertical`; `length` and `thickness` accept CSS lengths. `color`, `startColor`, `endColor` and `background` override the shared paint. Optional `document` and `className` support embedded documents and host layout.
+
+Existing decorative elements and pseudo-elements use the same renderer through `@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as separator` and `@include separator.paint` (or `separator.paint(vertical)`). Hosts own placement and available length. CSS overrides use `--gradient-separator-length`, `--gradient-separator-thickness`, `--gradient-separator-color`, `--gradient-separator-start-color`, `--gradient-separator-end-color`, `--gradient-separator-background` and `--gradient-separator-radius` and `--gradient-separator-fade-length` (10% by default). Navigation, resize rails, toolbar dividers, branch markers, model menus and generation-detail sections share this paint without local color overrides.
+# Tree navigation
+
+Set `iconUrl` on a tree item to display artwork between its disclosure control and label. The label supplies the accessible name.
+
+Import `Tree` from `@lixpi/ui-kit/components/tree` and its stylesheet from `@lixpi/ui-kit/styles/tree`. Pass a document, accessible label, nested items with unique IDs, a selected ID, initially expanded IDs and an `onSelect` callback. Disclosure controls expand branches independently of selection. Arrow keys move through visible rows, Right and Left open or close branches, Home and End jump to the first or last row, and Enter or Space select the focused item. Call `destroy()` when the host unmounts.

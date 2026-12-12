@@ -28,6 +28,7 @@ COPY ./packages/lixpi/test-utils ./packages/lixpi/test-utils
 COPY ./packages/lixpi/ui-kit ./packages/lixpi/ui-kit
 COPY ./packages/lixpi/themes ./packages/lixpi/themes
 COPY ./packages/lixpi/ui-primitives ./packages/lixpi/ui-primitives
+COPY ./packages/lixpi/svg-primitives ./packages/lixpi/svg-primitives
 COPY ./packages/lixpi/auth-client ./packages/lixpi/auth-client
 COPY ./packages/lixpi/web-client-service-factory ./packages/lixpi/web-client-service-factory
 COPY ./services/web-ui/pnpm-workspace.yaml ./pnpm-workspace.yaml

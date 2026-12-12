@@ -5,9 +5,11 @@ import {
     vi,
 } from 'vitest'
 import {
+    CANVAS_NODE_TYPES,
     type CanvasCollaborationPresence,
     type CanvasCollaborationSnapshot,
     type CanvasState,
+    type ShapeCanvasNode,
 } from '@lixpi/constants'
 import {
     DOCUMENT_TYPE,
@@ -86,7 +88,7 @@ const fixture = () => {
     }
     const session: CanvasAgentSession = {
         requestId: 'tool-call',
-        importPublicMedia: vi.fn(),
+        preparePublicMedia: vi.fn(),
         signal,
         inspect: vi.fn(async () => snapshot),
         updatePresence: vi.fn(async (presence: CanvasCollaborationPresence) => ({
@@ -114,7 +116,6 @@ const fixture = () => {
             canvasRevision: 13,
         })),
         createDocument: vi.fn(async () => {}),
-        resolvePlacement: vi.fn((_, node) => node.position),
         prepareManagedRemoval: vi.fn(async () => undefined),
         attachAsset: vi.fn(async () => {}),
         detachAsset: vi.fn(async () => {}),
@@ -247,20 +248,17 @@ describe('canvas agent operations', () => {
             operations,
             session,
         } = fixture()
-        vi.mocked(session.importPublicMedia).mockResolvedValue({ assetId: 'imported' })
-        vi.mocked(session.readAsset).mockResolvedValue({
+        vi.mocked(session.preparePublicMedia).mockResolvedValue({ asset: {
             assetId: 'imported',
-            title: 'Clip',
-            revision: 1,
             documents: {},
             media: {
                 kind: 'video',
                 aspectRatio: 2,
-            } as never,
-        })
+            },
+        } })
         const position = {
             x: 30,
-            y: 70,
+            y: 700,
         }
         await operations.importMedia('https://media.example/clip.mp4', { position })
 
@@ -272,6 +270,39 @@ describe('canvas agent operations', () => {
             }),
         }))
         expect(session.createDocument).not.toHaveBeenCalled()
+    })
+
+    it('rejects an overlapping remote import before the staged asset can persist', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const create = vi.fn()
+        vi.mocked(session.preparePublicMedia).mockResolvedValue({
+            asset: {
+                assetId: 'fresh-video',
+                documents: {},
+                media: { kind: 'video' },
+            },
+            create,
+        })
+
+        await expect(operations.importMedia('https://media.example/clip.mp4', {
+            position: {
+                x: 100,
+                y: 200,
+            },
+        })).rejects.toThrow('CANVAS_LAYOUT_CONFLICT')
+        expect(create).not.toHaveBeenCalled()
+        expect(session.attachAsset).not.toHaveBeenCalled()
+        expect(session.commit).not.toHaveBeenCalled()
+
+        await operations.importMedia('https://media.example/clip.mp4', { position: {
+            x: 600,
+            y: 700,
+        } })
+        expect(create).toHaveBeenCalledOnce()
+        expect(session.attachAsset).not.toHaveBeenCalled()
     })
 
     it('opens an edge menu using a connection identity', async () => {
@@ -293,7 +324,9 @@ describe('canvas agent operations', () => {
         const {
             operations,
             session,
+            snapshot,
         } = fixture()
+        snapshot.canvasState!.nodes[1]!.position.x = 440
 
         await operations.editGeometry([{
             nodeId: 'b',
@@ -305,7 +338,7 @@ describe('canvas agent operations', () => {
             { nodes: [expect.objectContaining({
                 nodeId: 'b',
                 position: {
-                    x: 140,
+                    x: 540,
                     y: 210,
                 },
             })] },
@@ -401,6 +434,875 @@ describe('canvas agent operations', () => {
                 text: 'Start',
             },
         }).valid).toBe(true)
+    })
+})
+
+// =============================================================================
+// CONNECTION REVISIONS
+// =============================================================================
+
+describe('canvas agent connection revisions', () => {
+    const connection = {
+        action: 'connect',
+        sourceNodeId: 'a',
+        targetNodeId: 'b',
+    } as const
+
+    it('commits six independent connections that all start with the same canvas revision', async () => {
+        const {
+            session,
+            snapshot,
+        } = fixture()
+        const initial = snapshot.canvasState!
+        const targets = Array.from({ length: 6 }, (_, index) => `target-${index + 1}`)
+        let latest = {
+            ...snapshot,
+            canvasState: {
+                ...initial,
+                nodes: [...initial.nodes, ...targets.map(nodeId => ({
+                    ...initial.nodes[0]!,
+                    nodeId,
+                }))],
+            },
+        }
+        const ready = Promise.withResolvers<void>()
+        let initialAttempts = 0
+        const inspect = vi.fn(async () => latest)
+        const commit = vi.fn<CanvasAgentSession['commit']>(async (revision, changes, leases) => {
+            if (initialAttempts < targets.length) {
+                initialAttempts++
+
+                if (initialAttempts === targets.length)
+                    ready.resolve()
+
+                await ready.promise
+            }
+
+            if (revision !== latest.canvasRevision)
+                throw new Error('STALE_CANVAS_STATE')
+
+            const edges = changes.edges!
+            expect(leases).toEqual([expect.objectContaining({ target: `edge:${edges[0]!.edgeId}` })])
+            latest = {
+                ...latest,
+                canvasRevision: latest.canvasRevision + 1,
+                canvasState: {
+                    ...latest.canvasState,
+                    edges: [...latest.canvasState.edges, ...edges],
+                },
+            }
+
+            return latest
+        })
+
+        const results = await Promise.all(targets.map(targetNodeId => new CanvasAgentOperations({
+            ...session,
+            requestId: targetNodeId,
+            inspect,
+            commit,
+        }).editConnection({
+            ...connection,
+            targetNodeId,
+        })))
+
+        const persisted = latest.canvasState.edges
+        expect(persisted.slice(0, initial.edges.length)).toEqual(initial.edges)
+        expect(persisted.slice(initial.edges.length).map(edge => edge.targetNodeId).sort()).toEqual(targets)
+        expect(new Set(persisted.map(edge => edge.edgeId)).size).toBe(persisted.length)
+        expect(results).toEqual(expect.arrayContaining(targets.map(
+            targetNodeId => expect.objectContaining({ edge: expect.objectContaining({ targetNodeId }) }),
+        )))
+        expect(commit.mock.calls.slice(0, targets.length).map(([revision]) => revision)).toEqual(targets.map(() => snapshot.canvasRevision))
+        expect(commit.mock.calls.length).toBeGreaterThanOrEqual(targets.length * 2 - 1)
+        expect(session.acquire).toHaveBeenCalledTimes(targets.length)
+        expect(session.release).toHaveBeenCalledTimes(targets.length)
+
+        for (const edge of persisted.slice(initial.edges.length)) {
+            const lease = expect.objectContaining({ target: `edge:${edge.edgeId}` })
+            const attempts = commit.mock.calls.filter(([, changes]) => changes.edges?.[0]?.targetNodeId === edge.targetNodeId)
+
+            for (const [, changes, leases] of attempts) {
+                expect(changes.edges?.[0]?.edgeId).toBe(edge.edgeId)
+                expect(leases).toEqual([lease])
+            }
+
+            expect(session.release).toHaveBeenCalledWith(lease)
+        }
+    })
+
+    it('saves no connector appearance even when the tool schema is bypassed', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        const appearance = {
+            marker: 'none',
+            markerSize: 4,
+            strokeWidth: 8,
+            style: { markerSize: 4 },
+        }
+        await operations.editConnection({
+            ...connection,
+            ...appearance,
+        })
+        await operations.editConnection({
+            action: 'update',
+            edgeId: snapshot.canvasState!.edges[0]!.edgeId,
+            pathType: 'orthogonal',
+            ...appearance,
+        })
+        const saved = vi.mocked(session.commit).mock.calls.map(([, changes]) => changes.edges![0]!)
+        expect(saved).toHaveLength(2)
+
+        for (const edge of saved)
+            expect(Object.keys(edge).filter(key => Object.hasOwn(appearance, key))).toEqual([])
+    })
+
+    it('revalidates the endpoints against the new graph after a stale commit', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        vi.mocked(session.inspect).mockResolvedValueOnce(snapshot).mockResolvedValueOnce({
+            ...snapshot,
+            canvasRevision: snapshot.canvasRevision + 1,
+            canvasState: {
+                ...snapshot.canvasState!,
+                nodes: snapshot.canvasState!.nodes.filter(node => node.nodeId !== 'b'),
+                edges: [],
+            },
+        })
+        vi.mocked(session.commit).mockRejectedValueOnce(new Error('STALE_CANVAS_STATE'))
+
+        await expect(operations.editConnection(connection)).rejects.toThrow('CANVAS_NODE_NOT_FOUND')
+        expect(session.inspect).toHaveBeenCalledTimes(2)
+        expect(session.commit).toHaveBeenCalledOnce()
+        expect(session.release).toHaveBeenCalledOnce()
+    })
+
+    it('stops after eight stale commit attempts and releases the original lease', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const stale = new Error('STALE_CANVAS_STATE')
+        vi.mocked(session.commit).mockRejectedValue(stale)
+
+        await expect(operations.editConnection(connection)).rejects.toBe(stale)
+        expect(session.inspect).toHaveBeenCalledTimes(8)
+        expect(session.commit).toHaveBeenCalledTimes(8)
+        expect(session.acquire).toHaveBeenCalledOnce()
+        expect(session.release).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+        'CANVAS_LEASE_LOST',
+        'WORKSPACE_ACCESS_DENIED',
+    ])('propagates %s without retrying', async code => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const error = new Error(code)
+        vi.mocked(session.commit).mockRejectedValueOnce(error)
+
+        await expect(operations.editConnection(connection)).rejects.toBe(error)
+        expect(session.inspect).toHaveBeenCalledOnce()
+        expect(session.commit).toHaveBeenCalledOnce()
+        expect(session.release).toHaveBeenCalledOnce()
+    })
+
+    it('releases the edge when the session is cancelled before a retry', async () => {
+        const { session } = fixture()
+        const controller = new AbortController()
+        session.signal = controller.signal
+        const cancellation = new Error('Cancelled')
+        vi.mocked(session.commit).mockImplementationOnce(async () => {
+            controller.abort(cancellation)
+
+            throw new Error('STALE_CANVAS_STATE')
+        })
+
+        await expect(new CanvasAgentOperations(session).editConnection(connection)).rejects.toBe(cancellation)
+        expect(session.inspect).toHaveBeenCalledOnce()
+        expect(session.commit).toHaveBeenCalledOnce()
+        expect(session.release).toHaveBeenCalledOnce()
+    })
+})
+
+// =============================================================================
+// SHAPE NODES AND THE NODE TYPE CATALOG
+// =============================================================================
+
+describe('canvas agent shape nodes', () => {
+    const shapeTool = (name: string) => {
+        const { session } = fixture()
+
+        return createCanvasAgentTools(async () => session).find(tool => tool.name === name)
+    }
+
+    it('creates a configured shape node through one graph commit without a document Asset', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const position = {
+            x: -200,
+            y: 60,
+        }
+
+        const result = await operations.place(
+            { position },
+            { shape: {
+                shape: 'ellipse',
+                style: {
+                    fill: '#336699',
+                    border: null,
+                },
+                text: 'Label',
+            } },
+        )
+
+        const node = {
+            nodeId: expect.stringMatching(/^node-/),
+            type: 'shape',
+            shape: 'ellipse',
+            style: {
+                fill: '#336699',
+                border: null,
+            },
+            text: 'Label',
+            position,
+            dimensions: {
+                width: 160,
+                height: 160,
+            },
+        }
+        expect(session.commit).toHaveBeenCalledExactlyOnceWith(
+            12,
+            { nodes: [node] },
+            [expect.objectContaining({ target: expect.stringMatching(/^node:node-/) })],
+        )
+        expect(session.createDocument).not.toHaveBeenCalled()
+        expect(session.attachAsset).not.toHaveBeenCalled()
+        expect(result).toMatchObject({
+            node,
+            revision: 13,
+        })
+        expect(result).not.toHaveProperty('assetId')
+    })
+
+    it('rechecks explicit shape placement against the latest graph after a concurrent create', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        const requested = {
+            x: 300,
+            y: 240,
+        }
+        const resolved = {
+            x: 384,
+            y: 240,
+        }
+        const output = {
+            nodeId: 'output',
+            type: 'shape' as const,
+            shape: 'rectangle' as const,
+            style: {},
+            position: {
+                x: 0,
+                y: 240,
+            },
+            dimensions: {
+                width: 320,
+                height: 70,
+            },
+        }
+        const latest = {
+            ...snapshot,
+            canvasRevision: 13,
+            canvasState: {
+                ...snapshot.canvasState!,
+                nodes: [output],
+            },
+        }
+        vi.mocked(session.inspect).mockResolvedValueOnce({
+            ...snapshot,
+            canvasState: {
+                ...snapshot.canvasState!,
+                nodes: [],
+                edges: [],
+            },
+        })
+            .mockResolvedValueOnce(latest)
+        vi.mocked(session.commit).mockRejectedValueOnce(new Error('STALE_CANVAS_STATE'))
+
+        await expect(operations.place(
+            {
+                position: requested,
+                dimensions: {
+                    width: 240,
+                    height: 70,
+                },
+            },
+            { shape: {
+                shape: 'rectangle',
+                style: {},
+                text: 'Add to Storage',
+            } },
+        )).rejects.toMatchObject({
+            message: 'CANVAS_LAYOUT_CONFLICT',
+            feedback: {
+                revision: 13,
+                suggestions: [expect.objectContaining({ position: resolved })],
+            },
+        })
+
+        const commits = vi.mocked(session.commit).mock.calls
+        expect(commits.map(([revision, changes]) => [revision, changes.nodes?.[0]?.position])).toEqual([
+            [12, requested],
+        ])
+        expect(session.acquire).toHaveBeenCalledOnce()
+        expect(session.release).toHaveBeenCalledOnce()
+    })
+
+    it('rejects an overlapping position even when a legacy request sets avoidOverlap false', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const position = {
+            x: 100,
+            y: 200,
+        }
+
+        await expect(operations.place(
+            {
+                position,
+                avoidOverlap: false,
+            },
+            { shape: {
+                shape: 'rectangle',
+                style: {},
+            } },
+        )).rejects.toThrow('CANVAS_LAYOUT_CONFLICT')
+        expect(session.commit).not.toHaveBeenCalled()
+    })
+
+    it('rejects shape configuration that the canvas cannot store', async () => {
+        const { operations } = fixture()
+
+        await expect(operations.place({}, { shape: {
+            shape: 'rectangle',
+            style: { fill: 'url(https://example.invalid/a.png)' },
+        } })).rejects.toThrow('INVALID_CANVAS_SHAPE')
+    })
+
+    it('duplicates a shape by copying its configuration', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes.push({
+            nodeId: 'shape-a',
+            type: 'shape',
+            shape: 'rectangle',
+            style: { radius: 4 },
+            text: 'Copy me',
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 90,
+                height: 30,
+            },
+        })
+
+        await operations.place(
+            {
+                position: {
+                    x: 200,
+                    y: 0,
+                },
+            },
+            { sourceNodeId: 'shape-a' },
+        )
+
+        expect(vi.mocked(session.commit).mock.calls[0]![1]).toEqual({ nodes: [expect.objectContaining({
+            type: 'shape',
+            shape: 'rectangle',
+            style: { radius: 4 },
+            text: 'Copy me',
+            dimensions: {
+                width: 90,
+                height: 30,
+            },
+        })] })
+        expect(session.readAsset).not.toHaveBeenCalled()
+    })
+
+    it('configures a shape, merging style fields and removing cleared parts', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes.push({
+            nodeId: 'shape-a',
+            type: 'shape',
+            shape: 'rectangle',
+            style: {
+                fill: '#ffffff',
+                radius: 4,
+            },
+            text: 'Old',
+            textColor: '#000000',
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 90,
+                height: 30,
+            },
+        })
+
+        await operations.configure('shape-a', {
+            shape: 'ellipse',
+            style: {
+                fill: null,
+                shadow: {
+                    offsetX: 0,
+                    offsetY: 2,
+                    blur: 6,
+                    spread: 0,
+                    color: '#00000040',
+                },
+            },
+            text: null,
+        })
+
+        expect(session.commit).toHaveBeenCalledExactlyOnceWith(
+            12,
+            { nodes: [{
+                nodeId: 'shape-a',
+                type: 'shape',
+                shape: 'ellipse',
+                style: {
+                    fill: null,
+                    radius: 4,
+                    shadow: {
+                        offsetX: 0,
+                        offsetY: 2,
+                        blur: 6,
+                        spread: 0,
+                        color: '#00000040',
+                    },
+                },
+                textColor: '#000000',
+                position: {
+                    x: 0,
+                    y: 0,
+                },
+                dimensions: {
+                    width: 90,
+                    height: 30,
+                },
+            }] },
+            [expect.objectContaining({ target: 'node:shape-a' })],
+        )
+    })
+
+    it('returns the current shape when a configuration retry reuses its commit receipt', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        const shape = {
+            nodeId: 'shape-a',
+            type: 'shape' as const,
+            shape: 'rectangle' as const,
+            style: { fill: '#123456' },
+            text: 'Current text',
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 90,
+                height: 30,
+            },
+        }
+        snapshot.canvasState!.nodes.push(shape)
+        vi.mocked(session.commit).mockResolvedValueOnce(snapshot)
+
+        await expect(operations.configure('shape-a', { text: 'Original edit' })).resolves.toMatchObject({
+            nodeId: 'shape-a',
+            node: shape,
+            revision: snapshot.canvasRevision,
+        })
+    })
+
+    it('reports that an Asset node has no configuration', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+
+        await expect(operations.configure('a', { text: 'Label' })).rejects.toThrow('CANVAS_NODE_NOT_CONFIGURABLE')
+        expect(session.commit).not.toHaveBeenCalled()
+    })
+
+    it('accepts shape creation and configuration through the tool schemas', () => {
+        const create = shapeTool('create_canvas_node')
+        const configure = shapeTool('configure_canvas_node')
+
+        expect(validateJsonSchemaValue(create?.schema, {
+            kind: 'shape',
+            shape: 'rectangle',
+            style: {
+                fill: null,
+                radius: 12,
+                border: {
+                    width: 2,
+                    style: 'dashed',
+                    color: '#123456',
+                },
+            },
+            text: 'Label',
+        }).valid).toBe(true)
+        expect(validateJsonSchemaValue(create?.schema, {
+            kind: 'shape',
+            shape: 'circle',
+        }).valid).toBe(false)
+        expect(validateJsonSchemaValue(create?.schema, {
+            kind: 'shape',
+            shape: 'rectangle',
+            style: { fill: 'red' },
+        }).valid).toBe(false)
+        expect(validateJsonSchemaValue(configure?.schema, {
+            nodeId: 'shape-a',
+            style: { shadow: null },
+            text: null,
+        }).valid).toBe(true)
+    })
+
+    it('names the kinds that accept a field and the field a kind rejects', () => {
+        const schema = shapeTool('create_canvas_node')!.schema as {
+            properties: Record<string, {
+                description?: string
+                enum?: string[]
+            }>
+        }
+        const position = {
+            x: 0,
+            y: 0,
+        }
+
+        expect(schema.properties.kind!.enum).toEqual(['document', 'shape', 'asset', 'duplicate'])
+        expect(schema.properties.title!.description).toBe('Only for kind document.')
+        expect(schema.properties.text!.description).toMatch(/^Only for kind shape\./)
+        expect(schema.properties.textColor!.description).toContain('top level alongside text and style')
+        expect(schema.properties.position!.description).toBeUndefined()
+
+        for (const valid of [
+            {
+                kind: 'document',
+                title: 'Story',
+                content: 'Text',
+            },
+            {
+                kind: 'shape',
+                shape: 'rectangle',
+                text: 'Label',
+                style: { fill: '#4A90E2' },
+                textColor: '#FFFFFF',
+            },
+            {
+                kind: 'asset',
+                assetId: 'asset-a',
+            },
+            {
+                kind: 'duplicate',
+                sourceNodeId: 'a',
+            },
+        ])
+            expect(validateJsonSchemaValue(schema, {
+                ...valid,
+                position,
+            })).toEqual({ valid: true })
+
+        for (const [value, issue] of [
+            [{
+                kind: 'shape',
+                shape: 'rectangle',
+                title: 'Label',
+            }, '$.title: additional property is not allowed'],
+            [{
+                kind: 'asset',
+                assetId: 'asset-a',
+                title: 'Label',
+            }, '$.title: additional property is not allowed'],
+            [{
+                kind: 'duplicate',
+                sourceNodeId: 'a',
+                title: 'Label',
+            }, '$.title: additional property is not allowed'],
+            [{ kind: 'document' }, '$.title: required property is missing'],
+            [{
+                kind: 'shape',
+                shape: 'rectangle',
+                style: { border: 'none' },
+            }, '$.style.border: expected object or null, received string'],
+            [{
+                kind: 'shape',
+                shape: 'rectangle',
+                style: {
+                    fill: '#2563eb',
+                    textColor: '#ffffff',
+                },
+            }, '$.style.textColor: additional property is not allowed'],
+            [{ title: 'Story' }, '$.kind: required property is missing'],
+            [{ kind: 'circle' }, '$.kind: value is not in enum'],
+        ] as const) {
+            const result = validateJsonSchemaValue(schema, value)
+
+            expect(result.valid ? [] : result.errors).toContainEqual(expect.stringContaining(issue))
+        }
+    })
+
+    it('lists every stored node type with how it is placed and configured', async () => {
+        const list = shapeTool('list_canvas_node_types')
+        const result = await list!.execute({}, {} as never) as {
+            status: string
+            data: { nodeTypes: Array<{
+                type: string
+                assetBacked: boolean
+                creation: Array<{
+                    tool: string
+                    kind?: string
+                }>
+                configuration?: {
+                    tool: string
+                    schema: object
+                }
+            }> }
+        }
+        const byType = new Map(
+            result.data.nodeTypes.map(entry => [entry.type, entry]),
+        )
+
+        expect(result.status).toBe('completed')
+        expect([...byType.keys()]).toEqual([...CANVAS_NODE_TYPES])
+        expect(byType.get('shape')).toMatchObject({
+            assetBacked: false,
+            creation: expect.arrayContaining([{
+                tool: 'create_canvas_node',
+                kind: 'shape',
+            }]),
+            configuration: { tool: 'configure_canvas_node' },
+        })
+        expect(byType.get('document')?.creation).toContainEqual({
+            tool: 'create_canvas_node',
+            kind: 'document',
+        })
+        expect(byType.get('branchLine')?.creation).toEqual([])
+        expect(validateJsonSchemaValue(byType.get('shape')!.configuration!.schema, {
+            style: { shadow: null },
+            textColor: null,
+        }).valid).toBe(true)
+    })
+})
+
+describe('canvas agent layout safeguards', () => {
+    const shape = (nodeId: string, x: number, y: number, width = 100, height = 70): ShapeCanvasNode => ({
+        nodeId,
+        type: 'shape',
+        shape: 'rectangle',
+        style: {},
+        position: {
+            x,
+            y,
+        },
+        dimensions: {
+            width,
+            height,
+        },
+    })
+
+    it('reports the measured overlap from the failed detail placement without saving it', async () => {
+        const {
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes = [shape('dependency', -50, 150, 220, 70)]
+        snapshot.canvasState!.edges = []
+        const create = createCanvasAgentTools(async () => session).find(tool => tool.name === 'create_canvas_node')!
+
+        const result = await create.execute({
+            kind: 'shape',
+            shape: 'rectangle',
+            position: {
+                x: -54,
+                y: 130,
+            },
+            dimensions: {
+                width: 240,
+                height: 90,
+            },
+        }, {} as never)
+
+        expect(result).toMatchObject({
+            status: 'error',
+            error: {
+                code: 'CANVAS_LAYOUT_CONFLICT',
+                recoverable: true,
+                layout: {
+                    revision: snapshot.canvasRevision,
+                    violations: [{
+                        nodeIds: expect.arrayContaining(['dependency']),
+                        intersection: {
+                            width: 220,
+                            height: 70,
+                        },
+                    }],
+                    suggestions: [expect.objectContaining({ bounds: expect.any(Object) })],
+                },
+            },
+        })
+        expect(session.commit).not.toHaveBeenCalled()
+    })
+
+    it('rejects a batch when moving an ancestor would overlap an unrelated node with its child', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes = [
+            shape('parent', 0, 0),
+            {
+                ...shape('child', 200, 0),
+                parentId: 'parent',
+            },
+            shape('external', 400, 0),
+        ]
+        snapshot.canvasState!.edges = []
+
+        await expect(operations.editGeometry([{
+            nodeId: 'parent',
+            position: {
+                x: 200,
+                y: 0,
+            },
+        }])).rejects.toMatchObject({
+            feedback: { violations: [expect.objectContaining({ nodeIds: ['child', 'external'] })] },
+        })
+        expect(session.updatePresence).not.toHaveBeenCalled()
+        expect(session.commit).not.toHaveBeenCalled()
+    })
+
+    it('repairs a saved overlap only through an identical, current preview', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes = [shape('first', 0, 0), shape('second', 40, 0), shape('outside', 0, 300)]
+        snapshot.canvasState!.edges = []
+        const spec = {
+            nodeIds: ['first', 'second'],
+            operation: 'arrange' as const,
+            columns: 2,
+            gap: 50,
+        }
+        const assumed = await operations.previewLayout(spec) as {
+            previewId: string
+            revision: number
+            canApply: boolean
+        }
+        expect(assumed.canApply).toBe(true)
+        expect(session.commit).not.toHaveBeenCalled()
+        await expect(operations.applyLayout({
+            ...spec,
+            gap: 51,
+        }, assumed.revision, assumed.previewId)).rejects.toThrow('CANVAS_LAYOUT_PREVIEW_MISMATCH')
+        await expect(operations.applyLayout(spec, assumed.revision - 1, assumed.previewId)).rejects.toThrow('CANVAS_LAYOUT_PREVIEW_STALE')
+        expect(session.commit).not.toHaveBeenCalled()
+
+        await expect(operations.applyLayout(spec, assumed.revision, assumed.previewId)).resolves.toMatchObject({
+            layout: {
+                complete: true,
+                overlapCount: 0,
+                revision: 13,
+            },
+            nodes: [{
+                nodeId: 'first',
+                position: {
+                    x: 0,
+                    y: 0,
+                },
+            }, {
+                nodeId: 'second',
+                position: {
+                    x: 150,
+                    y: 0,
+                },
+            }],
+        })
+        expect(session.commit).toHaveBeenCalledOnce()
+    })
+
+    it('rejects a placement when the proposal creates a newly blocked authoritative connector', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        snapshot.canvasState!.nodes = [shape('from', 0, 0), shape('to', 500, 0)]
+        snapshot.canvasState!.edges = [{
+            edgeId: 'edge',
+            sourceNodeId: 'from',
+            targetNodeId: 'to',
+        }]
+        session.assessRoutes = state => ({
+            referenceZooms: [1],
+            blocked: state.nodes.length === 3 ? [{
+                edgeId: 'edge',
+                zoom: 1,
+                authoritative: true,
+            }] : [],
+            crossingCount: 2,
+            crossings: [],
+            routes: [],
+            unverifiedCount: 0,
+            unverifiedEdgeIds: [],
+        })
+
+        await expect(operations.place({ position: {
+            x: 250,
+            y: 0,
+        } }, { shape: {
+            shape: 'rectangle',
+            style: {},
+        } })).rejects.toMatchObject({
+            feedback: {
+                violationCount: 1,
+                blockedRouteViolations: [{
+                    edgeId: 'edge',
+                    zoom: 1,
+                    authoritative: true,
+                }],
+            },
+        })
+        expect(session.commit).not.toHaveBeenCalled()
     })
 })
 

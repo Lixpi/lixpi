@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 
@@ -257,8 +258,8 @@
     top: 0;
     left: 50%;
     width: var(--ai-prompt-model-menu-section-divider-width, 92%);
-    height: var(--ai-prompt-model-menu-section-divider-height, 2px);
-    background: var(--ai-prompt-model-menu-section-divider-gradient, #{themeScope.token("components-composer-model-menu-section-divider-gradient", themePalette.$roles)});
+    height: var(--gradient-separator-thickness, 1px);
+    @include gradientSeparator.paint;
     border-radius: var(--ai-prompt-model-menu-section-divider-border-radius, #{themeScope.token("components-composer-model-menu-section-divider-border-radius", themePalette.$roles)});
     transform: translateX(-50%);
 }

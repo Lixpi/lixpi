@@ -749,7 +749,14 @@ describe('scoped DeepAgents harness', () => {
                 recoverable: true,
             },
         })
-        expect(String(reads[2].content)).toContain('Error invoking tool')
+        expect(JSON.parse(String(reads[2].content))).toMatchObject({
+            status: 'error',
+            error: {
+                code: 'AGENT_TOOL_INPUT_INVALID',
+                issues: [expect.stringContaining('$.offset')],
+                recoverable: true,
+            },
+        })
         expect(JSON.parse(String(reads[3].content))).toMatchObject({ entries: [{ pointer: '/data' }] })
         expect(JSON.parse(String(reads[4].content))).toMatchObject({ text: 'saved-pipeline' })
     })

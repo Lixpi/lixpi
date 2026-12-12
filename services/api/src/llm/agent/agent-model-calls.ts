@@ -86,7 +86,7 @@ export class AgentModelCalls {
         private readonly metrics: ProviderUsageClient,
         private readonly continuationEpoch: number,
         private readonly waitForAuthorization: false | true | 'allowance' = false,
-        private readonly billing: 'hosted' | 'runner-local' = 'hosted',
+        private readonly usageSource: 'hosted' | 'runner-local' = 'hosted',
     ) {}
 
     async execute<T>(input: AgentModelCallInput<T>): Promise<T> {
@@ -213,7 +213,7 @@ export class AgentModelCalls {
     async begin(input: AgentModelCallRequest): Promise<AgentModelCallBegin> {
         const startedAt = performance.now()
 
-        if ((this.billing === 'runner-local') !== input.modelId.startsWith('local:'))
+        if ((this.usageSource === 'runner-local') !== input.modelId.startsWith('local:'))
             throw new Error('AGENT_MODEL_BILLING_ROUTE_INVALID')
 
         const meta = await this.owner.read()
@@ -313,11 +313,19 @@ export class AgentModelCalls {
         try {
             if (
                 receipt.state === 'prepared'
-                && this.billing === 'runner-local'
+                && this.usageSource === 'runner-local'
             )
                 receipt = await this.update(receipt, { state: 'authorized' })
 
-            if (receipt.state === 'prepared') {
+            const needsAuthorization = receipt.state === 'prepared'
+                || (
+                this.usageSource === 'hosted'
+                && this.metrics.enabled
+                && receipt.state === 'authorized'
+                && !authorizationId
+            )
+
+            if (needsAuthorization) {
                 const authorization = await this.metrics.authorizeRequest({
                     orgId: this.owner.job.organizationId,
                     userId: this.owner.job.userId,

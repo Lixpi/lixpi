@@ -3,8 +3,20 @@ import {
 } from '../../../backend/capability-agent-registry.ts'
 import {
     type CanvasCollaborationPresence,
+    type CanvasShapeKind,
+    type CanvasShapeStyle,
 } from '@lixpi/constants'
 import { CanvasAgentOperations } from './canvas-agent-operations.ts'
+import {
+    CanvasAgentLayoutConflict,
+    CanvasAgentLayoutPreviewError,
+    type CanvasAgentLayoutSpec,
+} from './canvas-agent-layout.ts'
+import {
+    CANVAS_SHAPE_CONFIGURATION_PROPERTIES,
+    CANVAS_SHAPE_PATCH_PROPERTIES,
+    getCanvasAgentNodeTypes,
+} from './canvas-node-catalog.ts'
 import {
     type CanvasAgentAccess,
     type CanvasAgentDocumentEdit,
@@ -13,6 +25,7 @@ import {
     type CanvasConnectionEdit,
     type CanvasNodePatch,
     type CanvasPlacement,
+    type CanvasShapePatch,
 } from './canvas-agent-ports.ts'
 
 type Schema = Record<string, unknown>
@@ -27,15 +40,39 @@ const object = (
     additionalProperties: false,
 })
 
+// A model reads the root properties of a union as one flat list. The property
+// that selects a branch lists its values there, and a property that belongs to
+// some branches names them, so the list does not offer it for the others.
 const union = (branches: Schema[]): Schema => {
-    const properties: Record<string, Schema> = {}
+    const branchProperties = branches.map(branch => branch.properties as Record<string, Schema>)
+    const selector = Object.keys(branchProperties[0]!).find(
+        name => branchProperties.every(properties => Object.hasOwn(properties[name] ?? {}, 'const')),
+    )
+    const properties: Record<string, Schema> = Object.fromEntries(
+        branchProperties.flatMap(Object.entries),
+    )
 
-    for (const branch of branches)
-        for (const [name, schema] of Object.entries(branch.properties as Record<string, Schema>))
-            properties[name] = Object.hasOwn(schema, 'const') ? { type: 'string' } : schema
+    if (selector) {
+        for (const [name, schema] of Object.entries(properties)) {
+            const owners = branchProperties.filter(candidate => Object.hasOwn(candidate, name))
+
+            if (owners.length < branches.length) {
+                const only = `Only for ${selector} ${owners.map(owner => owner[selector]!.const).join(' or ')}.`
+                properties[name] = {
+                    ...schema,
+                    description: schema.description ? `${only} ${schema.description}` : only,
+                }
+            }
+        }
+
+        properties[selector] = {
+            type: 'string',
+            enum: branchProperties.map(candidate => candidate[selector]!.const),
+        }
+    }
 
     return {
-        ...object(properties),
+        ...object(properties, selector ? [selector] : []),
         oneOf: branches,
     }
 }
@@ -104,16 +141,20 @@ const fraction = {
     minimum: 0,
     maximum: 1,
 }
+const side = {
+    type: 'string',
+    enum: ['left', 'right', 'top', 'bottom'],
+}
 const connection = {
     sourceNodeId: identifier,
     targetNodeId: identifier,
-    sourceHandle: identifier,
-    targetHandle: identifier,
+    sourceHandle: side,
+    targetHandle: side,
     sourceT: fraction,
     targetT: fraction,
     pathType: {
         type: 'string',
-        enum: ['bezier', 'straight', 'smoothstep', 'horizontal-bezier', 'orthogonal'],
+        enum: ['horizontal-bezier', 'orthogonal'],
     },
 }
 const placement = {
@@ -122,6 +163,56 @@ const placement = {
     parentId: identifier,
     avoidOverlap: { type: 'boolean' },
 }
+
+const layoutNodeIds = {
+    type: 'array',
+    items: identifier,
+    minItems: 1,
+    maxItems: 128,
+}
+const layoutGap = {
+    type: 'number',
+    minimum: 0,
+    maximum: 100_000,
+}
+const layoutSpec = union([
+    object(
+        {
+            operation: { const: 'align' },
+            nodeIds: layoutNodeIds,
+            alignment: {
+                type: 'string',
+                enum: ['left', 'center-x', 'right', 'top', 'center-y', 'bottom'],
+            },
+        },
+        ['operation', 'nodeIds', 'alignment'],
+    ),
+    object(
+        {
+            operation: { const: 'distribute' },
+            nodeIds: layoutNodeIds,
+            axis: {
+                type: 'string',
+                enum: ['x', 'y'],
+            },
+            gap: layoutGap,
+        },
+        ['operation', 'nodeIds', 'axis', 'gap'],
+    ),
+    object(
+        {
+            operation: { const: 'arrange' },
+            nodeIds: layoutNodeIds,
+            columns: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 128,
+            },
+            gap: layoutGap,
+        },
+        ['operation', 'nodeIds', 'columns', 'gap'],
+    ),
+])
 
 type ToolDefinition = {
     description: string
@@ -171,14 +262,68 @@ const failureGuidance: Record<string, string> = {
     ASSET_ATTACH_CONFLICT: 'The Asset or its placement changed. Inspect the canvas before retrying.',
     SCOPE_DENIES_WORKSPACE: 'The Asset is outside the current workspace scope.',
     TITLE_REQUIRED: 'Use a nonempty title.',
+    INVALID_CANVAS_SHAPE: 'The shape configuration has a missing, unknown or out-of-range field. Use list_canvas_node_types for the accepted fields.',
+    CANVAS_NODE_NOT_CONFIGURABLE: 'This node type has no configuration. Use list_canvas_node_types to find configurable node types.',
+    CANVAS_LAYOUT_CONFLICT: 'The proposed change introduces or worsens canvas layout conflicts. Review the conflicting nodes and suggested coordinates, then preview or submit a corrected edit.',
+    CANVAS_LAYOUT_NESTED_SELECTION: 'A layout selection must not include both a node and one of its descendants. Lay out the group or its children separately.',
+    CANVAS_LAYOUT_PREVIEW_STALE: 'The canvas changed after this preview. Request a new preview against the current revision.',
+    CANVAS_LAYOUT_PREVIEW_MISMATCH: 'The parameters differ from the preview. Apply the exact preview parameters or request a new preview.',
+    CANVAS_LAYOUT_SELECTION_REQUIRED: 'Select at least one node to lay out.',
+    CANVAS_LAYOUT_SERVER_OWNED: 'The selected placement is managed by a generation operation. Select editable nodes or use the generation tools.',
+    CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE: 'The generated-output review changes layout and cannot be safely previewed and saved in one agent operation. Review the output through the workspace controls.',
+    CANVAS_GENERATION_HAS_GROUPED_CHILDREN: 'The generation contains nodes with unrelated children. Move those children out of the generation grouping before removing it.',
 }
 
 const toolDefinitions: Record<string, ToolDefinition> = {
     inspect_canvas: {
-        description: 'Read the active workspace canvas. Returns current node IDs, layout, Asset titles and revisions, connections, viewers, actors, selections, active target ownership and the waiting queue. Use viewers to count people and actors for device sessions, agents, and ownership. Use before acting on an existing canvas object.',
+        description: 'Read the active workspace canvas. Returns current node IDs, types and configuration, layout conflicts, Asset titles and revisions, connections, viewers, actors, selections, active target ownership and the waiting queue. Use viewers to count people and actors for device sessions, agents, and ownership. Use before acting on an existing canvas object. If the result has a resultReference, use read_tool_result to read the omitted fields before relying on the snapshot.',
         schema: object({}),
         intent: 'inspect',
         run: async operations => await operations.inspect(),
+    },
+    inspect_canvas_layout: {
+        description: 'Read layout diagnostics and world-space node bounds at the current saved canvas revision. Pass nodeIds to focus on their conflicts. Inspect again after editing a diagram to find remaining layout problems.',
+        schema: object({ nodeIds: layoutNodeIds }),
+        intent: 'inspect',
+        run: async (operations, input) => await operations.inspectLayout(input.nodeIds as string[] | undefined),
+    },
+    layout_canvas: {
+        description: 'Preview or atomically apply an explicit layout for the ordered nodeIds. Align uses the first node as the alignment reference. Distribute sets equal gaps along x or y while retaining positions on the other axis. Arrange fills rows in the supplied order using columns and gap. Preview reports positions and conflicts without saving. Apply the identical layout, previewId and expectedRevision from a valid preview.',
+        schema: union([
+            object(
+                {
+                    action: { const: 'preview' },
+                    layout: layoutSpec,
+                },
+                ['action', 'layout'],
+            ),
+            object(
+                {
+                    action: { const: 'apply' },
+                    layout: layoutSpec,
+                    previewId: {
+                        type: 'string',
+                        pattern: '^[0-9a-f]{64}$',
+                    },
+                    expectedRevision: version,
+                },
+                ['action', 'layout', 'previewId', 'expectedRevision'],
+            ),
+        ]),
+        intent: 'execute',
+        run: async (operations, input) => input.action === 'preview'
+            ? await operations.previewLayout(input.layout as CanvasAgentLayoutSpec)
+            : await operations.applyLayout(
+                input.layout as CanvasAgentLayoutSpec,
+                input.expectedRevision as number,
+                input.previewId as string,
+            ),
+    },
+    list_canvas_node_types: {
+        description: 'List every canvas node type: what it holds, whether an Asset backs it, the tool and kind that place it, and the configuration schema of configurable types. Use it to choose the node type that matches a requested canvas object.',
+        schema: object({}),
+        intent: 'inspect',
+        run: async () => ({ nodeTypes: getCanvasAgentNodeTypes() }),
     },
     navigate_canvas: {
         description: 'Pan, zoom or center your canvas camera. Use a world-space center, relative pan offset or a focus node ID. People following you see the camera move.',
@@ -372,7 +517,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editGeometry(input.nodes as CanvasNodePatch[]),
     },
     edit_canvas_connection: {
-        description: 'Create, update or remove a canvas connection. Connect takes the two endpoint node IDs. Update and disconnect take the existing edge ID. Handles, attachment fractions and path types control routing.',
+        description: 'Create, update or remove a canvas connection. Connect takes the two endpoint node IDs. Update and disconnect take the existing edge ID. Omit handles and pathType to use the current canvas defaults. Explicit pathType accepts horizontal-bezier (curved) or orthogonal (right-angled). The default orthogonal router attempts to avoid nodes but may not find a route. Set a handle or path type only when requested. After edits, inspect the canvas and check that every intended connection is saved; retry stale writes against the latest state. A completed edit confirms the saved graph, not successful rendering.',
         schema: union([
             object(
                 {
@@ -401,7 +546,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editConnection(input as CanvasConnectionEdit),
     },
     create_canvas_node: {
-        description: 'Create a workspace document and place it on the canvas, place an available Asset, or duplicate the placement of an existing Asset. Use it when the person asks for a canvas result or the active workflow needs a shared placement; otherwise deliver requested content in the conversation reply. Supply a location in world coordinates or relative to the specified parent. Omit the location to place at your camera center with overlap resolution. The duplicate shares its Asset content and title.',
+        description: 'Create a workspace document and place it on the canvas, draw a native shape, place an available Asset, or duplicate an existing node. Use it when the person asks for a canvas result or the active workflow needs a shared placement. Otherwise deliver requested content in the conversation reply. Each kind accepts its own fields. A document takes a title. A rectangle or ellipse takes the top-level fields text for its label and textColor for its label color. Put fill, radius, border and shadow inside style. Omitted style fields use the canvas theme. Supply exact world coordinates or a position relative to a parent. An overlapping position is rejected with layout feedback. Omit position to find a free position near your camera center.',
         schema: union([
             object(
                 {
@@ -411,6 +556,14 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                     content: text,
                 },
                 ['kind', 'title'],
+            ),
+            object(
+                {
+                    ...placement,
+                    kind: { const: 'shape' },
+                    ...CANVAS_SHAPE_CONFIGURATION_PROPERTIES,
+                },
+                ['kind', 'shape'],
             ),
             object(
                 {
@@ -437,10 +590,36 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                     title: input.title as string,
                     content: input.content as string | undefined,
                 }
-                : input.kind === 'asset'
-                    ? { assetId: input.assetId as string }
-                    : { sourceNodeId: input.sourceNodeId as string },
+                : input.kind === 'shape'
+                    ? { shape: {
+                        shape: input.shape as CanvasShapeKind,
+                        style: (input.style ?? {}) as CanvasShapeStyle,
+                        ...(input.text === undefined ? {} : { text: input.text as string }),
+                        ...(input.textColor === undefined ? {} : { textColor: input.textColor as string }),
+                    } }
+                    : input.kind === 'asset'
+                        ? { assetId: input.assetId as string }
+                        : { sourceNodeId: input.sourceNodeId as string },
         ),
+    },
+    configure_canvas_node: {
+        description: 'Change a canvas node\'s configuration. For shapes, change the shape kind, style or text. Omitted fields keep their current value. Set fill, border, shadow, text or textColor to null to remove them. Use list_canvas_node_types for the configurable types and accepted values.',
+        schema: object(
+            {
+                nodeId: identifier,
+                ...CANVAS_SHAPE_PATCH_PROPERTIES,
+            },
+            ['nodeId'],
+        ),
+        intent: 'execute',
+        run: async (operations, input) => {
+            const {
+                nodeId,
+                ...patch
+            } = input
+
+            return await operations.configure(nodeId as string, patch as CanvasShapePatch)
+        },
     },
     delete_canvas_node: {
         description: 'Remove a canvas placement and its incident connections. Direct children stay on the canvas at their world positions. The standard Asset reference lifecycle applies.',
@@ -593,6 +772,8 @@ export const createCanvasAgentTools = (access: CanvasAgentAccess): CapabilityAge
                             code,
                             message,
                             recoverable: true,
+                            ...(error instanceof CanvasAgentLayoutConflict ? { layout: error.feedback } : {}),
+                            ...(error instanceof CanvasAgentLayoutPreviewError ? { revision: error.revision } : {}),
                         },
                     }
                 }

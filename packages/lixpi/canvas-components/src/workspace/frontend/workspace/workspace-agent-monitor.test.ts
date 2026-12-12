@@ -7,6 +7,7 @@ import {
 } from 'vitest'
 import {
     type ConversationEvent,
+    type ConversationNativeAgentSummary,
     type ConversationSessionStatus,
     type ConversationSnapshot,
 } from '@lixpi/constants'
@@ -55,7 +56,7 @@ const event = (conversationAssetId: string, eventSeq: number): ConversationEvent
     },
 })
 
-const fixture = () => {
+const fixture = (nativeAgents?: NonNullable<WorkspaceConversationPorts['session']>['nativeAgents']) => {
     const saved = new Map([['one', snapshot('one')]])
     const linked = new Map<string, ConversationSnapshot>()
     const recorded = new Map<string, ConversationEvent[]>()
@@ -94,6 +95,7 @@ const fixture = () => {
             }
         }),
         session: {
+            nativeAgents,
             status: vi.fn(async () => status()),
             participants: vi.fn(async () => ({
                 sessionGeneration: 1,
@@ -103,6 +105,16 @@ const fixture = () => {
             })),
             activity: vi.fn(async () => ({ commands: [] })),
             reports: vi.fn(async () => ({ reports: [] })),
+            command: vi.fn<NonNullable<WorkspaceConversationPorts['session']>['command']>(async request => ({
+                status: 'accepted',
+                commandId: request.commandId,
+                kind: request.command.kind,
+                sessionCommandSeq: 1,
+                sessionGeneration: 1,
+                leadParticipantId: 'lixpi',
+                leadRevision: 0,
+                eventSeq: 1,
+            })),
         },
     }
     const monitor = new WorkspaceAgentMonitor(workspaceId, ports as unknown as WorkspaceConversationPorts)
@@ -123,6 +135,72 @@ const fixture = () => {
 afterEach(() => vi.useRealTimers())
 
 describe(WorkspaceAgentMonitor, () => {
+    it('reads the authoritative native tree after replay gaps and refreshes it for child events', async () => {
+        vi.useFakeTimers()
+        const child: ConversationNativeAgentSummary = {
+            origin: 'harness-native',
+            observationId: 'native-child',
+            sessionGeneration: 1,
+            parentParticipantId: 'root',
+            parentAttemptId: 'attempt',
+            harness: 'codex',
+            parentage: 'root',
+            state: 'unknown',
+            coverage: 'partial',
+            revision: 1,
+            updatedAt: 1,
+        }
+        const nativeAgents = vi.fn<NonNullable<NonNullable<WorkspaceConversationPorts['session']>['nativeAgents']>>()
+            .mockResolvedValueOnce({
+                view: 'native-agents',
+                sessionGeneration: 1,
+                items: [],
+                cursor: 'more',
+            })
+            .mockResolvedValue({
+                view: 'native-agents',
+                sessionGeneration: 1,
+                items: [child],
+            })
+        const {
+            monitor,
+            ports,
+            saved,
+            emit,
+        } = fixture(nativeAgents)
+        saved.set('one', snapshot('one', 1))
+        ports.replay.mockResolvedValueOnce({
+            events: [],
+            eventSeq: 1,
+            hasMore: false,
+            snapshotRequired: true,
+        })
+
+        try {
+            await monitor.start()
+            expect(monitor.state.sessions[0]).toMatchObject({
+                historyComplete: false,
+                nativeAgents: [child],
+            })
+            expect(nativeAgents).toHaveBeenNthCalledWith(2, expect.objectContaining({
+                view: 'native-agents',
+                sessionGeneration: 1,
+                conversationAssetId: 'one',
+                cursor: 'more',
+            }))
+            saved.set('one', snapshot('one', 2))
+            emit({
+                ...event('one', 2),
+                type: 'native.child.changed',
+                payload: child,
+            })
+            await vi.advanceTimersByTimeAsync(200)
+            expect(nativeAgents).toHaveBeenCalledTimes(3)
+        } finally {
+            monitor.destroy()
+        }
+    })
+
     it('publishes verified connections without launch preferences or active workspace sessions', async () => {
         const {
             monitor,

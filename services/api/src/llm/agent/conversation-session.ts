@@ -4,13 +4,18 @@ import {
     CONVERSATION_RESPONSE_MAX_BYTES,
     CONVERSATION_SESSION_PAGE_LIMIT,
     CONVERSATION_USER_ONLY_COMMANDS,
-    defaultAgentModelConfigurations,
     type AccountWorkContext,
+    type AgentOrchestrationSessionScope,
     type ConversationActivityPage,
+    type ConversationActivityReadRequest,
+    type ConversationActivityReadResult,
+    type ConversationNativeAgentActivity,
+    type ConversationNativeAgentSummary,
     type ConversationAttemptIdentity,
     type ConversationCommandBase,
     type ConversationEvent,
     type ConversationEventPayloads,
+    type ConversationLaunchChoice,
     type ConversationNativeWorkerFunding,
     type ConversationParticipant,
     type ConversationParticipantExecution,
@@ -51,6 +56,7 @@ import {
     conversationSessionState,
     nativeWorkerFundingCurrent,
     nativeWorkerSession,
+    pendingConversationLead,
     type ConversationDispatch,
     type ConversationMeta,
     type ConversationStoredSessionIntent,
@@ -62,6 +68,17 @@ import {
     type ConversationModelProfileReader,
 } from './conversation-model-routing.ts'
 import { ConversationSessionOutbox } from './conversation-session-outbox.ts'
+import {
+    readWorkspaceAgentConfiguration,
+    workspaceAgentAdmissionFence,
+} from './workspace-agent-configuration.ts'
+import {
+    nativeAgentActivityPrefix,
+    nativeAgentCursorKey,
+    nativeAgentCursorScope,
+    nativeAgentSummariesForViewer,
+    nativeAgentSummaryPrefix,
+} from './conversation-native-agent-observations.ts'
 import { mergeConversationTransactionOperations } from './conversation-transaction-operations.ts'
 import {
     correctedTaskDelivery,
@@ -93,6 +110,11 @@ export type ConversationSessionLoad = {
 }
 
 export type ConversationSessionPorts = {
+    connectedLeadChoices?: (
+        scope: AgentOrchestrationSessionScope,
+        userId: string,
+        harness: Extract<ConversationSessionCommand, { kind: 'make-connected-lead' }>['harness'],
+    ) => Promise<ConversationLaunchChoice[]>
     modelProfileExists?: (
         userId: string,
         profileId: string,
@@ -153,6 +175,21 @@ type AttemptRecovery = {
     tierBand: NonNullable<ConversationSessionIntent['recoveryTierBand']>
     builtInTier?: string
     funding?: ConversationNativeWorkerFunding
+}
+
+type SessionCommandOptions = {
+    owner?: ConversationAttemptIdentity
+    takeover?: NonNullable<ConversationSessionIntent['takeoverLaunch']>
+    native?: {
+        owner: ConversationOwner
+        continuationEpoch: number
+        verifiedNativeModelId?: string
+    }
+    takeoverClaim?: (now: number) => TransactOperation
+    recovery?: AttemptRecovery
+    recoveryLaunch?: ConversationSessionIntent['recoveryLaunch']
+    inheritedCommandId?: string
+    workspaceInterruptFence?: TransactOperation
 }
 
 type AdmissionContext = {
@@ -721,14 +758,68 @@ export class ConversationSessionService {
         actor: ConversationSessionActor,
         owner?: ConversationAttemptIdentity,
         takeover?: NonNullable<ConversationSessionIntent['takeoverLaunch']>,
-        native?: {
-            owner: ConversationOwner
-            continuationEpoch: number
-            verifiedNativeModelId?: string
-        },
-        takeoverClaim?: (now: number) => TransactOperation,
+        native?: SessionCommandOptions['native'],
+        takeoverClaim?: SessionCommandOptions['takeoverClaim'],
         recovery?: AttemptRecovery,
         recoveryLaunch?: ConversationSessionIntent['recoveryLaunch'],
+    ): Promise<ConversationSessionAcknowledgement> {
+        return await this.executeCommand(
+            request,
+            actor,
+            {
+                owner,
+                takeover,
+                native,
+                takeoverClaim,
+                recovery,
+                recoveryLaunch,
+            },
+        )
+    }
+
+    async inheritedLeadCommand(
+        request: ConversationSessionCommandRequest,
+        actor: ConversationSessionActor,
+        inheritedCommandId: string,
+    ): Promise<ConversationSessionAcknowledgement> {
+        return await this.executeCommand(
+            request,
+            actor,
+            { inheritedCommandId },
+        )
+    }
+
+    async workspaceInterrupt(
+        request: ConversationSessionCommandRequest,
+        userId: string,
+        fence: TransactOperation,
+    ): Promise<ConversationSessionAcknowledgement> {
+        if (request.command.kind !== 'interrupt')
+            throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
+
+        return await this.executeCommand(
+            request,
+            {
+                kind: 'user',
+                userId,
+            },
+            { workspaceInterruptFence: fence },
+        )
+    }
+
+    private async executeCommand(
+        request: ConversationSessionCommandRequest,
+        actor: ConversationSessionActor,
+        {
+            owner,
+            takeover,
+            native,
+            takeoverClaim,
+            recovery,
+            recoveryLaunch,
+            inheritedCommandId,
+            workspaceInterruptFence,
+        }: SessionCommandOptions,
     ): Promise<ConversationSessionAcknowledgement> {
         const kind = request.command.kind
 
@@ -751,12 +842,14 @@ export class ConversationSessionService {
             )
 
         const payloadHash = conversationPayloadHash(request)
-        const receiptActor = takeover
-            ? `takeover:${actorKey(actor)}`
-            : recovery
-                || recoveryLaunch
-                ? `recovery:${actorKey(actor)}`
-                : actorKey(actor)
+        const receiptActor = inheritedCommandId
+            ? `inheritance:${actorKey(actor)}`
+            : takeover
+                ? `takeover:${actorKey(actor)}`
+                : recovery
+                    || recoveryLaunch
+                    ? `recovery:${actorKey(actor)}`
+                    : actorKey(actor)
         const receiptKey = conversationSessionKeys.receipt(receiptActor, request.commandId)
 
         for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -855,6 +948,19 @@ export class ConversationSessionService {
                 )
 
             const session = conversationSessionState(meta)
+            const pending = pendingConversationLead(meta)
+            const change = meta.pendingLeadChange
+            const superseded = change
+                && (change.expectedLeadRevision !== session.leadRevision || change.sessionGeneration !== session.sessionGeneration)
+
+            if (
+                inheritedCommandId
+                && (pending?.commandId !== inheritedCommandId || pending.failedReason || superseded || actor.kind !== 'user' || actor.userId !== meta.ownerUserId)
+            )
+                return this.reject(
+                    request,
+                    rejection('CONVERSATION_INHERITED_LEAD_SUPERSEDED', 'This lead change is no longer pending.'),
+                )
 
             if (request.sessionGeneration !== session.sessionGeneration)
                 return {
@@ -884,6 +990,18 @@ export class ConversationSessionService {
                 return this.reject(
                     request,
                     rejection('CONVERSATION_TAKEOVER_SUPERSEDED', 'The recovery request is no longer current.'),
+                )
+
+            const guardedStart = actor.kind === 'user'
+                && !inheritedCommandId
+                && !takeover
+                && ['request-child', 'delegate'].includes(kind)
+            const workspace = guardedStart ? await readWorkspaceAgentConfiguration(this.repository, meta) : undefined
+
+            if (workspace?.admissionFence)
+                return this.reject(
+                    request,
+                    rejection('WORKSPACE_AGENT_CONFIGURATION_PENDING', 'New participant work can start after the workspace configuration change.'),
                 )
 
             const now = this.ports.now()
@@ -1012,6 +1130,12 @@ export class ConversationSessionService {
                     )] : []),
                     ...(takeoverClaim ? [takeoverClaim(now)] : []),
                     ...nativeFences.filter(operation => operation !== nativeMeta),
+                    ...(workspaceInterruptFence ? [workspaceInterruptFence] : []),
+                    ...(guardedStart ? [workspaceAgentAdmissionFence(
+                        this.repository,
+                        meta,
+                        workspace,
+                    )] : []),
                     ...operations,
                     this.repository.put(
                         pk,
@@ -1242,10 +1366,7 @@ export class ConversationSessionService {
             }
 
         const [binding, execution] = await Promise.all([
-            this.repository.read<{
-                supportedOperations?: string[]
-                leaseExpiresAt: number
-            }>(pk, `PARTICIPANT_BINDING#${session.sessionGeneration}#${participant.participantId}`),
+            this.repository.read<BoundRunnerParticipant>(pk, `PARTICIPANT_BINDING#${session.sessionGeneration}#${participant.participantId}`),
             this.repository.read<ConversationParticipantExecution>(
                 pk,
                 conversationSessionKeys.execution(participant.participantId),
@@ -1256,7 +1377,10 @@ export class ConversationSessionService {
             ...participant,
             ...(binding
                 && binding.leaseExpiresAt > this.ports.now()
-                ? { supportedOperations: binding.supportedOperations ?? [] }
+                ? {
+                    supportedOperations: binding.supportedOperations ?? [],
+                    ...(binding.nativeDelegation && { nativeDelegation: binding.nativeDelegation }),
+                }
                 : {}),
             ...(execution?.sessionGeneration === participant.sessionGeneration
                 && execution.activeAttemptId
@@ -1271,14 +1395,108 @@ export class ConversationSessionService {
     }
 
     async activity(
-        request: ConversationSessionReadRequest,
+        request: ConversationSessionReadRequest & { view?: never },
         userId: string,
-    ): Promise<ConversationActivityPage> {
-        const { pk } = await this.ports.load(
+    ): Promise<ConversationActivityPage>
+
+    async activity(
+        request: ConversationActivityReadRequest,
+        userId: string,
+    ): Promise<ConversationActivityReadResult>
+
+    async activity(
+        request: ConversationActivityReadRequest,
+        userId: string,
+    ): Promise<ConversationActivityReadResult> {
+        const {
+            pk,
+            meta,
+        } = await this.ports.load(
             request,
             userId,
             false,
         )
+
+        if (request.view) {
+            const {
+                sessionGeneration,
+                view,
+            } = request
+
+            if (conversationSessionState(meta).sessionGeneration !== sessionGeneration)
+                throw new Error('STALE_CONVERSATION_SESSION')
+
+            const summaryPrefix = nativeAgentSummaryPrefix(sessionGeneration)
+
+            if (view === 'native-agent-activity') {
+                const { observationId } = request
+
+                if (!(await this.repository.read(pk, summaryPrefix + observationId)))
+                    throw new Error('CONVERSATION_NATIVE_AGENT_NOT_FOUND')
+
+                const prefix = nativeAgentActivityPrefix(sessionGeneration, observationId)
+                const scope = nativeAgentCursorScope(pk, prefix)
+                const page = await this.page<ConversationNativeAgentActivity>(
+                    pk,
+                    prefix,
+                    {
+                        ...request,
+                        cursor: nativeAgentCursorKey(
+                            request.cursor,
+                            scope,
+                            true,
+                        ),
+                    },
+                )
+                await this.recheckNativeActivity(
+                    request,
+                    userId,
+                    pk,
+                )
+
+                return {
+                    view,
+                    sessionGeneration,
+                    observationId,
+                    items: page.items,
+                    ...(page.cursor && { cursor: scope + page.cursor }),
+                }
+            }
+
+            const scope = nativeAgentCursorScope(pk, summaryPrefix)
+            const page = await this.page<{ summary: ConversationNativeAgentSummary }>(
+                pk,
+                summaryPrefix,
+                {
+                    ...request,
+                    cursor: nativeAgentCursorKey(
+                        request.cursor,
+                        scope,
+                        false,
+                    ),
+                },
+            )
+            const items = await nativeAgentSummariesForViewer(
+                this.repository,
+                pk,
+                meta,
+                page.items.map(row => row.summary),
+                this.ports.now(),
+            )
+            await this.recheckNativeActivity(
+                request,
+                userId,
+                pk,
+            )
+
+            return {
+                view,
+                sessionGeneration,
+                items,
+                ...(page.cursor && { cursor: scope + page.cursor }),
+            }
+        }
+
         const page = await this.page<ConversationSessionCommandRecord>(
             pk,
             'SESSION_COMMAND#',
@@ -1289,6 +1507,24 @@ export class ConversationSessionService {
             commands: page.items,
             ...(page.cursor ? { cursor: page.cursor } : {}),
         }
+    }
+
+    private async recheckNativeActivity(
+        request: ConversationSessionReadRequest & { sessionGeneration: number },
+        userId: string,
+        pk: string,
+    ): Promise<void> {
+        const current = await this.ports.load(
+            request,
+            userId,
+            false,
+        )
+
+        if (current.pk !== pk)
+            throw new Error('CONVERSATION_NOT_FOUND')
+
+        if (conversationSessionState(current.meta).sessionGeneration !== request.sessionGeneration)
+            throw new Error('STALE_CONVERSATION_SESSION')
     }
 
     async reports(
@@ -1518,8 +1754,9 @@ export class ConversationSessionService {
                 return await this.peerMessage(command, context)
             case 'promote':
                 return await this.promote(command, context)
+            case 'make-connected-lead':
             case 'select-model-configuration':
-                return await this.selectModelConfiguration(command.profileId, context)
+                return rejection('CONVERSATION_SETTING_OWNED_BY_WORKSPACE', 'Change the workspace agent configuration on the Agents canvas.')
             case 'steer':
                 return await this.steer(command, context)
             case 'request-child':
@@ -1544,37 +1781,6 @@ export class ConversationSessionService {
                 return this.close(context, true)
             case 'retry':
                 return await this.retry(command, context)
-        }
-    }
-
-    private async selectModelConfiguration(
-        profileId: string | undefined,
-        context: AdmissionContext,
-    ): Promise<Admission | Rejection> {
-        if (
-            context.actor.kind !== 'user'
-            || context.actor.userId !== context.meta.ownerUserId
-        )
-            return this.actorMismatch()
-
-        if (profileId !== undefined) {
-            const configured = this.ports.modelProfileExists
-                ? await this.ports.modelProfileExists(context.meta.ownerUserId, profileId)
-                : defaultAgentModelConfigurations().profiles.some(profile => profile.id === profileId)
-
-            if (!configured)
-                return rejection('CONVERSATION_MODEL_CONFIGURATION_UNAVAILABLE', 'That model configuration profile is unavailable.')
-        }
-
-        return {
-            meta: { sessionModelProfileId: profileId },
-            events: [{
-                type: 'session.model-configuration.changed',
-                payload: {
-                    ...(profileId ? { profileId } : {}),
-                    sessionGeneration: context.session.sessionGeneration,
-                },
-            }],
         }
     }
 
@@ -2006,9 +2212,21 @@ export class ConversationSessionService {
             sessionGeneration: context.session.sessionGeneration,
             leadRevision,
         } : undefined
+        // An owner promotion also settles a pending lead change, even if
+        // the owner chooses the participant that already leads this chat.
+        const settled = context.actor.kind === 'user'
+            && context.actor.userId === context.meta.ownerUserId
+            ? {
+                inheritedLead: undefined,
+                pendingLeadChange: undefined,
+            }
+            : {}
 
         if (sameLead)
-            return nativeUserLead ? { meta: { nativeUserLead } } : {}
+            return { meta: {
+                ...(nativeUserLead && { nativeUserLead }),
+                ...settled,
+            } }
 
         const prior = context.meta.sessionRecovery
         const wake: ConversationDispatch | undefined = prior?.participantId === context.session.leadParticipantId
@@ -2037,6 +2255,7 @@ export class ConversationSessionService {
                 leadRevision,
                 nativeUserLead,
                 sessionRecovery: undefined,
+                ...settled,
             },
             republished: Boolean(wake),
             operations: pk => [
@@ -3724,6 +3943,7 @@ export class ConversationSessionService {
 
         const meta: Partial<ConversationMeta> = {
             sessionClosedAt: context.meta.sessionClosedAt ?? context.now,
+            pendingLeadChange: undefined,
             ...(clear ? { sessionClearRequestedAt: context.now } : {}),
             queuePaused: true,
             queueRevision: context.meta.queueRevision + 1,

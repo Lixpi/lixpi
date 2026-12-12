@@ -9,6 +9,7 @@ import {
     type MediaGenerationRequest,
     type WorkspaceEdge,
 } from '@lixpi/constants'
+import { canvasAgentLayoutFeedback } from './canvas-agent-layout.ts'
 import {
     type CanvasAgentSession,
 } from './canvas-agent-ports.ts'
@@ -412,20 +413,29 @@ export class CanvasExtendedOperations {
     async review(review: CanvasGeneratedOutputReview): Promise<object> {
         const initial = graph(await this.session.inspect())
         nodeById(initial, review.nodeId)
+        const planned = await this.extended.planGeneratedOutputReview(review)
+
+        if (planned.requiresAtomicLayoutReview)
+            throw new Error('CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE')
 
         return await withLeases(
             this.session,
             reviewTargets(
                 review,
-                await this.extended.planGeneratedOutputReview(review),
+                planned,
                 initial,
             ),
             async (leases, held) => {
                 const state = graph(await this.session.inspect())
+                const currentPlan = await this.extended.planGeneratedOutputReview(review)
+
+                if (currentPlan.requiresAtomicLayoutReview)
+                    throw new Error('CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE')
+
                 assertWithin(
                     reviewTargets(
                         review,
-                        await this.extended.planGeneratedOutputReview(review),
+                        currentPlan,
                         state,
                     ),
                     held,
@@ -471,11 +481,14 @@ export class CanvasExtendedOperations {
             ),
             async (leases, held) => {
                 const state = graph(await this.session.inspect())
+                const targets = generationNodeIds(await this.extended.readGeneration(generationRequestId), state)
+                const removed = new Set(targets)
+
+                if (state.nodes.some(node => node.parentId && removed.has(node.parentId) && !removed.has(node.nodeId)))
+                    throw new Error('CANVAS_GENERATION_HAS_GROUPED_CHILDREN')
+
                 assertWithin(
-                    neighborhoodTargets(
-                        state,
-                        generationNodeIds(await this.extended.readGeneration(generationRequestId), state),
-                    ),
+                    neighborhoodTargets(state, targets),
                     held,
                     'CANVAS_GENERATION_TARGETS_CHANGED',
                 )
@@ -484,12 +497,20 @@ export class CanvasExtendedOperations {
                     expectedRevision,
                     leases,
                 )
+                const latest = await this.session.inspect()
+                const canvas = graph(latest)
 
                 return {
                     generationRequestId,
                     status: cancelled.status,
                     revision: cancelled.revision,
-                    canvasRevision: (await this.session.inspect()).canvasRevision,
+                    canvasRevision: latest.canvasRevision,
+                    layout: canvasAgentLayoutFeedback(
+                        canvas,
+                        latest.canvasRevision,
+                        undefined,
+                        this.session.assessRoutes?.(canvas),
+                    ),
                 }
             },
         )

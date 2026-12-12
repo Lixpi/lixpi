@@ -79,7 +79,7 @@ const node = (type: CanvasNode['type'], nodeId: string = type): CanvasNode => {
     } as CanvasNode
 }
 
-const fixture = (failDom = false) => {
+const fixture = (failDom = false, mountContent?: (node: CanvasNode) => boolean) => {
     const mediaRegistry = new NodeRegistry()
     const mediaViews: NodeView[] = []
 
@@ -124,6 +124,7 @@ const fixture = (failDom = false) => {
             project,
         },
         geometry: () => geometry,
+        mountContent,
         mountDom: (_node, context) => {
             roots.push(context.contentRoot)
 
@@ -209,6 +210,14 @@ const fixture = (failDom = false) => {
 }
 
 describe('WorkspaceNodeRegistry', () => {
+    it('retains off-crop geometry without mounting inaccessible document or media content', () => {
+        const test = fixture(false, candidate => candidate.nodeId === 'inside')
+        test.sync([node('document', 'inside'), node('document', 'outside'), node('image', 'outside-image')])
+        expect(test.onError).not.toHaveBeenCalled()
+        expect(test.domViews).toHaveLength(1)
+        expect(test.mediaViews).toHaveLength(0)
+        expect(test.views.scene.nodes.map(candidate => candidate.nodeId)).toEqual(['inside', 'outside', 'outside-image'])
+    })
     it('registers every canvas node kind and keeps media and DOM geometry in their respective coordinate spaces', () => {
         const test = fixture()
         const types: CanvasNode['type'][] = ['document', 'image', 'video', 'audio', 'mediaDocument', 'operationStatus', 'branchOrigin', 'branchFork', 'branchLine', 'capabilityArtifact']

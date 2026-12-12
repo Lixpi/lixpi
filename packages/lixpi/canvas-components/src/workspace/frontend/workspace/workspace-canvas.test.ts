@@ -12,6 +12,7 @@ import {
     createConversationSettings,
     type ConversationSnapshot,
     type CanvasState,
+    type WorkspaceAgentConfigurationState,
 } from '@lixpi/constants'
 import {
     type EngineMedia,
@@ -538,7 +539,7 @@ describe('LixpiWorkspaceCanvas composition', () => {
         expect(promptText()).toBe('Unsent pipeline draft')
     })
 
-    it('sends a greeting with media preferences through the conversation protocol without media preflight', async () => {
+    it('sends a greeting through the conversation protocol without media preflight or chat-level routing', async () => {
         let send!: (data: import('../../shared/composer/canvas-conversation-content.ts').AiPromptComposerSubmitData) => void | Promise<void>
         const snapshot: ConversationSnapshot = {
             protocolVersion: 1,
@@ -621,7 +622,7 @@ describe('LixpiWorkspaceCanvas composition', () => {
                 destroy: vi.fn(),
             } }
             host.conversations = {
-                create: async () => structuredClone(snapshot),
+                create: vi.fn(async () => structuredClone(snapshot)),
                 list: async () => ({ conversations: [] }),
                 get: async () => structuredClone(snapshot),
                 submit,
@@ -645,6 +646,7 @@ describe('LixpiWorkspaceCanvas composition', () => {
         await Promise.resolve()
         const before = structuredClone(f.owner.getCanvasState())
         await send({
+            modelProfileId: 'obsolete-chat-profile',
             contentJSON: [{
                 type: 'paragraph',
                 content: [{
@@ -664,6 +666,8 @@ describe('LixpiWorkspaceCanvas composition', () => {
             capabilityInputs: {},
         })
         expect(submit).toHaveBeenCalledOnce()
+        const createRequest = vi.mocked(f.host.conversations.create).mock.calls[0][0]
+        expect(createRequest).not.toHaveProperty('modelProfileId')
         expect(f.host.assets.create).not.toHaveBeenCalled()
         expect(f.owner.getCanvasState()?.nodes).toEqual(before?.nodes)
         expect(f.owner.getCanvasState()?.edges).toEqual(before?.edges)
@@ -853,120 +857,98 @@ describe('LixpiWorkspaceCanvas composition', () => {
 })
 
 describe('workspace presentation flags', () => {
-    it('shows active work and toggles its branches in place using native pointer events', async () => {
+    it('changes workspace configuration from Agents without reading or creating a chat', async () => {
         vi.useRealTimers()
         const main = fixture()
-        const scope = {
-            protocolVersion: 1 as const,
-            workspaceId: 'first',
-            conversationAssetId: 'chat',
-        }
-        const snapshot: ConversationSnapshot = {
-            ...scope,
-            title: 'Chat',
-            settings: createConversationSettings(),
-            settingsRevision: 0,
-            queueRevision: 0,
-            queuePaused: false,
-            queuedTurns: [],
-            messages: [],
-            documentRevision: 0,
-            eventSeq: 1,
-            createdAt: 1,
-            updatedAt: 1,
-        }
-        const pages = new WorkspaceCanvasPages(main.paneEl, workspaceAgentsPage({
-            appearance: main.host.settings,
-            conversations: {
-                ...main.host.conversations,
-                list: async () => ({ conversations: [snapshot] }),
-                get: async () => snapshot,
-                replay: async () => ({
-                    events: [{
-                        ...scope,
-                        eventSeq: 1,
-                        epoch: 0,
-                        createdAt: 1,
-                        type: 'session.attempt.changed',
-                        turnId: null,
-                        runId: null,
-                        payload: {
-                            taskId: 'task',
-                            attemptId: 'attempt',
-                            participantId: 'helper',
-                            state: 'running',
-                        },
-                    }],
-                    eventSeq: 1,
-                    hasMore: false,
-                    snapshotRequired: false,
-                }),
-                session: {
-                    status: async () => ({
-                        lifecycle: 'active',
-                        sessionGeneration: 1,
-                        leadParticipantId: 'helper',
-                        leadRevision: 1,
-                        outstandingTasks: [],
-                        hasMoreTasks: false,
-                    }),
-                    participants: async () => ({
-                        sessionGeneration: 1,
-                        leadParticipantId: 'helper',
-                        leadRevision: 1,
-                        participants: [{
-                            participantId: 'helper',
-                            harness: 'codex',
-                            displayName: 'Reviewer',
-                            state: 'available',
-                            execution: {
-                                activeAttemptId: 'attempt',
-                                activeTaskId: 'task',
-                            },
-                            sessionGeneration: 1,
-                            createdAt: 1,
-                            updatedAt: 1,
-                        }],
-                    }),
-                    activity: async () => ({ commands: [] }),
-                    reports: async () => ({ reports: [] }),
-                    command: vi.fn(),
+        const workspaceId = 'first'
+        const configuration: WorkspaceAgentConfigurationState = {
+            protocolVersion: 1,
+            workspaceId,
+            revision: 1,
+            applied: {
+                appliedAt: '2026-12-06T00:00:00.000Z',
+                settings: {
+                    lead: { harnessId: 'lixpi' },
+                    modelRouting: { kind: 'account-default' },
+                    nativeSubagents: {
+                        codex: false,
+                        'claude-code': false,
+                    },
                 },
             },
-        }))
-        pages.setWorkspace(scope.workspaceId)
-        document.body.append(pages.element)
-        const choose = (page: string) => pages.element.querySelector<HTMLElement>(`.workspace-canvas-page-switch [data-value="${page}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-        const labels = () => Array.from(pages.element.querySelectorAll('.workspace-agents-node-label'), node => node.textContent)
-        const clickNode = (label: string) => {
-            const node = [...pages.element.querySelectorAll('.workspace-agents-node-label')].find(node => node.textContent === label)!
-
-            for (const type of ['pointerdown', 'pointerup'])
-                node.dispatchEvent(new PointerEvent(type, {
-                    bubbles: true,
-                    cancelable: true,
-                    isPrimary: true,
-                    pointerId: 1,
-                    pointerType: 'mouse',
-                    button: 0,
-                }))
+            canEdit: true,
+            leadOptions: [{
+                lead: {
+                    harnessId: 'claude-code',
+                    profileId: 'claude',
+                    runnerId: 'runner',
+                },
+                label: 'Claude Code',
+                available: true,
+            }],
+            modelProfileOptions: [],
+            accountDefaultModelProfileBelongsToViewer: true,
+            effectiveModelProfileBelongsToViewer: true,
+            nativeSubagentStatus: {
+                codex: {
+                    control: 'unknown',
+                    observation: 'unknown',
+                },
+                'claude-code': {
+                    control: 'supported',
+                    observation: 'supported',
+                },
+            },
         }
+        const ports = {
+            ...main.host.conversations,
+            agentHarnessInventory: async () => [{
+                harness: 'claude-code' as const,
+                connection: 'connected' as const,
+                runnerAvailability: 'available' as const,
+            }],
+            agentConfiguration: {
+                get: vi.fn(async () => configuration),
+                update: vi.fn(async () => ({
+                    status: 'rejected' as const,
+                    state: configuration,
+                    reason: 'WORKSPACE_AGENT_LEAD_UNAVAILABLE',
+                })),
+                decide: vi.fn(),
+                cancel: vi.fn(),
+            },
+            create: vi.fn(),
+            submit: vi.fn(),
+            list: vi.fn(),
+        } satisfies WorkspaceCanvasHost['conversations']
+        const pages = new WorkspaceCanvasPages(main.paneEl, workspaceAgentsPage({
+            appearance: main.host.settings,
+            conversations: ports,
+        }))
+        pages.setWorkspace(workspaceId)
+        document.body.append(pages.element)
+        const choose = (page: string) => pages.element.querySelector(`.workspace-canvas-page-switch [data-value="${  page  }"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 
         try {
             choose('agents')
-            const activeLabels = ['Codex', 'Delegated task', 'Lixpi', 'Reviewer', 'Task attempt']
-            await vi.waitFor(() => expect(labels().sort()).toEqual(activeLabels))
-            clickNode('Delegated task')
-            expect(labels().sort()).toEqual(['Codex', 'Delegated task', 'Lixpi', 'Reviewer'])
-            clickNode('Delegated task')
-            expect(labels().sort()).toEqual(activeLabels)
-            choose('main')
-            choose('agents')
-            expect(labels()).toContain('Task attempt')
-            clickNode('Reviewer')
-            expect(labels().sort()).toEqual(['Codex', 'Lixpi', 'Reviewer'])
-            clickNode('Reviewer')
-            expect(labels().sort()).toEqual(activeLabels)
+            const makeLead = () => pages.element.querySelector<HTMLButtonElement>('button[aria-label="Make Claude Code lead"]:not([disabled])')
+            await vi.waitFor(() => expect(makeLead()).not.toBeNull())
+            expect(ports.agentConfiguration.get).toHaveBeenCalledExactlyOnceWith({ workspaceId })
+            makeLead()!.click()
+            await vi.waitFor(() => expect(pages.element.textContent).toContain('This lead is unavailable.'))
+            expect(ports.agentConfiguration.update).toHaveBeenCalledExactlyOnceWith({
+                workspaceId,
+                expectedRevision: 1,
+                settings: {
+                    ...configuration.applied.settings,
+                    lead: configuration.leadOptions[0]!.lead,
+                },
+            })
+            expect(main.paneEl.inert).toBe(true)
+            expect(pages.element.querySelector('.workspace-agents-node-lead')?.getAttribute('data-harness')).toBe('lixpi')
+            expect(ports.list).not.toHaveBeenCalled()
+            expect(ports.create).not.toHaveBeenCalled()
+            expect(ports.submit).not.toHaveBeenCalled()
         } finally {
             pages.destroy()
         }

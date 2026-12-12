@@ -128,7 +128,7 @@ describe('TransientMediaStore', () => {
         expect(nats.createObjectStore).toHaveBeenCalledWith(
             'transient-media-org-1-files',
             expect.objectContaining({
-                description: 'Transient generation media for org-1',
+                description: 'Transient generation and agent media for org-1',
                 ttl: 3600000000000,
             }),
         )

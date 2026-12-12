@@ -334,10 +334,17 @@ const loadServer = async (): Promise<void> => {
 
 const routeForPath = (path: string) => mocks.appUseCalls.find((call) => call.args.at(0) === path)?.args.at(1)
 
+const standaloneRegistration = JSON.stringify({
+    payload: Buffer.from(JSON.stringify({ browsers: [{
+        issuer: 'https://auth.example.test/',
+        audience: 'auth-audience',
+    }] })).toString('base64'),
+})
+
 const resetServerEnv = (overrides: Record<string, string | undefined>): void => {
     process.env.ENVIRONMENT = 'local'
     process.env.NATS_SERVERS = 'nats://localhost:4222'
-    process.env.NATS_APPLICATION_REGISTRATION = 'signed-registration'
+    process.env.NATS_APPLICATION_REGISTRATION = standaloneRegistration
     process.env.NATS_REGISTRATION_PASSWORD = 'bootstrap-password'
     process.env.NATS_API_NKEY_SEED = 'synthetic-api-seed'
     process.env.ORIGIN_HOST_URL = 'https://api.example.test'
@@ -348,6 +355,8 @@ const resetServerEnv = (overrides: Record<string, string | undefined>): void => 
     delete process.env.NATS_AUTH_NKEY_ISSUER_SEED
     delete process.env.NATS_AUTH_XKEY_ISSUER_SEED
     delete process.env.NATS_AGENT_RUNNER_ENROLLMENTS
+    delete process.env.ACCOUNT_ADMISSION_ENABLED
+    delete process.env.ACCOUNT_ADMISSION_STREAM
 
     Object.keys(overrides).forEach((key) => {
         const value = overrides[key]
@@ -429,10 +438,49 @@ describe('services/api server startup', { timeout: 20_000 }, () => {
 
     it('rejects invalid provider usage configuration before registering services', async () => {
         mocks.providerUsageOptionsFromEnv.mockImplementationOnce(() => {
-            throw new Error('Provider usage must be enabled and fail closed')
+            throw new Error('Enabled provider usage reporting requires fail-closed authorization')
         })
 
-        await expect(loadServer()).rejects.toThrow('Provider usage must be enabled and fail closed')
+        await expect(loadServer()).rejects.toThrow('Enabled provider usage reporting requires fail-closed authorization')
+        expect(mocks.registrationApply).not.toHaveBeenCalled()
+        expect(mocks.natsInit).not.toHaveBeenCalled()
+        expect(mocks.httpServer.listen).not.toHaveBeenCalled()
+    })
+
+    it('validates explicit account admission configuration before registering services', async () => {
+        resetServerEnv({ ACCOUNT_ADMISSION_ENABLED: 'TRUE' })
+        await expect(loadServer()).rejects.toThrow('ACCOUNT_ADMISSION_ENABLED must be true or false')
+        resetServerEnv({ ACCOUNT_ADMISSION_ENABLED: 'true' })
+        await expect(loadServer()).rejects.toThrow('ACCOUNT_ADMISSION_ENABLED=true requires ACCOUNT_ADMISSION_STREAM')
+        expect(mocks.registrationApply).not.toHaveBeenCalled()
+        expect(mocks.natsInit).not.toHaveBeenCalled()
+        expect(mocks.httpServer.listen).not.toHaveBeenCalled()
+    })
+
+    it('rejects a registration missing the required admission policy before applying it', async () => {
+        resetServerEnv({
+            ACCOUNT_ADMISSION_ENABLED: 'true',
+            ACCOUNT_ADMISSION_STREAM: 'ACCOUNT_ADMISSION',
+        })
+
+        await expect(loadServer()).rejects.toThrow('Signed browser registration does not match the configured account admission policy')
+        expect(mocks.registrationApply).not.toHaveBeenCalled()
+        expect(mocks.natsInit).not.toHaveBeenCalled()
+        expect(mocks.httpServer.listen).not.toHaveBeenCalled()
+    })
+
+    it('rejects a registration that still requires admission in standalone mode', async () => {
+        resetServerEnv({
+            NATS_APPLICATION_REGISTRATION: JSON.stringify({
+                payload: Buffer.from(JSON.stringify({ browsers: [{
+                    issuer: 'https://auth.example.test/',
+                    audience: 'auth-audience',
+                    admission: { stream: 'ACCOUNT_ADMISSION' },
+                }] })).toString('base64'),
+            }),
+        })
+
+        await expect(loadServer()).rejects.toThrow('Signed browser registration requires account admission')
         expect(mocks.registrationApply).not.toHaveBeenCalled()
         expect(mocks.natsInit).not.toHaveBeenCalled()
         expect(mocks.httpServer.listen).not.toHaveBeenCalled()
@@ -454,6 +502,7 @@ describe('services/api server startup', { timeout: 20_000 }, () => {
         const processExitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
 
         delete process.env.NATS_NEX_NODE_NKEY_PUBLIC
+        process.env.ACCOUNT_ADMISSION_STREAM = 'unused-account-control-stream'
 
         await loadServer()
 
@@ -461,7 +510,7 @@ describe('services/api server startup', { timeout: 20_000 }, () => {
         expect(mocks.registrationApply).toHaveBeenCalledWith({
             servers: ['nats://localhost:4222'],
             password: 'bootstrap-password',
-            registration: 'signed-registration',
+            registration: standaloneRegistration,
         })
         expect(mocks.registrationApply.mock.invocationCallOrder[0]).toBeLessThan(mocks.natsInit.mock.invocationCallOrder[0])
         expect(mocks.natsInit.mock.calls[0]?.[0]).toMatchObject({

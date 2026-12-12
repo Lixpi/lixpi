@@ -115,7 +115,14 @@ export class AgentOperations {
     }
 
     async authorize(record: AgentOperationRecord): Promise<AgentOperationRecord> {
-        if (record.state !== 'prepared')
+        const needsAuthorization = record.state === 'prepared'
+            || (
+            this.metrics.enabled
+            && record.state === 'authorized'
+            && !record.authorizationId
+        )
+
+        if (!needsAuthorization)
             return record
 
         if (!record.providerModelVersion)

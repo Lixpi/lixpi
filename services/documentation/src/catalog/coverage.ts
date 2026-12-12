@@ -1,7 +1,9 @@
 export const componentCoverage: Record<string, readonly string[]> = {
+    'node-service': ['ServiceCard', 'createServiceNodeRegistration', 'createServiceNodeGeometry'],
     'node-image': ['ImageSurface', 'createImageNodeRegistration', 'ImageDecoder'],
     'node-video': ['NativePlayback', 'createPlaybackNodeRegistration', 'ImageSurface', 'PlaybackControls', 'createVideoControls'],
     'node-audio': ['NativePlayback', 'createPlaybackNodeRegistration', 'PlaybackControls', 'createVideoControls'],
+    'node-basic': ['CanvasBasicNode', 'createBasicNodeRegistration', 'getCanvasBasicNodeProperties'],
     'node-shell': [
         'CanvasNodeShell', 'withNodeShell', 'createCanvasNodeFooter',
         'ImageSurface', 'NativePlayback', 'PlaybackControls',
@@ -11,6 +13,7 @@ export const componentCoverage: Record<string, readonly string[]> = {
     'node-lixpi-operation': ['LixpiWorkspaceCanvas', 'WorkspaceNodeShells', 'OperationStatusNode'],
     "node-lixpi-branches": ["LixpiWorkspaceCanvas", "WorkspaceNodeShells", "BranchMarkerContent", "BranchMarkerActions", "BranchReferenceResolution", "BranchMarkerPromptParts", "WorkspaceLineageProjection"],
     'node-lixpi-artifact': ['LixpiWorkspaceCanvas', 'WorkspaceCapabilityNode', 'createMediaPipelineFrontendDefinition', 'mediaSequenceFrontendDefinition'],
+    'node-lixpi-shape': ['LixpiWorkspaceCanvas', 'WorkspaceNodeShells', 'WorkspaceShapeNode', 'CanvasBasicNode'],
     'engine-connector-matrix': ['ConnectorRenderer', 'computeConnectorDatum', 'computePath'],
     'engine-proximity': ['ConnectionManager', 'checkProximity', 'commitProximityConnection', 'NodeTransformController'],
     'engine-collisions': ['resolveCollisions', 'resolveRigidCanvasNodeGroupCollisions'],

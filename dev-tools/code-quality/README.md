@@ -86,6 +86,8 @@ The [Rust quality runner](rust-quality-runner/README.md) combines rustfmt, a cli
 
 The TypeScript test runner installs each workspace inside disposable container storage. The adapter mounts the workspace's `package.json`, test configuration, and source beneath `/usr/src/service/<workspace>`. If pnpm needs a workspace manifest, the adapter stages it at `/usr/src/service/workspace-manifests/<workspace>/pnpm-workspace.yaml`; the runner copies it into the disposable workspace before installation because pnpm may update that file.
 
+When a shared package is mounted file by file, add every new exported source module to each consuming test and quality adapter. An export in the package barrel does not make the file available inside the container.
+
 Workspace package roots must remain container-owned when a named `node_modules` volume is mounted beneath them. Do not bind-mount an entire package directory read-only and then mount a volume at `<package>/node_modules`; the container runtime cannot create the nested mount point inside the read-only bind. Mount `package.json` and source files or subdirectories separately, then mount the named volume at the package root's `node_modules` path.
 
 The pnpm store is a named volume shared by invocations in one Compose project. Each workspace root and each mounted workspace package gets its own `node_modules` volume. This keeps dependency downloads and links between runs without writing `node_modules`, a pnpm store, or an install-generated lockfile to the host.

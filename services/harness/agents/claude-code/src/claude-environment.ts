@@ -9,7 +9,10 @@ import {
     rmSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { NativeProcessGroup } from '../../lixpi/src/native-environments/process-group.ts'
+import {
+    NativeProcessGroup,
+    reapNativeGid,
+} from '../../lixpi/src/native-environments/process-group.ts'
 import {
     allocateNativeId,
     nativeEnvironmentCapacity,
@@ -67,6 +70,30 @@ const prepare = (environment: NativeEnvironment): void => {
     )
 }
 
+const toolOptions = new Set([
+    '--tools',
+    '--allowedTools',
+    '--allowed-tools',
+    '--disallowedTools',
+    '--disallowed-tools',
+])
+
+// The runner may end participant arguments with one --tools choice: none, or
+// Claude Code's subagent tool. Every other built-in tool stays off.
+const participantOptions = (args: string[]): string[] => {
+    const selected = args.at(-2) === '--tools'
+    const requested = selected ? args.slice(0, -2) : args
+    const tools = selected ? args.at(-1) : ''
+
+    if (
+        requested.some(arg => toolOptions.has(arg))
+        || (tools !== '' && tools !== 'Agent')
+    )
+        throw new Error('Unsupported Claude process')
+
+    return [...requested, '--restricted', '--tools', tools, '--strict-mcp-config']
+}
+
 const attach = (
     environment: NativeEnvironment,
     args: string[],
@@ -82,7 +109,7 @@ const attach = (
     )
         throw new Error('Unsupported Claude process')
 
-    const options = authProbe ? args : [...args, '--restricted', '--tools', '', '--strict-mcp-config']
+    const options = authProbe ? args : participantOptions(args)
 
     return new NativeProcessGroup(
         process.execPath,
@@ -165,5 +192,6 @@ await runNativeEnvironment({
     },
     prepare,
     attach,
+    reap: async environment => await reapNativeGid(environment.gid),
     cleanup,
 })

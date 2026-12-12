@@ -6,6 +6,7 @@ import {
     vi,
 } from 'vitest'
 import {
+    AccountSetupConflict,
     AuthenticationFailure,
     createAuthClient,
     type AuthClientSession,
@@ -288,6 +289,24 @@ describe('public web UI startup', () => {
         expect(document.querySelector('button')?.textContent).toBe('Try again')
         expect(auth.login).not.toHaveBeenCalled()
         expect(log).toHaveBeenCalledWith('Workspace startup failed:', 'module unavailable')
+    })
+
+    it('shows administrator guidance when a verified account needs setup', async () => {
+        const {
+            startup,
+            pending,
+            application,
+            auth,
+        } = harness()
+        auth.authStore.setMetaValues({ isAuthenticated: true })
+        application.start.mockRejectedValue(new AccountSetupConflict())
+        const started = startup.start()
+        pending.resolve(session)
+        await started
+
+        expect(document.querySelector('[role="status"]')?.textContent).toBe('Ask your server administrator to set up this account.')
+        expect(document.body.textContent).not.toContain('ACCOUNT_SETUP_CONFLICT')
+        expect(auth.login).not.toHaveBeenCalled()
     })
 
     it('goes straight to sign-in when startup fails because the session was rejected', async () => {

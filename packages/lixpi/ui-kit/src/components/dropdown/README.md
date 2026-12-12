@@ -90,6 +90,7 @@ createPureDropdown({
   renderPosition?: 'top' | 'bottom',
   buttonIcon?: svgString,
   triggerContent?: HTMLElement,
+  triggerButton?: HTMLButtonElement,
   triggerLabel?: string,
   ignoreColorValuesForOptions?: boolean,
   ignoreColorValuesForSelectedValue?: boolean,
@@ -119,6 +120,7 @@ createPureDropdown({
 - `theme`: 'dark' or 'light' (default: 'dark')
 - `buttonIcon`: SVG icon for dropdown button (default: chevron)
 - `triggerContent`: Custom content, such as an avatar, inside the component's button. It replaces the selected-value display and chevron, stays mounted after selection, and receives any later content updates from the caller. The component positions the menu against the entire button and shows error-state text beside the custom content.
+- `triggerButton`: A caller-owned button, such as a shared UI-kit Button. The dropdown uses that button for positioning, keyboard navigation and menu ARIA attributes. The caller manages its label, appearance and disposal. Destroying the dropdown releases its listeners and restores the button's original menu attributes.
 - `triggerLabel`: Accessible name for the trigger and menu. Set it when using custom content or an icon without text.
 - `enableTagFilter`: Show tag filter in dropdown header (default: false)
 - `availableTags`: Tags for filtering options

@@ -21,7 +21,7 @@ import {
 } from '@lixpi/canvas-engine/shared'
 import { createCanvasConnectorSettings } from '@lixpi/canvas-components/connectors'
 import { getEdgeAnchorPositions } from '@lixpi/canvas-engine/frontend/connectors'
-import { flattenSvgPath } from '@lixpi/ui-primitives/svg'
+import { flattenSvgPath } from '@lixpi/svg-primitives'
 import { arrowRightMarkerBodyLengthFraction } from '@lixpi/ui-kit/svg'
 
 const settings = { connector: createCanvasConnectorSettings({ lineDefaultColor: '#5d656d' }) }
@@ -581,15 +581,63 @@ describe('WorkspaceConnectionManager — edge anchors', () => {
         manager.syncEdges([edge])
         manager.render()
 
+        const zoomScaling = getAdaptiveBoundedZoomScalingOptions(settings.connector.scaling.zoomScaling)
         const sourceMarkerOffset = scaleCanvasControlsWorldSizeForZoom(
             settings.connector.scaling.markerOffset.source,
             1,
-            getAdaptiveBoundedZoomScalingOptions(settings.connector.scaling.zoomScaling),
+            zoomScaling,
         )
-        const start = getRenderedPixiEdgeStart(onConnectorGeometry, edge.edgeId)
+        const targetMarkerOffset = scaleCanvasControlsWorldSizeForZoom(
+            settings.connector.scaling.markerOffset.target,
+            1,
+            zoomScaling,
+        )
+        const markerSize = scaleCanvasControlsWorldSizeForZoom(
+            settings.connector.scaling.markerSize,
+            1,
+            zoomScaling,
+        )
+        // The arrowhead keeps its size. A narrow corridor scales both gaps
+        // together, and the line keeps half of what the arrowhead leaves.
+        const gapScaleFor = (corridor: number) => Math.min(
+            1,
+            (corridor - markerSize * arrowRightMarkerBodyLengthFraction) / 2 / (sourceMarkerOffset + targetMarkerOffset),
+        )
+        const renderedArrowEnd = () => {
+            const rendered = (onConnectorGeometry.mock.calls.at(-1)?.[0] as Array<{
+                id: string
+                arrowEnd: {
+                    x: number
+                    y: number
+                    baseScreenSize: number
+                } | null
+            }>).find(candidate => candidate.id === edge.edgeId)
 
-        expect(start.x).toBeCloseTo(chatNode.position.x + chatNode.dimensions.width + sourceMarkerOffset, 2)
-        expect(start.y).toBeCloseTo(chatNode.position.y + chatNode.dimensions.height / 2, 2)
+            expect(rendered?.arrowEnd).toBeTruthy()
+
+            return rendered!.arrowEnd!
+        }
+        const expectBoundedEnds = (source: CanvasNode, corridor: number) => {
+            const scale = gapScaleFor(corridor)
+            const sourceRight = source.position.x + source.dimensions.width
+            const start = getRenderedPixiEdgeStart(onConnectorGeometry, edge.edgeId)
+            const arrow = renderedArrowEnd()
+            const visibleTipX = arrow.x + arrow.baseScreenSize * arrowRightMarkerBodyLengthFraction
+
+            expect(start.x).toBeCloseTo(sourceRight + sourceMarkerOffset * scale, 2)
+            expect(start.y).toBeCloseTo(source.position.y + source.dimensions.height / 2, 2)
+            expect(arrow.baseScreenSize).toBe(settings.connector.scaling.markerSize)
+            // The arrow tip keeps the scaled target gap in front of the node.
+            expect(imageNode.position.x - visibleTipX).toBeCloseTo(targetMarkerOffset * scale, 6)
+            expect(arrow.x).toBeGreaterThan(start.x)
+
+            return start
+        }
+
+        // A 280 unit corridor fits the full gaps.
+        expect(gapScaleFor(280)).toBe(1)
+
+        const start = expectBoundedEnds(chatNode, 280)
 
         const resizedChatNode = {
             ...chatNode,
@@ -601,11 +649,19 @@ describe('WorkspaceConnectionManager — edge anchors', () => {
         manager.syncNodes([resizedChatNode, imageNode])
         manager.render()
 
-        const resizedStart = getRenderedPixiEdgeStart(onConnectorGeometry, edge.edgeId)
+        // The resize leaves a 60 unit corridor, too narrow for full gaps,
+        // so both gaps shrink by the same factor.
+        expect(gapScaleFor(60)).toBeLessThan(1)
 
-        expect(resizedStart.x).toBeCloseTo(resizedChatNode.position.x + resizedChatNode.dimensions.width + sourceMarkerOffset, 2)
-        expect(resizedStart.y).toBeCloseTo(resizedChatNode.position.y + resizedChatNode.dimensions.height / 2, 2)
+        const resizedStart = expectBoundedEnds(resizedChatNode, 60)
+
         expect(resizedStart.x).toBeGreaterThan(start.x)
+
+        manager.syncNodes([chatNode, imageNode])
+        manager.render()
+
+        // Restoring the corridor restores the full gap.
+        expectBoundedEnds(chatNode, 280)
     })
 })
 

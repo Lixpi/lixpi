@@ -16,6 +16,8 @@ import {
     parseBooleanAttr,
 } from './model-selection-attrs.ts'
 
+import { parseResponseMetadata } from './response-metadata.ts'
+
 export const codeBlockNodeType = 'code_block'
 
 export const codeBlockNodeSpec = {
@@ -213,6 +215,7 @@ export const aiResponseMessageNodeType = 'aiResponseMessage'
 export const aiResponseMessageNodeSpec = {
     attrs: {
         id: { default: '' },
+        responseMetadata: { default: null },
         conversationRole: { default: 'assistant' },
         participantId: { default: '' },
         authorLabel: { default: '' },
@@ -239,6 +242,9 @@ export const aiResponseMessageNodeSpec = {
                     id: dom.getAttribute('id'),
                     style: dom.getAttribute('style'),
                     aiProvider: dom.getAttribute('data-ai-provider'),
+                    responseMetadata: parseResponseMetadata(
+                        dom.getAttribute('data-response-metadata'),
+                    ),
                     conversationRole: dom.getAttribute('data-conversation-role') || 'assistant',
                     participantId: dom.getAttribute('data-participant-id') || '',
                     authorLabel: dom.getAttribute('data-author-label') || '',
@@ -261,6 +267,7 @@ export const aiResponseMessageNodeSpec = {
             style: node.attrs.style,
             class: 'ai-response-message',
             'data-ai-provider': node.attrs.aiProvider,
+            'data-response-metadata': node.attrs.responseMetadata ? JSON.stringify(node.attrs.responseMetadata) : null,
             'data-conversation-role': node.attrs.conversationRole,
             ...(node.attrs.participantId ? { 'data-participant-id': node.attrs.participantId } : {}),
             ...(node.attrs.authorLabel ? { 'data-author-label': node.attrs.authorLabel } : {}),

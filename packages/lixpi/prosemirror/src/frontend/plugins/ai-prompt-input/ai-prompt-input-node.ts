@@ -101,6 +101,20 @@ type VideoOptionControls = {
     getCurrentVideoModel?: () => string
 }
 
+type ModelProfileMenuOptions = {
+    document: Document
+    getSelectedProfileId: () => string | undefined
+    setSelectedProfileId: (profileId: string | undefined) => void
+    onLayoutChange: () => void
+}
+
+type ModelProfileMenuView = {
+    dom: HTMLElement
+    open: () => void
+    closeMenus: () => void
+    destroy: () => void
+}
+
 type DropdownView = {
     dom: HTMLElement
     destroy?: () => void
@@ -115,6 +129,9 @@ export type AiPromptInputNodeViewOptions = {
     createContextTray?: () => HTMLElement | null
     mountMediaModeSwitch?: (switchElement: HTMLElement) => void
     mountModelMenuControl?: (controlElement: HTMLElement) => void
+    createModelProfileMenu?: (options: ModelProfileMenuOptions) => ModelProfileMenuView
+    getSelectedModelProfileId?: () => string | undefined
+    setSelectedModelProfileId?: (profileId: string | undefined) => void
     createModelDropdown: (
         controls: AiModelControls,
         dropdownId: string,
@@ -903,43 +920,55 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             }
         }
 
-        modelMenuContent = modelControls.createAiModelMenuContent([
-            {
-                title: 'Reasoning model',
-                helpText: 'Reasoning model works on your prompt, resolves the most relevant items on canvas, crafts a detailed prompt for media model and passed it to the media model with the reference items included.',
-                headingControl: reasoningAddModel.dom,
-                controls: [
-                    {
-                        label: '',
-                        control: reasoningConfigMatrix.dom,
-                    },
-                ],
-            },
-            {
-                title: 'Image model',
-                getVisible: () => getMediaGenerationMode() === 'image',
-                helpText: 'In this section you can configure image generation options. The model choice decides which image generator will draw it. The second option controls the shape or exact size of the image, depending on what that model supports.',
-                headingControl: imageAddModel.dom,
-                controls: [
-                    {
-                        label: '',
-                        control: imageConfigMatrix.dom,
-                    },
-                ],
-            },
-            {
-                title: 'Video model',
-                getVisible: () => getMediaGenerationMode() === 'video',
-                helpText: 'In this section you can configure video generation options. These options choose the video generator, the frame shape, the output quality, and how long the clip should be.',
-                headingControl: videoAddModel.dom,
-                controls: [
-                    {
-                        label: '',
-                        control: videoConfigMatrix.dom,
-                    },
-                ],
-            },
-        ])
+        const modelProfileMenu = options.createModelProfileMenu?.({
+            document: dom.ownerDocument,
+            getSelectedProfileId: options.getSelectedModelProfileId ?? (() => undefined),
+            setSelectedProfileId: options.setSelectedModelProfileId ?? (() => {}),
+            onLayoutChange: scheduleModelMenuReposition,
+        })
+        modelMenuContent = modelProfileMenu
+            ? {
+                dom: modelProfileMenu.dom,
+                update: () => {},
+                destroy: modelProfileMenu.destroy,
+            }
+            : modelControls.createAiModelMenuContent([
+                {
+                    title: 'Reasoning model',
+                    helpText: 'Reasoning model works on your prompt, resolves the most relevant items on canvas, crafts a detailed prompt for media model and passed it to the media model with the reference items included.',
+                    headingControl: reasoningAddModel.dom,
+                    controls: [
+                        {
+                            label: '',
+                            control: reasoningConfigMatrix.dom,
+                        },
+                    ],
+                },
+                {
+                    title: 'Image model',
+                    getVisible: () => getMediaGenerationMode() === 'image',
+                    helpText: 'In this section you can configure image generation options. The model choice decides which image generator will draw it. The second option controls the shape or exact size of the image, depending on what that model supports.',
+                    headingControl: imageAddModel.dom,
+                    controls: [
+                        {
+                            label: '',
+                            control: imageConfigMatrix.dom,
+                        },
+                    ],
+                },
+                {
+                    title: 'Video model',
+                    getVisible: () => getMediaGenerationMode() === 'video',
+                    helpText: 'In this section you can configure video generation options. These options choose the video generator, the frame shape, the output quality, and how long the clip should be.',
+                    headingControl: videoAddModel.dom,
+                    controls: [
+                        {
+                            label: '',
+                            control: videoConfigMatrix.dom,
+                        },
+                    ],
+                },
+            ])
 
         const showModelMenu = (open: boolean): void => {
             if (
@@ -1085,10 +1114,12 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             onShow: () => {
                 modelMenuTrigger.classList.add('is-active')
                 modelMenuTrigger.ariaExpanded = 'true'
+                modelProfileMenu?.open()
                 updateModelMenuControls()
             },
             onHide: () => {
                 delete modelMenuTrigger.dataset.canvasModelControl
+                modelProfileMenu?.closeMenus()
 
                 for (const matrix of mediaConfigMatrices)
                     matrix.closeMenus()

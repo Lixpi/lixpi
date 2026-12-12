@@ -10,5 +10,6 @@ export default createWebClientViteConfig({
         '@lixpi/prosemirror',
         '@lixpi/ui-kit',
         '@lixpi/ui-primitives',
+        '@lixpi/svg-primitives',
     ],
 })

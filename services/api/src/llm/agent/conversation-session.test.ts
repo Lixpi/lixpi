@@ -138,6 +138,14 @@ describe(ConversationSessionService, () => {
             : payload,
     })
 
+    const sessionCommand = async (request: ConversationSessionCommandRequest, userId: string) =>
+        request.command.kind === 'promote'
+            ? await service.sessions.command(request, {
+                kind: 'user',
+                userId,
+            })
+            : await service.session(request, userId)
+
     const read = (cursor?: string, limit?: number) => ({
         protocolVersion: 1 as const,
         workspaceId: WORKSPACE_ID,
@@ -172,7 +180,7 @@ describe(ConversationSessionService, () => {
     const requestChild = async (
         childParticipantId: string,
         commandId = `spawn-${childParticipantId}`,
-    ) => accepted(await service.session(
+    ) => accepted(await sessionCommand(
         command(
             commandId,
             {
@@ -233,7 +241,7 @@ describe(ConversationSessionService, () => {
         return binding
     }
 
-    const assign = async (participantId: string, taskId: string) => accepted(await service.session(
+    const assign = async (participantId: string, taskId: string) => accepted(await sessionCommand(
         command(`assign-${taskId}`, {
             kind: 'delegate',
             delegatorParticipantId: 'lixpi',
@@ -285,7 +293,7 @@ describe(ConversationSessionService, () => {
             taskId: string,
             delegatorParticipantId = 'lixpi',
         ) => {
-            accepted(await service.session(
+            accepted(await sessionCommand(
                 command(`assign-${taskId}`, {
                     kind: 'delegate',
                     delegatorParticipantId,
@@ -393,7 +401,7 @@ describe(ConversationSessionService, () => {
             runnerId: writer.runnerId,
             state: 'held',
         }))
-        accepted(await service.session(command('promote-incoming', {
+        accepted(await sessionCommand(command('promote-incoming', {
             kind: 'promote',
             participantId: 'incoming-lead',
             expectedLeadRevision: 0,
@@ -415,7 +423,7 @@ describe(ConversationSessionService, () => {
                 state: 'outcome-unknown',
             })))
 
-        accepted(await service.session(command('close-blanks-no-history', { kind: 'terminate' }), USER_ID))
+        accepted(await sessionCommand(command('close-blanks-no-history', { kind: 'terminate' }), USER_ID))
         expect((await service.sessionStatus(read(), USER_ID)).resourceClaims)
             .toEqual(expected.map(claim => ({
                 ...claim,
@@ -480,7 +488,7 @@ describe(ConversationSessionService, () => {
         ])
         expect((await service.sessionStatus(read(), USER_ID)).resourceClaims).toHaveLength(32)
 
-        accepted(await service.session(command('clear-hidden-file-claims', { kind: 'clear' }), USER_ID))
+        accepted(await sessionCommand(command('clear-hidden-file-claims', { kind: 'clear' }), USER_ID))
         expect(await service.sessionStatus(read(), USER_ID)).not.toHaveProperty('resourceClaims')
     })
 
@@ -511,6 +519,16 @@ describe(ConversationSessionService, () => {
         expect(await service.authorizeParticipantPreference(scope, USER_ID, true)).toBe(false)
     })
 
+    it('requires workspace configuration for a public lead change', async () => {
+        const response = await service.session(command('workspace-owned-lead', {
+            kind: 'promote',
+            participantId: 'lixpi',
+            expectedLeadRevision: 0,
+        }), USER_ID)
+
+        expect(rejectedCode(response)).toBe('CONVERSATION_SETTING_OWNED_BY_WORKSPACE')
+    })
+
     it('reads a conversation without session fields as generation 1 led by Lixpi', async () => {
         const page = await service.participants(read(), USER_ID)
 
@@ -525,7 +543,7 @@ describe(ConversationSessionService, () => {
 
     it('returns the original acknowledgement for a repeated command and rejects a changed payload', async () => {
         const first = await requestChild('codex-1', 'spawn')
-        const repeat = (childParticipantId: string) => service.session(
+        const repeat = (childParticipantId: string) => sessionCommand(
             command(
                 'spawn',
                 {
@@ -552,7 +570,7 @@ describe(ConversationSessionService, () => {
 
     it('keys receipts by caller, so another caller can reuse a command ID', async () => {
         await bind('codex-1')
-        const promoted = await service.session(
+        const promoted = await sessionCommand(
             command(
                 'shared-id',
                 {
@@ -583,7 +601,7 @@ describe(ConversationSessionService, () => {
     })
 
     it('rejects a command for another session generation without writing it', async () => {
-        const result = await service.session(
+        const result = await sessionCommand(
             command(
                 'stale',
                 { kind: 'terminate' },
@@ -604,7 +622,7 @@ describe(ConversationSessionService, () => {
 
     it('keeps runner reports away from people and lead changes away from runners', async () => {
         await requestChild('codex-1')
-        const report = await service.session(
+        const report = await sessionCommand(
             command(
                 'complete',
                 {
@@ -643,7 +661,7 @@ describe(ConversationSessionService, () => {
     it('records who spawned a participant separately from who delegated its task', async () => {
         await requestChild('codex-1')
         await requestChild('claude-1')
-        const delegated = accepted(await service.session(
+        const delegated = accepted(await sessionCommand(
             command(
                 'assign',
                 {
@@ -683,7 +701,7 @@ describe(ConversationSessionService, () => {
 
     it('holds a human assignment without a band until an independent participant classifies it', async () => {
         const worker = await bind('classify-worker')
-        accepted(await service.session(command('new-unclassified', {
+        accepted(await sessionCommand(command('new-unclassified', {
             kind: 'delegate',
             taskId: 'unclassified-task',
             delegatorParticipantId: 'lixpi',
@@ -714,7 +732,7 @@ describe(ConversationSessionService, () => {
         expect(rejectedCode(await resolve(worker.participantId, 'new-unclassified'))).toBe('CONVERSATION_TIER_REVIEW_INVALID')
         const evaluator = await bind('classify-evaluator')
         expect(rejectedCode(await resolve(evaluator.participantId, 'new-unclassified'))).toBe('CONVERSATION_TIER_REVIEW_INVALID')
-        accepted(await service.session(command('select-evaluator', {
+        accepted(await sessionCommand(command('select-evaluator', {
             kind: 'request-tier-review',
             taskId: 'unclassified-task',
             evaluatorId: evaluator.participantId,
@@ -751,7 +769,7 @@ describe(ConversationSessionService, () => {
             userId: USER_ID,
         })
 
-        accepted(await service.session(command('delegate-before-expansion', {
+        accepted(await sessionCommand(command('delegate-before-expansion', {
             kind: 'delegate',
             taskId,
             delegatorParticipantId: 'lixpi',
@@ -763,7 +781,7 @@ describe(ConversationSessionService, () => {
             },
         }), USER_ID))
         expect(rejectedCode(await claim(evaluator.participantId, 'reviewer-claim-before'))).toBe('CONVERSATION_TASK_TIER_INELIGIBLE')
-        accepted(await service.session(command('choose-tier-evaluator', {
+        accepted(await sessionCommand(command('choose-tier-evaluator', {
             kind: 'request-tier-review',
             taskId,
             evaluatorId: evaluator.participantId,
@@ -839,7 +857,7 @@ describe(ConversationSessionService, () => {
             ),
             runner,
         )
-        accepted(await service.session(
+        accepted(await sessionCommand(
             command(
                 'assign',
                 {
@@ -1111,7 +1129,7 @@ describe(ConversationSessionService, () => {
             }),
         })]))
 
-        const blocked = await service.session(command('retry-codex', {
+        const blocked = await sessionCommand(command('retry-codex', {
             kind: 'retry',
             taskId: 'task-codex',
         }), USER_ID)
@@ -1132,7 +1150,7 @@ describe(ConversationSessionService, () => {
             ownershipEpoch: 3,
             outcome: 'failed',
         }))).toMatchObject({ duplicate: false })
-        accepted(await service.session(command('retry-known-failure', {
+        accepted(await sessionCommand(command('retry-known-failure', {
             kind: 'retry',
             taskId: child.taskId!,
         }), USER_ID))
@@ -1166,7 +1184,7 @@ describe(ConversationSessionService, () => {
             now: ports.now,
         })
         const setup = async (participantId: string) => {
-            accepted(await service.session(command(`launch-${participantId}`, {
+            accepted(await sessionCommand(command(`launch-${participantId}`, {
                 kind: 'request-child',
                 harness: 'lixpi',
                 displayName: participantId,
@@ -1232,7 +1250,7 @@ describe(ConversationSessionService, () => {
         await reviewer.complete(first)
         const second = await reviewer.delegate('second-review')
 
-        accepted(await service.session(command('synthesis-assignment', {
+        accepted(await sessionCommand(command('synthesis-assignment', {
             kind: 'delegate',
             delegatorParticipantId: 'lixpi',
             assigneeParticipantId: writer.participantId,
@@ -1276,7 +1294,7 @@ describe(ConversationSessionService, () => {
         for (const taskId of requiredReportTaskIds)
             await reporter.complete(await reporter.delegate(taskId), 'review '.repeat(2_250))
 
-        const acknowledgement = accepted(await service.session(command('large-synthesis-assignment', {
+        const acknowledgement = accepted(await sessionCommand(command('large-synthesis-assignment', {
             kind: 'delegate',
             delegatorParticipantId: 'lixpi',
             assigneeParticipantId: source.participantId,
@@ -1342,8 +1360,8 @@ describe(ConversationSessionService, () => {
             taskId: 'second',
             instruction: 'Review an independent component',
         })
-        accepted(await service.session(request, USER_ID))
-        expect((await service.session(request, USER_ID)).status).toBe('duplicate')
+        accepted(await sessionCommand(request, USER_ID))
+        expect((await sessionCommand(request, USER_ID)).status).toBe('duplicate')
 
         const task = await repository.read<ConversationTask>(pk(), conversationSessionKeys.task('second'))
         expect(task?.assigneeParticipantId).not.toBe('busy')
@@ -1554,7 +1572,7 @@ describe(ConversationSessionService, () => {
 
     it('hands reports to the current lead after their delegator leaves the session', async () => {
         const departing = await bind('departing-delegator')
-        accepted(await service.session(command('promote-departing', {
+        accepted(await sessionCommand(command('promote-departing', {
             kind: 'promote',
             participantId: departing.participantId,
             expectedLeadRevision: 0,
@@ -1567,7 +1585,7 @@ describe(ConversationSessionService, () => {
         expect(await router.deliver(await complete(await delegate('inherited-task-1', departing.participantId)))).toBe('done')
         const wake = (await dispatches()).at(-1)!
         const second = await delegate('inherited-task-2', departing.participantId)
-        accepted(await service.session(command('promote-lixpi', {
+        accepted(await sessionCommand(command('promote-lixpi', {
             kind: 'promote',
             participantId: 'lixpi',
             expectedLeadRevision: 1,
@@ -1630,7 +1648,7 @@ describe(ConversationSessionService, () => {
 
             return 'offered'
         })
-        accepted(await service.session(command('delegate-with-clarification', {
+        accepted(await sessionCommand(command('delegate-with-clarification', {
             kind: 'delegate',
             taskId: 'task-clarify',
             delegatorParticipantId: assigner.participantId,
@@ -1792,7 +1810,7 @@ describe(ConversationSessionService, () => {
         expect(await router.deliver((await dispatches()).at(-1)!)).toBe('done')
         const original = deliveries[0]!
         expect(acceptedInstructions[0]).toBe('Build the page')
-        accepted(await service.session(command('correction', {
+        accepted(await sessionCommand(command('correction', {
             kind: 'steer',
             participantId: child.participantId,
             taskId: 'task-correction',
@@ -1849,7 +1867,7 @@ describe(ConversationSessionService, () => {
     it('replaces a queued built-in task before its original turn can start', async () => {
         const assigner = await bind('built-in-correction-assigner')
         const router = createRouter(async () => 'unreachable')
-        accepted(await service.session(command('assign-lixpi', {
+        accepted(await sessionCommand(command('assign-lixpi', {
             kind: 'delegate',
             taskId: 'native-queued-correction',
             delegatorParticipantId: assigner.participantId,
@@ -1858,7 +1876,7 @@ describe(ConversationSessionService, () => {
         }), USER_ID))
         expect(await router.deliver((await dispatches()).at(-1)!)).toBe('done')
         const original = rows(database, 'ATTEMPT#')[0]!
-        accepted(await service.session(command('correct-lixpi', {
+        accepted(await sessionCommand(command('correct-lixpi', {
             kind: 'steer',
             taskId: 'native-queued-correction',
             participantId: 'lixpi',
@@ -1939,7 +1957,7 @@ describe(ConversationSessionService, () => {
 
     it('lists scoped MCP orchestration tools, reaches the outbox, and reads only the delegator report', async () => {
         const saved = await bind('mcp-parent')
-        accepted(await service.session(command('promote-mcp-parent', {
+        accepted(await sessionCommand(command('promote-mcp-parent', {
             kind: 'promote',
             participantId: saved.participantId,
             expectedLeadRevision: 0,
@@ -2149,7 +2167,7 @@ describe(ConversationSessionService, () => {
     it('derives chained delegation authority from the fenced originating turn', async () => {
         const lead = await bind('lead')
         const child = await bind('child')
-        accepted(await service.session(command('promote-lead', {
+        accepted(await sessionCommand(command('promote-lead', {
             kind: 'promote',
             participantId: lead.participantId,
             expectedLeadRevision: 0,
@@ -2460,11 +2478,31 @@ describe(ConversationSessionService, () => {
         })
     })
 
-    it('projects ordered native text and replaces it with one attributed terminal answer', async () => {
+    it('retains admitted model metadata through ordered native text, rebinding and the terminal answer', async () => {
         const binding = await bind('codex-1')
+        binding.harness = 'codex'
+        binding.reasoningEffort = 'high'
+        const bindingKey = 'PARTICIPANT_BINDING#1#codex-1'
+        await repository.commit([repository.replace(pk(), bindingKey, binding)])
+        const responseMetadata = {
+            harness: 'codex',
+            provider: 'OpenAI',
+            modelId: binding.modelId,
+            modelTitle: 'GPT 6 Sol',
+            modelShortTitle: 'Sol',
+            reasoningEffort: 'high',
+        }
         const sent = await service.submit(submit('hello-codex', binding.participantId), USER_ID)
         expect(sent).toMatchObject({ status: 'accepted' })
-        const endpoint = new ConversationParticipantExecutionEndpoint(repository, service, ports)
+        const endpoint = new ConversationParticipantExecutionEndpoint(repository, service, {
+            ...ports,
+            responseModel: async modelId => ({
+                modelId,
+                provider: 'OpenAI',
+                modelTitle: 'GPT 6 Sol',
+                modelShortTitle: 'Sol',
+            }),
+        })
         const deliveries: ConversationParticipantDelivery[] = []
         const router = createRouter(async delivery => {
             deliveries.push(delivery)
@@ -2489,6 +2527,12 @@ describe(ConversationSessionService, () => {
         expect(await request('text', first)).toHaveProperty('code')
         expect(await request('renew', { nativeStart: true })).toHaveProperty('nativeStartGranted', true)
         expect(await request('renew', { nativeTurnId: first.nativeTurnId })).toHaveProperty('leaseExpiresAt')
+        expect(rows(database, 'ATTEMPT#')).toEqual([expect.objectContaining({ responseMetadata })])
+        await repository.commit([repository.replace(pk(), bindingKey, {
+            ...binding,
+            modelId: 'replacement-model',
+            reasoningEffort: 'low',
+        })])
         expect(await request('text', {
             ...first,
             nativeTurnId: 'wrong-turn',
@@ -2510,6 +2554,7 @@ describe(ConversationSessionService, () => {
             text: 'Hé draft.',
             complete: false,
             participantId: binding.participantId,
+            responseMetadata,
         })])
         expect((await dispatches()).filter(job => job.jobId.startsWith('native-text-'))).toHaveLength(1)
 
@@ -2536,6 +2581,7 @@ describe(ConversationSessionService, () => {
         }, USER_ID)
         expect(transcript.messages.filter(message => message.role === 'assistant')).toEqual([expect.objectContaining({
             text: 'Here is the requested answer.',
+            responseMetadata,
             participantId: binding.participantId,
             authorLabel: 'Codex',
             turnId: delivery.turnId,
@@ -2608,7 +2654,7 @@ describe(ConversationSessionService, () => {
             conversationAssetId,
             userId: USER_ID,
         }, binding.participantId)).toEqual({ abandonedAttemptId: original.attemptId })
-        const retry = () => service.session(command('retry-original', {
+        const retry = () => sessionCommand(command('retry-original', {
             kind: 'retry',
             taskId: 'task-original',
         }), USER_ID)
@@ -2693,7 +2739,7 @@ describe(ConversationSessionService, () => {
         const lost = await bindForMaintenance('lead', 'astra')
         await bindForMaintenance('unknown-tier')
         const successor = await bindForMaintenance('verified', 'sol')
-        accepted(await service.session(command('promote-verified-lead', {
+        accepted(await sessionCommand(command('promote-verified-lead', {
             kind: 'promote',
             participantId: lost.participantId,
             expectedLeadRevision: 0,
@@ -2788,7 +2834,7 @@ describe(ConversationSessionService, () => {
     it('closes a generation after engine confirmation and preserves its history', async () => {
         const binding = await bind('child')
         await service.submit(submit('saved-history'), USER_ID)
-        expect(await service.session(command('close-session', { kind: 'terminate' }), USER_ID)).toMatchObject({ status: 'accepted' })
+        expect(await sessionCommand(command('close-session', { kind: 'terminate' }), USER_ID)).toMatchObject({ status: 'accepted' })
         expect(await service.sessionStatus(read(), USER_ID)).toMatchObject({ lifecycle: 'closing' })
         expect(await service.messages(read(), USER_ID)).toMatchObject({
             messages: [expect.objectContaining({ clientMessageId: 'saved-history' })],
@@ -2821,7 +2867,7 @@ describe(ConversationSessionService, () => {
     })
 
     it('fences a clearing generation immediately and resumes stopping descendants before erasing history', async () => {
-        const spawn = (parentParticipantId: string, childParticipantId: string) => service.session(command(`spawn-${childParticipantId}`, {
+        const spawn = (parentParticipantId: string, childParticipantId: string) => sessionCommand(command(`spawn-${childParticipantId}`, {
             kind: 'request-child',
             parentParticipantId,
             childParticipantId,
@@ -2833,8 +2879,8 @@ describe(ConversationSessionService, () => {
         accepted(await spawn('grandchild', 'great-grandchild'))
         await service.submit(submit('history'), USER_ID)
         const clearRequest = command('clear-history', { kind: 'clear' })
-        expect(await service.session(clearRequest, USER_ID)).toMatchObject({ status: 'accepted' })
-        expect(await service.session(clearRequest, USER_ID)).toMatchObject({ status: 'duplicate' })
+        expect(await sessionCommand(clearRequest, USER_ID)).toMatchObject({ status: 'accepted' })
+        expect(await sessionCommand(clearRequest, USER_ID)).toMatchObject({ status: 'duplicate' })
         expect(await service.sessionStatus(read(), USER_ID)).toMatchObject({
             lifecycle: 'clearing',
             outstandingTasks: [],
@@ -2883,13 +2929,13 @@ describe(ConversationSessionService, () => {
             sessionBlankDocumentVersion: 5,
             title: 'Conversation',
         })
-        expect(rejectedCode(await service.session(clearRequest, USER_ID))).toBe('CONVERSATION_SESSION_CLEARED')
+        expect(rejectedCode(await sessionCommand(clearRequest, USER_ID))).toBe('CONVERSATION_SESSION_CLEARED')
         expect(rows(database, 'SESSION_COMMAND#')).toHaveLength(0)
     })
 
     it('interrupts a queued built-in task before the model runs', async () => {
         await bind('codex-1')
-        accepted(await service.session(command('delegate-native', {
+        accepted(await sessionCommand(command('delegate-native', {
             kind: 'delegate',
             delegatorParticipantId: 'codex-1',
             assigneeParticipantId: 'lixpi',
@@ -2903,7 +2949,7 @@ describe(ConversationSessionService, () => {
         expect(rows(database, 'QUEUED#')).toHaveLength(1)
         expect(rows(database, 'ATTEMPT#')[0]).toMatchObject({ state: 'accepted' })
 
-        accepted(await service.session(command('interrupt-native', {
+        accepted(await sessionCommand(command('interrupt-native', {
             kind: 'interrupt',
             participantId: 'lixpi',
             taskId: 'native-task',
@@ -2995,7 +3041,7 @@ describe(ConversationSessionService, () => {
             createPorts(),
         )
         repository.beforeNextCommit = async () => {
-            accepted(await otherInstance.session(
+            accepted(await otherInstance.sessions.command(
                 command(
                     'promote',
                     {
@@ -3004,7 +3050,10 @@ describe(ConversationSessionService, () => {
                         expectedLeadRevision: 0,
                     },
                 ),
-                USER_ID,
+                {
+                    kind: 'user',
+                    userId: USER_ID,
+                },
             ))
         }
 
@@ -3051,9 +3100,12 @@ describe(ConversationSessionService, () => {
                 expectedLeadRevision: 0,
             },
         )
-        repository.beforeNextCommit = async () => void accepted(await otherInstance.session(promote('claude-1'), USER_ID))
+        repository.beforeNextCommit = async () => void accepted(await otherInstance.sessions.command(promote('claude-1'), {
+            kind: 'user',
+            userId: USER_ID,
+        }))
 
-        const losing = await service.session(promote('codex-1'), USER_ID)
+        const losing = await sessionCommand(promote('codex-1'), USER_ID)
         const roster = await service.participants(read(), USER_ID)
 
         expect(rejectedCode(losing)).toBe('STALE_CONVERSATION_LEAD')
@@ -3066,7 +3118,7 @@ describe(ConversationSessionService, () => {
 
     it('keeps an explicitly addressed message with its recipient after the lead changes', async () => {
         await bind('codex-1')
-        accepted(await service.session(
+        accepted(await sessionCommand(
             command(
                 'promote',
                 {

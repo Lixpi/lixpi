@@ -6,7 +6,9 @@ import {
 import {
     createMiddleware,
     todoListMiddleware,
+    ToolInvocationError,
 } from 'langchain'
+import { validateJsonSchemaValue } from '@lixpi/capability-system/json-schema'
 import {
     type BaseChatModel,
     type BaseChatModelCallOptions,
@@ -29,6 +31,8 @@ import {
     type AgentScopedBackend,
 } from './scoped-backend.ts'
 import { maxToolAuthorizationNames } from './wire.ts'
+
+const maxInputIssues = 20
 
 export type AgentModelCallOptions = BaseChatModelCallOptions & { emitText?: boolean }
 
@@ -176,29 +180,84 @@ export const createAgentHarness = (options: AgentHarnessOptions) => {
                         !allowed.has(request.toolCall.name)
                         || !await options.authorizeTool(request.toolCall.name, request.toolCall.args)
                     )
-                        return new ToolMessage({
-                            tool_call_id: request.toolCall.id!,
-                            name: request.toolCall.name,
-                            status: 'error',
-                            content: JSON.stringify({
-                                status: 'error',
-                                error: {
-                                    code: 'AGENT_TOOL_SCOPE_DENIED',
-                                    message: 'This tool is unavailable in the current execution scope.',
-                                    recoverable: true,
-                                },
-                            }),
-                        })
+                        return rejectToolCall(
+                            request.toolCall,
+                            {
+                                code: 'AGENT_TOOL_SCOPE_DENIED',
+                                message: 'This tool is unavailable in the current execution scope.',
+                            },
+                        )
 
                     await options.consumeToolBudget(request.toolCall.name, request.toolCall.id!)
 
-                    return await GraphToolCall.run(request.toolCall.id!, async () => await handler(request))
+                    try {
+                        return await GraphToolCall.run(request.toolCall.id!, async () => await handler(request))
+                    } catch (error) {
+                        // Raised only for arguments that fail the tool's schema,
+                        // before the tool runs.
+                        if (!ToolInvocationError.isInstance(error))
+                            throw error
+
+                        return rejectToolCall(
+                            request.toolCall,
+                            {
+                                code: 'AGENT_TOOL_INPUT_INVALID',
+                                message: 'The arguments do not match the tool schema, so the tool did not run. Correct every listed issue and call the tool again.',
+                                issues: describeInputIssues(
+                                    options.tools.find(tool => tool.name === request.toolCall.name),
+                                    request.toolCall.args,
+                                    error,
+                                ),
+                            },
+                        )
+                    }
                 },
             }),
             ...(options.multiStep ? [todoListMiddleware()] : []),
         ],
         name: 'Lixpi conversation',
     }).withConfig({ recursionLimit: options.maxGraphSteps })
+}
+
+const rejectToolCall = (
+    call: {
+        id?: string
+        name: string
+    },
+    error: {
+        code: string
+        message: string
+        issues?: string[]
+    },
+): ToolMessage =>
+    new ToolMessage({
+        tool_call_id: call.id!,
+        name: call.name,
+        status: 'error',
+        content: JSON.stringify({
+            status: 'error',
+            error: {
+                ...error,
+                recoverable: true,
+            },
+        }),
+    })
+
+// The framework decides whether arguments are valid. The shared validator then
+// names the fields by path. A schema it finds no fault with, such as a built-in
+// file tool's, keeps the framework's own explanation.
+const describeInputIssues = (
+    tool: ClientTool | undefined,
+    args: unknown,
+    error: ToolInvocationError,
+): string[] => {
+    const schema = tool
+        && 'schema' in tool
+        ? tool.schema
+        : true
+    const result = validateJsonSchemaValue(schema, args)
+
+    return result.valid ? [error.toolError.message] : result.errors.slice(0, maxInputIssues)
 }
 
 class AgentContextCompactor {

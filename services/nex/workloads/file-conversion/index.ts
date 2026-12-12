@@ -37,7 +37,7 @@ const { BLOB_PROCESSING_SUBJECTS } = NATS_SUBJECTS
 
 const servers = process.env.NATS_SERVERS
 const nkeySeed = process.env.NATS_FILE_CONVERSION_NKEY_SEED
-const scopes = new AccountWorkScopes(process.env.ACCOUNT_ADMISSION_ENABLED === 'true')
+const scopes = AccountWorkScopes.fromEnvironment()
 
 if (
     !servers

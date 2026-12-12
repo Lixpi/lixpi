@@ -104,7 +104,7 @@ const fixture = () => {
     const frontend = { createCanvasNodeView } as unknown as CapabilityArtifactFrontendDefinition
     const ports = {
         subscribeContent: vi.fn<NonNullable<WorkspaceCapabilityNodePorts['subscribeContent']>>(() => vi.fn()),
-        beginLoading: vi.fn(() => ({ destroy: vi.fn() })),
+        beginLoading: vi.fn((_host: HTMLElement) => ({ destroy: vi.fn() })),
         ensureStyles: vi.fn(),
         getAsset: vi.fn<WorkspaceCapabilityNodePorts['getAsset']>(() => asset),
         getDocument: vi.fn<WorkspaceCapabilityNodePorts['getDocument']>(() => snapshot),
@@ -181,6 +181,8 @@ describe('WorkspaceCapabilityNode', () => {
         } as Asset)
         test.mount()
         expect(test.ports.beginLoading).toHaveBeenCalledOnce()
+        // Loading is placed in the Artifact host so it can stay inside the node.
+        expect(test.ports.beginLoading.mock.calls[0]![0].classList.contains('capability-artifact-node-host')).toBe(true)
         await vi.waitFor(() => expect(test.createCanvasNodeView).toHaveBeenCalledOnce())
         expect(test.ports.ensureAssetsLoaded).toHaveBeenCalledWith(['source'])
         expect(test.ports.beginLoading.mock.results[0].value.destroy).toHaveBeenCalledOnce()

@@ -36,7 +36,7 @@ The runner uses the existing signed enrollment and NATS authorization boundary. 
 
 ### High-Level Architecture
 
-The browser connects to NATS over WebSocket. The API admits work and selects an enrolled runner with the required route and available capacity. The runner executes the graph and provider requests; scoped callbacks let the API authorize application access, persist receipts and checkpoints, and publish browser events. Provider endpoints can be hosted services or explicitly configured local model servers.
+The browser connects to NATS over WebSocket. The API admits work and selects an enrolled runner with the required route and available capacity. The runner executes the graph and provider requests; scoped callbacks let the API authorize application access, persist receipts and checkpoints, and publish browser events. Provider endpoints can be hosted services or explicitly configured local model servers. The public stack defaults to standalone operation, with account admission and provider usage reporting independently disabled. Deployments that explicitly enable either integration must supply its dependencies; failures do not silently switch the integration off. See [Authentication](AUTHENTICATION.md) and [Usage Reporting](../../packages/lixpi/usage-reporter/README.md).
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#F6C7B3', 'primaryTextColor': '#5a3a2a', 'primaryBorderColor': '#d4956a', 'secondaryColor': '#C3DEDD', 'secondaryTextColor': '#1a3a47', 'secondaryBorderColor': '#4a8a9d', 'tertiaryColor': '#DCECE9', 'tertiaryTextColor': '#1a3a47', 'tertiaryBorderColor': '#82B2C0', 'lineColor': '#d4956a', 'textColor': '#5a3a2a'}}}%%

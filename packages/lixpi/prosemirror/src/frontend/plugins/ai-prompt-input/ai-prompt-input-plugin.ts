@@ -32,6 +32,7 @@ import {
 
 type SubmitHandler = (data: {
     contentJSON: any[]
+    modelProfileId?: string
     mediaGenerationMode: 'image' | 'video'
     aiReasoningModels: string[]
     useMultipleReasoningModels: boolean
@@ -64,6 +65,7 @@ export type AiPromptInputPluginOptions = {
     createContextTray?: Parameters<typeof createAiPromptInputNodeView>[0]['createContextTray']
     mountMediaModeSwitch?: Parameters<typeof createAiPromptInputNodeView>[0]['mountMediaModeSwitch']
     mountModelMenuControl?: Parameters<typeof createAiPromptInputNodeView>[0]['mountModelMenuControl']
+    createModelProfileMenu?: Parameters<typeof createAiPromptInputNodeView>[0]['createModelProfileMenu']
     createModelDropdown: Parameters<typeof createAiPromptInputNodeView>[0]['createModelDropdown']
     createModelMultiSelect?: Parameters<typeof createAiPromptInputNodeView>[0]['createModelMultiSelect']
     createImageModelDropdown: Parameters<typeof createAiPromptInputNodeView>[0]['createImageModelDropdown']
@@ -219,6 +221,7 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
         createContextTray,
         mountMediaModeSwitch,
         mountModelMenuControl,
+        createModelProfileMenu,
         createModelDropdown,
         createModelMultiSelect,
         createImageModelDropdown,
@@ -233,6 +236,7 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
         createCapabilityControls,
         placeholderText,
     } = options
+    let modelProfileId: string | undefined
 
     const buildSubmitPayload = (
         contentJSON: any[],
@@ -247,6 +251,7 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
 
         return {
             contentJSON,
+            ...(modelProfileId && { modelProfileId }),
             mediaGenerationMode: attrs.mediaGenerationMode,
             aiReasoningModels,
             useMultipleReasoningModels: aiReasoningModels.length > 1,
@@ -411,6 +416,9 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
                     createContextTray,
                     mountMediaModeSwitch,
                     mountModelMenuControl,
+                    createModelProfileMenu,
+                    getSelectedModelProfileId: () => modelProfileId,
+                    setSelectedModelProfileId: profileId => void (modelProfileId = profileId),
                     createModelDropdown,
                     createModelMultiSelect,
                     createImageModelDropdown,

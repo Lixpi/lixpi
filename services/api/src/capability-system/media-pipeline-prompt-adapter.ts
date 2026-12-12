@@ -32,6 +32,7 @@ import {
     dispatchRunnerInference,
 } from '../llm/agent/runner-inference-dispatch.ts'
 import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 import { AccountRequestContext } from '../services/account-request-context.ts'
 
 export class MediaPipelinePromptAdapter {
@@ -227,11 +228,9 @@ export class MediaPipelinePromptAdapter {
     ): Promise<RunnerInferenceResult> {
         const scope = await this.assertCurrent(context)
         const { owner } = scope
-        const {
-            account,
-            userId,
-        } = owner.job
-        const customerId = account?.subject === scope.turn.userId ? getAgentRunnerCustomerId(account.identityKey) : userId
+        const { userId } = owner.job
+        const identity = RunnerAccountIdentity.current(scope.turn.userId) ?? AccountRequestContext.current()?.account
+        const customerId = identity?.subject === scope.turn.userId ? getAgentRunnerCustomerId(identity.identityKey) : userId
         let receiptStarted = false
 
         return await dispatchRunnerInference(

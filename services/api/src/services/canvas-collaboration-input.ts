@@ -1,26 +1,30 @@
 import { ECDH } from 'node:crypto'
 import {
+    isCanvasNodeType,
+    readCanvasShapeConfiguration,
     type CanvasCollaborationChanges,
     type CanvasCollaborationComposerReader,
     type CanvasCollaborationPoint,
     type CanvasCollaborationPresence,
     type CanvasNode,
     type CanvasState,
+    type ShapeCanvasNode,
     type WorkspaceEdge,
 } from '@lixpi/constants'
 import { isDeepStrictEqual } from 'node:util'
 
-const nodeTypes = new Set([
-    'document',
-    'mediaDocument',
-    'image',
-    'video',
-    'audio',
-    'operationStatus',
-    'branchOrigin',
-    'branchFork',
-    'branchLine',
-    'capabilityArtifact',
+const shapeNodeFields = new Set([
+    'nodeId',
+    'type',
+    'shape',
+    'style',
+    'text',
+    'textColor',
+    'position',
+    'dimensions',
+    'parentId',
+    'extent',
+    'expandParent',
 ])
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -37,6 +41,18 @@ const isCoordinate = (value: unknown): value is number => typeof value === 'numb
 const isPoint = (value: unknown): value is CanvasCollaborationPoint => isObject(value) && isCoordinate(value.x) && isCoordinate(value.y)
 
 const isSize = (value: unknown): value is number => isCoordinate(value) && value >= 0
+
+const isCoordinatePair = (value: unknown): value is [number, number] =>
+    Array.isArray(value) && value.length === 2 && isCoordinate(value[0]) && isCoordinate(value[1])
+
+const isExtent = (value: unknown): boolean => value === 'parent' || (
+    Array.isArray(value)
+    && value.length === 2
+    && isCoordinatePair(value[0])
+    && isCoordinatePair(value[1])
+    && value[0][0] <= value[1][0]
+    && value[0][1] <= value[1][1]
+)
 
 const point = (value: CanvasCollaborationPoint): CanvasCollaborationPoint => ({
     x: value.x,
@@ -336,14 +352,38 @@ export const readCanvasPresence = (input: CanvasCollaborationPresence): CanvasCo
     return presence
 }
 
-const isNode = (value: unknown): value is CanvasNode => isObject(value)
-    && isCanvasId(value.nodeId)
-    && typeof value.type === 'string'
-    && nodeTypes.has(value.type)
+const hasNodeGeometry = (value: Record<string, unknown>): boolean => isCanvasId(value.nodeId)
     && isPoint(value.position)
     && isObject(value.dimensions)
     && isSize(value.dimensions.width)
     && isSize(value.dimensions.height)
+
+// A shape stores its whole configuration in the canvas.
+export const isShapeCanvasNode = (value: unknown): value is ShapeCanvasNode => {
+    if (
+        !isObject(value)
+        || value.type !== 'shape'
+        || !hasNodeGeometry(value)
+        || !isObject(value.style)
+        || Object.keys(value).some(key => !shapeNodeFields.has(key))
+        || (value.parentId !== undefined && !isCanvasId(value.parentId))
+        || (value.extent !== undefined && !isExtent(value.extent))
+        || (value.expandParent !== undefined && typeof value.expandParent !== 'boolean')
+    )
+        return false
+
+    try {
+        readCanvasShapeConfiguration(value)
+
+        return true
+    } catch {
+        return false
+    }
+}
+
+const isNode = (value: unknown): value is CanvasNode => isObject(value)
+    && isCanvasNodeType(value.type)
+    && (value.type === 'shape' ? isShapeCanvasNode(value) : hasNodeGeometry(value))
 
 const isEdge = (value: unknown): value is WorkspaceEdge => isObject(value)
     && isCanvasId(value.edgeId)

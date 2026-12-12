@@ -7,5 +7,6 @@ export default createWebClientViteConfig({
         '@lixpi/nats-service',
         '@lixpi/ui-kit-gentelella',
         '@lixpi/ui-primitives',
+        '@lixpi/svg-primitives',
     ],
 })

@@ -1,0 +1,69 @@
+@use "@lixpi/ui-kit/styles/media-model-badge";
+@use "@lixpi/ui-kit/styles/info-bubble";
+@use "@lixpi/ui-primitives/styles/transitions" as transitions;
+
+.ai-response-metadata {
+    --canvas-node-footer-icon-size: 14px;
+    --workspace-media-model-badge-icon-gap: 5px;
+    --workspace-media-model-badge-name-font-size: 11px;
+    --workspace-media-model-badge-name-line-height: 1.4;
+    --workspace-media-model-badge-provider-color: currentColor;
+    --workspace-media-model-badge-model-color: currentColor;
+
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 0 6px;
+    color: inherit;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.ai-response-metadata[hidden] {
+    display: none;
+}
+
+.ai-response-metadata-summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    cursor: pointer;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    opacity: 0.65;
+    transition: transitions.hoverTransition(opacity);
+
+    &:hover,
+    &:focus-visible {
+        opacity: 1;
+    }
+
+    &:focus-visible {
+        border-radius: 3px;
+    }
+}
+
+.ai-response-metadata-badge {
+    min-width: 0;
+}
+
+.ai-response-metadata-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 12px;
+    margin: 0;
+    padding: 12px 16px;
+    max-width: min(360px, calc(100vw - 48px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    dd {
+        margin: 0;
+        min-width: 0;
+        user-select: text;
+    }
+}

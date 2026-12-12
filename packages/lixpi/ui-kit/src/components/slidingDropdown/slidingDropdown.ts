@@ -12,7 +12,7 @@ import {
     uiKitSettings,
     type UiKitSlidingDropdownStyles,
 } from '../../runtime-settings.ts'
-import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { appendSvgPathIcon } from '@lixpi/svg-primitives'
 import { chevronDownIcon } from '../../svg/svgIcons.ts'
 import {
     inheritedScopeClass,

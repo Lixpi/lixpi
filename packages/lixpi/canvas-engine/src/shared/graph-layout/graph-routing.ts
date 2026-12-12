@@ -8,6 +8,7 @@ import {
     type EngineNode,
 } from '../scene/types.ts'
 import { getOrthogonalRoutePoints } from '../connectors/paths/index.ts'
+import { getFacingConnectorSides } from '../connectors/facing-sides.ts'
 import { isOrthogonalRouteClear } from '../connectors/paths/route-clearance.ts'
 import { isOrthogonalRouteSimple } from '../connectors/paths/route-simplicity.ts'
 import {
@@ -119,20 +120,17 @@ export class CanvasGraphRouting<NodeData, EdgeData> {
             const dx = target.position.x + target.dimensions.width / 2 - source.position.x - source.dimensions.width / 2
             const dy = target.position.y + target.dimensions.height / 2 - source.position.y - source.dimensions.height / 2
             const vertical = Math.abs(dy) > Math.abs(dx)
-            const sourceDirection = vertical
-                ? dy < 0
-                    ? 'top'
-                    : 'bottom'
-                : dx < 0
-                    ? 'left'
-                    : 'right'
-            const facingTargetDirection = vertical
-                ? dy < 0
-                    ? 'bottom'
-                    : 'top'
-                : dx < 0
-                    ? 'right'
-                    : 'left'
+            const sourceRect = {
+                ...source.position,
+                ...source.dimensions,
+            }
+            const targetRect = {
+                ...target.position,
+                ...target.dimensions,
+            }
+            const facing = getFacingConnectorSides(sourceRect, targetRect)
+            const sourceDirection = facing.source
+            const facingTargetDirection = facing.target
             const targetSideOccupied = this.occupied.has(`${target.nodeId}:${facingTargetDirection}`)
             const verticalClearance = Math.abs(dy) - target.dimensions.height / 2
             const targetDirection = !vertical
@@ -592,6 +590,7 @@ export class CanvasGraphRouting<NodeData, EdgeData> {
             path: routed.kind === 'forward'
                 ? 'horizontal-bezier'
                 : 'orthogonal',
+            ...(routed.edge.floatingEndpoints === undefined ? {} : { floatingEndpoints: routed.edge.floatingEndpoints }),
             data: routed.edge.data,
         }
     }

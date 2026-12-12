@@ -3,7 +3,7 @@ import {
     expect,
     it,
 } from 'vitest'
-import { extractSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { extractSvgPathIcon } from '@lixpi/svg-primitives'
 import {
     arrowRightMarkerBodyLengthFraction,
     createArrowRightMarker,

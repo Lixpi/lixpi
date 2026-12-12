@@ -479,8 +479,26 @@ export class NativeEnvironmentSupervisor {
         group: NativeProcessGroup,
     ): Promise<void> => {
         await group.closed
-        cell.environment.state = 'exited'
+
+        if (cell.executor === group) {
+            cell.environment.state = 'exited'
+            cell.endpoint = undefined
+        }
+    }
+
+    private quiesce = async (cell: Reservation): Promise<void> => {
+        // Block attachments before stopping the old identity. Keep workspace and transcript paths.
+        cell.environment.state = 'created'
         cell.endpoint = undefined
+        const groups = this.groups(cell)
+        cell.executor = undefined
+        cell.attach = undefined
+        cell.probe = undefined
+
+        await Promise.all(
+            groups.map(group => group.stop()),
+        )
+        await this.configuration.reap?.(cell.environment)
     }
 
     private remove = async (
@@ -545,7 +563,7 @@ export class NativeEnvironmentSupervisor {
         await this.through(cell, async () => {
             if (
                 !this.isCurrent(cell)
-                || cell.environment.state === 'exited'
+                || (cell.environment.state === 'exited' && request.kind !== 'quiesce')
             )
                 throw new Error('Native workload expired')
 
@@ -561,6 +579,10 @@ export class NativeEnvironmentSupervisor {
 
                         cell.environment.state = 'paused'
                     }
+
+                    break
+                case 'quiesce':
+                    await this.quiesce(cell)
 
                     break
                 case 'interrupt':

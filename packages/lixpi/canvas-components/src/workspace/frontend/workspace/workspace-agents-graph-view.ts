@@ -29,6 +29,8 @@ const traceEdges = new Set([
     'Report for task',
     'Sent during attempt',
     'Started this conversation',
+    'Observed native child',
+    'Observed under harness',
 ])
 const previousEdges = new Set([
     'Previous attempt',
@@ -147,7 +149,7 @@ export const visibleWorkspaceAgentsGraph = (
 
             if (
                 !detail
-                || (!workKinds.has(detail.kind) && detail.kind !== 'message' && detail.kind !== 'report')
+                || (!workKinds.has(detail.kind) && detail.kind !== 'message' && detail.kind !== 'report' && detail.kind !== 'native-agent')
             )
                 continue
 
@@ -167,7 +169,10 @@ export const visibleWorkspaceAgentsGraph = (
     }
 
     for (const id of work) {
-        if (!expandedWork.has(id))
+        if (
+            !expandedWork.has(id)
+            && nodes.get(id)?.kind !== 'native-agent'
+        )
             continue
 
         const pending = [id]

@@ -43,6 +43,11 @@ import {
     ConversationNativeTask,
     builtInTurnAttempt,
 } from './conversation-native-task.ts'
+import {
+    readWorkspaceAgentConfiguration,
+    workspaceAgentAdmissionFence,
+    workspaceAgentStartDeferred,
+} from './workspace-agent-configuration.ts'
 import { AgentToolsPending } from './agent-pending-tools.ts'
 import { ConversationDeliveryFailures } from './conversation-delivery-failures.ts'
 import { mergeConversationTransactionOperations } from './conversation-transaction-operations.ts'
@@ -128,6 +133,7 @@ export class ConversationOwner {
     readonly partition: string
     readonly abort = new AbortController()
     private released = false
+    private toolBudgetTail = Promise.resolve()
 
     private constructor(
         readonly job: ConversationDispatch,
@@ -523,6 +529,12 @@ export class ConversationOwner {
                 const session = worker ? await this.session() : meta
                 const tasks = new ConversationNativeTask(this.repository)
                 const now = this.ports.now()
+                const starting = !meta.run || terminal.has(meta.run.state)
+                const workspace = starting ? await readWorkspaceAgentConfiguration(this.repository, session) : undefined
+
+                if (workspaceAgentStartDeferred(workspace))
+                    throw new Error('WORKSPACE_AGENT_CONFIGURATION_PENDING')
+
                 const started = worker?.sourceTurnId
                     ? await tasks.startWorkerMessage(
                         this.sessionPartition,
@@ -570,6 +582,11 @@ export class ConversationOwner {
                 }
 
                 return [
+                    ...(starting ? [workspaceAgentAdmissionFence(
+                        this.repository,
+                        session,
+                        workspace,
+                    )] : []),
                     this.repository.replace(
                         this.partition,
                         `TURN#${turn.turnId}`,
@@ -877,6 +894,34 @@ export class ConversationOwner {
     }
 
     async consumeToolCallBudget(
+        name: string,
+        callId: string,
+        continuation: number,
+        namespace?: string,
+    ): Promise<void> {
+        // Parallel calls from one model response all charge the same META row.
+        // Queue their claims so they cannot exhaust its conditional retries.
+        const previous = this.toolBudgetTail
+        const {
+            promise,
+            resolve,
+        } = Promise.withResolvers<void>()
+        this.toolBudgetTail = promise
+        await previous
+
+        try {
+            await this.chargeToolCallBudget(
+                name,
+                callId,
+                continuation,
+                namespace,
+            )
+        } finally {
+            resolve()
+        }
+    }
+
+    private async chargeToolCallBudget(
         name: string,
         callId: string,
         continuation: number,
@@ -1556,6 +1601,7 @@ export class ConversationOwner {
                             messageId: message.messageId,
                             text,
                             offset,
+                            ...(message.responseMetadata && { responseMetadata: message.responseMetadata }),
                         },
                         this,
                         now,

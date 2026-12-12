@@ -188,6 +188,7 @@ export const sandboxSpecHash = (request: SandboxLaunchRequest): string =>
         ...(request.profileScope !== undefined && { profileScope: request.profileScope }),
         parentInstanceId: request.parentInstanceId ?? null,
         ...(request.privateTools === true && { privateTools: true }),
+        ...(request.nativeSubagents === true && { nativeSubagents: true }),
         grants: request.grants.toSorted((first, second) => first.resourceId.localeCompare(second.resourceId)),
     })
 
@@ -264,6 +265,12 @@ export const validateSandboxLaunchRequest = (request: SandboxLaunchRequest): voi
         || (request.privateTools === true && (request.grants.length > 0 || request.parentInstanceId !== undefined || request.participantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID || request.billingPrincipalId !== AGENT_PRIVATE_SANDBOX_NO_BILLING))
     )
         throw invalidRequest('Private tool sandboxes cannot use filesystem grants or a parent instance.')
+
+    if (
+        (request.nativeSubagents !== undefined && typeof request.nativeSubagents !== 'boolean')
+        || (request.nativeSubagents === true && request.privateTools === true)
+    )
+        throw invalidRequest('Native subagents must be an explicit choice for a native participant.')
 
     if ('environment' in request)
         throw invalidRequest('A launch request cannot set sandbox environment variables.')

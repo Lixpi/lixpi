@@ -79,10 +79,10 @@ export type GeneratingMediaOutlineTarget = TravelingOutlineDirection | Generatin
 export type GeneratingMediaOutlineTargets = Set<string> | Map<string, GeneratingMediaOutlineTarget>
 export type WorkspaceRendererHealth = 'initializing' | 'ready' | 'failed' | 'destroyed'
 
-export type WorkspaceMediaLayerOptions = Pick<WorkspaceMediaNodesOptions, 'onImageIntrinsicSize' | 'onVideoIntrinsicSize' | 'onPlaybackReady' | 'onPlaybackPresence'> & {
+export type WorkspaceMediaLayerOptions = Pick<WorkspaceMediaNodesOptions, 'onImageIntrinsicSize' | 'onVideoIntrinsicSize' | 'onPlaybackReady' | 'onPlaybackPresence' | 'onImageReady'> & {
     paneEl: HTMLElement
     viewportEl: HTMLElement
-    nodes: Pick<WorkspaceNodeRegistryOptions, 'geometry' | 'mountDom'> & {
+    nodes: Pick<WorkspaceNodeRegistryOptions, 'geometry' | 'mountDom' | 'mountContent'> & {
         visible: (state: CanvasState) => readonly CanvasNode[]
     }
     getWorkspaceId: () => string
@@ -100,6 +100,7 @@ export type WorkspaceMediaLayerOptions = Pick<WorkspaceMediaNodesOptions, 'onIma
             materialTailAlpha: number
         } }
     }
+    rendererPreference?: 'webgpu' | 'webgl'
     onHealthChange?: (health: WorkspaceRendererHealth) => void
     onError: (error: unknown) => void
 }
@@ -189,7 +190,10 @@ export class WorkspaceMediaLayer {
                 interaction: false,
                 connectors: false,
                 mediaResolver: this.sources,
-                renderer: { beforeRender: () => this.glass?.refresh() },
+                renderer: {
+                    beforeRender: () => this.glass?.refresh(),
+                    ...(options.rendererPreference ? { preference: options.rendererPreference } : {}),
+                },
                 visibilityMargin: 1200,
                 prefetchBatchSize: 20,
                 onError: options.onError,

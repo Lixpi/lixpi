@@ -57,6 +57,7 @@ const fixture = (active = false, browserAgent?: WorkspaceConversationSessionPort
         approvals,
         status,
         session,
+        command: ports.command,
     }
 }
 

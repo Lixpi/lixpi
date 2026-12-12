@@ -578,6 +578,22 @@ describe('conversation owner', () => {
         await expect(owner.consumeBudget('modelCalls', 0)).rejects.toThrow('AGENT_BUDGET_EXHAUSTED:modelCalls')
     })
 
+    it('admits a batch of seventeen parallel tool calls and charges each call once', async () => {
+        const {
+            database,
+            owner,
+        } = await createConversationExecutionFixture()
+        const callIds = Array.from({ length: 17 }, (_, index) => `tool-${index}`)
+        const name = 'create_canvas_node'
+        const charge = (id: string) => owner.consumeToolCallBudget(name, id, 0)
+
+        await expect(Promise.all(callIds.map(charge))).resolves.toHaveLength(17)
+        await expect(Promise.all(callIds.map(charge))).resolves.toHaveLength(17)
+
+        expect((await owner.read()).run?.budget.toolCalls).toBe(17)
+        expect([...database.rows.values()].filter(row => String(row.sk).startsWith('TOOL_BUDGET#'))).toHaveLength(17)
+    })
+
     it('persists events before delivery and does not duplicate completed messages after delivery loss', async () => {
         const {
             owner,

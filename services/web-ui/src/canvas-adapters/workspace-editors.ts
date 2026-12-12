@@ -8,9 +8,11 @@ import {
     mountReadOnlyAiChatThreadProjection,
 } from '@lixpi/prosemirror/frontend/editor'
 import {
+    createUserService,
     type AuthClientInstance,
 } from '@lixpi/auth-client'
 
+import { ModelProfileMenu } from '$src/components/aiModelControls/modelProfileMenu.ts'
 import { createDefaultPromptControlFactories } from '$src/editor/prompt-control-factories.ts'
 import { createWebUiEditorEnvironment } from '$src/editor/web-ui-editor.ts'
 import {
@@ -20,6 +22,7 @@ import {
 import {
     type AssetService,
 } from '$src/services/asset-service.ts'
+import { servicesStore } from '$src/stores/servicesStore.ts'
 import { createCanvasConversationEditorPort } from './conversation-editor.ts'
 import { createPromptComposerEditorPort } from './prompt-composer-editor.ts'
 
@@ -39,6 +42,20 @@ export const createWorkspaceCanvasEditors = ({
     auth,
 }: WorkspaceCanvasEditorsConfig): WorkspaceCanvasEditors => {
     const environment = createWebUiEditorEnvironment(assetService, auth)
+    const user = createUserService({
+        getToken: auth.getTokenSilently,
+        requestClient: {
+            request: async (subject, payload) => {
+                const nats = servicesStore.getData('nats')
+
+                if (!nats)
+                    throw new Error('The account connection is unavailable.')
+
+                return await nats.request(subject, payload)
+            },
+        },
+        store: auth.userStore,
+    })
 
     return {
         createConversation: integration =>
@@ -56,6 +73,11 @@ export const createWorkspaceCanvasEditors = ({
                     ...createDefaultPromptControlFactories(integration.listLocalReasoningModels),
                     mountMediaModeSwitch: integration.mountMediaModeSwitch,
                     mountModelMenuControl: integration.mountModelMenuControl,
+                    createModelProfileMenu: options => new ModelProfileMenu(
+                        options,
+                        user,
+                        auth.userStore,
+                    ),
                 },
                 promptReferenceCatalog: integration.promptReferenceCatalog,
                 promptReferencePreviewRenderer: integration.promptReferencePreviewRenderer,

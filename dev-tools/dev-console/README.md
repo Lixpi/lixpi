@@ -156,7 +156,7 @@ infrastructure/docker/
 
 `services/` holds what the application runs: the frontends, the API, the brokers, the databases, and developer apps such as the documentation service. `utilities/` holds what runs on demand from its own file: Pulumi, the local certificate generator, the AWS CLI, the test and quality runners, the configuration wizard and the console itself.
 
-The **Agent Environments** group starts persistent Lixpi, Claude Code, and Codex services. All three images inherit the same sandbox base. **Start services** builds missing images for the selected local environments and rebuilds them when **Rebuild** is selected. The **Build agent sandbox images** action builds all three without starting containers. [Agent runner setup](../../services/harness/runner/README.md#shared-and-dedicated-lixpi-environments)
+The **Agent Environments** group starts persistent Lixpi, Claude Code, and Codex services. All three and their agent runner belong to the base profile and are selected by default in **Start services**, keeping their environments running and ready for chats. All three images inherit the same sandbox base. **Start services** builds missing images for the selected local environments and rebuilds them when **Rebuild** is selected. The **Build agent sandbox images** action builds all three without starting containers. [Agent runner setup](../../services/harness/runner/README.md#shared-and-dedicated-lixpi-environments)
 
 [`docker-layout.ts`](src/docker-layout.ts) reads the directory and enforces these rules, reporting every broken one at once before the tree is drawn:
 

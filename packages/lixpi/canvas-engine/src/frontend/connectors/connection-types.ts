@@ -2,6 +2,7 @@ import {
     type CanvasEnginePoint,
     type ConnectionGeometryNode,
     type BoundedZoomScalingOptions,
+    type ConnectorFloatingEndpointMode,
 } from '../../shared/index.ts'
 import {
     type ConnectorRenderDatum,
@@ -20,7 +21,24 @@ export type ConnectionNode = ConnectionGeometryNode
 export type ConnectionEdge<Data = unknown> = SpreadEdge & {
     pathType?: PathType
     bendPoints?: CanvasEnginePoint[]
+    // Overrides ConnectionSettings.floatingEndpoints.mode for this edge.
+    // 'off' keeps the stored ports even when the canvas default floats.
+    floatingEndpoints?: ConnectorFloatingEndpointMode
     data?: Data
+}
+
+// Floating endpoints move to the node sides that face each other instead of
+// the stored ports. The stored ports remain the edge's identity, and stored
+// bend points, port anchors and content anchors do not apply while floating.
+export type ConnectorFloatingEndpointSettings = {
+    // Canvas-wide default. An edge's own floatingEndpoints value overrides it.
+    mode: ConnectorFloatingEndpointMode
+    // World units the other axis must win by before a floating endpoint
+    // changes sides, so nodes near a diagonal do not flip back and forth.
+    sideHysteresis?: number
+    // Milliseconds an endpoint takes to travel to a new position. Zero, or a
+    // reduced-motion preference, moves it immediately.
+    transitionDuration?: number
 }
 export type ProximityCandidate = {
     sourceNodeId: string
@@ -57,6 +75,8 @@ export type ConnectionSettings = {
         minSlideHeight: number
         edgeMargin: number
     }
+    // Omit it, or use mode 'off', to keep every connector on its stored ports.
+    floatingEndpoints?: ConnectorFloatingEndpointSettings
     styles: {
         lineDefaultColor: string
         lineFocusColor: string
@@ -90,6 +110,11 @@ export type ConnectionPolicy<Node extends ConnectionNode> = {
     isReconnectionCentered?: (node: Node | undefined) => boolean
     defaultTargetHandle?: (node: Node | undefined) => 'left' | 'right'
     targetMarker?: (
+        node: Node | undefined,
+        selected: boolean,
+        edge: ConnectionEdge,
+    ) => MarkerType
+    sourceMarker?: (
         node: Node | undefined,
         selected: boolean,
         edge: ConnectionEdge,

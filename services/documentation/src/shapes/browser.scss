@@ -1,0 +1,44 @@
+.shape-browser {
+    box-sizing: border-box;
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+    padding: 48px 24px 0;
+}
+.shape-browser-layout {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: minmax(180px, 24%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 24px;
+}
+.shape-browser-folders,
+.shape-browser-gallery {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-block-end: 16px;
+}
+@media (max-width: 700px) {
+    .shape-browser-layout {
+        grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+        gap: 12px;
+    }
+}
+.shape-browser-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 1fr));
+    gap: 24px 16px;
+}
+.shape-browser-card {
+    margin: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.shape-browser-artwork { padding: 16px; }
+.shape-browser-card small { display: block; }
+.shape-browser-artwork img { object-fit: contain; }
+.shape-browser-pagination { margin-block-start: 24px; }
+.shape-browser [hidden] { display: none; }

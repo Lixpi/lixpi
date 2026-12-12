@@ -6,6 +6,14 @@ import {
 // export with local fixture data; none of them contacts a service.
 export const uiExamples: readonly DocumentationExample[] = [
     {
+        id: 'ui-kit-gradient-separator',
+        title: 'Gradient separator',
+        group: 'UI kit',
+        summary: 'Horizontal and vertical separators with shared fading, configurable length, thickness and colors.',
+        source: '@lixpi/ui-kit/components/gradient-separator',
+        components: ['createGradientSeparator', 'GradientSeparator'],
+    },
+    {
         id: 'themes-presets',
         title: 'Presets and semantic roles',
         group: 'Themes',
@@ -258,7 +266,7 @@ export const uiExamples: readonly DocumentationExample[] = [
         title: 'SVG path icons',
         group: 'UI primitives',
         summary: 'appendSvgPathIcon parses icon markup into scaled paths inside a D3 SVG group, which is how SVG controls draw UI kit icons.',
-        source: '@lixpi/ui-primitives/svg',
+        source: '@lixpi/svg-primitives',
         components: ['appendSvgPathIcon', 'extractSvgPathIcon', 'svgToCssImageUrl'],
     },
     {
@@ -266,7 +274,7 @@ export const uiExamples: readonly DocumentationExample[] = [
         title: 'Path geometry',
         group: 'UI primitives',
         summary: 'Rounded rectangle paths, path flattening, path length and point lookup along a path.',
-        source: '@lixpi/ui-primitives/svg',
+        source: '@lixpi/svg-primitives',
         components: ['roundedRectanglePath', 'flattenSvgPath', 'getPathLength', 'getPointAtPathLength'],
     },
     {

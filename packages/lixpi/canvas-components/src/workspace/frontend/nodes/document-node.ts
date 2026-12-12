@@ -28,7 +28,9 @@ export type WorkspaceDocumentEditorOptions = {
     onLeaseStateChange: (state: WorkspaceDocumentLeaseState) => void
 }
 export type WorkspaceDocumentNodesOptions = {
-    beginLoading: () => { destroy: () => void }
+    // Receives the element the content will fill, so loading can be shown
+    // inside the node instead of over the whole workspace.
+    beginLoading: (host: HTMLElement) => { destroy: () => void }
     mountEditor: (options: WorkspaceDocumentEditorOptions) => { destroy: () => void }
     onError: (
         error: unknown,
@@ -157,7 +159,7 @@ class WorkspaceDocumentNode {
         this.container.replaceChildren()
 
         if (document?.content === undefined) {
-            const loading = this.options.beginLoading()
+            const loading = this.options.beginLoading(this.container)
             content.own(() => loading.destroy())
 
             return

@@ -24,6 +24,8 @@ The canvas collaboration wire contract lives in `ts/types.ts`. `CanvasCollaborat
 
 Canvas parenting uses parent-relative positions. The engine resolves world bounds and connector extents without changing persisted node geometry.
 
+A `shape` node is a native rectangle or ellipse stored entirely in the canvas, with no Asset behind it. Its style holds an optional fill, corner radius, border and shadow, and it can carry plain text with its own color. An absent style field means the canvas theme supplies that part, and `null` removes it, so a shape can have no fill or no shadow at all. Colors are hex values, which keeps every stored color renderable the same way and keeps stored values out of CSS functions. `ts/canvas-shape.ts` lists every canvas node type in `CANVAS_NODE_TYPES` and validates shape configuration with `readCanvasShapeConfiguration`, which returns a normalized copy or throws `INVALID_CANVAS_SHAPE`. The API, the browser node registry and the agent node catalog all read that list and validator.
+
 ## Storage contracts
 
 `ts/account-admission.ts` defines the neutral durable admission record and signed claim. Identity keys concatenate UTF-8 byte lengths and the exact issuer/subject values; email is never an identity key. Both values must be nonempty, well-formed Unicode and together fit within 1800 UTF-8 bytes. The TypeScript and provisioner tests share wire examples to keep their encodings compatible. Hosted writers belong to the private account provisioner. The public local initializer supplies only the fixed LocalAuth0 development fixture.
@@ -44,6 +46,8 @@ Capability data contracts remain in `ts/types.ts`. Manifest, workflow, resource,
 
 `ts/account-model-profiles.ts` holds the wire contract for account model profiles: the record, page, default pointer and request shapes behind the `user.modelProfiles.*` subjects, the page size limits, and the error codes a client may show. The profile shape itself comes from `ts/agent-model-configuration.ts`.
 
+`ts/workspace-agent-configuration.ts` defines the workspace lead, model-routing policy and per-harness native subagent permissions. Its request and response types carry a revision, pending change and activity snapshot so editors can schedule a change or authorize an interrupt against the work they reviewed.
+
 `ts/agent-session.ts` defines the runner ID format and encodes each signed runner's graph subject. `ts/agent-local-model.ts` defines the local model metadata that an enrolled runner can advertise without sharing its endpoint or credentials.
 
 `ts/aws-resources.ts` contains only active DynamoDB resource names, including the six revision-2 tables. `nats-subjects.json` contains active Asset/Blob processing and maintenance subjects, Capability subjects, and the internal Character panel fidelity subject.
@@ -59,6 +63,7 @@ packages/lixpi/constants/
     ├── account-model-profiles.ts
     ├── asset-types.ts
     ├── aws-resources.ts
+    ├── canvas-shape.ts
     ├── media-generation-layout-settings.ts
     ├── media-generation-progress.ts
     ├── workspace-persistence-settings.ts

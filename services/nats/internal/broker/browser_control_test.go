@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -280,6 +281,40 @@ func (f *browserControlFixture) change(t *testing.T, subject string, epoch int64
 
 		return feed.watermarks[identity].Epoch >= epoch && feed.available
 	})
+}
+
+func TestBrowserControlRequiresSignedAdmissionWhenEnabled(t *testing.T) {
+	issuer := "https://example.com/"
+	ctx := policy.WithSnapshot(t.Context(), &policy.Snapshot{Browsers: []policy.Browser{{Issuer: issuer}}})
+	claims := base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"https://example.com/","sub":"test-user"}`))
+	browser := &jwt.AuthorizationRequestClaims{}
+	browser.ConnectOptions.Token = "header." + claims + ".signature"
+	service := &jwt.AuthorizationRequestClaims{}
+	deployment := &maintenance.DeploymentIdentity{Kind: "compose", Container: "0123456789ab"}
+
+	for _, test := range []struct {
+		name       string
+		deployment *maintenance.DeploymentIdentity
+		request    *jwt.AuthorizationRequestClaims
+		denied     bool
+	}{
+		{name: "standalone browser", request: browser},
+		{name: "browser with stale registration", deployment: deployment, request: browser, denied: true},
+		{name: "service identity with enforcement enabled", deployment: deployment, request: service},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			controls := &browserControls{deployment: test.deployment}
+
+			err := controls.accept(ctx, test.request, nil)
+			if test.denied {
+				if !errors.Is(err, auth.ErrDenied) {
+					t.Fatalf("expected missing signed browser admission to be denied, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func TestBrowserControlIdleBrokerReplaysBeforeFirstLogin(t *testing.T) {

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { createAiResponseMessageShell } from './ai-chat-message-shells.ts'
+import { AiResponseMetadata } from './ai-response-metadata.ts'
 import {
     aiResponseMessageNodeSpec,
     aiResponseMessageNodeType,
@@ -28,6 +29,8 @@ export const aiResponseMessageNodeView = (
     const capabilityProgressElement = responseShell.capabilityProgressEl
     const failureLabelElement = responseShell.failureLabelEl
     const authorLabelElement = responseShell.authorEl
+    const metadata = new AiResponseMetadata()
+    authorLabelElement.after(metadata.element)
 
     // // Create an accept button
     // const acceptButton = document.createElement('button')
@@ -49,6 +52,7 @@ export const aiResponseMessageNodeView = (
     )
 
     const updateLoadingState = () => {
+        metadata.update(node.attrs.responseMetadata)
         parentWrapper.hidden = node.attrs.conversationRole === 'configuration'
         parentWrapper.dataset.conversationRole = node.attrs.conversationRole ?? 'assistant'
 
@@ -97,7 +101,9 @@ export const aiResponseMessageNodeView = (
         contentDOM: responseMessageContent, // The DOM node that holds the node's content
         ignoreMutation: mutation => {
             if (
-                mutation.target === capabilityProgressElement
+                mutation.target === metadata.element
+                || metadata.element.contains(mutation.target)
+                || mutation.target === capabilityProgressElement
                 || capabilityProgressElement.contains(mutation.target)
                 || mutation.target === failureLabelElement
                 || failureLabelElement.contains(mutation.target)
@@ -130,6 +136,7 @@ export const aiResponseMessageNodeView = (
 
             return true // Indicate successful update
         },
-        destroy: () => {},
+        stopEvent: event => metadata.element.contains(event.target),
+        destroy: () => metadata.destroy(),
     }
 }

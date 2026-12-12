@@ -15,6 +15,7 @@ import {
     type NativeHarness,
     type NativeTurnResult,
 } from '@lixpi/agent-runtime/native-harness'
+import { NativeAgentObservationLog } from '@lixpi/agent-runtime/native-agent-observations'
 import { NativeParticipantExecution } from './native-participant-execution.ts'
 
 const target: RunnerTarget = {
@@ -56,12 +57,15 @@ const setup = (
         correction?: true
         quotaReceipt?: true
         streamText?: string
+        observations?: NativeAgentObservationLog
+        retryObservation?: true
     } = {},
 ) => {
     const requests: ConversationParticipantExecutionRequest[] = []
     const toolsChanged = vi.fn()
     const fence = vi.fn(async () => {})
     let quotaReceipts = 0
+    let observationReceipts = 0
     const activeSession = approval ? {
         ...session,
         operations: [...session.operations, 'approval'],
@@ -83,6 +87,7 @@ const setup = (
         isAvailable: () => true,
         start,
         close: () => {},
+        agentObservations: behavior.observations,
     }
     const executor = new NativeParticipantExecution(target, activeSession, native, {
         ownerId: 'runner',
@@ -134,6 +139,13 @@ const setup = (
                 return { duplicate: true }
             }
 
+            if (
+                request.kind === 'native-agent-observations'
+                && behavior.retryObservation
+                && observationReceipts++ === 0
+            )
+                return { code: 'CONVERSATION_BUSY' }
+
             if (request.kind === 'approval-open')
                 return { expiresAt: Date.now() + 1000 }
 
@@ -181,6 +193,170 @@ const setup = (
 }
 
 describe('native participant execution', () => {
+    it('holds the original lease and MCP grant for known work after the parent result', async () => {
+        const observations = new NativeAgentObservationLog('codex')
+        observations.bind(session.resumeHandle)
+        const root = Promise.withResolvers<NativeTurnResult>()
+        const {
+            executor,
+            requests,
+        } = setup(false, root.promise, false, new Set(), { observations })
+
+        try {
+            await executor.offer(delivery)
+            await vi.waitFor(() => expect(requests.some(request => request.kind === 'renew' && request.nativeTurnId)).toBe(true))
+            observations.announce('child', {
+                lineage: 'spawn',
+                parentNativeChildId: null,
+            }, { state: 'running' }, 'spawn')
+            root.resolve({
+                outcome: 'completed',
+                text: 'Parent reply',
+            })
+
+            await vi.waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+                kind: 'native-agent-observations',
+                intentSeq: delivery.intentSeq,
+                ownershipEpoch: 1,
+                nativeTurnId: 'native-turn-12',
+                observations: [expect.objectContaining({
+                    nativeChildId: 'child',
+                    state: 'running',
+                })],
+            })))
+            expect(requests.some(request => request.kind === 'finish')).toBe(false)
+            expect(executor.pauseForRestart()).toBe(false)
+            await expect(executor.offer({
+                ...delivery,
+                intentSeq: 13,
+            })).resolves.toEqual({ status: 'unreachable' })
+            await expect(executor.mcp({
+                jsonrpc: '2.0',
+                id: 'tool-call',
+                method: 'tools/list',
+            })).resolves.toMatchObject({ id: 'tool-call' })
+
+            observations.update('child', { state: 'completed' }, 'terminal')
+            await vi.waitFor(() => expect(requests.some(request => request.kind === 'finish')).toBe(true))
+            await vi.waitFor(() => expect(executor.obstacles()).toEqual({
+                activeTurn: false,
+                nativeChildren: 0,
+            }))
+            await expect(executor.mcp({
+                jsonrpc: '2.0',
+                id: 'tool-call',
+                method: 'tools/list',
+            })).resolves.toBeUndefined()
+
+            observations.message('child', 'assistant', 'Late recorded result', 'late-output')
+            await vi.waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+                kind: 'native-agent-observations',
+                intentSeq: delivery.intentSeq,
+                ownershipEpoch: 1,
+                nativeTurnId: 'native-turn-12',
+                observations: [expect.objectContaining({ text: 'Late recorded result' })],
+            })))
+        } finally {
+            executor.close()
+        }
+    })
+
+    it('registers a finished child before sealing when the first observation reply asks to retry', async () => {
+        const observations = new NativeAgentObservationLog('codex')
+        observations.bind(session.resumeHandle)
+        const turn = Promise.withResolvers<NativeTurnResult>()
+        const {
+            executor,
+            requests,
+        } = setup(false, turn.promise, false, new Set(), {
+            observations,
+            retryObservation: true,
+        })
+
+        try {
+            await executor.offer(delivery)
+            await vi.waitFor(() => expect(requests.some(request => request.kind === 'renew' && request.nativeTurnId)).toBe(true))
+            observations.announce('child', {
+                lineage: 'spawn',
+                parentNativeChildId: null,
+            }, { state: 'running' }, 'spawn')
+            await vi.waitFor(() => expect(requests.filter(request => request.kind === 'native-agent-observations')).toHaveLength(1))
+            observations.update('child', { state: 'completed' }, 'terminal')
+            turn.resolve({
+                outcome: 'completed',
+                text: 'Parent result',
+            })
+            expect(requests.some(request => request.kind === 'finish')).toBe(false)
+
+            await vi.waitFor(() => expect(requests.some(request => request.kind === 'finish')).toBe(true))
+            const activity = requests.filter(request => request.kind === 'native-agent-observations')
+            expect(activity).toHaveLength(2)
+            expect(activity[1].observations).toEqual([
+                expect.objectContaining({
+                    nativeChildId: 'child',
+                    state: 'running',
+                }),
+                expect.objectContaining({
+                    nativeChildId: 'child',
+                    state: 'completed',
+                }),
+            ])
+            expect(requests.indexOf(activity[1])).toBeLessThan(requests.findIndex(request => request.kind === 'finish'))
+        } finally {
+            executor.close()
+        }
+    })
+
+    it('retires the old relay without invoking destructive stop during confirmed workspace restart', async () => {
+        const turn = Promise.withResolvers<NativeTurnResult>()
+        const {
+            executor,
+            requests,
+            fence,
+        } = setup(false, turn.promise)
+
+        try {
+            await executor.offer(delivery)
+            await vi.waitFor(() => expect(requests.some(request => request.kind === 'renew' && request.nativeTurnId)).toBe(true))
+            executor.fenceForRestart()
+
+            await expect(executor.mcp({
+                jsonrpc: '2.0',
+                id: 'tool-call',
+                method: 'tools/list',
+            })).resolves.toBeUndefined()
+            await expect(executor.offer({
+                ...delivery,
+                intentSeq: 13,
+            })).resolves.toEqual({ status: 'unreachable' })
+            turn.resolve({
+                outcome: 'outcome-unknown',
+                text: '',
+            })
+            await vi.waitFor(() => expect(executor.obstacles().activeTurn).toBe(false))
+            expect(fence).not.toHaveBeenCalled()
+        } finally {
+            executor.close()
+        }
+    })
+
+    it('refuses new work and restart when child quiescence is unknown', async () => {
+        const observations = new NativeAgentObservationLog('codex')
+        observations.bind(session.resumeHandle)
+        observations.hold('unlinked native child')
+        const {
+            executor,
+            requests,
+        } = setup(false, undefined, false, new Set(), { observations })
+
+        try {
+            await expect(executor.offer(delivery)).resolves.toEqual({ status: 'unreachable' })
+            expect(executor.pauseForRestart()).toBe(false)
+            expect(requests).toHaveLength(0)
+        } finally {
+            executor.close()
+        }
+    })
     it('retries an unacknowledged exact quota receipt without starting a second native turn', async () => {
         const resetsAt = Date.now() + 60_000
         const task = {

@@ -11,6 +11,7 @@ export default createWebClientViteConfig({
         '@lixpi/constants',
         '@lixpi/ui-kit-gentelella',
         '@lixpi/ui-primitives',
+        '@lixpi/svg-primitives',
     ],
     overrides: {
         root: 'src/client',

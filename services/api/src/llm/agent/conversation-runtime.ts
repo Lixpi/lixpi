@@ -9,11 +9,13 @@ import {
 import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     activeAgentModelProfile,
+    conversationResponseCatalogModel,
+    conversationResponseMetadata,
     isAgentLocalModelDescriptor,
-    type AccountWorkContext,
     type AgentLocalModelDescriptor,
     type AgentTierBand,
     type ConversationNativeWorkerFunding,
+    type ConversationResponseMetadataFacts,
     type ConversationTurn,
     type ConversationRun,
     type ConversationMessage,
@@ -37,6 +39,7 @@ import {
 import AiModel from '../../models/ai-model.ts'
 import User from '../../models/user.ts'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import {
     type BoundRunnerParticipant,
 } from '../../services/agent-runner-bindings.ts'
@@ -55,6 +58,7 @@ import {
     nativeWorkerSession,
     retryFreshConversationDispatch,
     type ConversationRepository,
+    type ConversationStoredTurn,
     type ConversationDispatch,
     type ConversationDispatchResult,
     type ConversationMeta,
@@ -70,6 +74,7 @@ import {
     type ConversationParticipantLifecyclePort,
 } from './conversation-participant-router.ts'
 import { ConversationTextBatch } from './conversation-text-batch.ts'
+import { catalogResponseModel } from './conversation-response-models.ts'
 import { ConversationCheckpointSaver } from './conversation-checkpoint-saver.ts'
 import { AgentPayloadStore } from './agent-payload-store.ts'
 import {
@@ -95,6 +100,11 @@ import {
 } from './agent-context-boundary.ts'
 import { AgentScratchStore } from './agent-scratch-store.ts'
 import { AgentToolResults } from './agent-tool-results.ts'
+import { AgentToolImages } from './agent-tool-images.ts'
+import {
+    allowsWorkspaceToolImages,
+    authorizeToolImageSources,
+} from './agent-tool-image-sources.ts'
 import {
     AgentExecutionScope,
     type AgentExecution,
@@ -237,6 +247,7 @@ export class ConversationRuntime {
             {
                 authorize: this.adapters.authorize,
                 modelProfile: this.adapters.modelProfile,
+                responseModel: modelId => catalogResponseModel(modelId, AiModel.listAiModels),
                 publish: this.adapters.publish,
                 dispatchScheduled: dueAt => ConversationDispatcher.scheduled(dueAt),
                 now: Date.now,
@@ -496,6 +507,23 @@ export class ConversationRuntime {
             return 'done'
 
         if (
+            !job.purpose
+            && !meta.nativeSessionWorker
+        ) {
+            const queued = await this.repository.read<ConversationStoredTurn>(
+                conversationPartition(job.organizationId, job.conversationAssetId),
+                `TURN#${job.turnId}`,
+            )
+
+            if (queued?.workspaceAdmissionHold) {
+                const released = await this.adapters.service().releaseWorkspaceTurn(job)
+
+                if (released !== 'ready')
+                    return released === 'delivered' ? 'done' : 'defer'
+            }
+        }
+
+        if (
             meta.graphInvocation
             && (meta.leaseExpiresAt ?? 0) <= Date.now()
         ) {
@@ -647,12 +675,7 @@ export class ConversationRuntime {
                 )
                     return 'defer'
 
-                const queued = await this.repository.query<{ turnId: string }>(
-                    owner.partition,
-                    'QUEUED#',
-                    { limit: 1 },
-                )
-                const turnId = activeRun?.turnId ?? queued.items[0]?.turnId
+                const turnId = activeRun?.turnId ?? (await this.nextRunnableTurn(owner.partition))
 
                 if (!turnId)
                     return 'done'
@@ -717,7 +740,20 @@ export class ConversationRuntime {
                     }
                 }
 
-                const run = await owner.start(turn, this.configuration)
+                let run: ConversationRun
+
+                try {
+                    run = await owner.start(turn, this.configuration)
+                } catch (error) {
+                    if (
+                        error instanceof Error
+                        && error.message === 'WORKSPACE_AGENT_CONFIGURATION_PENDING'
+                    )
+                        return 'defer'
+
+                    throw error
+                }
+
                 await this.projector.project(owner)
 
                 try {
@@ -1005,6 +1041,7 @@ export class ConversationRuntime {
                         preferNative ? native.funding : undefined,
                         preferNative ? native.fundingFence : undefined,
                     ),
+                    job.userId,
                 )
 
                 return delivery === 'unavailable' ? retry : 'done'
@@ -1044,6 +1081,7 @@ export class ConversationRuntime {
                         ...(preferNative && native.funding && { funding: native.funding }),
                     },
                 ),
+                job.userId,
             )
 
             return reply.status === 'rejected' ? 'defer' : 'done'
@@ -1391,7 +1429,10 @@ export class ConversationRuntime {
     private async reasoningProfile(
         settings: ConversationTurn['settings'],
         customerId?: string,
-    ): Promise<AgentModelSelection & { provider: string }> {
+    ): Promise<AgentModelSelection & {
+        provider: string
+        responseModel: ConversationResponseMetadataFacts
+    }> {
         const preferred = settings.models.reasoningModelIds[0]
 
         if (preferred?.startsWith('local:')) {
@@ -1405,6 +1446,12 @@ export class ConversationRuntime {
                 selectionId: preferred,
                 profile: localAgentModelProfile(localModel),
                 provider: 'local',
+                // A local runner's model has no catalog row or vendor, so
+                // only its reported ID and title describe the reply.
+                responseModel: {
+                    modelId: localModel.modelId,
+                    modelTitle: localModel.title,
+                },
                 executionRoute: localModel.route,
                 resolvedModelId: localModel.modelId,
                 localRevision: localModel.revision,
@@ -1461,6 +1508,7 @@ export class ConversationRuntime {
             selectionId,
             profile,
             provider,
+            responseModel: conversationResponseCatalogModel(currentProfile),
         }
 
         if (
@@ -1555,7 +1603,7 @@ export class ConversationRuntime {
 
         const selection = await this.reasoningProfile(
             turn.settings,
-            this.customerId(turn.userId, owner.job.account),
+            this.customerId(turn.userId),
         )
 
         const payloads = new AgentPayloadStore(owner.job.organizationId, owner.job.conversationAssetId)
@@ -1567,6 +1615,26 @@ export class ConversationRuntime {
         ) : undefined
         const findModelSnapshot = async () => pinnedSnapshot ?? (await modelSnapshots.find(owner, selection))
         const profile = (await findModelSnapshot())?.profile ?? selection.profile
+        let reasoningOptions: ReturnType<typeof resolveAgentReasoningOptions> | undefined
+        // The model request and the reply's recorded effort read the same
+        // resolution, so the transcript names the controls that were sent.
+        const resolveReasoningOptions = (): ReturnType<typeof resolveAgentReasoningOptions> => {
+            reasoningOptions ??= resolveAgentReasoningOptions(
+                profile,
+                selection.selectionId,
+                turn.settings.models.reasoningOptions?.configGroups,
+            )
+
+            return reasoningOptions
+        }
+        const responseMetadata = () =>
+            conversationResponseMetadata(
+                'lixpi',
+                {
+                    ...selection.responseModel,
+                    ...resolveReasoningOptions(),
+                },
+            )
         const runScope = this.runScope(owner, turn)
         const worker = owner.nativeSessionWorker
         const work = turn.sessionTask ?? (worker?.sourceTurnId ? {
@@ -1656,6 +1724,7 @@ export class ConversationRuntime {
                 allowedOperationFamilies: availableFamilies.filter(family => !delegation || delegation.allowedOperationFamilies.includes(family)),
                 ...(legacyIntent ? { legacyIntent } : {}),
             },
+            modelAcceptsImageInput: profile.inferenceCapabilities.supportedInputKinds.includes('image'),
             createdAssetIds: new Set(),
             assertReadTarget: assetId => context.assertReadTarget(assetId),
             assertContextCurrent: () => boundary.assertCurrent(),
@@ -1696,6 +1765,7 @@ export class ConversationRuntime {
                     turnId: turn.turnId,
                     role: 'assistant',
                     text: streamedText + text,
+                    responseMetadata: responseMetadata(),
                     complete: false,
                     createdAt: Date.now(),
                 },
@@ -1724,11 +1794,7 @@ export class ConversationRuntime {
         })
         const createModel = (invocationId?: string): AgentModelAuthority => ({
             spec: {
-                ...resolveAgentReasoningOptions(
-                    profile,
-                    selection.selectionId,
-                    turn.settings.models.reasoningOptions?.configGroups,
-                ),
+                ...resolveReasoningOptions(),
                 route: selection.executionRoute,
                 profile: runnerModelProfile(profile),
                 maxTokens: Math.min(profile.maxCompletionSize, 8192),
@@ -1782,10 +1848,11 @@ export class ConversationRuntime {
             )
 
             for (const item of queued.items) {
-                const candidate = await this.repository.read<ConversationTurn>(owner.partition, `TURN#${item.turnId}`)
+                const candidate = await this.repository.read<ConversationStoredTurn>(owner.partition, `TURN#${item.turnId}`)
 
                 if (
                     candidate?.state === 'queued'
+                    && !candidate.workspaceAdmissionHold
                     && candidate.midRunPolicy === 'steer'
                     && !candidate.interruptId
                     && candidate.userId === owner.job.userId
@@ -1834,6 +1901,8 @@ export class ConversationRuntime {
                 turnId: turn.turnId,
                 role: 'assistant',
                 text: question,
+                // A recorded question asks again without a model call.
+                responseMetadata: conversationResponseMetadata('lixpi'),
                 complete: true,
                 createdAt: Date.now(),
             })
@@ -1928,6 +1997,7 @@ export class ConversationRuntime {
                         turnId: turn.turnId,
                         role: 'assistant',
                         text: [streamedText, question].filter(Boolean).join('\n\n'),
+                        responseMetadata: responseMetadata(),
                         complete: true,
                         createdAt: Date.now(),
                     })
@@ -2183,7 +2253,41 @@ export class ConversationRuntime {
                 await skills.assertCurrent(owner, skillFiles)
                 await refreshCreatedAssets()
                 await context.refreshOutputs()
-                const attributed = await context.modelMessages(resolved, profile.inferenceCapabilities)
+                const visual = await new AgentToolImages().project(
+                    resolved,
+                    {
+                        ...owner.job,
+                        runId: run.runId,
+                        continuationEpoch: execution.continuationEpoch,
+                        invocationId: execution.invocationId,
+                        signal: owner.abort.signal,
+                        assertCurrent: async () => {
+                            await boundary.assertCurrent()
+                            await assertCurrent()
+                        },
+                        assertReadTargets: async (assetIds, mode) => await authorizeToolImageSources(
+                            owner.job,
+                            allowsWorkspaceToolImages(execution.turn, !!execution.invocationId),
+                            async contextIds => {
+                                for (const assetId of contextIds)
+                                    await context.assertReadTarget(assetId)
+                            },
+                            assetIds,
+                            mode,
+                        ),
+                    },
+                    profile.inferenceCapabilities.supportedInputKinds.includes('image'),
+                    name => {
+                        const entry = registry.view().get(name)
+
+                        return entry?.kind === 'tool' && entry.modelOutput === 'image'
+                    },
+                )
+                const attributed = await context.modelMessages(
+                    visual.messages,
+                    profile.inferenceCapabilities,
+                    visual.images,
+                )
                 await context.recordMessageSources(responseMessageId)
 
                 const input = await toolResults.messages(attributed)
@@ -2252,6 +2356,7 @@ export class ConversationRuntime {
                     turnId: turn.turnId,
                     role: 'assistant',
                     text: streamedText,
+                    responseMetadata: responseMetadata(),
                     complete: true,
                     createdAt: Date.now(),
                 })
@@ -2281,9 +2386,33 @@ export class ConversationRuntime {
             turnId: turn.turnId,
             role: 'assistant',
             text,
+            responseMetadata: responseMetadata(),
             complete: true,
             createdAt: Date.now(),
         })
+    }
+
+    private async nextRunnableTurn(pk: string): Promise<string | undefined> {
+        let after: string | undefined
+
+        do {
+            const page = await this.repository.query<{
+                turnId: string
+                workspaceAdmissionHold?: string
+            }>(
+                pk,
+                'QUEUED#',
+                { after },
+            )
+            const turn = page.items.find(item => !item.workspaceAdmissionHold)
+
+            if (turn)
+                return turn.turnId
+
+            after = page.cursor
+        } while (after)
+
+        return undefined
     }
 
     private async inputAnswer(
@@ -2319,7 +2448,7 @@ export class ConversationRuntime {
         owner: ConversationOwner,
         turn: ConversationTurn,
     ): ConversationAgentRunScope {
-        const customerId = this.customerId(turn.userId, owner.job.account) ?? owner.job.userId
+        const customerId = this.customerId(turn.userId) ?? owner.job.userId
         const worker = owner.nativeSessionWorker
         const placement = worker?.builtInEnvironment
 
@@ -2348,11 +2477,10 @@ export class ConversationRuntime {
         }
     }
 
-    private customerId(
-        userId: string,
-        account: AccountWorkContext | undefined = AccountRequestContext.current()?.account,
-    ): string | undefined {
-        return account?.subject === userId ? getAgentRunnerCustomerId(account.identityKey) : undefined
+    private customerId(userId: string): string | undefined {
+        const identity = RunnerAccountIdentity.current(userId) ?? AccountRequestContext.current()?.account
+
+        return identity?.subject === userId ? getAgentRunnerCustomerId(identity.identityKey) : undefined
     }
 
     private async budgetInput(

@@ -12,10 +12,10 @@ import {
     applyStyle,
     createDocumentHtml,
 } from '@lixpi/ui-primitives/dom'
-import { roundedRectanglePath } from '@lixpi/ui-primitives/svg'
 import {
     type CanvasThemeSource,
 } from '../frontend/theme/canvas-theme.ts'
+import { CanvasBasicNode } from '../frontend/nodes/basic-node.ts'
 
 export type ExampleBoxContent = {
     title: string
@@ -31,15 +31,15 @@ export type ExampleBoxViewOptions<Data> = {
 
 // Engine examples need a plain labeled rectangle to show dragging, resizing,
 // connecting and layout. It is documentation presentation, not a product
-// node; product canvases register their own node views.
+// node; product canvases register their own node views. The rectangle is a
+// basic node frame painted from the canvas theme.
 export class ExampleBoxView<Data> implements NodeView<Data> {
     private readonly lifetime = new Lifetime()
-    private readonly group
-    private readonly path
+    private readonly frame: CanvasBasicNode
     private readonly html: ReturnType<typeof createDocumentHtml>
     private readonly title: HTMLSpanElement
     private readonly tag: HTMLSpanElement
-    private readonly labels: HTMLDivElement
+    private readonly heading: HTMLDivElement
     private readonly lines: HTMLDivElement[] = []
     private bounds: CanvasEngineRect
     private content: ExampleBoxContent
@@ -47,7 +47,7 @@ export class ExampleBoxView<Data> implements NodeView<Data> {
 
     constructor(
         private node: EngineNode<Data>,
-        private readonly context: ComponentContext,
+        context: ComponentContext,
         private readonly options: ExampleBoxViewOptions<Data>,
     ) {
         this.bounds = {
@@ -58,24 +58,20 @@ export class ExampleBoxView<Data> implements NodeView<Data> {
         this.html = createDocumentHtml(context.contentRoot.ownerDocument)
         this.title = this.html`<span className="canvas-example-box-title"></span>` as HTMLSpanElement
         this.tag = this.html`<span className="canvas-example-box-tag"></span>` as HTMLSpanElement
-        this.labels = this.html`
-            <div className="canvas-example-box">
-                <div className="canvas-example-box-heading">
-                    ${this.title}
-                    ${this.tag}
-                </div>
+        this.heading = this.html`
+            <div className="canvas-example-box-heading">
+                ${this.title}
+                ${this.tag}
             </div>
         ` as HTMLDivElement
-        this.group = context.resources.createGroup({
-            space: 'world',
-            layer: context.layers.media,
+        this.frame = new CanvasBasicNode({
+            document: context.contentRoot.ownerDocument,
+            className: 'canvas-example-box',
         })
-        this.lifetime.own(() => context.resources.release(this.group))
+        this.lifetime.own(() => this.frame.destroy())
 
         try {
-            this.path = context.resources.createPath(this.group, [])
-            context.contentRoot.append(this.labels)
-            this.lifetime.own(() => this.labels.remove())
+            context.contentRoot.append(this.frame.element)
             this.lifetime.own(
                 options.theme.subscribe(() => this.paint()),
             )
@@ -96,18 +92,14 @@ export class ExampleBoxView<Data> implements NodeView<Data> {
         this.tag.hidden = !this.content.tag
 
         while (this.lines.length > lines.length)
-            this.lines.pop()?.remove()
+            this.lines.pop()
 
         for (let index = 0; index < lines.length; index += 1) {
-            if (!this.lines[index]) {
-                const line = this.html`<div className="canvas-example-box-line"></div>` as HTMLDivElement
-                this.lines.push(line)
-                this.labels.append(line)
-            }
-
+            this.lines[index] ??= this.html`<div className="canvas-example-box-line"></div>` as HTMLDivElement
             this.lines[index].textContent = lines[index]
         }
 
+        this.frame.setContent([this.heading, ...this.lines])
         this.paint()
     }
 
@@ -125,52 +117,31 @@ export class ExampleBoxView<Data> implements NodeView<Data> {
     }
 
     setVisible(visible: boolean): void {
-        this.context.resources.setVisible(this.group, visible)
+        this.frame.element.hidden = !visible
     }
 
     destroy = (): void => void this.lifetime.destroy()
 
     private paint(): void {
+        if (this.lifetime.signal.aborted)
+            return
+
         const theme = this.options.theme.value
-        const {
-            x,
-            y,
-            width,
-            height,
-        } = this.bounds
-        this.context.resources.updateGroup(
-            this.group,
-            { position: {
-                x,
-                y,
-            } },
-        )
-        this.context.resources.updatePath(
-            this.path,
-            [{
-                path: roundedRectanglePath(
-                    {
-                        x: 0,
-                        y: 0,
-                        width,
-                        height,
-                    },
-                    theme.shape.nodeRadius,
-                ),
-                fill: { color: this.content.raised ? theme.colors.raised : theme.colors.surface },
-                stroke: {
-                    color: theme.colors.border,
-                    width: theme.shape.borderWidth,
-                },
-            }],
-        )
+        this.frame.setAppearance({
+            radius: theme.shape.nodeRadius,
+            fill: this.content.raised ? theme.colors.raised : theme.colors.surface,
+            border: {
+                width: theme.shape.borderWidth,
+                color: theme.colors.border,
+            },
+            shadow: this.selected ? theme.shadows.selected : theme.shadows.node,
+        })
+        this.frame.setSelected(this.selected)
         applyStyle(
-            this.labels,
+            this.frame.element,
             {
-                width: `${width}px`,
-                height: `${height}px`,
-                borderRadius: `${theme.shape.nodeRadius}px`,
-                boxShadow: this.selected ? theme.shadows.selected : theme.shadows.node,
+                width: `${this.bounds.width}px`,
+                height: `${this.bounds.height}px`,
             },
         )
     }

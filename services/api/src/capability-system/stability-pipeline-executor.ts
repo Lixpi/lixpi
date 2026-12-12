@@ -52,6 +52,7 @@ import {
     RunnerInferenceSettlementRetry,
 } from '../llm/agent/runner-inference-dispatch.ts'
 import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 import { apiDocumentKinds } from '../prosemirror/document-kinds.ts'
 
 const notSubmittedError = {
@@ -166,7 +167,7 @@ export class StabilityPipelineExecutor {
     ): Promise<RunnerInferenceResult> {
         const execution = AgentExecutionScope.current()
         const { owner } = execution
-        const identityKey = owner.job.account?.identityKey
+        const identityKey = (RunnerAccountIdentity.current(owner.job.userId) ?? AccountRequestContext.current()?.account)?.identityKey
         const assertCurrent = async (): Promise<void> => {
             AccountRequestContext.assertActive()
             await owner.fences(execution.continuationEpoch)

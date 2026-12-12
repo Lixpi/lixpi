@@ -4,6 +4,7 @@ import {
     type DocumentMediaCanvasNode,
     type WorkspaceEdge,
     type OperationStatusCanvasNode,
+    type ShapeCanvasNode,
 } from '@lixpi/constants'
 import {
     fixtureTime,
@@ -117,6 +118,82 @@ export const createUploadedDocumentNodes = (): DocumentMediaCanvasNode[] =>
             },
         }),
     )
+
+// Shape nodes covering each configurable part: a themed rectangle, filled
+// and bordered rectangles, an ellipse with a shadow and an unfilled outline.
+export const createShapeNodes = (): ShapeCanvasNode[] => {
+    const shapes: Array<Pick<ShapeCanvasNode, 'shape' | 'style' | 'text' | 'textColor'>> = [
+        {
+            shape: 'rectangle',
+            style: {},
+            text: 'Theme appearance',
+        },
+        {
+            shape: 'rectangle',
+            style: {
+                fill: '#fde68a',
+                radius: 4,
+                border: {
+                    width: 2,
+                    style: 'solid',
+                    color: '#b45309',
+                },
+                shadow: null,
+            },
+            text: 'Fill, border and radius',
+            textColor: '#78350f',
+        },
+        {
+            shape: 'ellipse',
+            style: {
+                fill: '#bfdbfe',
+                shadow: {
+                    offsetX: 0,
+                    offsetY: 8,
+                    blur: 24,
+                    spread: 0,
+                    color: '#1e3a8a55',
+                },
+            },
+            text: 'Ellipse',
+            textColor: '#1e3a8a',
+        },
+        {
+            shape: 'rectangle',
+            style: {
+                fill: null,
+                radius: 16,
+                border: {
+                    width: 3,
+                    style: 'dashed',
+                    color: '#7c3aed',
+                },
+                shadow: null,
+            },
+        },
+    ]
+
+    return shapes.map(
+        (shape, index) => ({
+            nodeId: `node-shape-${index + 1}`,
+            type: 'shape',
+            ...shape,
+            position: {
+                x: 60 + index * 300,
+                y: 80,
+            },
+            dimensions: shape.shape === 'ellipse'
+                ? {
+                    width: 180,
+                    height: 180,
+                }
+                : {
+                    width: 240,
+                    height: 160,
+                },
+        }),
+    )
+}
 
 export const createCanvasFixture = (fixtures: WorkspaceFixtures): CanvasState => {
     createBranchConversations(fixtures)
@@ -237,6 +314,15 @@ export const createCanvasFixture = (fixtures: WorkspaceFixtures): CanvasState =>
                 y: 530,
             },
         },
+        ...createShapeNodes().slice(1, 3).map(
+            (shape, index) => ({
+                ...shape,
+                position: {
+                    x: 2160 + index * 300,
+                    y: 100,
+                },
+            }),
+        ),
     ]
 
     for (const [index, [assetId]] of [...fixtures.artifacts.documents].entries()) {

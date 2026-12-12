@@ -1,4 +1,4 @@
-import { extractSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { extractSvgPathIcon } from '@lixpi/svg-primitives'
 import { arrowRightIcon } from './svgIcons.ts'
 
 export type ArrowRightMarker = {

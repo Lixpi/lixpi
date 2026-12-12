@@ -106,6 +106,20 @@
         "./components/side-panel": "./src/components/sidePanel/index.ts",
         "./components/application-panel": "./src/components/applicationPanel/index.ts",
         "./components/button": "./src/components/button/index.ts",
+        "./components/tree": "./src/components/tree/tree.ts",
+        "./components/service-card": "./src/components/serviceCard/serviceCard.ts",
+        "./styles/service-card": {
+            "types": "./src/styles.d.ts",
+            "sass": "./styles/service-card.scss",
+            "style": "./styles/service-card.scss",
+            "default": "./styles/service-card.scss"
+        },
+        "./styles/tree": {
+            "types": "./src/styles.d.ts",
+            "sass": "./styles/tree.scss",
+            "style": "./styles/tree.scss",
+            "default": "./styles/tree.scss"
+        },
         "./components/text-input": "./src/components/textInput/index.ts",
         "./components/help-tooltip": "./src/components/helpTooltip/index.ts",
         "./components/video-controls": "./src/components/videoControls/index.ts",
@@ -173,9 +187,21 @@
             "sass": "./styles/fonts.scss",
             "style": "./styles/fonts.scss",
             "default": "./styles/fonts.scss"
+        },
+        "./components/gradient-separator": "./src/components/gradientSeparator/gradientSeparator.ts",
+        "./styles/gradient-separator": {
+            "types": "./src/styles.d.ts",
+            "sass": "./styles/gradient-separator.scss",
+            "style": "./styles/gradient-separator.scss",
+            "default": "./styles/gradient-separator.scss"
+        },
+        "./styles/gradient-separator-mixins": {
+            "sass": "./styles/gradient-separator-mixins.scss",
+            "default": "./styles/gradient-separator-mixins.scss"
         }
     },
     "dependencies": {
+        "@lixpi/svg-primitives": "workspace:*",
         "d3-ease": "3.0.1",
         "d3-selection": "3.0.0",
         "d3-transition": "3.0.1",

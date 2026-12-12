@@ -7,6 +7,7 @@ import {
     type AgentLocalModelDescriptor,
     type AgentPrivateSandboxOperation,
     type AgentPrivateSandboxResult,
+    type ConversationNativeDelegation,
 } from '@lixpi/constants'
 import {
     type SandboxFailureCode,
@@ -30,8 +31,10 @@ export type RunnerBinding = {
     customProtocolVersion?: 1
     modelClass?: string
     modelId?: string
+    reasoningEffort?: string
     supportedOperations: string[]
     nativeResumeHandle?: string
+    nativeDelegation?: ConversationNativeDelegation
 }
 
 export type RunnerInstance = Omit<SandboxInstance, 'grants' | 'state'> & {
@@ -39,6 +42,10 @@ export type RunnerInstance = Omit<SandboxInstance, 'grants' | 'state'> & {
     availability: 'starting' | 'ready' | 'suspended' | 'stopped' | 'outcome-unknown'
     binding?: RunnerBinding
     nativeBinding?: RunnerBinding
+    restartEpoch?: number
+    restartQuiesced?: true
+    restartContainerId?: string
+    restartResumeHandle?: string
     nativePreparationFailure?: 'claude-sign-in-required'
     leaseExpiresAt: number
     profileScope?: string
@@ -104,6 +111,13 @@ export type RunnerControlRequest =
         kind: 'bind'
         target: RunnerTarget
         binding: RunnerBinding
+    }
+    | {
+        kind: 'restart-native'
+        target: RunnerTarget
+        restartEpoch: number
+        nativeSubagents: boolean
+        interruptActive?: true
     }
 
 export type RunnerControlReply =

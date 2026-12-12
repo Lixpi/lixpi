@@ -35,6 +35,7 @@ import {
 } from '../llm/agent/conversation-session.ts'
 import { conversationQuotaProfileKey } from '../llm/agent/conversation-participant-execution.ts'
 import { AccountRequestContext } from './account-request-context.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 import { getAgentRunnerCustomerId } from './account-orchestration-options.ts'
 import {
     type BoundRunnerParticipant,
@@ -107,87 +108,97 @@ export class AgentRunnerTakeover {
         const account = current.ownerAccount ?? (current.ownerUserId === lost.userId ? lost.account : undefined)
 
         if (
-            !account
-            || account.tokenExpiresAt <= Date.now()
+            process.env.ACCOUNT_ADMISSION_ENABLED === 'true'
+            && account
+            && account.tokenExpiresAt <= Date.now()
         )
             return waiting('CONVERSATION_TAKEOVER_OWNER_REAUTHENTICATION_REQUIRED')
 
         try {
-            return await AccountRequestContext.resumeWork(account, async () => {
-                const preferences = await this.preferences(current.ownerUserId)
-                const policy = resolveAccountAgentOrchestration(preferences, lost).recovery
+            return await AccountRequestContext.resumeWork(
+                account,
+                async () => {
+                    const identity = RunnerAccountIdentity.current(current.ownerUserId)
 
-                if (policy?.onLeadLoss !== 'takeover')
-                    return waiting('CONVERSATION_RECOVERY_PAUSED')
+                    if (identity?.subject !== current.ownerUserId)
+                        return waiting('CONVERSATION_TAKEOVER_OWNER_REAUTHENTICATION_REQUIRED')
 
-                const grants = preferences?.launchGrants.filter(
-                    grant =>
-                        grant.purpose === 'takeover'
-                        && grant.parentParticipantId === lost.participantId
-                        && sameAgentOrchestrationSession(grant, lost),
-                ) ?? []
+                    const preferences = await this.preferences(current.ownerUserId)
+                    const policy = resolveAccountAgentOrchestration(preferences, lost).recovery
 
-                if (!grants.length)
-                    return waiting('CONVERSATION_TAKEOVER_LAUNCH_GRANT_REQUIRED')
+                    if (policy?.onLeadLoss !== 'takeover')
+                        return waiting('CONVERSATION_RECOVERY_PAUSED')
 
-                const inventory = this.inventoryFor(
-                    getAgentRunnerCustomerId(account.identityKey),
-                )
-                let reason = 'CONVERSATION_TAKEOVER_RUNNER_UNAVAILABLE'
-                let ready: string | undefined
+                    const grants = preferences?.launchGrants.filter(
+                        grant =>
+                            grant.purpose === 'takeover'
+                            && grant.parentParticipantId === lost.participantId
+                            && sameAgentOrchestrationSession(grant, lost),
+                    ) ?? []
 
-                const ordered = await this.prioritizedTargets(
-                    current,
-                    preferences,
-                    inventory,
-                    grants,
-                    async grant => {
-                        const participantId = `takeover-${this.takeoverRequestId(
-                            current,
-                            recovery.missingAt,
-                            grant.grantId,
-                        ).slice(0, 32)}`
-                        const marker = await this.repository.read<{ intentSeq: number }>(
-                            pk,
-                            conversationSessionKeys.takeover(participantId),
-                        )
-                        const intent = marker ? await this.repository.read<ConversationSessionIntent>(
-                            pk,
-                            conversationSessionKeys.intent(marker.intentSeq),
-                        ) : undefined
+                    if (!grants.length)
+                        return waiting('CONVERSATION_TAKEOVER_LAUNCH_GRANT_REQUIRED')
 
-                        return intent?.state === 'pending' || intent?.state === 'offered'
-                            || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
-                    },
-                )
-
-                for (const grant of ordered) {
-                    const result = await this.offer(
-                        pk,
-                        current,
-                        lost,
-                        policy,
-                        grant,
-                        inventory,
-                        recovery.missingAt,
-                        claimFence,
+                    const inventory = this.inventoryFor(
+                        getAgentRunnerCustomerId(identity.identityKey),
                     )
-                    ready ??= result.readyParticipantId
+                    let reason = 'CONVERSATION_TAKEOVER_RUNNER_UNAVAILABLE'
+                    let ready: string | undefined
+    
+                    const ordered = await this.prioritizedTargets(
+                        current,
+                        preferences,
+                        inventory,
+                        grants,
+                        async grant => {
+                            const participantId = `takeover-${this.takeoverRequestId(
+                                current,
+                                recovery.missingAt,
+                                grant.grantId,
+                            ).slice(0, 32)}`
+                            const marker = await this.repository.read<{ intentSeq: number }>(
+                                pk,
+                                conversationSessionKeys.takeover(participantId),
+                            )
+                            const intent = marker ? await this.repository.read<ConversationSessionIntent>(
+                                pk,
+                                conversationSessionKeys.intent(marker.intentSeq),
+                            ) : undefined
 
-                    if (result.status !== 'waiting')
-                        return {
-                            ...result,
-                            ...(ready && { readyParticipantId: ready }),
-                        }
+                            return intent?.state === 'pending' || intent?.state === 'offered'
+                                || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                        },
+                    )
 
-                    reason = result.reason ?? reason
-                }
+                    for (const grant of ordered) {
+                        const result = await this.offer(
+                            pk,
+                            current,
+                            lost,
+                            policy,
+                            grant,
+                            inventory,
+                            recovery.missingAt,
+                            claimFence,
+                        )
+                        ready ??= result.readyParticipantId
 
-                return {
-                    ...waiting(reason),
-                    ...(ready && { readyParticipantId: ready }),
-                }
-            })
+                        if (result.status !== 'waiting')
+                            return {
+                                ...result,
+                                ...(ready && { readyParticipantId: ready }),
+                            }
+
+                        reason = result.reason ?? reason
+                    }
+
+                    return {
+                        ...waiting(reason),
+                        ...(ready && { readyParticipantId: ready }),
+                    }
+                },
+                current.ownerUserId,
+            )
         } catch (error) {
             if (
                 error instanceof Error
@@ -208,144 +219,150 @@ export class AgentRunnerTakeover {
     ): Promise<void> => {
         const account = job.account ?? (meta.ownerUserId === job.userId ? meta.ownerAccount : undefined)
 
-        if (!account)
-            return
+        await AccountRequestContext.resumeWork(
+            account,
+            async () => {
+                const identity = RunnerAccountIdentity.current(job.userId)
 
-        await AccountRequestContext.resumeWork(account, async () => {
-            const preferences = await this.preferences(job.userId)
-            const inventory = this.inventoryFor(
-                getAgentRunnerCustomerId(account.identityKey),
-            )
-            const pk = conversationPartition(job.organizationId, job.conversationAssetId)
-            const scope = {
-                organizationId: job.organizationId,
-                workspaceId: job.workspaceId,
-                conversationAssetId: job.conversationAssetId,
-                sessionGeneration: attempt.sessionGeneration,
-            }
-            const grants = preferences?.launchGrants.filter(
-                grant =>
-                    grant.purpose === 'delegate'
-                    && grant.parentParticipantId === parentParticipantId
-                    && sameAgentOrchestrationSession(grant, scope),
-            ) ?? []
-            const profiles = [
-                ...(preferences?.helperLaunch?.authorizedProfiles ?? []),
-                ...grants,
-            ]
+                if (identity?.subject !== job.userId)
+                    return
 
-            const requestFor = (target: typeof profiles[number]): string => createHash('sha256').update(
-                JSON.stringify([scope, attempt.attemptId, target.runnerId, target.profileId]),
-            ).digest('hex')
-            const exhaustedProfile = (target: typeof profiles[number]): boolean =>
-                attempt.providerQuotaRetryAt !== undefined
-                && attempt.runnerProfile?.runnerId === target.runnerId
-                && attempt.runnerProfile.profileId === target.profileId
-            const candidates = (attempt.providerQuotaRetryAt ?? 0) > Date.now()
-                ? profiles.filter(target => !exhaustedProfile(target))
-                : profiles
-            const ordered = await this.prioritizedTargets(
-                meta,
-                preferences,
-                inventory,
-                candidates,
-                async target => {
-                    const participantId = `replacement-${requestFor(target).slice(0, 32)}`
-                    const participant = await this.repository.read<ConversationParticipant>(
+                const preferences = await this.preferences(job.userId)
+                const inventory = this.inventoryFor(
+                    getAgentRunnerCustomerId(identity.identityKey),
+                )
+                const pk = conversationPartition(job.organizationId, job.conversationAssetId)
+                const scope = {
+                    organizationId: job.organizationId,
+                    workspaceId: job.workspaceId,
+                    conversationAssetId: job.conversationAssetId,
+                    sessionGeneration: attempt.sessionGeneration,
+                }
+                const grants = preferences?.launchGrants.filter(
+                    grant =>
+                        grant.purpose === 'delegate'
+                        && grant.parentParticipantId === parentParticipantId
+                        && sameAgentOrchestrationSession(grant, scope),
+                ) ?? []
+                const profiles = [
+                    ...(preferences?.helperLaunch?.authorizedProfiles ?? []),
+                    ...grants,
+                ]
+    
+                const requestFor = (target: typeof profiles[number]): string => createHash('sha256').update(
+                    JSON.stringify([scope, attempt.attemptId, target.runnerId, target.profileId]),
+                ).digest('hex')
+                const exhaustedProfile = (target: typeof profiles[number]): boolean =>
+                    attempt.providerQuotaRetryAt !== undefined
+                    && attempt.runnerProfile?.runnerId === target.runnerId
+                    && attempt.runnerProfile.profileId === target.profileId
+                const candidates = (attempt.providerQuotaRetryAt ?? 0) > Date.now()
+                    ? profiles.filter(target => !exhaustedProfile(target))
+                    : profiles
+                const ordered = await this.prioritizedTargets(
+                    meta,
+                    preferences,
+                    inventory,
+                    candidates,
+                    async target => {
+                        const participantId = `replacement-${requestFor(target).slice(0, 32)}`
+                        const participant = await this.repository.read<ConversationParticipant>(
+                            pk,
+                            conversationSessionKeys.participant(participantId),
+                        )
+                        const sequence = participant?.spawnedBy?.launchIntentSeq
+                        const intent = sequence === undefined ? undefined : await this.repository.read<ConversationSessionIntent>(
+                            pk,
+                            conversationSessionKeys.intent(sequence),
+                        )
+
+                        return intent?.state === 'pending' || intent?.state === 'offered'
+                            || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                    },
+                    exhaustedProfile,
+                )
+
+                for (const target of ordered) {
+                    const requestId = requestFor(target)
+                    const participantId = `replacement-${requestId.slice(0, 32)}`
+                    const child = await this.repository.read<ConversationParticipant>(
                         pk,
                         conversationSessionKeys.participant(participantId),
                     )
-                    const sequence = participant?.spawnedBy?.launchIntentSeq
-                    const intent = sequence === undefined ? undefined : await this.repository.read<ConversationSessionIntent>(
+
+                    if (child?.spawnedBy) {
+                        const intent = await this.repository.read<ConversationSessionIntent>(
+                            pk,
+                            conversationSessionKeys.intent(child.spawnedBy.launchIntentSeq),
+                        )
+
+                        if (
+                            intent?.state === 'pending'
+                            || intent?.state === 'offered'
+                            || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                        )
+                            return
+
+                        continue
+                    }
+
+                    const quota = await this.repository.read<{ retryAt: number }>(
                         pk,
-                        conversationSessionKeys.intent(sequence),
+                        conversationQuotaProfileKey(scope.sessionGeneration, target),
                     )
 
-                    return intent?.state === 'pending' || intent?.state === 'offered'
-                        || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
-                },
-                exhaustedProfile,
-            )
+                    if ((quota?.retryAt ?? 0) > Date.now())
+                        continue
 
-            for (const target of ordered) {
-                const requestId = requestFor(target)
-                const participantId = `replacement-${requestId.slice(0, 32)}`
-                const child = await this.repository.read<ConversationParticipant>(
-                    pk,
-                    conversationSessionKeys.participant(participantId),
-                )
-
-                if (child?.spawnedBy) {
-                    const intent = await this.repository.read<ConversationSessionIntent>(
-                        pk,
-                        conversationSessionKeys.intent(child.spawnedBy.launchIntentSeq),
-                    )
+                    const advertised = await inventory(target.runnerId)
+                    const profile = advertised?.profiles.find(candidate => candidate.profileId === target.profileId)
 
                     if (
-                        intent?.state === 'pending'
-                        || intent?.state === 'offered'
-                        || (intent?.state === 'waiting' && pendingReasons.has(intent.reason ?? ''))
+                        !profile
+                        || !advertised?.accepting
+                        || !advertised.freeSlots
                     )
-                        return
+                        continue
 
-                    continue
-                }
-
-                const quota = await this.repository.read<{ retryAt: number }>(
-                    pk,
-                    conversationQuotaProfileKey(scope.sessionGeneration, target),
-                )
-
-                if ((quota?.retryAt ?? 0) > Date.now())
-                    continue
-
-                const advertised = await inventory(target.runnerId)
-                const profile = advertised?.profiles.find(candidate => candidate.profileId === target.profileId)
-
-                if (
-                    !profile
-                    || !advertised?.accepting
-                    || !advertised.freeSlots
-                )
-                    continue
-
-                const accepted = await this.sessions.command(
-                    {
-                        ...scope,
-                        protocolVersion: 1,
-                        commandId: `replacement-${requestId}`,
-                        command: {
-                            kind: 'request-child',
-                            parentParticipantId,
-                            childParticipantId: participantId,
-                            harness: profile.harness,
-                            displayName: 'Recovery participant',
-                            runnerId: target.runnerId,
-                            profileId: target.profileId,
-                            ...(tierBand && { tierBand }),
-                            ...(attempt.fileGrants?.length && { fileGrants: attempt.fileGrants }),
+                    const accepted = await this.sessions.command(
+                        {
+                            ...scope,
+                            protocolVersion: 1,
+                            commandId: `replacement-${requestId}`,
+                            command: {
+                                kind: 'request-child',
+                                parentParticipantId,
+                                childParticipantId: participantId,
+                                harness: profile.harness,
+                                displayName: 'Recovery participant',
+                                runnerId: target.runnerId,
+                                profileId: target.profileId,
+                                ...(tierBand && { tierBand }),
+                                ...(attempt.fileGrants?.length && { fileGrants: attempt.fileGrants }),
+                            },
                         },
-                    },
-                    {
-                        kind: 'user',
-                        userId: job.userId,
-                    },
-                    undefined,
-                    undefined,
-                    undefined,
-                    undefined,
-                    undefined,
-                    {
-                        taskId: attempt.taskId,
-                        attemptId: attempt.attemptId,
-                        ...(attempt.turnId && { turnId: attempt.turnId }),
-                    },
-                )
+                        {
+                            kind: 'user',
+                            userId: job.userId,
+                        },
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        {
+                            taskId: attempt.taskId,
+                            attemptId: attempt.attemptId,
+                            ...(attempt.turnId && { turnId: attempt.turnId }),
+                        },
+                    )
 
-                if (accepted.status === 'accepted')
-                    return
-            }
-        })
+                    if (accepted.status === 'accepted')
+                        return
+                }
+            },
+            job.userId,
+        )
     }
 
     // Ranking and admission use the same inventory observation in one pass.

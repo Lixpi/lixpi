@@ -50,6 +50,7 @@ export type PlaybackNodeOptions<Data> = {
         node: EngineNode<Data>,
         element: HTMLVideoElement | HTMLAudioElement,
     ) => void
+    onImageLoaded?: (node: EngineNode<Data>) => void
     onIntrinsicSize?: (
         node: EngineNode<Data>,
         size: CanvasEngineSize,
@@ -74,6 +75,7 @@ class PlaybackNodeView<Data> implements NodeView<Data> {
             ...options.image,
             surface: context,
             onError: options.onError,
+            onImageLoaded: () => options.onImageLoaded?.(this.node),
         })
 
         try {

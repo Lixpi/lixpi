@@ -31,6 +31,7 @@
         "vitest": "5.0.5"
     },
     "dependencies": {
+        "@lixpi/svg-primitives": "workspace:*",
         "rbush": "4.0.1",
         "elkjs": "0.12.1",
         "pixi.js": "8.22.0",

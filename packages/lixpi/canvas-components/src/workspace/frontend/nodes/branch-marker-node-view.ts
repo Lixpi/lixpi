@@ -9,20 +9,23 @@ import {
     type NodeRegistration,
     type NodeView,
 } from '@lixpi/canvas-engine/frontend/runtime'
-import {
-    applyStyle,
-    createDocumentHtml,
-} from '@lixpi/ui-primitives/dom'
+import { applyStyle } from '@lixpi/ui-primitives/dom'
+import { CanvasBasicNode } from '@lixpi/canvas-components/nodes/basic'
 import {
     BRANCH_MARKER_NODE_TYPE,
     type BranchMarkerNodeData,
 } from '../../shared/branch-tree-layout/branch-marker-node.ts'
 import { BranchMarkerContent } from './branch-marker-content.ts'
 
+const roles = ['origin', 'fork', 'line'] as const
+
 // Draws the workspace branch shell and content from a prompt and an optional
 // response line, without generation, conversation, model or lineage state.
+// The shell is a basic node frame; the branch role class supplies its theme
+// appearance.
 export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
-    private readonly shell: HTMLDivElement
+    private readonly frame: CanvasBasicNode
+    private readonly shell: HTMLElement
     private content: BranchMarkerContent | null = null
     private data: BranchMarkerNodeData | null = null
 
@@ -30,8 +33,8 @@ export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
         node: EngineNode<BranchMarkerNodeData>,
         context: ComponentContext,
     ) {
-        const html = createDocumentHtml(context.contentRoot.ownerDocument)
-        this.shell = html`<div></div>` as HTMLDivElement
+        this.frame = new CanvasBasicNode({ document: context.contentRoot.ownerDocument })
+        this.shell = this.frame.element
         context.contentRoot.append(this.shell)
 
         try {
@@ -57,7 +60,9 @@ export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
     update(node: EngineNode<BranchMarkerNodeData>): void {
         const data = node.data
         const role = data.role === 'continuation' ? 'line' : data.role
-        this.shell.className = `workspace-branch-${role}-node`
+
+        for (const candidate of roles)
+            this.shell.classList.toggle(`workspace-branch-${candidate}-node`, candidate === role)
 
         if (
             this.data?.prompt === data.prompt
@@ -91,7 +96,7 @@ export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
         this.content?.destroy()
         this.content = content
         this.data = data
-        this.shell.append(content.element)
+        this.frame.setContent([content.element])
     }
 
     setGeometry(
@@ -108,7 +113,7 @@ export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
     }
 
     setSelected(selected: boolean): void {
-        this.shell.classList.toggle('is-selected', selected)
+        this.frame.setSelected(selected)
     }
 
     setVisible(visible: boolean): void {
@@ -118,7 +123,7 @@ export class BranchMarkerNodeView implements NodeView<BranchMarkerNodeData> {
     destroy(): void {
         this.content?.destroy()
         this.content = null
-        this.shell.remove()
+        this.frame.destroy()
     }
 }
 

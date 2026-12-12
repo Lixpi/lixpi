@@ -1,4 +1,5 @@
 import {
+    type CanvasGeometryNode,
     type CanvasPositionedNode,
 } from './types.ts'
 
@@ -53,3 +54,11 @@ export const buildNodesById = <Node extends CanvasPositionedNode>(nodes: readonl
         nodes.map(node => [node.nodeId, node]),
     )
 }
+
+export const computeWorldBounds = <Node extends CanvasGeometryNode>(
+    node: Node,
+    nodesById: ReadonlyMap<string, Node>,
+) => ({
+    ...computeWorldPosition(node, nodesById),
+    ...node.dimensions,
+})

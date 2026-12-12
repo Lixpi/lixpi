@@ -113,6 +113,7 @@ export const createInfrastructure = async () => {
     // Decide whether to deploy full AWS infra or use local-only resources
     const DEPLOY_TO_AWS = process.env.ENVIRONMENT !== 'local'
     const USE_LOCAL_DYNAMODB = !DEPLOY_TO_AWS
+    const accountAdmissionEnabled = process.env.ACCOUNT_ADMISSION_ENABLED ?? 'false'
 
     const dynamoDBtables = await createDynamoDbTables({
         ...(USE_LOCAL_DYNAMODB && {
@@ -342,7 +343,7 @@ export const createInfrastructure = async () => {
         calloutSecretArn: calloutSecret,
         authEnvironment: {
             ENVIRONMENT: ENVIRONMENT!,
-            ACCOUNT_ADMISSION_ENABLED: process.env.ACCOUNT_ADMISSION_ENABLED || 'false',
+            ACCOUNT_ADMISSION_ENABLED: accountAdmissionEnabled,
             NATS_REGISTRATION_AUTHORITIES: process.env.NATS_REGISTRATION_AUTHORITIES!,
             NATS_REGISTRATION_REPLICAS: '3',
         },
@@ -407,14 +408,16 @@ export const createInfrastructure = async () => {
         memory: 1024,
         desiredCount: 1,
         resourceBindings: {
-            accountAdmissionTableArn: dynamoDBtables.usersTable.arn.apply(
-                arn =>
-                    `${arn.slice(0, arn.lastIndexOf('/') + 1)}${getDynamoDbTableStageName(
-                        'ACCOUNT_ADMISSION',
-                        ORG_NAME!,
-                        STAGE!,
-                    )}`,
-            ),
+            ...(accountAdmissionEnabled === 'true' && {
+                accountAdmissionTableArn: dynamoDBtables.usersTable.arn.apply(
+                    arn =>
+                        `${arn.slice(0, arn.lastIndexOf('/') + 1)}${getDynamoDbTableStageName(
+                            'ACCOUNT_ADMISSION',
+                            ORG_NAME!,
+                            STAGE!,
+                        )}`,
+                ),
+            }),
             tables: {
                 usersTable: dynamoDBtables.usersTable,
                 accountModelProfilesTable: dynamoDBtables.accountModelProfilesTable,
@@ -462,11 +465,11 @@ export const createInfrastructure = async () => {
             API_HOST_URL: API_HOST_URL!,
             AUTH0_DOMAIN: AUTH0_DOMAIN!,
             AUTH0_API_IDENTIFIER: AUTH0_API_IDENTIFIER!,
-            ACCOUNT_ADMISSION_ENABLED: process.env.ACCOUNT_ADMISSION_ENABLED ?? 'false',
+            ACCOUNT_ADMISSION_ENABLED: accountAdmissionEnabled,
             ACCOUNT_ADMISSION_STREAM: process.env.ACCOUNT_ADMISSION_STREAM ?? '',
-            METRICS_ENABLED: 'true',
-            METRICS_FAIL_OPEN: 'false',
-            METRICS_REQUEST_TIMEOUT_MS: '3000',
+            METRICS_ENABLED: process.env.METRICS_ENABLED,
+            METRICS_FAIL_OPEN: process.env.METRICS_FAIL_OPEN,
+            METRICS_REQUEST_TIMEOUT_MS: process.env.METRICS_REQUEST_TIMEOUT_MS,
             SAVE_LLM_RESPONSES_TO_DEBUG_DIR: SAVE_LLM_RESPONSES_TO_DEBUG_DIR!,
             AGENT_MAX_MODEL_CALLS: process.env.AGENT_MAX_MODEL_CALLS ?? '24',
             AGENT_MAX_TOOL_CALLS: process.env.AGENT_MAX_TOOL_CALLS ?? '64',
@@ -503,7 +506,7 @@ export const createInfrastructure = async () => {
             NATS_NEX_NODE_NKEY_SEED: NATS_NEX_NODE_NKEY_SEED!,
             NATS_FILE_CONVERSION_NKEY_SEED: process.env.NATS_FILE_CONVERSION_NKEY_SEED!,
             NATS_CHARACTER_FIDELITY_NKEY_SEED: process.env.NATS_CHARACTER_FIDELITY_NKEY_SEED!,
-            ACCOUNT_ADMISSION_ENABLED: process.env.ACCOUNT_ADMISSION_ENABLED ?? 'false',
+            ACCOUNT_ADMISSION_ENABLED: accountAdmissionEnabled,
             NATS_JS_DOMAIN: 'lixpi',
             NEX_NAMESPACE: 'system',
             NEX_NODE_NAME: 'lixpi-nex',

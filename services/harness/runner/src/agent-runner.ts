@@ -126,6 +126,14 @@ export type NativeRunnerCandidate = {
     sandboxUser?: string
     resumeHandle?: string
     mcpRelay: boolean
+    nativeSubagents: boolean
+    bound: boolean
+    restartEpoch?: number
+    restartPendingStop?: true
+}
+
+export type NativeRestartPermit = {
+    stop: () => Promise<boolean>
 }
 
 const isManaged = (harness: SandboxProfile['harness']): harness is 'codex' | 'claude-code' => harness === 'codex' || harness === 'claude-code'
@@ -138,15 +146,56 @@ const unavailable = () => new SandboxLaunchError('unavailable', 'The runner cann
 const validBindingField = (candidate: unknown): boolean =>
     candidate === undefined || (typeof candidate === 'string' && candidate.length > 0 && candidate.length <= 256)
 
+const delegationSupport = new Set([
+    'supported',
+    'unsupported',
+    'unknown',
+])
+
+const validDelegation = (value: unknown): boolean => {
+    if (value === undefined)
+        return true
+
+    if (
+        !value
+        || typeof value !== 'object'
+        || Array.isArray(value)
+    )
+        return false
+
+    const delegation = value as Record<string, unknown>
+
+    return (
+        Object.keys(delegation).every(key => key === 'control' || key === 'observation' || key === 'effectiveMode')
+            && delegationSupport.has(delegation.control as string)
+            && delegationSupport.has(delegation.observation as string)
+            && (delegation.effectiveMode === undefined || delegation.effectiveMode === 'managed-only' || delegation.effectiveMode === 'native-allowed')
+    )
+}
+
+// Only managed harnesses report native delegation, and a reported mode must
+// be the one the launch requested.
+const delegationMatchesLaunch = (
+    binding: RunnerBinding,
+    lease: RunnerLease,
+): boolean => {
+    const mode = binding.nativeDelegation?.effectiveMode
+
+    return (!binding.nativeDelegation || isManaged(lease.harness))
+        && (mode === undefined || (mode === 'native-allowed') === (lease.nativeSubagents === true))
+}
+
 const validateBinding = (binding: RunnerBinding): void => {
     if (
         !binding
         || !validBindingField(binding.modelClass)
         || !validBindingField(binding.modelId)
+        || !validBindingField(binding.reasoningEffort)
         || !validBindingField(binding.nativeResumeHandle)
         || !Array.isArray(binding.supportedOperations)
         || binding.supportedOperations.length > 24
         || !binding.supportedOperations.every(operation => typeof operation === 'string' && /^[a-z][a-z-]{0,40}$/.test(operation))
+        || !validDelegation(binding.nativeDelegation)
     )
         throw new SandboxLaunchError('invalid-request', 'Participant binding is invalid.')
 }
@@ -159,6 +208,16 @@ export class AgentRunner {
     private readonly stoppingInstances = new Set<string>()
     private cancellations = new Map<string, RunnerCancellation>()
     private readonly nativeBindings = new Map<string, RunnerBinding>()
+    private readonly nativeRestarts = new Map<string, NativeRestartPermit & {
+        epoch: number
+        running?: true
+    }>()
+    private nativeRestartGuard?: (
+        target: RunnerTarget,
+        containerId: string,
+        epoch: number | undefined,
+        interrupt: boolean,
+    ) => NativeRestartPermit | undefined
     private readonly builtInSlots = new Map<symbol, string | undefined>()
     private builtInInventory?: Pick<NonNullable<RunnerInventory['builtInAgent']>, 'routes' | 'models' | 'environments'> & {
         readDedicatedFreeSlots?: () => number
@@ -336,7 +395,10 @@ export class AgentRunner {
 
                 const container = await this.currentContainer(lease)
 
-                if (container?.state === 'running')
+                if (
+                    container?.state === 'running'
+                    && (!lease.restartContainerId || lease.restartContainerId === container.id)
+                )
                     candidates.push({
                         target: lease.target,
                         containerId: container.id,
@@ -353,17 +415,24 @@ export class AgentRunner {
                                     },
                                 ),
                                 relay:lease.mcpRelay,
+                                nativeSubagents:lease.nativeSubagents === true,
                             },
                         }),
                         sandboxUser: lease.sandboxUser,
                         sharedNative: container.sharedNative,
                         resumeHandle: lease.binding?.nativeResumeHandle,
                         mcpRelay: lease.mcpRelay === true,
+                        nativeSubagents: lease.nativeSubagents === true,
+                        bound: lease.phase === 'bound',
+                        restartEpoch: lease.restartEpoch,
+                        restartPendingStop: lease.restartPendingStop,
                     })
             }
 
             return candidates
         })
+
+    setNativeRestartGuard = (guard: AgentRunner['nativeRestartGuard']): void => void (this.nativeRestartGuard = guard)
 
     recordClaudeSignInRequired = async (target: RunnerTarget): Promise<void> =>
         this.serialize(async () => {
@@ -396,6 +465,15 @@ export class AgentRunner {
                 !usesNativeBinding(lease.harness)
                 || (binding.supportedOperations.includes('mcp') && lease.mcpRelay !== true)
                 || (lease.harness === 'custom' ? binding.customProtocolVersion !== 1 || !binding.nativeResumeHandle || !binding.supportedOperations.includes('prompt') : binding.customProtocolVersion !== undefined)
+            )
+                throw unavailable()
+
+            if (!delegationMatchesLaunch(binding, lease))
+                throw unavailable()
+
+            if (
+                lease.restartPendingStop
+                || (lease.restartEpoch !== undefined && (binding.nativeResumeHandle !== lease.binding?.nativeResumeHandle || binding.nativeDelegation?.effectiveMode !== (lease.nativeSubagents ? 'native-allowed' : 'managed-only')))
             )
                 throw unavailable()
 
@@ -678,6 +756,8 @@ export class AgentRunner {
                 const lease = this.findLease(request.target)
 
                 switch (request.kind) {
+                    case 'restart-native':
+                        return await this.restartNative(lease, request)
                     case 'file-lock': {
                         if (
                             !this.dependencies.workspaceFilesystem
@@ -755,6 +835,239 @@ export class AgentRunner {
                 error: failure.message,
             }
         }
+    }
+
+    private async restartNative(
+        lease: RunnerLease,
+        request: Extract<RunnerControlRequest, { kind: 'restart-native' }>,
+    ): Promise<RunnerControlReply> {
+        const {
+            restartEpoch,
+            nativeSubagents,
+        } = request
+        const interrupt = request.interruptActive === true
+
+        if (
+            !Number.isSafeInteger(restartEpoch)
+            || restartEpoch < 1
+            || typeof nativeSubagents !== 'boolean'
+            || (request.interruptActive !== undefined && !interrupt)
+        )
+            throw new SandboxLaunchError('invalid-request', 'A native restart requires a positive epoch and an explicit mode.')
+
+        const previousEpoch = lease.restartEpoch ?? 0
+
+        if (
+            restartEpoch < previousEpoch
+            || (restartEpoch === previousEpoch && (nativeSubagents !== (lease.nativeSubagents === true) || interrupt !== (lease.restartInterrupt === true)))
+        )
+            throw new SandboxLaunchError('restart-stale', 'This native restart has been superseded.')
+
+        if (restartEpoch === previousEpoch) {
+            this.continueNativeRestart(lease)
+
+            return {
+                ok: true,
+                instance: await this.describe(lease),
+            }
+        }
+
+        if (
+            !this.healthy
+            || !this.accepting
+            || !isManaged(lease.harness)
+            || lease.phase !== 'bound'
+            || !lease.binding?.nativeResumeHandle
+            || lease.leaseExpiresAt <= this.now()
+        )
+            throw unavailable()
+
+        if (
+            interrupt
+            && !this.dependencies.engine.quiesceNative
+        )
+            throw unavailable()
+
+        if (lease.binding.nativeDelegation?.control !== 'supported')
+            throw new SandboxLaunchError('native-control-unverified', 'The native participant cannot verify the requested delegation mode.')
+
+        const container = await this.currentContainer(lease)
+
+        if (
+            container?.state !== 'running'
+            || (lease.restartContainerId && lease.restartContainerId !== container.id)
+            || (!interrupt && this.nativeBindings.get(lease.target.instanceId)?.nativeResumeHandle !== lease.binding.nativeResumeHandle)
+        )
+            throw unavailable()
+
+        const permit = this.nativeRestartGuard?.(
+            lease.target,
+            container.id,
+            lease.restartEpoch,
+            interrupt,
+        )
+
+        if (!permit)
+            throw new SandboxLaunchError('native-busy', 'The native participant is busy or its idle state cannot be confirmed.')
+
+        const next: RunnerLease = {
+            ...lease,
+            nativeSubagents: nativeSubagents ? true : undefined,
+            restartEpoch,
+            restartContainerId: container.id,
+            restartPendingStop: true,
+            restartInterrupt: interrupt ? true : undefined,
+            restartQuiesced: undefined,
+            phase: 'starting',
+        }
+
+        // A persistence error leaves admission fenced because the state file may already contain the fence.
+        await this.replace(next)
+        this.nativeRestarts.set(
+            lease.target.instanceId,
+            {
+                ...permit,
+                epoch: restartEpoch,
+            },
+        )
+        this.continueNativeRestart(next)
+
+        return {
+            ok: true,
+            instance: await this.describe(next),
+        }
+    }
+
+    private continueNativeRestart = (lease: RunnerLease): void => {
+        const instanceId = lease.target.instanceId
+        let pending = this.nativeRestarts.get(instanceId)
+
+        if (
+            !pending
+            && lease.restartPendingStop
+            && lease.restartInterrupt
+            && lease.restartEpoch !== undefined
+        ) {
+            pending = {
+                epoch: lease.restartEpoch,
+                stop: async () => true,
+            }
+            this.nativeRestarts.set(instanceId, pending)
+        }
+
+        if (
+            !lease.restartPendingStop
+            || !pending
+            || pending.epoch !== lease.restartEpoch
+            || pending.running
+        )
+            return
+
+        pending.running = true
+        void this.finishNativeRestart(instanceId, pending)
+    }
+
+    private async finishNativeRestart(
+        instanceId: string,
+        pending: NativeRestartPermit & {
+            epoch: number
+            running?: true
+        },
+    ): Promise<void> {
+        try {
+            if (!(await pending.stop()))
+                return
+
+            await this.serialize(async () => {
+                const current = this.leases.get(instanceId)
+
+                if (
+                    !current?.restartPendingStop
+                    || current.restartEpoch !== pending.epoch
+                    || current.phase !== 'starting'
+                )
+                    return
+
+                const container = await this.currentContainer(current)
+
+                if (
+                    !container
+                    || container.id !== current.restartContainerId
+                )
+                    return
+
+                if (current.restartInterrupt)
+                    await this.quiesceNativeRuntime(current, container)
+                else if (container.state !== 'running')
+                    return
+
+                await this.replace({
+                    ...current,
+                    restartQuiesced: true,
+                    restartPendingStop: undefined,
+                })
+                this.nativeRestarts.delete(instanceId)
+            })
+        } catch {
+            // The durable stop fence stays in place until another attempt can confirm closure.
+        } finally {
+            delete pending.running
+        }
+    }
+
+    private async quiesceNativeRuntime(
+        lease: RunnerLease,
+        container: SandboxEngineContainer,
+    ): Promise<void> {
+        const engine = this.dependencies.engine
+
+        if (!engine.quiesceNative)
+            throw unavailable()
+
+        if (!lease.restartQuiesced) {
+            await engine.quiesceNative(
+                container.id,
+                this.config.runnerId,
+                lease.target.instanceId,
+                this.config.stopTimeoutSeconds,
+            )
+            const stopped = await this.currentContainer(lease)
+
+            if (
+                !stopped
+                || stopped.id !== container.id
+                || (stopped.state !== 'created' && stopped.state !== 'exited')
+            )
+                throw unavailable()
+
+            await this.replace({
+                ...lease,
+                restartQuiesced: true,
+            })
+        }
+
+        const current = await this.currentContainer(lease)
+
+        if (
+            !current
+            || current.id !== container.id
+        )
+            throw unavailable()
+
+        if (
+            current.state === 'created'
+            || current.state === 'exited'
+        )
+            await engine.start(container.id)
+
+        const running = await this.currentContainer(lease)
+
+        if (
+            !running
+            || running.id !== container.id
+            || running.state !== 'running'
+        )
+            throw unavailable()
     }
 
     private active = (): RunnerLease[] => Array.from(
@@ -853,6 +1166,11 @@ export class AgentRunner {
             availability = 'stopped'
         else if (container?.state === 'paused')
             availability = 'suspended'
+        else if (
+            lease.restartPendingStop
+            && !this.nativeRestarts.get(lease.target.instanceId)?.running
+        )
+            availability = 'outcome-unknown'
         else if (container?.state === 'running') {
             if (
                 lease.phase === 'bound'
@@ -878,7 +1196,16 @@ export class AgentRunner {
             state: container?.state ?? 'missing',
             availability,
             binding: availability === 'ready' ? lease.binding : undefined,
-            nativeBinding: container?.state === 'running' ? nativeBinding : undefined,
+            nativeBinding: container?.state === 'running'
+                && !lease.restartPendingStop
+                ? nativeBinding
+                : undefined,
+            ...(lease.restartEpoch !== undefined && { restartEpoch: lease.restartEpoch }),
+            ...(lease.restartQuiesced && {
+                restartQuiesced: true as const,
+                restartContainerId: lease.restartContainerId,
+                restartResumeHandle: lease.binding?.nativeResumeHandle,
+            }),
             ...(lease.nativePreparationFailure && { nativePreparationFailure: lease.nativePreparationFailure }),
             leaseExpiresAt: lease.leaseExpiresAt,
         }
@@ -1102,6 +1429,12 @@ export class AgentRunner {
             )
                 throw new SandboxLaunchError('auth-mode-unavailable', 'The selected authentication mode is unavailable on this profile.')
 
+            if (
+                request.nativeSubagents === true
+                && !isManaged(profile.harness)
+            )
+                throw new SandboxLaunchError('invalid-request', 'Native subagents are available only for Claude Code and Codex participants.')
+
             const sharesBuiltInSlot = request.privateTools && this.pairedPrivateLaunches().has(request.launchRequestId)
 
             if (
@@ -1251,6 +1584,7 @@ export class AgentRunner {
                 profileScope: request.profileScope,
             }),
             mcpRelay,
+            ...(request.nativeSubagents === true && { nativeSubagents: true as const }),
             ...(sharedNative && { sharedNative: true }),
             ...(profile.privateTools && { privateTools: true }),
             grants,
@@ -1592,6 +1926,7 @@ export class AgentRunner {
         if (
             lease.privateTools
             || lease.nativePreparationFailure
+            || lease.restartPendingStop
         )
             throw unavailable()
 
@@ -1640,8 +1975,10 @@ export class AgentRunner {
                 ...(binding.customProtocolVersion === 1 && { customProtocolVersion: 1 }),
                 modelClass: binding.modelClass,
                 modelId: binding.modelId,
+                ...(binding.reasoningEffort && { reasoningEffort: binding.reasoningEffort }),
                 supportedOperations: binding.supportedOperations,
                 nativeResumeHandle: binding.nativeResumeHandle,
+                ...(binding.nativeDelegation && { nativeDelegation: binding.nativeDelegation }),
             },
         }
         await this.replace(bound)

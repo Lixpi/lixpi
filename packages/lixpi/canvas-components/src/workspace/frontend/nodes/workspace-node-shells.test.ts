@@ -81,6 +81,30 @@ afterEach(() => {
 })
 
 describe('WorkspaceNodeShells', () => {
+    it('draws every shell as a basic node frame that keeps its handles', () => {
+        const { shells } = fixture()
+        const {
+            nodeEl,
+            frame,
+            dragOverlay,
+        } = shells.create(image, 'workspace-image-node')
+        document.body.append(nodeEl)
+        const content = document.createElement('p')
+        frame.setContent([content])
+        frame.setAppearance({ fill: '#ffffff' })
+
+        expect(frame.element).toBe(nodeEl)
+        expect(nodeEl.classList.contains('canvas-basic-node')).toBe(true)
+        expect(nodeEl.style.getPropertyValue('--canvas-basic-node-fill')).toBe('#ffffff')
+        expect(content.parentElement).toBe(nodeEl)
+        expect(dragOverlay.parentElement).toBe(nodeEl)
+        expect(nodeEl.querySelectorAll('.document-resize-handle')).toHaveLength(4)
+
+        shells.remove(image.nodeId)
+        expect(nodeEl.isConnected).toBe(false)
+        expect(nodeEl.classList.contains('canvas-basic-node')).toBe(false)
+    })
+
     it.each(['branchOrigin', 'branchFork', 'branchLine'] as const)('preserves %s metadata and opens details without click selection', type => {
         const {
             shells,

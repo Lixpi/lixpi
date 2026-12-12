@@ -146,6 +146,23 @@ export type CanvasOptions = {
     onDiagnostic?: (diagnostic: CanvasDiagnostic) => void
 }
 
+// Scene edges become connection edges with their stored ports, route and
+// floating-endpoint override intact.
+const projectConnectionEdges = (snapshot: SceneSnapshot): ConnectionEdge[] =>
+    snapshot.edges.map(
+        edge => ({
+            edgeId: edge.edgeId,
+            sourceNodeId: edge.source.nodeId,
+            sourceHandle: edge.source.portId,
+            targetNodeId: edge.target.nodeId,
+            targetHandle: edge.target.portId,
+            pathType: edge.path,
+            bendPoints: edge.bendPoints,
+            ...(edge.floatingEndpoints === undefined ? {} : { floatingEndpoints: edge.floatingEndpoints }),
+            data: edge.data,
+        }),
+    )
+
 // A canvas owns its rendering, scene, input, scopes and extensions. The host owns
 // authoritative state and applies intents through setScene/setViewport.
 export class CanvasController {
@@ -470,18 +487,7 @@ export class CanvasController {
             const connection = this.connections
             lifetime.own(() => connection.destroy())
             this.connections.syncEdges(
-                this.scene.scene.edges.map(
-                    edge => ({
-                        edgeId: edge.edgeId,
-                        sourceNodeId: edge.source.nodeId,
-                        sourceHandle: edge.source.portId,
-                        targetNodeId: edge.target.nodeId,
-                        targetHandle: edge.target.portId,
-                        pathType: edge.path,
-                        bendPoints: edge.bendPoints,
-                        data: edge.data,
-                    }),
-                ),
+                projectConnectionEdges(this.scene.scene),
             )
             this.refreshPresentation()
 
@@ -736,23 +742,14 @@ export class CanvasController {
         if (changedScene) {
             this.selection.clear()
             this.selectedEdge = null
+            // Edges of a new scene are placed directly, even when they reuse an ID.
+            this.connections?.resetEndpointMotion()
         } else for (const id of this.selection.nodeIds)
             if (!snapshot.nodes.some(node => node.nodeId === id))
                 this.selection.remove(id)
 
         this.connections?.syncEdges(
-            snapshot.edges.map(
-                edge => ({
-                    edgeId: edge.edgeId,
-                    sourceNodeId: edge.source.nodeId,
-                    sourceHandle: edge.source.portId,
-                    targetNodeId: edge.target.nodeId,
-                    targetHandle: edge.target.portId,
-                    pathType: edge.path,
-                    bendPoints: edge.bendPoints,
-                    data: edge.data,
-                }),
-            ),
+            projectConnectionEdges(snapshot),
         )
         this.refreshPresentation()
 
@@ -1177,7 +1174,7 @@ export class CanvasController {
             handles.update(
                 this.scene.getNodeGeometry(node.nodeId)!.worldBounds,
                 this.connections ? node.ports : [],
-                this.selection.has(node.nodeId),
+                this.selection.has(node.nodeId) && Boolean(this.options.registry.get(node.type)?.geometry.resize),
                 this.scene.viewport.zoom,
             )
         }
@@ -1330,7 +1327,7 @@ export class CanvasController {
 
         const policy = this.options.registry.get(node.type)?.geometry
 
-        if (!policy)
+        if (!policy?.resize)
             return
 
         event.preventDefault()

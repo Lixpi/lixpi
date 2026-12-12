@@ -1,6 +1,9 @@
 import { v5 as uuidv5 } from 'uuid'
 import { fetchPublicRemoteFile } from '../services/public-remote-file.ts'
-import { ingestAssetFile } from '../services/asset-ingest.ts'
+import {
+    ingestAssetFile,
+    inspectAssetFile,
+} from '../services/asset-ingest.ts'
 import { createHash } from 'node:crypto'
 import {
     NATS_SUBJECTS,
@@ -21,6 +24,7 @@ import {
 } from '@lixpi/prosemirror'
 import { isTransactionConditionalCheckFailure } from '@lixpi/dynamodb-service'
 import { warn } from '@lixpi/debug-tools'
+import { measureWorkspaceLayoutRoutes } from '@lixpi/canvas-components/workspace/connectors'
 
 import AssetModel, {
     composeAssetCreateWithWorkspaceMutation,
@@ -31,7 +35,6 @@ import MediaGenerationRequestModel from '../models/media-generation-request.ts'
 import { GeneratedOutputReviewService } from '../services/generated-output-review-service.ts'
 import { MediaGenerationRequestService } from '../services/media-generation-request-service.ts'
 import { planManagedCanvasRemoval } from './workspace-managed-removal.ts'
-import { resolveCanvasPlacement } from './workspace-placement-geometry.ts'
 import AssetDocumentService from '../services/asset-document-service.ts'
 import { CanvasDocumentPublication } from '../services/canvas-document-publication.ts'
 import { canvasLeaseTransaction } from '../services/canvas-collaboration-transaction.ts'
@@ -166,47 +169,90 @@ class CanvasAgentAdapter {
         const session: CanvasAgentSession = {
             requestId,
             signal: owner.abort.signal,
-            importPublicMedia: async url => {
+            preparePublicMedia: async url => {
                 if (!containsCanvasMediaUrl(execution.turn.fragment, url))
                     throw new Error('CANVAS_MEDIA_SOURCE_REQUIRED')
 
                 const assetId = uuidv5(`canvas-import:${requestId}:${url}`, uuidv5.URL)
-                const lease = await session.acquire(`asset:${assetId}`)
+                const existing = await AssetModel.get({
+                    assetId,
+                    requester: await requester(),
+                })
 
-                try {
-                    const identity = await requester()
-                    const existing = await AssetModel.get({
-                        assetId,
-                        requester: identity,
-                    })
-
-                    if ('error' in existing) {
-                        if (existing.error !== 'NOT_FOUND')
-                            throw new Error(existing.error)
-
-                        await assertCurrent()
-                        const remote = await fetchPublicRemoteFile(url)
-                        await assertCurrent()
-                        await ingestAssetFile({
-                            assetId,
-                            workspaceId,
-                            organizationId,
-                            ownerUserId: userId,
-                            ...remote,
-                            withAssetWrite: write => canvasCollaboration.withAgentLease(
-                                actor,
-                                lease,
-                                write,
-                                assertCurrent,
-                            ),
-                        })
-                    }
-
+                if (!('error' in existing)) {
                     execution.createdAssetIds.add(assetId)
 
-                    return { assetId }
-                } finally {
-                    await session.release(lease)
+                    return { asset: existing }
+                }
+
+                if (existing.error !== 'NOT_FOUND')
+                    throw new Error(existing.error)
+
+                await assertCurrent()
+                const remote = await fetchPublicRemoteFile(url)
+                const detection = await inspectAssetFile(remote.buffer, remote.originalName)
+                await assertCurrent()
+
+                return {
+                    asset: {
+                        assetId,
+                        documents: {},
+                        media: { kind: detection.kind },
+                    },
+                    create: async ({
+                        node,
+                        state,
+                        revision,
+                        leases,
+                    }) => {
+                        await resolveWorkspaceWrite(
+                            async () => await canvasCollaboration.withAgentLeases(
+                                actor,
+                                leases,
+                                async () => {
+                                    const current = await session.inspect()
+
+                                    if (current.canvasRevision !== revision)
+                                        throw new Error('STALE_CANVAS_STATE')
+
+                                    await ingestAssetFile({
+                                        assetId,
+                                        workspaceId,
+                                        organizationId,
+                                        ownerUserId: userId,
+                                        ...remote,
+                                        persistAsset: async input => {
+                                            const prepared = await AssetModel.prepareCreate({
+                                                ...input,
+                                                workspaceReference: {
+                                                    workspaceId,
+                                                    nodeIds: [node.nodeId],
+                                                },
+                                            })
+                                            const operations = await composeAssetCreateWithWorkspaceMutation({
+                                                createOperations: prepared.operations,
+                                                organizationId,
+                                                workspaceId,
+                                                assetId,
+                                                nodeId: node.nodeId,
+                                                operation: 'attach',
+                                                mutation: workspaceMutation(state, revision),
+                                            })
+                                            await dynamoDBService.transactWrite({
+                                                operations,
+                                                origin: 'CanvasAgentAdapter.import',
+                                            })
+                                            publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.CREATED, prepared.asset)
+
+                                            return prepared.asset
+                                        },
+                                    })
+                                    execution.createdAssetIds.add(assetId)
+                                },
+                                assertCurrent,
+                            ),
+                        )
+                    },
                 }
             },
             inspect: async () => await verify(async () => await canvasCollaboration.syncAgentCanvas(actor)),
@@ -324,7 +370,7 @@ class CanvasAgentAdapter {
                     ),
                 )
             },
-            resolvePlacement: resolveCanvasPlacement,
+            assessRoutes: measureWorkspaceLayoutRoutes,
             prepareManagedRemoval: async (state, node) => {
                 const identity = await requester()
                 const asset = 'generatedBy' in node
@@ -346,6 +392,7 @@ class CanvasAgentAdapter {
 
                 return {
                     targets: plan.targets,
+                    requiresAtomicLayoutReview: 'scope' in plan,
                     execute: async leases => await resolveWorkspaceWrite(
                         async () => await canvasCollaboration.withAgentLeases(
                             actor,

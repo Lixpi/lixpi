@@ -15,10 +15,12 @@ A class-backed factory that creates floating infoBubble UI controls with optiona
 - **Enforces mutual exclusion** - only one bubble open at a time
 - **Auto-repositioning** - tracks content changes, scroll, and resize
 - **Smart positioning** - automatically flips arrow side when space is limited
-- **Precise alignment** - arrow tip always points to center of positioningAnchor
-- Side-aware arrow rendering (top/bottom/left/right)
+- **Anchor alignment** - positions relative to positioningAnchor
+- Arrow-free surface for all placements
 - Appended directly to your controls container
 - Returns `{dom, open, close, toggle, isOpen, destroy}`
+
+The public `@lixpi/ui-kit/styles/info-bubble` Sass entry also exports `infoBubbleTheme` for scoped consumer appearances, for surface colors. Geometry is shared: a single 20px rounded container, subtle border, and a two-layer shadow (18px/44px at 28% opacity plus 4px/12px at 18%). InfoBubble renders no arrow; HelpTooltip owns its independent tooltip treatment.
 
 ## Architecture
 
@@ -347,3 +349,7 @@ Dropdown-specific overrides in `infoBubble.scss`:
 - Bubble automatically handles click-outside-to-close
 - Only one bubble can be open at a time (enforced by state manager)
 - For dropdowns with selection lists, use the `dropdown` primitive (which uses infoBubble internally)
+
+Floating panels align their leading edge with the anchor and sit 4px beyond its outer edge. The default surface uses the shared lineage palette: steel blue with off-white text. Placement flips when the opposite side has room and clamps to the viewport margin.
+
+Dropdown consumers retain their light menu surface, 10px corners, configured dropdown shadow, and trailing alignment to the indicator. The dark information-panel appearance applies to standalone InfoBubble content.

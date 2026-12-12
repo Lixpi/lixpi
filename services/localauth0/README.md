@@ -32,7 +32,7 @@ Both compilers use two jobs and BuildKit memory mounts for Cargo downloads and i
 
 The public DynamoDB initializer loads the matching account fixture after preparing application tables. It belongs to the `main` and `deploy` profiles, and Compose waits for its successful exit before starting the API. The environment file sets `LOCAL_DYNAMODB_FORCE_RECREATE` to `false`, so repeated setup preserves existing tables. The fixture creates the fixed user, personal organization, owner membership, and `Account-Admission-<ORG_NAME>-<STAGE>` row in one conditional transaction. A coherent older mock account keeps its existing personal organization. Repeated loading validates the records and does not rewrite them. Partial or ambiguous records fail with a repair instruction.
 
-The fixture requires `ENVIRONMENT=local`, `MOCK_AUTH0=true`, the fixed mock issuer, and a local DynamoDB endpoint. Real Auth0 mode skips it; nonlocal environments and hosted database endpoints are refused. It creates the admission table only when absent and never recreates tables or deletes records. Hosted admission tables belong to the private provisioner, not the main Pulumi stack.
+The fixture requires `ENVIRONMENT=local`, `MOCK_AUTH0=true`, the fixed mock issuer, and a local DynamoDB endpoint. Real Auth0 mode skips it; nonlocal environments and hosted database endpoints are refused. It creates the admission table only when absent and never recreates tables or deletes records. When account admission is enabled, its hosted admission tables are managed by the provisioner, not the main Pulumi stack.
 
 Build the tooling and mock images through Compose:
 
@@ -53,9 +53,9 @@ For isolated verification, the same image can run on a disposable Docker network
 
 ## Provider usage
 
-LocalAuth0 accounts can call providers without a funded balance. Keep usage reporting enabled and run the paired responder with its local policy generated from the selected main environment. The responder verifies the fixture identity and records actual usage and available cost estimates separately from monetary balances; it does not create funds, reserve funds or debit an account. Existing local organization and workspace data remain valid.
+Usage reporting is disabled by default. LocalAuth0 provider calls do not require a usage responder in that mode; workspace access, model and tool validation, and operation budgets still apply.
 
-Workspace access, model and tool validation, and operation budgets still apply. Hosted accounts retain normal request authorization. The local exemption cannot be selected through a browser request, and nonlocal deployments reject local policy configuration and receipts. See [Provider Request Authorization](../../packages/lixpi/usage-reporter/documentation/REQUEST-AUTHORIZATION.md) for receipt recovery and the security boundary.
+When `METRICS_ENABLED=true`, configure the paired responder and its local policy. The responder verifies the fixture identity and records actual usage and available cost estimates without requiring funds or checking balances. If authorization is unavailable, the request is denied before the provider call. Usage and completion records are retained for retry if delivery fails. Reporting cannot fall back to fail-open mode when enabled. The local policy cannot be selected through a browser request, and nonlocal deployments reject local policy configuration and receipts. See [Provider Request Authorization](../../packages/lixpi/usage-reporter/documentation/REQUEST-AUTHORIZATION.md) for receipt recovery and the security boundary.
 
 ## Web UI
 

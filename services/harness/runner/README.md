@@ -14,7 +14,7 @@ Built-in turns, native participants and Settings login workloads use the runner'
 
 Stopping a parent cancels child launches that are still in preparation and waits for their cleanup before confirming the stop. A child that already finished launching keeps its own lease and can continue running.
 
-The runner logs native readiness failures by harness, preparation stage and reason when they change. These logs omit command data, provider output and credentials.
+Native Claude Code and Codex bindings carry the model the harness reports during preparation and the reasoning effort when the harness reports one. The runner logs native readiness failures by harness, preparation stage and reason when they change. These logs omit command data, provider output and credentials.
 
 Codex and Claude Code participants expose a Synadia Agents service on the binding's scoped NATS subjects. The service accepts delivery references. It calls the same fenced runner execution path that handles native controls and the custom harness protocol. Its reply stream carries the offer status, and Lixpi commits authoritative task and message results through the attempt ledger. [Synadia Agents SDK](https://github.com/synadia-ai/synadia-agents)
 
@@ -41,6 +41,22 @@ A writable grant uses a filesystem service on the trusted runner. Each participa
 A write to a free file acquires that individual file. The runner records the participant, request ID and acquisition time in its state directory. A participant can also request a file before opening it. Other participants can read the file and edit neighboring files while they wait. Releasing the holder promotes the earliest remaining waiter. A confirmed workload stop releases its outstanding claims. Each native write checks the ticket that opened the file, including when its former owner still has the descriptor open. Renaming a regular file checks both names. Empty directories can be created and removed. Directory renames, hard-linked files, symlinks, special files and nested mounts are excluded from mediated writes.
 
 The runner opens backing files through isolated I/O workers running as the participant's nonroot user. Each worker has one grant and communicates with the runner over standard input and output. Customer sandboxes receive the mediated volume. After a controller restart the runner removes disconnected file workers and stops the affected writable sandboxes before handing their files to other participants.
+
+## Native subagents
+
+Claude Code and Codex can start subagents of their own. The API turns the workspace setting for each harness into `nativeSubagents` in the launch request, and an absent value means off. The choice is part of the launch identity, so repeating a launch request with a different choice is a conflict. Only Claude Code and Codex profiles accept `true`.
+
+The isolated Codex and Claude environment fixtures verify that quiescence kills only the selected workload and preserves its files for the next start.
+
+When the setting is off, Settings-backed Claude Code participants start with `--tools ''`, and API-key participants keep their default tools but deny `Agent` and `Task`. When it is on, Settings-backed participants get `--tools Agent`, which adds only the subagent tool. Codex participants on every path start with `features.multi_agent=false` and `features.multi_agent_v2.disable_native_tools=true` when the setting is off. The Lixpi MCP relay is configured separately and is the same either way.
+
+Claude Code lists its tools when each turn starts. The runner requires that list and closes the session if the subagent tool contradicts the launch. Codex reads the prepared thread's exact model from its app-server catalog. It reports verified control for the v2 collaboration catalog and unknown control when catalog evidence is unavailable or unverified. The Lixpi MCP server stays connected in the pinned Codex runtime with either v2 mode.
+
+Codex saves each new native thread before the runner publishes its binding by setting its existing title or the default title "Lixpi conversation". This writes session metadata only and lets the runner resume the same native thread before any prompt has been sent. Resumed threads keep their title.
+
+The runner reports observations through the authenticated parent execution after the API registers its native turn. It holds the original lease until known native work drains. A later delivery gets its own MCP grant after the old work is quiescent and the old relay clients are disconnected. Child activity that arrives after parent completion can be reported for children already recognized by the API for that attempt. Late observations carry no MCP authority.
+
+`restart-native` records an epoch for the exact participant and blocks new deliveries before ending the current process. It requires an idle participant and a harness with verified controls. After the old process confirms exit, the runner keeps the workspace container, authorization, mounts and native chat handle while preparing the replacement. Repeating the same epoch and mode inspects or resumes that operation. A persisted stop fence with no confirmed exit keeps the participant unavailable until the old process can be accounted for. The runner publishes the requested mode after it verifies the replacement binding. An explicit interrupt request can quiesce the same workload before restart. Dedicated containers stop and start without removing volumes. Shared workloads reap their reserved execution identity and retain the workspace and transcript. A quiescence receipt names the original restart epoch, workload and native chat handle so the API can retire the interrupted work.
 
 ## Clarification questions
 
@@ -90,7 +106,7 @@ On hosted runners, `AGENT_RUNNER_HOSTED_CONFIG.graphEnvironmentImage` names the 
 
 ## Shared and dedicated native environments
 
-In `./run.sh` under **Start services**, select `lixpi-agent-runner` and the native environments you use, `lixpi-claude-code` and `lixpi-codex`. Each environment stays running and can host multiple participants for the enrolled local customer. The runner assigns each participant its own lease, workspace and tool relay. Claude participants keep their stream open between turns. Codex participants keep their thread and account app-server open while the Codex environment runs their authenticated, credential-free executors. [Claude Code environment](../agents/claude-code/README.md) [Codex environment](../agents/codex/README.md)
+In `./run.sh` under **Start services**, `lixpi-agent-runner`, `lixpi-claude-code`, and `lixpi-codex` are selected by default as base services. Keep them selected to have the native environments ready for chats. Each environment stays running and can host multiple participants for the enrolled local customer. The runner assigns each participant its own lease, workspace and tool relay. Claude participants keep their stream open between turns. Codex participants keep their thread and account app-server open while the Codex environment runs their authenticated, credential-free executors. [Claude Code environment](../agents/claude-code/README.md) [Codex environment](../agents/codex/README.md)
 
 A subscription profile without file grants uses the matching shared service when its image matches the profile's pinned digest. Shared participants use the service's aggregate memory, CPU and process limits. Claude participants share their Settings account UID and get distinct groups for tool relays and workspaces. Codex executors get distinct UIDs and authenticated endpoints. Set `isolation` to `dedicated` on a profile to give its participants their own execution containers and resource limits. Any launch with file grants uses a dedicated container so Docker can attach the selected grants. An enrolled dedicated profile is available in the existing participant profile picker. Set `isolation` to `shared` when the shared service is required for grant-free launches.
 

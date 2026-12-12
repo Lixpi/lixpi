@@ -32,16 +32,36 @@ export type ProviderUsageOutbox = {
     enqueueCompletion(request: ProviderRequestCompletionRequest): Promise<void>
 }
 
-export const providerUsageOptionsFromEnv = (): ProviderUsageOptions => {
-    const enabled = process.env.METRICS_ENABLED === 'true'
-    const denyRequestWhenAuthorizationUnavailable = process.env.METRICS_FAIL_OPEN !== 'true'
-    const requestTimeoutMs = Number(process.env.METRICS_REQUEST_TIMEOUT_MS ?? 3000)
+const readFlag = (name: 'METRICS_ENABLED' | 'METRICS_FAIL_OPEN'): boolean => {
+    const value = process.env[name]
 
     if (
-        process.env.ENVIRONMENT !== 'local'
-        && (!enabled || !denyRequestWhenAuthorizationUnavailable)
+        value === undefined
+        || value === 'false'
     )
-        throw new Error('Provider usage must be enabled and fail closed outside ENVIRONMENT=local')
+        return false
+
+    if (value === 'true')
+        return true
+
+    throw new Error(`${name} must be true or false`)
+}
+
+const requireFailClosed = (
+    enabled: boolean,
+    denyWhenUnavailable: boolean,
+): void => {
+    if (
+        enabled
+        && denyWhenUnavailable !== true
+    )
+        throw new Error('Enabled provider usage reporting requires fail-closed authorization')
+}
+
+export const providerUsageOptionsFromEnv = (): ProviderUsageOptions => {
+    const enabled = readFlag('METRICS_ENABLED')
+    requireFailClosed(enabled, !readFlag('METRICS_FAIL_OPEN'))
+    const requestTimeoutMs = Number(process.env.METRICS_REQUEST_TIMEOUT_MS ?? 3000)
 
     if (
         !Number.isSafeInteger(requestTimeoutMs)
@@ -53,7 +73,7 @@ export const providerUsageOptionsFromEnv = (): ProviderUsageOptions => {
     return {
         enabled,
         requestTimeoutMs,
-        denyRequestWhenAuthorizationUnavailable,
+        denyRequestWhenAuthorizationUnavailable: true,
     }
 }
 
@@ -69,15 +89,27 @@ const authorizationResult = (value: unknown): ProviderRequestAuthorizationResult
     if (typeof result.authorized !== 'boolean')
         throw new Error('Invalid authorization decision')
 
+    if (result.authorized) {
+        if (
+            typeof result.authorizationId !== 'string'
+            || result.authorizationId.trim().length === 0
+        )
+            throw new Error('Missing authorization ID')
+
+        return {
+            authorized: true,
+            authorizationId: result.authorizationId,
+        }
+    }
+
     const reason = result.reason === 'invalid_request'
         || result.reason === 'authorization_unavailable'
         ? result.reason
         : 'request_denied'
 
     return {
-        authorized: result.authorized,
-        ...(typeof result.authorizationId === 'string' ? { authorizationId: result.authorizationId } : {}),
-        ...(!result.authorized ? { reason } : {}),
+        authorized: false,
+        reason,
     }
 }
 
@@ -86,7 +118,9 @@ export class ProviderUsageClient {
         private readonly transport: ProviderUsageTransport,
         private readonly options: ProviderUsageOptions,
         private readonly outbox?: ProviderUsageOutbox,
-    ) {}
+    ) {
+        requireFailClosed(options.enabled, options.denyRequestWhenAuthorizationUnavailable)
+    }
 
     get enabled(): boolean {
         return this.options.enabled
@@ -113,7 +147,7 @@ export class ProviderUsageClient {
             )
 
             return {
-                authorized: !this.options.denyRequestWhenAuthorizationUnavailable,
+                authorized: false,
                 reason: 'authorization_unavailable',
             }
         }
@@ -138,8 +172,11 @@ export class ProviderUsageClient {
                 throw new Error('Usage was not acknowledged')
 
             return { recorded: true }
-        } catch {
-            warn(`[ProviderUsage] usage recording unavailable (providerRequestId=${request.providerRequestId})`)
+        } catch (error) {
+            if (!this.outbox)
+                throw error
+
+            warn(`[ProviderUsage] usage recording queued (providerRequestId=${request.providerRequestId})`)
 
             return undefined
         }

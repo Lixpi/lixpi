@@ -15,6 +15,7 @@ import {
     Lifetime,
     NodeShell,
 } from '@lixpi/canvas-engine/frontend/runtime'
+import { CanvasBasicNode } from '@lixpi/canvas-components/nodes/basic'
 import {
     type WorkspaceMediaNode,
 } from '../media/workspace-media-nodes.ts'
@@ -64,11 +65,15 @@ type Entry = {
 }
 export type WorkspaceNodeElements = {
     nodeEl: HTMLElement
+    // The basic node frame drawn on the shell element. Workspace stylesheets
+    // supply each node type's theme appearance; a shape sets its own.
+    frame: CanvasBasicNode
     dragOverlay: HTMLElement
     own: (dispose: Dispose) => Dispose
 }
 
-// Product hit surfaces wrap the engine's structural node shell.
+// Product hit surfaces wrap the engine's structural node shell, and every
+// shell element is drawn as a basic node frame.
 // Content, selection state, geometry commits and playback arrive through ports.
 export class WorkspaceNodeShells {
     private readonly entries = new Map<string, Entry>()
@@ -87,6 +92,7 @@ export class WorkspaceNodeShells {
 
         const lifetime = new Lifetime()
         let shell: NodeShell
+        let frame: CanvasBasicNode
 
         try {
             shell = new NodeShell({
@@ -151,6 +157,8 @@ export class WorkspaceNodeShells {
                 },
             })
             lifetime.own(() => shell.destroy())
+            frame = new CanvasBasicNode({ element: shell.element })
+            lifetime.own(() => frame.destroy())
             this.options.onCreate(shell.element, node.nodeId)
         } catch (error) {
             lifetime.destroy()
@@ -174,6 +182,7 @@ export class WorkspaceNodeShells {
 
         return {
             nodeEl: shell.element,
+            frame,
             dragOverlay: shell.dragOverlay,
             own: dispose => lifetime.own(dispose),
         }

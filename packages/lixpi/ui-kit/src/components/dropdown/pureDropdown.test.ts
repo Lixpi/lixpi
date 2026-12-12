@@ -11,6 +11,7 @@ import {
 
 import { uiKitSettings } from '../../runtime-settings.ts'
 import { createPureDropdown } from './index.ts'
+import { createButton } from '../button/index.ts'
 import { withoutLayout } from '@lixpi/test-utils'
 
 const defaultOptions = [
@@ -196,6 +197,68 @@ describe('pureDropdown custom triggers and keyboard access', () => {
         avatar.click()
         expect(button.getAttribute('aria-expanded')).toBe('false')
         expect(document.querySelector('#dropdown-menu-account')).toBeNull()
+    })
+
+    it('uses a caller-owned shared button and releases it with its original attributes', () => {
+        const trigger = createButton({
+            label: 'Model A',
+            ariaLabel: 'Original label',
+            size: 'xxx-small',
+        })
+        const button = trigger.element
+        const onSelect = vi.fn()
+        const dropdown = createPureDropdown({
+            id: 'shared-trigger',
+            selectedValue: defaultOptions[0],
+            options: defaultOptions,
+            triggerButton: button,
+            triggerLabel: 'Model routing policy',
+            mountToBody: true,
+            onSelect,
+        })
+
+        try {
+            document.body.append(dropdown.dom)
+            expect(Array.from(dropdown.dom.querySelectorAll('button'))).toEqual([button])
+            expect(button.className).toBe('button')
+            expect(button.dataset.size).toBe('xxx-small')
+            expect(button.getAttribute('aria-label')).toBe('Model routing policy')
+            expect(button.getAttribute('aria-controls')).toBe('dropdown-menu-shared-trigger')
+            const press = (target: HTMLElement, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', {
+                key,
+                bubbles: true,
+                cancelable: true,
+            }))
+            const option = document.querySelector<HTMLElement>('#dropdown-menu-shared-trigger [role="menuitem"]')!
+
+            trigger.setDisabled(true)
+            press(button, 'ArrowDown')
+            button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+            expect(button.getAttribute('aria-expanded')).toBe('false')
+
+            trigger.setDisabled(false)
+            press(button, 'ArrowDown')
+            expect(document.activeElement).toBe(option)
+            press(option, 'Enter')
+            expect(onSelect).toHaveBeenCalledExactlyOnceWith(defaultOptions[0])
+            expect(document.activeElement).toBe(button)
+            trigger.setLabel('Caller label')
+            dropdown.update(defaultOptions[1])
+            expect(button.textContent).toBe('Caller label')
+            dropdown.destroy()
+            expect(button.getAttribute('aria-label')).toBe('Original label')
+            expect(button.getAttribute('aria-haspopup')).toBeNull()
+            expect(button.getAttribute('aria-controls')).toBeNull()
+            expect(button.getAttribute('aria-expanded')).toBeNull()
+            const mousedown = new MouseEvent('mousedown', { cancelable: true })
+            button.dispatchEvent(mousedown)
+            expect(mousedown.defaultPrevented).toBe(false)
+            press(button, 'ArrowDown')
+            expect(document.querySelector('#dropdown-menu-shared-trigger')).toBeNull()
+        } finally {
+            dropdown.destroy()
+            trigger.destroy()
+        }
     })
 
     it('navigates and selects portaled options, and dismisses with Escape or Tab', () => {

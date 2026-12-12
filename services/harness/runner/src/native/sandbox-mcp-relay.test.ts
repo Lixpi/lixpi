@@ -13,6 +13,10 @@ import {
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import {
+    CONVERSATION_MCP_IMAGE_CHUNK_METHOD,
+    CONVERSATION_MCP_IMAGE_MAX_BYTES,
+} from '@lixpi/constants'
+import {
     describe,
     expect,
     it,
@@ -54,6 +58,61 @@ class RelayPeer {
 }
 
 describe('sandbox MCP relay', () => {
+    it('relays a full trusted image while refusing the private chunk method from the sandbox', async () => {
+        const directory = await mkdtemp('/tmp/lixpi-image-mcp-')
+        const instanceId = `sbx-${'2'.repeat(32)}`
+        const relays = new SandboxMcpRelays(directory, `${process.getuid?.()}:${process.getgid?.()}`)
+        const data = Buffer.alloc(CONVERSATION_MCP_IMAGE_MAX_BYTES, 41).toString('base64')
+        const seen: unknown[] = []
+        const relay = relays.create(instanceId, async request => {
+            seen.push(request.method)
+
+            return {
+                jsonrpc: '2.0',
+                id: request.id,
+                result: { content: [{
+                    type: 'image',
+                    mimeType: 'image/png',
+                    data,
+                }] },
+            }
+        })
+        let peer: RelayPeer | undefined
+
+        try {
+            const mount = await relays.mount(instanceId)
+            await relay.start()
+            peer = new RelayPeer(join(mount, 'relay.sock'))
+            peer.send(rpc(1, 'initialize'))
+            await peer.receive()
+            peer.send({
+                jsonrpc: '2.0',
+                method: 'notifications/initialized',
+            })
+            peer.send(rpc(2, CONVERSATION_MCP_IMAGE_CHUNK_METHOD))
+            expect(await peer.receive()).toMatchObject({
+                id: 2,
+                error: { code: -32000 },
+            })
+            peer.send(rpc(3, 'tools/call', { name: 'view_canvas' }))
+            expect(await peer.receive()).toMatchObject({
+                id: 3,
+                result: { content: [{
+                    type: 'image',
+                    data,
+                }] },
+            })
+            expect(seen).toEqual(['tools/call'])
+        } finally {
+            peer?.close()
+            relay.close()
+            await rm(directory, {
+                recursive: true,
+                force: true,
+            })
+        }
+    })
+
     it.runIf(process.getuid?.() === 0)('accepts only the assigned group on a shared relay socket', async () => {
         const directory = await mkdtemp('/tmp/lixpi-shared-mcp-')
         const instanceId = `sbx-${'1'.repeat(32)}`

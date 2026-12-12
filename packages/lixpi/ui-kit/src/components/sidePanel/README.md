@@ -70,7 +70,7 @@ The component owns the panel width state, clamps it through the configured const
 - `offset`: distance in px from the panel edge to the resize handle center.
 - `grabWidth`: screen-pixel width of the invisible drag hit target.
 - `className`: optional extra class so a specific panel's resize handle can be styled separately.
-- `styles`: optional `gradient` and `width` overrides for the resize-handle line.
+- `styles.width`: optional resize-line thickness override. Resize lines use the shared UI-kit gradient separator paint; customize it with `--gradient-separator-color`, `--gradient-separator-start-color`, `--gradient-separator-end-color` or `--gradient-separator-background`. The legacy `styles.gradient` property no longer controls the shared paint.
 - `toggle`: optional component-owned open/collapse button config: SVG markup, ARIA labels, positioning offsets, travel distance, motion mode, class name, and `onToggle()`. The action panel sets its size. `motion: 'slide'` is the default; `motion: 'fixed'` keeps the toggle anchored while panel surfaces open under it.
 - `animation`: optional per-panel override of `durationMs`, `openEasing`, `closeEasing`, and a two-direction `easing`. Omitted fields use `uiKitSettings.sidePanel.animation`.
 - `overlay`: optional overlay and outside-close config. `enabled` controls the visual overlay element; `fill`, `fillOpaque`, `opacity`, and `className` style that element; `closeOnPointerDown` controls outside click/tap close.

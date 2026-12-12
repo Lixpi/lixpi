@@ -39,6 +39,20 @@ export const contracts = [
         queue: 'workspaceNavigationWrites',
     },
     userRequest(
+        getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.GET),
+        WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.GET,
+    ),
+    ...([
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.UPDATE), WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.UPDATE],
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.DECIDE), WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.DECIDE],
+        [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.CANCEL), WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.CANCEL],
+    ] as const).map(
+        ([id, subject]) => ({
+            ...userRequest(id, subject),
+            queue: 'workspaceAgentConfigurationWrites',
+        }),
+    ),
+    userRequest(
         getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.GET_WORKSPACE),
         WORKSPACE_SUBJECTS.GET_WORKSPACE,
     ),

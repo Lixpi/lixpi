@@ -680,12 +680,15 @@ export class WorkspaceConversationPanel {
                 ? undefined
                 : current?.run?.error?.code)
             : ''
+        const waitingForLead = this.controller.waitingForLead
         this.state.textContent = !following
             && this.controller.selecting
             ? 'Loading conversation...'
             : errorLabel || (!following
                 && this.controller.submitting
-                ? 'Sending...'
+                ? waitingForLead
+                    ? `Waiting for ${waitingForLead === 'Lead agent' ? 'the lead agent' : waitingForLead} to start before sending your message.`
+                    : 'Sending...'
                 : current?.run
                     && !runFailureVisible
                     ? runLabels[current.run.state]

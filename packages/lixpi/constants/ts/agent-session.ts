@@ -8,6 +8,7 @@ import {
     type ConversationCommandBase,
     type ConversationFailure,
     type ConversationSourceSnapshot,
+    type ConversationResponseMetadata,
 } from './agent-conversation.ts'
 import {
     type AgentPrivateSandboxOperation,
@@ -35,6 +36,14 @@ export const CONVERSATION_GRAPH_EXIT_STREAM = 'CONVERSATION_GRAPH_EXITS'
 export const CONVERSATION_GRAPH_EXIT_SUBJECT = 'conversation.internal.graph.*.*.exit'
 
 export type ConversationParticipantHarness = 'lixpi' | 'claude-code' | 'codex' | 'custom'
+
+export type ConversationNativeDelegationMode = 'managed-only' | 'native-allowed'
+
+export type ConversationNativeDelegation = {
+    control: 'supported' | 'unsupported' | 'unknown'
+    observation: 'supported' | 'unsupported' | 'unknown'
+    effectiveMode?: ConversationNativeDelegationMode
+}
 
 // `requested` means the session accepted a launch request that no runner has
 // bound yet. Availability changes never remove a participant from history.
@@ -91,6 +100,7 @@ export type ConversationParticipant = {
     spawnedBy?: ConversationParticipantSpawn
     nativeWorkerFunding?: ConversationNativeWorkerFunding
     builtInEnvironment?: ConversationBuiltInEnvironment
+    nativeDelegation?: ConversationNativeDelegation
     supportedOperations?: string[]
     execution?: {
         activeAttemptId?: string
@@ -120,9 +130,24 @@ export type ConversationSessionCommandPayloads = {
         replyTo?: string
         nativeQuestion?: boolean
     }
-    'select-model-configuration': { profileId?: string }
+    'select-model-configuration': { profileId?: string } & (
+        | {
+            // The composer can select the profile of a reserved conversation.
+            onlyBeforeFirstMessage: true
+            saveAsWorkspaceDefault?: never
+        }
+        | {
+            onlyBeforeFirstMessage?: never
+            saveAsWorkspaceDefault?: true
+        }
+    )
     promote: {
         participantId: string
+        expectedLeadRevision: number
+        saveAsWorkspaceDefault?: true
+    }
+    'make-connected-lead': {
+        harness: 'codex' | 'claude-code'
         expectedLeadRevision: number
     }
     steer: {
@@ -217,6 +242,7 @@ export const CONVERSATION_PARTICIPANT_ONLY_COMMANDS: readonly ConversationSessio
 
 export const CONVERSATION_USER_ONLY_COMMANDS: readonly ConversationSessionCommandKind[] = [
     'promote',
+    'make-connected-lead',
     'terminate',
     'clear',
 ]
@@ -329,6 +355,8 @@ export type ConversationAttemptState =
 // the same work identity. The attempt ID is derived from the intent, so a
 // redelivered intent finds the attempt it already created.
 export type ConversationTaskAttempt = {
+    // Captured from the admitted runner binding before execution starts.
+    responseMetadata?: ConversationResponseMetadata
     taskId: string
     attemptId: string
     participantId: string
@@ -342,6 +370,9 @@ export type ConversationTaskAttempt = {
     nativeReceiptVersion?: 1
     nativeStartGrantedAt?: number
     nativeTurnId?: string
+    // A clean native finish can still report activity for children the
+    // verified adapter registered before this attempt ended.
+    nativeObservationSealedAt?: number
     lateResultHash?: string
     terminationRequestedAt?: number
     terminationConfirmedAt?: number
@@ -436,6 +467,7 @@ export type ConversationParticipantBindingScope = {
 export type ConversationParticipantBinding = ConversationParticipantBindingScope & {
     runnerId: string
     instanceId: string
+    nativeDelegation?: ConversationNativeDelegation
 }
 
 export type ConversationApprovalOperationDetails = Extract<
@@ -526,6 +558,90 @@ export type ConversationNativeResultEvidence =
     }
 
 export const CONVERSATION_NATIVE_REPLY_MAX_BYTES = 32_000
+export const CONVERSATION_MCP_IMAGE_CHUNK_METHOD = 'lixpi/tool_image_chunk'
+export const CONVERSATION_MCP_IMAGE_CHUNK_BYTES = 256 * 1024
+export const CONVERSATION_MCP_IMAGE_MAX_BYTES = 4 * 1024 * 1024
+export const CONVERSATION_MCP_IMAGE_RESULT_MAX_BYTES = Math.ceil(CONVERSATION_MCP_IMAGE_MAX_BYTES / 3) * 4 + 64 * 1024
+
+export type ConversationMcpImageAttachment = {
+    attachmentId: string
+    byteLength: number
+    sha256: string
+}
+export const CONVERSATION_NATIVE_AGENT_OBSERVATION_BATCH_LIMIT = 8
+export const CONVERSATION_NATIVE_AGENT_OBSERVATION_MAX_BYTES = 128_000
+
+export const isConversationNativeAgentObservationId = (value: unknown): value is string =>
+    typeof value === 'string' && /^na-[a-f0-9]{64}$/u.test(value)
+
+export type ConversationNativeAgentState = 'running' | 'waiting' | 'completed' | 'failed' | 'stopped' | 'unknown'
+export type ConversationNativeAgentCoverage = 'reported' | 'partial' | 'unavailable'
+
+type ConversationNativeAgentDetail =
+    | {
+        kind: 'message'
+        role: 'delegated-instruction' | 'assistant'
+        text: string
+        truncated?: true
+    }
+    | {
+        kind: 'tool'
+        name: string
+        state?: ConversationNativeAgentState
+        summary?: string
+        truncated?: true
+    }
+
+export type ConversationNativeAgentObservation = {
+    sourceEventId: string
+    nativeChildId: string
+    sequence: number
+    historical?: true
+} & (
+    | ConversationNativeAgentDetail
+    | {
+        kind: 'state'
+        lineage: 'spawn' | 'verified-parent'
+        // Null identifies the verified native root. Omission means the
+        // immediate parent is unknown even though descent was verified.
+        parentNativeChildId?: string | null
+        state: ConversationNativeAgentState
+        label?: string
+        coverage: ConversationNativeAgentCoverage
+    }
+)
+
+export type ConversationNativeAgentSummary = {
+    origin: 'harness-native'
+    observationId: string
+    sessionGeneration: number
+    parentParticipantId: string
+    parentAttemptId: string
+    harness: ConversationParticipantHarness
+    parentage: 'root' | 'linked' | 'unknown'
+    parentObservationId?: string
+    state: ConversationNativeAgentState
+    label?: string
+    coverage: ConversationNativeAgentCoverage
+    // Session event sequence of the latest committed observation for this child.
+    revision: number
+    updatedAt: number
+}
+
+export type ConversationNativeAgentActivity = {
+    observationId: string
+    activityId: string
+    parentAttemptId: string
+    historical?: true
+    createdAt: number
+} & (
+    | ConversationNativeAgentDetail
+    | {
+        kind: 'state'
+        state: ConversationNativeAgentState
+        coverage: ConversationNativeAgentCoverage
+    }
+)
 
 export type ConversationParticipantExecutionRequest = ExecutionRequestBase & (
     | {
@@ -586,6 +702,14 @@ export type ConversationParticipantExecutionRequest = ExecutionRequestBase & (
         nativeTurnId: string
         byteOffset: number
         delta: string
+    }
+    | {
+        kind: 'native-agent-observations'
+        // For background work, first register the child while the parent
+        // attempt owns its turn, then keep that original receipt for updates.
+        ownershipEpoch: number
+        nativeTurnId: string
+        observations: ConversationNativeAgentObservation[]
     }
     | {
         kind: 'finish'
@@ -839,7 +963,21 @@ export type ConversationFileLocksPage = {
     unavailableFileLockRunnerIds?: string[]
 }
 
+// The lead a new conversation inherited from its owner's workspace default
+// while it is still starting or after it could not start. Messages wait until
+// the lead is promoted or a person chooses another lead.
+export type ConversationInheritedLeadStatus = {
+    state: 'pending' | 'failed'
+    participantId: string
+    displayName: string
+    harness: ConversationParticipantHarness
+    reason?: string
+}
+
 export type ConversationSessionStatus = {
+    workspaceLead?: import('./workspace-agent-configuration.ts').WorkspaceAgentLead
+    inheritedLead?: ConversationInheritedLeadStatus
+    pendingLeadChange?: ConversationInheritedLeadStatus
     modelConfiguration?: {
         profiles: Array<{
             id: string
@@ -881,6 +1019,42 @@ export type ConversationActivityPage = {
     commands: ConversationSessionCommandRecord[]
     cursor?: string
 }
+
+export type ConversationNativeAgentTreeReadRequest = ConversationSessionReadRequest & {
+    view: 'native-agents'
+    sessionGeneration: number
+}
+
+export type ConversationNativeAgentActivityReadRequest = ConversationSessionReadRequest & {
+    view: 'native-agent-activity'
+    sessionGeneration: number
+    observationId: string
+}
+
+export type ConversationActivityReadRequest =
+    | (ConversationSessionReadRequest & { view?: never })
+    | ConversationNativeAgentTreeReadRequest
+    | ConversationNativeAgentActivityReadRequest
+
+export type ConversationNativeAgentTreePage = {
+    view: 'native-agents'
+    sessionGeneration: number
+    items: ConversationNativeAgentSummary[]
+    cursor?: string
+}
+
+export type ConversationNativeAgentActivityPage = {
+    view: 'native-agent-activity'
+    sessionGeneration: number
+    observationId: string
+    items: ConversationNativeAgentActivity[]
+    cursor?: string
+}
+
+export type ConversationActivityReadResult =
+    | ConversationActivityPage
+    | ConversationNativeAgentTreePage
+    | ConversationNativeAgentActivityPage
 
 export type ConversationReportsPage = {
     reports: ConversationTaskReport[]

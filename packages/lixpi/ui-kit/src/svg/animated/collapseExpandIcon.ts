@@ -6,7 +6,7 @@ import {
     createAnimatedSvgIcon,
     type AnimatedIconSpec,
     type AnimatedSvgIconInstance,
-} from '@lixpi/ui-primitives/svg'
+} from '@lixpi/svg-primitives'
 import {
     easeClickToggleFeedback,
     easePupOut,

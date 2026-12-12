@@ -216,6 +216,7 @@ describe('aiResponseMessage — parseDOM spec', () => {
         const parsed = parseRule.getAttrs(mockDom)
         expect(parsed).toEqual({
             id: 'msg-parsed-123',
+            responseMetadata: null,
             style: 'color: red',
             participantId: '',
             authorLabel: '',

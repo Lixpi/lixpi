@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 .canvas-generated-media-reasoning-model {
     display: flex;
     align-items: center;
@@ -154,7 +155,7 @@
         right: 0;
         height: 1px;
         border-radius: 999px;
-        background: var(--canvas-border, linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.08) 22%, rgba(0, 0, 0, 0.14) 50%, rgba(0, 0, 0, 0.08) 78%, rgba(0, 0, 0, 0) 100%));
+        @include gradientSeparator.paint;
     }
 }
 
@@ -254,7 +255,7 @@
         right: 0;
         height: 1px;
         border-radius: 999px;
-        background: var(--canvas-border, linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.04) 10%, rgba(0, 0, 0, 0.08) 26%, rgba(0, 0, 0, 0.14) 50%, rgba(0, 0, 0, 0.08) 74%, rgba(0, 0, 0, 0.04) 90%, rgba(0, 0, 0, 0) 100%));
+        @include gradientSeparator.paint;
     }
 }
 

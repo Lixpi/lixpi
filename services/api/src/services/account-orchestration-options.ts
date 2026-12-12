@@ -16,12 +16,16 @@ import {
     type AgentOrchestrationRecovery,
 } from '@lixpi/constants'
 import { AccountRequestContext } from './account-request-context.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 
 type AccountOrchestrationOptionsPorts = {
     listLocalModels?: (customerId: string) => Promise<AgentLocalModelDescriptor[]>
     readWorkspaceAgentInventory?: (identityKey: string) => Promise<AgentHarnessInventoryEntry[]>
+    workspaceAgentRunnerId?: string
     listLiveProfiles?: (customerId: string) => Promise<Array<Omit<ConversationLaunchChoice, 'authMode'> & {
         authModes?: ConversationLaunchChoice['authMode'][]
+        owner?: string
+        codexSettingsSignIn?: true
         atCapacity?: true
     }>>
     listProfiles: (customerId: string) => AgentOrchestrationOptions['profiles'] | Promise<AgentOrchestrationOptions['profiles']>
@@ -53,10 +57,13 @@ export const getAgentRunnerClaudeProfileScope = (
         )
         .digest('hex')
 
-const currentCustomerId = (): string | undefined => {
-    const account = AccountRequestContext.current()?.account
+const currentCustomerId = (userId?: string): string | undefined => {
+    const account = RunnerAccountIdentity.current() ?? AccountRequestContext.current()?.account
 
-    return account ? getAgentRunnerCustomerId(account.identityKey) : undefined
+    return account
+        && (userId === undefined || account.subject === userId)
+        ? getAgentRunnerCustomerId(account.identityKey)
+        : undefined
 }
 
 export const readAccountConversationLocalModels = async (): Promise<AgentLocalModelDescriptor[]> => {
@@ -75,7 +82,7 @@ export const readAccountConversationLocalModels = async (): Promise<AgentLocalMo
 }
 
 export const readAccountWorkspaceAgentInventory = async (): Promise<AgentHarnessInventoryEntry[]> => {
-    const identityKey = AccountRequestContext.current()?.account.identityKey
+    const identityKey = (RunnerAccountIdentity.current() ?? AccountRequestContext.current()?.account)?.identityKey
 
     if (
         !identityKey
@@ -105,7 +112,7 @@ const readTiers = async (userId?: string): Promise<AgentOrchestrationOptions['ti
     }
 }
 export const readAccountOrchestrationOptions = async (userId?: string): Promise<AgentOrchestrationOptions> => {
-    const customerId = currentCustomerId()
+    const customerId = currentCustomerId(userId)
     const enrolled = customerId
         && configuredPorts
         ? await configuredPorts.listProfiles(customerId)
@@ -268,7 +275,7 @@ export const validateAccountOrchestrationUpdate = async (
         changedProfiles.size
         || participantChecks.size
     ) {
-        const customerId = currentCustomerId()
+        const customerId = currentCustomerId(userId)
 
         if (
             !customerId
@@ -311,8 +318,9 @@ export const readConversationLaunchChoices = async (
     scope:AgentOrchestrationSessionScope,
     userId:string,
     includeBusyBuiltInProfiles = false,
+    connectedHarness?: AgentHarnessInventoryEntry['harness'],
 ):Promise<ConversationLaunchChoice[]> => {
-    const customerId = currentCustomerId()
+    const customerId = currentCustomerId(userId)
 
     if (
         !customerId
@@ -337,10 +345,22 @@ export const readConversationLaunchChoices = async (
         fileResources,
         isolation,
         atCapacity,
+        owner,
+        codexSettingsSignIn,
     }) => {
         if (
             atCapacity
             && !includeBusyBuiltInProfiles
+        )
+            return []
+
+        if (
+            connectedHarness
+            && (runnerId !== configuredPorts?.workspaceAgentRunnerId
+                || harness !== connectedHarness
+                || location !== 'customer'
+                || owner !== 'customer'
+                || (harness === 'codex' && !codexSettingsSignIn))
         )
             return []
 
@@ -355,6 +375,7 @@ export const readConversationLaunchChoices = async (
         ).authMode
 
         return authMode
+            && (!connectedHarness || authMode === 'customer-sign-in')
             && authModes?.includes(authMode)
             ? [{
                 runnerId,
@@ -367,4 +388,22 @@ export const readConversationLaunchChoices = async (
             }]
             : []
     })
+}
+
+export const readConnectedLeadChoices = async (
+    scope: AgentOrchestrationSessionScope,
+    userId: string,
+    harness: AgentHarnessInventoryEntry['harness'],
+): Promise<ConversationLaunchChoice[]> => {
+    const inventory = await readAccountWorkspaceAgentInventory()
+
+    if (!inventory.some(entry => entry.harness === harness && entry.connection === 'connected'))
+        return []
+
+    return await readConversationLaunchChoices(
+        scope,
+        userId,
+        true,
+        harness,
+    )
 }

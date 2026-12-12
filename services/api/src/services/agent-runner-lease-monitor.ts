@@ -23,7 +23,10 @@ import {
 } from '../llm/agent/conversation-adapters.ts'
 import { ConversationModelRouting } from '../llm/agent/conversation-model-routing.ts'
 import { AccountRequestContext } from './account-request-context.ts'
+import { getAgentRunnerCustomerId } from './account-orchestration-options.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 import {
+    runnerSignInAllows,
     type BoundRunnerParticipant,
 } from './agent-runner-bindings.ts'
 import {
@@ -164,116 +167,135 @@ export class AgentRunnerLeaseMonitor {
         let renewed: BoundRunnerParticipant | undefined
 
         try {
-            await AccountRequestContext.resumeWork(current.account,async () => {
-                const access = await this.adapters.authorize(
-                    current.workspaceId,
-                    current.userId,
-                    true,
-                )
+            await AccountRequestContext.resumeWork(
+                current.account,
+                async () => {
+                    const access = await this.adapters.authorize(
+                        current.workspaceId,
+                        current.userId,
+                        true,
+                    )
 
-                if (
-                    access.organizationId !== current.organizationId
-                    || access.userId !== current.userId
-                    || access.workspaceId !== current.workspaceId
-                )
-                    return
+                    if (
+                        access.organizationId !== current.organizationId
+                        || access.userId !== current.userId
+                        || access.workspaceId !== current.workspaceId
+                    )
+                        return
 
-                const expiresAt = Math.min(Date.now()+AGENT_OWNER_LEASE_MS, current.account.tokenExpiresAt)
+                    const identity = RunnerAccountIdentity.current(current.userId)
+                        ?? access.runnerIdentity
+                        ?? access.account
 
-                if (expiresAt <= Date.now())
-                    return
+                    if (
+                        identity?.subject !== current.userId
+                        || getAgentRunnerCustomerId(identity.identityKey) !== current.customerId
+                        || !runnerSignInAllows(
+                            current,
+                            current.userId,
+                            identity,
+                        )
+                    )
+                        return
 
-                const target = {
-                    customerId:current.customerId,
-                    organizationId:current.organizationId,
-                    workspaceId:current.workspaceId,
-                    conversationId:current.conversationAssetId,
-                    sessionGeneration:current.sessionGeneration,
-                    participantId:current.participantId,
-                    instanceId:current.instanceId,
-                }
-                const reply = await this.transport.request<object,{
-                    ok:boolean
-                    instance?:typeof target & {
-                        availability:string
-                        leaseExpiresAt:number
-                        nativeBinding?:{modelId:string}
+                    const expiresAt = Math.min(Date.now() + AGENT_OWNER_LEASE_MS, access.account?.tokenExpiresAt ?? Infinity)
+
+                    if (expiresAt <= Date.now())
+                        return
+
+                    const target = {
+                        customerId:current.customerId,
+                        organizationId:current.organizationId,
+                        workspaceId:current.workspaceId,
+                        conversationId:current.conversationAssetId,
+                        sessionGeneration:current.sessionGeneration,
+                        participantId:current.participantId,
+                        instanceId:current.instanceId,
                     }
-                }>(
-                    `conversation.runner.${Buffer.from(binding.runnerId).toString('hex')}.control`,
-                    {
-                        kind:'renew',
-                        target,
+                    const reply = await this.transport.request<object,{
+                        ok:boolean
+                        instance?:typeof target & {
+                            availability:string
+                            leaseExpiresAt:number
+                            nativeBinding?:{modelId:string}
+                        }
+                    }>(
+                        `conversation.runner.${Buffer.from(binding.runnerId).toString('hex')}.control`,
+                        {
+                            kind:'renew',
+                            target,
+                            leaseExpiresAt:expiresAt,
+                        },
+                    )
+                    const native = reply?.instance
+
+                    if (
+                        !reply?.ok
+                        || !native
+                        || !Object.entries(target).every(([field,value]) => native[field as keyof typeof native] === value)
+                        || native.availability !== 'ready'
+                        || !Number.isSafeInteger(native.leaseExpiresAt)
+                        || native.leaseExpiresAt < expiresAt
+                    )
+                        return
+
+                    const modelId = native.nativeBinding?.modelId
+
+                    if (!modelId)
+                        return
+
+                    const routing = await ConversationModelRouting.load(meta, this.adapters.modelProfile)
+                    const tier = participant.harness === 'custom'
+                        ? routing.custom(current.runnerId, current.profileId)
+                        : routing.native(modelId, participant.harness)
+                    const {
+                        modelClass:_previous,
+                        ...base
+                    } = current
+                    const next = {
+                        ...base,
+                        modelId,
+                        harness: participant.harness,
                         leaseExpiresAt:expiresAt,
+                        ...(tier && {modelClass:tier}),
+                    }
+                    const update = (
+                        partition:string,
+                        sortKey:string,
+                    ):TransactOperation => ({
+                        type:'put',
+                        tableName:this.repo.tableName,
+                        item:{
+                            ...next,
+                            pk:partition,
+                            sk:sortKey,
+                        },
+                        conditionExpression:'#id = :id AND #end = :end',
+                        expressionAttributeNames:{
+                            '#id':'instanceId',
+                            '#end':'leaseExpiresAt',
+                        },
+                        expressionAttributeValues:{
+                            ':id':binding.instanceId,
+                            ':end':current.leaseExpiresAt,
+                        },
+                    })
+                    await this.repo.commit([...access.fences,{
+                        type:'check',
+                        tableName:this.repo.tableName,
+                        key:{
+                            pk,
+                            sk:'META',
+                        },
+                        conditionExpression:'#rev = :rev',
+                        expressionAttributeNames:{'#rev':'revision'},
+                        expressionAttributeValues:{':rev':meta.revision},
                     },
-                )
-                const native = reply?.instance
-
-                if (
-                    !reply?.ok
-                    || !native
-                    || !Object.entries(target).every(([field,value]) => native[field as keyof typeof native] === value)
-                    || native.availability !== 'ready'
-                    || !Number.isSafeInteger(native.leaseExpiresAt)
-                    || native.leaseExpiresAt < expiresAt
-                )
-                    return
-
-                const modelId = native.nativeBinding?.modelId
-
-                if (!modelId)
-                    return
-
-                const routing = await ConversationModelRouting.load(meta, this.adapters.modelProfile)
-                const tier = participant.harness === 'custom'
-                    ? routing.custom(current.runnerId, current.profileId)
-                    : routing.native(modelId, participant.harness)
-                const {
-                    modelClass:_previous,
-                    ...base
-                } = current
-                const next = {
-                    ...base,
-                    modelId,
-                    harness: participant.harness,
-                    leaseExpiresAt:expiresAt,
-                    ...(tier && {modelClass:tier}),
-                }
-                const update = (
-                    partition:string,
-                    sortKey:string,
-                ):TransactOperation => ({
-                    type:'put',
-                    tableName:this.repo.tableName,
-                    item:{
-                        ...next,
-                        pk:partition,
-                        sk:sortKey,
-                    },
-                    conditionExpression:'#id = :id AND #end = :end',
-                    expressionAttributeNames:{
-                        '#id':'instanceId',
-                        '#end':'leaseExpiresAt',
-                    },
-                    expressionAttributeValues:{
-                        ':id':binding.instanceId,
-                        ':end':current.leaseExpiresAt,
-                    },
-                })
-                await this.repo.commit([...access.fences,{
-                    type:'check',
-                    tableName:this.repo.tableName,
-                    key:{
-                        pk,
-                        sk:'META',
-                    },
-                    conditionExpression:'#rev = :rev',
-                    expressionAttributeNames:{'#rev':'revision'},
-                    expressionAttributeValues:{':rev':meta.revision},
+                        update(pk, key), update(`RUNNER_INSTANCES#${binding.runnerId}`, `INSTANCE#${binding.instanceId}`)])
+                    renewed = next
                 },
-                    update(pk, key), update(`RUNNER_INSTANCES#${binding.runnerId}`, `INSTANCE#${binding.instanceId}`)])
-                renewed = next
-            })
+                current.userId,
+            )
         } catch {
             // An RPC or storage error leaves the old expiry in force.
         }

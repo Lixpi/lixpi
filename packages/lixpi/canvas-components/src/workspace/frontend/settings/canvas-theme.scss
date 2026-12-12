@@ -3,7 +3,6 @@
 [data-canvas-theme] {
     --canvas-node-footer-color: var(--canvas-text-muted);
     --canvas-node-footer-hover-color: var(--canvas-text);
-    --canvas-node-footer-separator-gradient: linear-gradient(var(--canvas-border), var(--canvas-border));
     --workspace-media-model-badge-provider-color: var(--canvas-lixpi-badge-provider, var(--canvas-text-muted));
     --workspace-media-model-badge-model-color: var(--canvas-lixpi-badge-model, var(--canvas-text));
     --workspace-right-sidebar-content-font-size: var(--canvas-panel-font-size);
@@ -98,10 +97,6 @@
     --help-tooltip-color: var(--canvas-text);
 }
 
-[data-canvas-theme] .canvas-node-footer-separator::before {
-    filter: none;
-}
-
 [data-canvas-theme] .bubble-menu-link-input {
     border-color: var(--canvas-border);
     border-radius: var(--canvas-panel-radius);
@@ -142,13 +137,6 @@
 
 [data-canvas-theme] .dropdown-menu-tag-pill-wrapper .state-indicator svg {
     fill: var(--canvas-text-muted);
-}
-
-[data-canvas-theme] .dropdown-menu-popover .bubble-wrapper .bubble-body {
-    border: 1px solid var(--canvas-border);
-    border-radius: var(--canvas-panel-radius);
-    background: var(--canvas-surface-raised);
-    box-shadow: var(--canvas-shadow);
 }
 
 [data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li:hover,

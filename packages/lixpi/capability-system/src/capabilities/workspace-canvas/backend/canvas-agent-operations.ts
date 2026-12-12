@@ -1,5 +1,7 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { v5 as uuidv5 } from 'uuid'
 import {
+    readCanvasShapeConfiguration,
     resolveCanvasViewerActor,
     type CanvasCollaborationActor,
     type CanvasCollaborationChanges,
@@ -7,24 +9,64 @@ import {
     type CanvasCollaborationPresence,
     type CanvasCollaborationSnapshot,
     type CanvasNode,
+    type CanvasNodeDimensions,
     type CanvasNodePosition,
+    type CanvasShapeConfiguration,
+    type CanvasShapeStyle,
     type CanvasState,
+    type ShapeCanvasNode,
     type WorkspaceEdge,
 } from '@lixpi/constants'
 import {
     createCanvasDocumentContent,
     prepareCanvasDocumentStep,
 } from './canvas-agent-documents.ts'
+import { CANVAS_SHAPE_DEFAULT_DIMENSIONS } from './canvas-node-catalog.ts'
 import {
-    type CanvasAgentAsset,
+    CanvasAgentLayoutConflict,
+    CanvasAgentLayoutPreviewError,
+    canvasAgentLayoutFeedback,
+    canvasAgentLayoutPreviewId,
+    canvasAgentStateAfter,
+    evaluateCanvasAgentLayout,
+    findCanvasAgentInsertion,
+    isCanvasLayoutServerOwned,
+    planCanvasAgentLayout,
+    type CanvasAgentLayoutSpec,
+} from './canvas-agent-layout.ts'
+import {
     type CanvasAgentDocumentEdit,
     type CanvasAgentDocumentRole,
+    type CanvasAgentPreparedImport,
     type CanvasAgentSession,
     type CanvasCameraEdit,
     type CanvasConnectionEdit,
     type CanvasNodePatch,
     type CanvasPlacement,
+    type CanvasShapePatch,
 } from './canvas-agent-ports.ts'
+
+const MAX_CANVAS_COMMIT_ATTEMPTS = 8
+
+const waitForCanvasCommitRetry = async (
+    error: unknown,
+    attempt: number,
+    signal: AbortSignal,
+): Promise<void> => {
+    if (
+        !(error instanceof Error)
+        || error.message !== 'STALE_CANVAS_STATE'
+        || attempt >= MAX_CANVAS_COMMIT_ATTEMPTS
+    )
+        throw error
+
+    signal.throwIfAborted()
+    await delay(
+        Math.random() * 20,
+        undefined,
+        { signal },
+    )
+}
 
 const graph = (snapshot: CanvasCollaborationSnapshot): CanvasState => {
     if (!snapshot.canvasState)
@@ -177,7 +219,7 @@ const proposeGeometry = (
 }
 
 const placementNode = (
-    asset: CanvasAgentAsset,
+    asset: CanvasAgentPreparedImport['asset'],
     nodeId: string,
     placement: CanvasPlacement & { position: CanvasNodePosition },
 ): CanvasNode => {
@@ -230,8 +272,183 @@ const placementNode = (
     throw new Error('CANVAS_ASSET_HAS_NO_PLACEABLE_CONTENT')
 }
 
+const shapeConfiguration = (node: ShapeCanvasNode): CanvasShapeConfiguration =>
+    readCanvasShapeConfiguration({
+        shape: node.shape,
+        style: node.style,
+        text: node.text,
+        textColor: node.textColor,
+    })
+
+// Applies a configuration patch to a shape. A style field set to null removes
+// that part, and text or text color set to null removes it.
+const configureShape = (
+    node: ShapeCanvasNode,
+    patch: CanvasShapePatch,
+): ShapeCanvasNode => {
+    const style: CanvasShapeStyle = {
+        ...node.style,
+        ...Object.fromEntries(
+            Object.entries(patch.style ?? {}).filter(([, value]) => value !== undefined),
+        ),
+    }
+    const text = patch.text === undefined ? node.text : (patch.text ?? undefined)
+    const textColor = patch.textColor === undefined ? node.textColor : (patch.textColor ?? undefined)
+    const {
+        text: _text,
+        textColor: _textColor,
+        ...geometry
+    } = node
+
+    return {
+        ...geometry,
+        ...readCanvasShapeConfiguration({
+            shape: patch.shape ?? node.shape,
+            style,
+            text,
+            textColor,
+        }),
+    }
+}
+
 export class CanvasAgentOperations {
     constructor(private readonly session: CanvasAgentSession) {}
+
+    private assertLayout(
+        snapshot: CanvasCollaborationSnapshot,
+        proposed: CanvasState,
+    ) {
+        const feedback = evaluateCanvasAgentLayout(
+            graph(snapshot),
+            proposed,
+            snapshot.canvasRevision,
+            this.session.assessRoutes,
+        )
+
+        if (feedback.violationCount)
+            throw new CanvasAgentLayoutConflict(feedback)
+
+        return feedback
+    }
+
+    private layoutFeedback(
+        state: CanvasState,
+        revision: number,
+    ) {
+        return canvasAgentLayoutFeedback(
+            state,
+            revision,
+            undefined,
+            this.session.assessRoutes?.(state),
+        )
+    }
+
+    async inspectLayout(nodeIds?: string[]): Promise<object> {
+        const snapshot = await this.session.inspect()
+        const state = graph(snapshot)
+
+        return canvasAgentLayoutFeedback(
+            state,
+            snapshot.canvasRevision,
+            nodeIds,
+            this.session.assessRoutes?.(state),
+            true,
+        )
+    }
+
+    async previewLayout(spec: CanvasAgentLayoutSpec): Promise<object> {
+        const snapshot = await this.session.inspect()
+        const state = graph(snapshot)
+        const nodes = planCanvasAgentLayout(state, spec)
+        const proposed = canvasAgentStateAfter(state, { nodes })
+        const feedback = evaluateCanvasAgentLayout(
+            state,
+            proposed,
+            snapshot.canvasRevision,
+            this.session.assessRoutes,
+        )
+
+        return {
+            revision: snapshot.canvasRevision,
+            previewId: canvasAgentLayoutPreviewId(
+                snapshot.workspaceId,
+                snapshot.canvasRevision,
+                spec,
+            ),
+            nodes: nodes.map(
+                node => ({
+                    nodeId: node.nodeId,
+                    position: node.position,
+                }),
+            ),
+            layout: feedback,
+            canApply: feedback.violationCount === 0,
+        }
+    }
+
+    async applyLayout(
+        spec: CanvasAgentLayoutSpec,
+        expectedRevision: number,
+        previewId: string,
+    ): Promise<object> {
+        return await withCanvasAgentLeases(
+            this.session,
+            spec.nodeIds.map(nodeTarget),
+            async leases => {
+                const snapshot = await this.session.inspect()
+
+                if (snapshot.canvasRevision !== expectedRevision)
+                    throw new CanvasAgentLayoutPreviewError('CANVAS_LAYOUT_PREVIEW_STALE', snapshot.canvasRevision)
+
+                if (canvasAgentLayoutPreviewId(
+                    snapshot.workspaceId,
+                    snapshot.canvasRevision,
+                    spec,
+                ) !== previewId)
+                    throw new CanvasAgentLayoutPreviewError('CANVAS_LAYOUT_PREVIEW_MISMATCH', snapshot.canvasRevision)
+
+                const state = graph(snapshot)
+                const nodes = planCanvasAgentLayout(state, spec)
+                const layout = this.assertLayout(
+                    snapshot,
+                    canvasAgentStateAfter(state, { nodes }),
+                )
+                let result: CanvasCollaborationSnapshot
+
+                try {
+                    result = await this.session.commit(
+                        expectedRevision,
+                        { nodes },
+                        leases,
+                    )
+                } catch (error) {
+                    if (
+                        !(error instanceof Error)
+                        || error.message !== 'STALE_CANVAS_STATE'
+                    )
+                        throw error
+
+                    const latest = await this.session.inspect()
+
+                    throw new CanvasAgentLayoutPreviewError('CANVAS_LAYOUT_PREVIEW_STALE', latest.canvasRevision)
+                }
+
+                return {
+                    revision: result.canvasRevision,
+                    nodes: nodes.map(
+                        node => ({
+                            nodeId: node.nodeId,
+                            position: node.position,
+                        }),
+                    ),
+                    layout: {
+                        ...layout,
+                        revision: result.canvasRevision,
+                    },
+                }
+            },
+        )
+    }
 
     async inspect(): Promise<object> {
         const snapshot = await this.session.inspect()
@@ -266,6 +483,7 @@ export class CanvasAgentOperations {
             revision: snapshot.canvasRevision,
             camera: this.camera(snapshot),
             nodes: state.nodes,
+            layout: this.layoutFeedback(state, snapshot.canvasRevision),
             assets: assets.flatMap(
                 result => result.status === 'fulfilled' ? [{
                     assetId: result.value.assetId,
@@ -376,14 +594,25 @@ export class CanvasAgentOperations {
             async leases => {
                 const snapshot = await this.session.inspect()
                 const state = graph(snapshot)
+
+                for (const patch of patches) {
+                    const node = nodeById(state, patch.nodeId)
+                    const parent = patch.parentId ? nodeById(state, patch.parentId) : undefined
+
+                    if (
+                        isCanvasLayoutServerOwned(node)
+                        || (parent && isCanvasLayoutServerOwned(parent))
+                        || (patch.parentId !== undefined && ['branchOrigin', 'branchFork', 'branchLine'].includes(node.type))
+                    )
+                        throw new Error('CANVAS_LAYOUT_SERVER_OWNED')
+                }
+
                 const nodes = proposeGeometry(state, patches)
                 const patchById = new Map(
                     nodes.map(node => [node.nodeId, node]),
                 )
-                const proposed = {
-                    ...state,
-                    nodes: state.nodes.map(node => patchById.get(node.nodeId) ?? node),
-                }
+                const proposed = canvasAgentStateAfter(state, { nodes })
+                const layout = this.assertLayout(snapshot, proposed)
                 const geometry = nodes.map(
                     node => ({
                         nodeId: node.nodeId,
@@ -402,6 +631,10 @@ export class CanvasAgentOperations {
 
                     return {
                         revision: result.canvasRevision,
+                        layout: {
+                            ...layout,
+                            revision: result.canvasRevision,
+                        },
                         nodes: (result.canvasState ?? proposed).nodes.filter(node => patchById.has(node.nodeId)).map(
                             node => ({
                                 nodeId: node.nodeId,
@@ -427,54 +660,79 @@ export class CanvasAgentOperations {
             this.session,
             [edgeTarget(edgeId)],
             async leases => {
-                const snapshot = await this.session.inspect()
-                const state = graph(snapshot)
-                const existing = state.edges.find(edge => edge.edgeId === edgeId)
+                for (let attempt = 1; ; attempt += 1) {
+                    const snapshot = await this.session.inspect()
+                    const state = graph(snapshot)
+                    const existing = state.edges.find(edge => edge.edgeId === edgeId)
 
-                if (
-                    edit.action !== 'connect'
-                    && !existing
-                )
-                    throw new Error('CANVAS_EDGE_NOT_FOUND')
+                    const endpoints = [edit.sourceNodeId, edit.targetNodeId, existing?.sourceNodeId, existing?.targetNodeId]
 
-                let changes: CanvasCollaborationChanges
-                let edge: WorkspaceEdge | undefined
+                    if (state.nodes.some(node => endpoints.includes(node.nodeId) && isCanvasLayoutServerOwned(node)))
+                        throw new Error('CANVAS_LAYOUT_SERVER_OWNED')
 
-                if (edit.action === 'disconnect')
-                    changes = { removedEdgeIds: [edgeId] }
-                else {
-                    const sourceNodeId = edit.sourceNodeId ?? existing!.sourceNodeId
-                    const targetNodeId = edit.targetNodeId ?? existing!.targetNodeId
-                    nodeById(state, sourceNodeId)
-                    nodeById(state, targetNodeId)
+                    if (
+                        edit.action !== 'connect'
+                        && !existing
+                    )
+                        throw new Error('CANVAS_EDGE_NOT_FOUND')
 
-                    if (sourceNodeId === targetNodeId)
-                        throw new Error('CANVAS_EDGE_SELF_CONNECTION')
+                    let changes: CanvasCollaborationChanges
+                    let edge: WorkspaceEdge | undefined
 
-                    edge = {
-                        ...existing,
-                        edgeId,
-                        sourceNodeId,
-                        targetNodeId,
-                        ...(edit.sourceHandle === undefined ? {} : { sourceHandle: edit.sourceHandle }),
-                        ...(edit.targetHandle === undefined ? {} : { targetHandle: edit.targetHandle }),
-                        ...(edit.sourceT === undefined ? {} : { sourceT: edit.sourceT }),
-                        ...(edit.targetT === undefined ? {} : { targetT: edit.targetT }),
-                        ...(edit.pathType === undefined ? {} : { pathType: edit.pathType }),
+                    if (edit.action === 'disconnect')
+                        changes = { removedEdgeIds: [edgeId] }
+                    else {
+                        const sourceNodeId = edit.sourceNodeId ?? existing!.sourceNodeId
+                        const targetNodeId = edit.targetNodeId ?? existing!.targetNodeId
+                        nodeById(state, sourceNodeId)
+                        nodeById(state, targetNodeId)
+
+                        if (sourceNodeId === targetNodeId)
+                            throw new Error('CANVAS_EDGE_SELF_CONNECTION')
+
+                        edge = {
+                            ...existing,
+                            edgeId,
+                            sourceNodeId,
+                            targetNodeId,
+                            ...(edit.sourceHandle === undefined ? {} : { sourceHandle: edit.sourceHandle }),
+                            ...(edit.targetHandle === undefined ? {} : { targetHandle: edit.targetHandle }),
+                            ...(edit.sourceT === undefined ? {} : { sourceT: edit.sourceT }),
+                            ...(edit.targetT === undefined ? {} : { targetT: edit.targetT }),
+                            ...(edit.pathType === undefined ? {} : { pathType: edit.pathType }),
+                        }
+                        changes = { edges: [edge] }
                     }
-                    changes = { edges: [edge] }
-                }
 
-                const result = await this.session.commit(
-                    snapshot.canvasRevision,
-                    changes,
-                    leases,
-                )
+                    this.session.signal.throwIfAborted()
+                    const layout = this.assertLayout(
+                        snapshot,
+                        canvasAgentStateAfter(state, changes),
+                    )
 
-                return {
-                    edgeId,
-                    ...(edge ? { edge } : { removed: true }),
-                    revision: result.canvasRevision,
+                    try {
+                        const result = await this.session.commit(
+                            snapshot.canvasRevision,
+                            changes,
+                            leases,
+                        )
+
+                        return {
+                            edgeId,
+                            ...(edge ? { edge } : { removed: true }),
+                            revision: result.canvasRevision,
+                            layout: {
+                                ...layout,
+                                revision: result.canvasRevision,
+                            },
+                        }
+                    } catch (error) {
+                        await waitForCanvasCommitRetry(
+                            error,
+                            attempt,
+                            this.session.signal,
+                        )
+                    }
                 }
             },
         )
@@ -484,9 +742,9 @@ export class CanvasAgentOperations {
         url: string,
         placement: CanvasPlacement,
     ): Promise<object> {
-        const source = await this.session.importPublicMedia(url)
+        const imported = await this.session.preparePublicMedia(url)
 
-        return await this.place(placement, source)
+        return await this.place(placement, { imported })
     }
 
     async place(
@@ -494,48 +752,55 @@ export class CanvasAgentOperations {
         source: {
             title: string
             content?: string
-        } | { assetId: string } | { sourceNodeId: string },
+        } | { assetId: string } | { sourceNodeId: string } | { shape: CanvasShapeConfiguration } | { imported: CanvasAgentPreparedImport },
     ): Promise<object> {
         const nodeId = `node-${uuidv5(`node:${this.session.requestId}`, uuidv5.URL)}`
 
         return await withCanvasAgentLeases(
             this.session,
-            [nodeTarget(nodeId)],
+            [nodeTarget(nodeId), ...('imported' in source ? [assetTarget(source.imported.asset.assetId)] : [])],
             async leases => {
                 const snapshot = await this.session.inspect()
                 const state = graph(snapshot)
-
-                const parent = placement.parentId ? nodeById(state, placement.parentId) : undefined
-                const camera = this.camera(snapshot)
-                const parentWorld = parent ? worldPosition(parent, id => nodeById(state, id)) : {
-                    x: 0,
-                    y: 0,
-                }
-                const center = {
-                    x: camera.x - parentWorld.x,
-                    y: camera.y - parentWorld.y,
-                }
-                const cover = {
-                    ...placement,
-                    position: placement.position ?? center,
-                }
-
                 const existing = state.nodes.find(node => node.nodeId === nodeId)
 
                 if (existing)
                     return {
                         nodeId,
-                        assetId: assetOf(existing),
+                        ...(existing.type === 'shape' ? { node: existing } : { assetId: assetOf(existing) }),
                         revision: snapshot.canvasRevision,
+                        layout: this.layoutFeedback(state, snapshot.canvasRevision),
                     }
 
+                const sourceNode = 'sourceNodeId' in source ? nodeById(state, source.sourceNodeId) : undefined
+                const shape = 'shape' in source
+                    ? readCanvasShapeConfiguration(source.shape)
+                    : sourceNode?.type === 'shape'
+                        ? shapeConfiguration(sourceNode)
+                        : undefined
+
+                if (shape)
+                    return await this.placeShape(
+                        nodeId,
+                        shape,
+                        placement,
+                        placement.dimensions ?? sourceNode?.dimensions ?? { ...CANVAS_SHAPE_DEFAULT_DIMENSIONS[shape.shape] },
+                        snapshot,
+                        leases,
+                    )
+
+                const center = this.placementCenter(snapshot, placement.parentId)
+                const cover = {
+                    ...placement,
+                    position: placement.position ?? center,
+                }
                 const assetId = 'title' in source
                     ? uuidv5(`asset:${this.session.requestId}`, uuidv5.URL)
                     : 'assetId' in source
                         ? source.assetId
-                        : assetOf(
-                            nodeById(state, source.sourceNodeId),
-                        )
+                        : 'imported' in source
+                            ? source.imported.asset.assetId
+                            : assetOf(sourceNode!)
                 const node: CanvasNode = 'title' in source ? {
                     nodeId,
                     type: 'document',
@@ -547,7 +812,7 @@ export class CanvasAgentOperations {
                     },
                     ...(placement.parentId ? { parentId: placement.parentId } : {}),
                 } : placementNode(
-                    await this.session.readAsset(assetId),
+                    'imported' in source ? source.imported.asset : await this.session.readAsset(assetId),
                     nodeId,
                     cover,
                 )
@@ -558,18 +823,15 @@ export class CanvasAgentOperations {
                         y: center.y - node.dimensions.height / 2,
                     }
 
-                if (
-                    placement.avoidOverlap
-                    ?? !placement.position
-                )
-                    node.position = this.session.resolvePlacement(state, node)
+                if (!placement.position)
+                    node.position = findCanvasAgentInsertion(state, node)
+
+                const proposed = canvasAgentStateAfter(state, { nodes: [node] })
+                const layout = this.assertLayout(snapshot, proposed)
 
                 const mutation = {
                     node,
-                    state: {
-                        ...state,
-                        nodes: [...state.nodes, node],
-                    },
+                    state: proposed,
                     revision: snapshot.canvasRevision,
                     leases,
                 }
@@ -580,13 +842,167 @@ export class CanvasAgentOperations {
                         source.title,
                         createCanvasDocumentContent(source.content),
                     )
+                else if (
+                    'imported' in source
+                    && source.imported.create
+                )
+                    await source.imported.create(mutation)
                 else
                     await this.session.attachAsset(mutation)
+
+                const latest = await this.session.inspect()
 
                 return {
                     nodeId,
                     assetId,
-                    revision: (await this.session.inspect()).canvasRevision,
+                    revision: latest.canvasRevision,
+                    layout: latest.canvasState
+                        ? this.layoutFeedback(latest.canvasState, latest.canvasRevision)
+                        : {
+                            ...layout,
+                            revision: latest.canvasRevision,
+                        },
+                }
+            },
+        )
+    }
+
+    private placementCenter(
+        snapshot: CanvasCollaborationSnapshot,
+        parentId: string | undefined,
+    ): CanvasNodePosition {
+        const camera = this.camera(snapshot)
+
+        if (!parentId)
+            return camera
+
+        const state = graph(snapshot)
+        const group = nodeById(state, parentId)
+
+        if (isCanvasLayoutServerOwned(group))
+            throw new Error('CANVAS_LAYOUT_SERVER_OWNED')
+
+        const parent = worldPosition(group, id => nodeById(state, id))
+
+        return {
+            x: camera.x - parent.x,
+            y: camera.y - parent.y,
+        }
+    }
+
+    // A shape lives entirely in the canvas, so placing it is one graph commit
+    // with no Asset write.
+    private async placeShape(
+        nodeId: string,
+        shape: CanvasShapeConfiguration,
+        placement: CanvasPlacement,
+        dimensions: CanvasNodeDimensions,
+        initialSnapshot: CanvasCollaborationSnapshot,
+        leases: CanvasCollaborationLease[],
+    ): Promise<object> {
+        let snapshot = initialSnapshot
+
+        for (let attempt = 1; ; attempt += 1) {
+            const state = graph(snapshot)
+            const existing = state.nodes.find(node => node.nodeId === nodeId)
+
+            if (existing)
+                return {
+                    nodeId,
+                    node: existing,
+                    revision: snapshot.canvasRevision,
+                    layout: this.layoutFeedback(state, snapshot.canvasRevision),
+                }
+
+            const center = this.placementCenter(snapshot, placement.parentId)
+            const node: ShapeCanvasNode = {
+                nodeId,
+                type: 'shape',
+                ...shape,
+                position: placement.position ?? {
+                    x: center.x - dimensions.width / 2,
+                    y: center.y - dimensions.height / 2,
+                },
+                dimensions,
+                ...(placement.parentId ? { parentId: placement.parentId } : {}),
+            }
+
+            if (!placement.position)
+                node.position = findCanvasAgentInsertion(state, node)
+
+            const layout = this.assertLayout(
+                snapshot,
+                canvasAgentStateAfter(state, { nodes: [node] }),
+            )
+
+            this.session.signal.throwIfAborted()
+
+            try {
+                const result = await this.session.commit(
+                    snapshot.canvasRevision,
+                    { nodes: [node] },
+                    leases,
+                )
+
+                return {
+                    nodeId,
+                    node,
+                    revision: result.canvasRevision,
+                    layout: {
+                        ...layout,
+                        revision: result.canvasRevision,
+                    },
+                }
+            } catch (error) {
+                await waitForCanvasCommitRetry(
+                    error,
+                    attempt,
+                    this.session.signal,
+                )
+                snapshot = await this.session.inspect()
+            }
+        }
+    }
+
+    async configure(
+        nodeId: string,
+        patch: CanvasShapePatch,
+    ): Promise<object> {
+        return await withCanvasAgentLeases(
+            this.session,
+            [nodeTarget(nodeId)],
+            async leases => {
+                const snapshot = await this.session.inspect()
+                const node = nodeById(
+                    graph(snapshot),
+                    nodeId,
+                )
+
+                if (node.type !== 'shape')
+                    throw new Error('CANVAS_NODE_NOT_CONFIGURABLE')
+
+                const configured = configureShape(node, patch)
+                const layout = this.assertLayout(
+                    snapshot,
+                    canvasAgentStateAfter(
+                        graph(snapshot),
+                        { nodes: [configured] },
+                    ),
+                )
+                const result = await this.session.commit(
+                    snapshot.canvasRevision,
+                    { nodes: [configured] },
+                    leases,
+                )
+
+                return {
+                    nodeId,
+                    node: result.canvasState?.nodes.find(item => item.nodeId === nodeId),
+                    revision: result.canvasRevision,
+                    layout: {
+                        ...layout,
+                        revision: result.canvasRevision,
+                    },
                 }
             },
         )
@@ -605,6 +1021,10 @@ export class CanvasAgentOperations {
             initial,
             nodeById(initial, nodeId),
         )
+
+        if (initialPlan?.requiresAtomicLayoutReview)
+            throw new Error('CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE')
+
         const initialTargets = [...this.removalTargets(initial, nodeId), ...(initialPlan?.targets ?? [])]
 
         return await withCanvasAgentLeases(
@@ -623,6 +1043,19 @@ export class CanvasAgentOperations {
                     }
 
                 const plan = await this.session.prepareManagedRemoval(state, node)
+
+                if (plan?.requiresAtomicLayoutReview)
+                    throw new Error('CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE')
+
+                if (plan) {
+                    const removed = new Set(
+                        plan.targets.filter(target => target.startsWith('node:')).map(target => target.slice('node:'.length)),
+                    )
+
+                    if (state.nodes.some(item => item.parentId && removed.has(item.parentId) && !removed.has(item.nodeId)))
+                        throw new Error('CANVAS_GENERATION_HAS_GROUPED_CHILDREN')
+                }
+
                 const currentTargets = [...this.removalTargets(state, nodeId), ...plan?.targets ?? []]
 
                 if (currentTargets.some(target => !initialTargets.includes(target)))
@@ -635,8 +1068,15 @@ export class CanvasAgentOperations {
                         nodeId,
                         removed: !graph(latest).nodes.some(item => item.nodeId === nodeId),
                         revision: latest.canvasRevision,
+                        layout: this.layoutFeedback(
+                            graph(latest),
+                            latest.canvasRevision,
+                        ),
                     }
                 }
+
+                if (isCanvasLayoutServerOwned(node))
+                    throw new Error('CANVAS_LAYOUT_SERVER_OWNED')
 
                 const children = state.nodes.filter(item => item.parentId === nodeId).map(item => {
                     const child = {
@@ -653,40 +1093,42 @@ export class CanvasAgentOperations {
                 const removedEdgeIds = state.edges.filter(edge => edge.sourceNodeId === nodeId || edge.targetNodeId === nodeId).map(
                     edge => edge.edgeId,
                 )
+                const changes = {
+                    nodes: children,
+                    removedNodeIds: [nodeId],
+                    removedEdgeIds,
+                }
+                const proposed = canvasAgentStateAfter(state, changes)
+                const layout = this.assertLayout(snapshot, proposed)
 
                 if (
                     'assetId' in node
                     && node.assetId
                     && node.type !== 'operationStatus'
                 ) {
-                    const childById = new Map(
-                        children.map(child => [child.nodeId, child]),
-                    )
                     await this.session.detachAsset({
                         node,
-                        state: {
-                            ...state,
-                            nodes: state.nodes.filter(item => item.nodeId !== nodeId).map(item => childById.get(item.nodeId) ?? item),
-                            edges: state.edges.filter(edge => !removedEdgeIds.includes(edge.edgeId)),
-                        },
+                        state: proposed,
                         revision: snapshot.canvasRevision,
                         leases,
                     })
                 } else
                     await this.session.commit(
                         snapshot.canvasRevision,
-                        {
-                            nodes: children,
-                            removedNodeIds: [nodeId],
-                            removedEdgeIds,
-                        },
+                        changes,
                         leases,
                     )
+
+                const latest = await this.session.inspect()
 
                 return {
                     nodeId,
                     removed: true,
-                    revision: (await this.session.inspect()).canvasRevision,
+                    revision: latest.canvasRevision,
+                    layout: {
+                        ...layout,
+                        revision: latest.canvasRevision,
+                    },
                 }
             },
         )

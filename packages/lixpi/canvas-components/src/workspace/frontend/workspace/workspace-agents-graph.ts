@@ -2,6 +2,8 @@ import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     type ConversationEvent,
     type ConversationMessage,
+    type ConversationNativeAgentActivityReadRequest,
+    type ConversationNativeAgentSummary,
     type ConversationOperationSummary,
     type ConversationParticipant,
     type ConversationRun,
@@ -11,10 +13,11 @@ import {
     type WorkspaceAgentMonitorState,
 } from './workspace-agent-monitor.ts'
 
-export type AgentsGraphKind = 'harness' | 'conversation' | 'agent' | 'turn' | 'run' | 'task' | 'attempt' | 'tool' | 'report' | 'message' | 'output'
+export type AgentsGraphKind = 'harness' | 'conversation' | 'agent' | 'native-agent' | 'turn' | 'run' | 'task' | 'attempt' | 'tool' | 'report' | 'message' | 'output'
 
 type Harness = ConversationParticipant['harness']
 type WorkerState = 'working' | 'waiting-tools' | 'waiting-input' | 'stopping'
+export type NativeAgentActivityIdentity = Pick<ConversationNativeAgentActivityReadRequest, 'workspaceId' | 'conversationAssetId' | 'sessionGeneration' | 'observationId'>
 
 export type AgentsGraphNode = {
     id: string
@@ -29,6 +32,7 @@ export type AgentsGraphNode = {
     modelConfiguration?: NonNullable<WorkspaceAgentMonitorSession['status']>['modelConfiguration']
     workspaceId?: string
     sessionGeneration?: number
+    nativeObservation?: NativeAgentActivityIdentity
     outputAssetId?: string
     updatedAt?: number
     history?: string[]
@@ -69,6 +73,12 @@ const labels: Record<string, string> = {
     'needs-reauthentication': 'Needs sign-in',
     'awaiting-review': 'Waiting for review',
     'signed-out': 'Signed out',
+}
+
+const nativeCoverageLabels = {
+    reported: 'Harness-reported activity',
+    partial: 'Partial visibility',
+    unavailable: 'Activity unavailable',
 }
 
 export const agentsGraphStateLabel = (state: string): string => labels[state] ?? state.charAt(0).toUpperCase() + state.slice(1).replaceAll('-', ' ')
@@ -701,6 +711,19 @@ const projectSession = (
     ])]
 
     const responsePreviews = new Map<string, string>()
+    const nativeAgents = new Map<string, ConversationNativeAgentSummary>()
+    const rememberObservation = (observation: ConversationNativeAgentSummary): void => {
+        const previous = nativeAgents.get(observation.observationId)
+
+        if (
+            observation.sessionGeneration === status?.sessionGeneration
+            && (!previous || observation.revision > previous.revision)
+        )
+            nativeAgents.set(observation.observationId, observation)
+    }
+
+    for (const observation of session.nativeAgents ?? [])
+        rememberObservation(observation)
 
     for (const event of [...session.events].sort((left, right) => left.eventSeq - right.eventSeq)) {
         const updatedAt = event.createdAt
@@ -797,6 +820,14 @@ const projectSession = (
                 break
             case 'session.participant.changed':
                 agent(event.payload)
+
+                break
+            case 'native.child.changed':
+                if (
+                    event.workspaceId === conversation.workspaceId
+                    && event.conversationAssetId === conversationAssetId
+                )
+                    rememberObservation(event.payload)
 
                 break
             case 'run.state':
@@ -1124,6 +1155,50 @@ const projectSession = (
     for (const participant of session.participants)
         agent(participant)
 
+    for (const observation of nativeAgents.values()) {
+        const owner = id('agent', observation.parentParticipantId)
+
+        if (!graph.has(owner))
+            continue
+
+        const reportedParent = observation.parentage === 'linked'
+            && observation.parentObservationId
+            ? nativeAgents.get(observation.parentObservationId)
+            : undefined
+        const parent = reportedParent?.parentParticipantId === observation.parentParticipantId
+            && reportedParent.observationId !== observation.observationId
+            ? id('native-agent', reportedParent.observationId)
+            : undefined
+        const node = add(
+            'native-agent',
+            observation.observationId,
+            {
+                label: observation.label || 'Native subagent',
+                state: observation.state,
+                harness: observation.harness,
+                detail: nativeCoverageLabels[observation.coverage],
+                nativeObservation: {
+                    workspaceId: conversation.workspaceId,
+                    conversationAssetId,
+                    sessionGeneration: observation.sessionGeneration,
+                    observationId: observation.observationId,
+                },
+                updatedAt: observation.updatedAt,
+            },
+        )
+        const attempt = id('attempt', observation.parentAttemptId)
+        const anchor = graph.has(attempt) ? attempt : owner
+        graph.link(
+            parent ?? anchor,
+            node,
+            parent
+                || observation.parentage === 'root'
+                ? 'Observed native child'
+                : 'Observed under harness',
+            true,
+        )
+    }
+
     if (
         !session.error
         && (!status || status.lifecycle === 'active' || status.lifecycle === 'closing')
@@ -1258,11 +1333,18 @@ export const projectWorkspaceAgentsGraph = (state: WorkspaceAgentMonitorState): 
         result.nodes.map(node => [node.id, node]),
     )
     const activity = new Map<string, AgentsGraphNode>()
+    const observedOwners = new Set<string>()
     const sessions = new Map(
         state.sessions.map(session => [session.conversation.conversationAssetId, session]),
     )
 
     for (const edge of result.edges) {
+        if (
+            nodes.get(edge.from)?.kind === 'agent'
+            && nodes.get(edge.to)?.kind === 'native-agent'
+        )
+            observedOwners.add(edge.from)
+
         if (
             edge.label !== 'Ran turn'
             && edge.label !== 'Executed attempt'
@@ -1296,6 +1378,7 @@ export const projectWorkspaceAgentsGraph = (state: WorkspaceAgentMonitorState): 
         if (
             !activeState
             && !last
+            && !observedOwners.has(node.id)
         )
             return node
 

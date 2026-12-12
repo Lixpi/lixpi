@@ -1,0 +1,21 @@
+packages:
+  - "packages/lixpi/capability-system"
+  - "packages/lixpi/canvas-engine"
+  - "packages/lixpi/canvas-components"
+  - "packages/lixpi/constants/ts"
+  - "packages/lixpi/debug-tools/ts"
+  - "packages/lixpi/prosemirror"
+  - "packages/lixpi/prosemirror-themes"
+  - "packages/lixpi/test-utils"
+  - "packages/lixpi/ui-kit"
+  - "packages/lixpi/themes"
+  - "packages/lixpi/ui-primitives"
+  - "packages/lixpi/svg-primitives"
+  - "packages/lixpi/web-client-service-factory"
+
+allowBuilds:
+  "@parcel/watcher": true
+  esbuild: true
+
+overrides:
+  prosemirror-model: 1.25.12

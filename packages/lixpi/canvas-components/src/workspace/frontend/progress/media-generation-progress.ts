@@ -15,7 +15,7 @@ import {
 } from '@lixpi/ui-kit/svg'
 import {
     type AnimatedSvgIconInstance,
-} from '@lixpi/ui-primitives/svg'
+} from '@lixpi/svg-primitives'
 import { html } from '@lixpi/ui-primitives/dom'
 import { Lifetime } from '@lixpi/canvas-engine/frontend/runtime'
 import {

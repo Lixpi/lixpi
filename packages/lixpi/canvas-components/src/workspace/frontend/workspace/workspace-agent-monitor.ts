@@ -4,6 +4,7 @@ import {
     type ConversationChildTrace,
     type ConversationEvent,
     type ConversationLaunchChoice,
+    type ConversationNativeAgentSummary,
     type ConversationParticipant,
     type ConversationSessionCommandRecord,
     type ConversationSessionReadRequest,
@@ -22,6 +23,7 @@ export type WorkspaceAgentMonitorSession = {
     commands: ConversationSessionCommandRecord[]
     reports: ConversationTaskReport[]
     events: ConversationEvent[]
+    nativeAgents?: ConversationNativeAgentSummary[]
     historyComplete: boolean
     error?: string
 }
@@ -106,61 +108,6 @@ export class WorkspaceAgentMonitor {
         this.listeners.add(listener)
 
         return () => this.listeners.delete(listener)
-    }
-
-    async listModelProfiles(
-        workspaceId: string,
-        conversationAssetId: string,
-        generation: number,
-        cursor: string,
-    ) {
-        const status = await this.ports.session?.status({
-            protocolVersion: 1,
-            workspaceId,
-            conversationAssetId,
-            cursor,
-        })
-
-        if (
-            this.disposed
-            || status?.sessionGeneration !== generation
-            || !status.modelConfiguration?.canSelect
-        )
-            throw new Error('Model profiles are unavailable for this session.')
-
-        return status.modelConfiguration
-    }
-
-    async selectModelConfiguration(
-        workspaceId: string,
-        conversationAssetId: string,
-        sessionGeneration: number,
-        profileId?: string,
-    ): Promise<void> {
-        const session = this.ports.session
-
-        if (
-            !session
-            || this.disposed
-        )
-            throw new Error('The conversation is unavailable.')
-
-        const result = await session.command({
-            protocolVersion: 1,
-            workspaceId,
-            conversationAssetId,
-            sessionGeneration,
-            commandId: crypto.randomUUID(),
-            command: {
-                kind: 'select-model-configuration',
-                ...(profileId && { profileId }),
-            },
-        })
-
-        if (result.status === 'rejected')
-            throw new Error(result.error.message)
-
-        await this.refresh()
     }
 
     async start(): Promise<void> {
@@ -566,7 +513,7 @@ export class WorkspaceAgentMonitor {
             const refreshRecords = !previous
                 || previous.error
                 || history.cursor !== this.history.get(key)?.cursor
-            const [commands, reports] = refreshRecords ? await Promise.all([
+            const records = refreshRecords ? Promise.all([
                 this.pages(async cursor => {
                     const page = await session.activity({
                         ...scope,
@@ -591,7 +538,11 @@ export class WorkspaceAgentMonitor {
                         cursor: page.cursor,
                     }
                 }),
-            ]) : [previous.commands, previous.reports]
+            ]) : [previous.commands, previous.reports] as const
+            const [[commands, reports], nativeAgents] = await Promise.all([
+                records,
+                this.readNativeAgents(scope, status.sessionGeneration),
+            ])
 
             if (
                 this.disposed
@@ -608,6 +559,7 @@ export class WorkspaceAgentMonitor {
                 commands,
                 reports,
                 events: history.events,
+                nativeAgents: nativeAgents ?? (previous?.status?.sessionGeneration === status.sessionGeneration ? previous.nativeAgents : undefined),
                 historyComplete: history.historyComplete && history.cursor >= conversation.eventSeq,
             }
         } catch (error) {
@@ -621,6 +573,41 @@ export class WorkspaceAgentMonitor {
                 ...(previous ?? blankSession(snapshot!)),
                 error: 'Could not refresh this agent session.',
             }
+        }
+    }
+
+    private async readNativeAgents(
+        scope: ConversationSessionReadRequest,
+        sessionGeneration: number,
+    ): Promise<ConversationNativeAgentSummary[] | undefined> {
+        const read = this.ports.session?.nativeAgents
+
+        if (!read)
+            return undefined
+
+        try {
+            return await this.pages(async cursor => {
+                const page = await read({
+                    ...scope,
+                    view: 'native-agents',
+                    sessionGeneration,
+                    cursor,
+                    limit: pageSize,
+                })
+
+                if (
+                    page.view !== 'native-agents'
+                    || page.sessionGeneration !== sessionGeneration
+                )
+                    throw new Error('Native agent activity changed while loading.')
+
+                return page
+            })
+        } catch (error) {
+            if (accessLost(error))
+                throw error
+
+            return undefined
         }
     }
 

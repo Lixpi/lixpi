@@ -2,7 +2,9 @@ import {
     type AgentTierBand,
     type ConversationDeliveryFailureNotice,
     type ConversationFileLock,
+    type ConversationNativeAgentSummary,
     type ConversationParticipant,
+    type ConversationParticipantHarness,
     type ConversationPeerMessage,
     type ConversationReportDeliveryFailure,
     type ConversationSessionCommandKind,
@@ -13,6 +15,7 @@ import {
 } from './agent-session.ts'
 import {
     type AiInteractionMediaGenerationRequest,
+    type AiModel,
 } from './types.ts'
 
 export const AGENT_CONVERSATION_PROTOCOL_VERSION = 1
@@ -128,6 +131,8 @@ export type ConversationCommandBase = {
 
 export type ConversationCreateRequest = Omit<ConversationCommandBase, 'conversationAssetId'> & {
     clientConversationId: string
+    inheritFromConversationAssetId?: string
+    modelProfileId?: string
     settings?: Partial<ConversationSettings>
 }
 
@@ -398,6 +403,66 @@ export type AgentOperation = {
     updatedAt: number
 }
 
+// What produced one assistant reply, recorded when the reply was executed.
+// Every field except the harness is present only when the execution path
+// knew it, so a reader never sees a guessed provider, model or effort. Model
+// titles and the icon come from the catalog row the reply ran on.
+export type ConversationResponseMetadata = {
+    harness: ConversationParticipantHarness
+    provider?: string
+    modelId?: string
+    modelTitle?: string
+    modelShortTitle?: string
+    iconName?: string
+    reasoningEffort?: string
+    reasoningMode?: string
+    reasoningVerbosity?: string
+}
+
+export type ConversationResponseMetadataFacts = Partial<Omit<ConversationResponseMetadata, 'harness'>>
+
+const CONVERSATION_RESPONSE_METADATA_FIELDS = [
+    'provider',
+    'modelId',
+    'modelTitle',
+    'modelShortTitle',
+    'iconName',
+    'reasoningEffort',
+    'reasoningMode',
+    'reasoningVerbosity',
+] as const satisfies ReadonlyArray<keyof ConversationResponseMetadataFacts>
+
+const CONVERSATION_RESPONSE_METADATA_VALUE_MAX_LENGTH = 256
+
+// Drops blank or oversized values and writes the fields in one order, so the
+// same facts always serialize identically and re-projection finds no change.
+export const conversationResponseMetadata = (
+    harness: ConversationParticipantHarness,
+    facts: ConversationResponseMetadataFacts = {},
+): ConversationResponseMetadata =>
+    Object.fromEntries([
+        ['harness', harness],
+        ...CONVERSATION_RESPONSE_METADATA_FIELDS.flatMap(key => {
+            const raw = facts[key]
+            const value = typeof raw === 'string' ? raw.trim() : ''
+
+            return value
+                && value.length <= CONVERSATION_RESPONSE_METADATA_VALUE_MAX_LENGTH
+                ? [[key, value]]
+                : []
+        }),
+    ]) as ConversationResponseMetadata
+
+// The display facts the model catalog records for the model a reply ran on.
+// The colored icon variant is preferred; the catalog falls back to iconName.
+export const conversationResponseCatalogModel = (model: Pick<AiModel, 'provider' | 'modelVersion' | 'title' | 'shortTitle' | 'iconName' | 'colorIconName'>): ConversationResponseMetadataFacts => ({
+    provider: model.provider,
+    modelId: model.modelVersion,
+    modelTitle: model.title,
+    modelShortTitle: model.shortTitle,
+    iconName: model.colorIconName ?? model.iconName,
+})
+
 export type ConversationMessage = {
     messageId: string
     turnId: string
@@ -409,6 +474,7 @@ export type ConversationMessage = {
     authorLabel?: string
     participantId?: string
     nativeResponseAttemptId?: string
+    responseMetadata?: ConversationResponseMetadata
     complete: boolean
     createdAt: number
     orderKey?: string
@@ -498,6 +564,7 @@ export type ConversationEventPayloads = {
         sessionGeneration: number
     }
     'session.participant.changed': ConversationParticipant
+    'native.child.changed': ConversationNativeAgentSummary
     'session.attempt.changed': Pick<ConversationTaskAttempt, 'taskId' | 'attemptId' | 'participantId' | 'state' | 'turnId' | 'terminationReason' | 'terminationRequestedAt' | 'terminationConfirmedAt' | 'predecessorAttemptId' | 'recoveryOrigin' | 'nativeTurnEndedAt' | 'providerQuotaRetryAt'>
     'session.report.completed': Pick<ConversationTaskReport, 'reportSeq' | 'taskId' | 'attemptId' | 'reporterParticipantId' | 'delegatorParticipantId'>
     // `recipientParticipantId` is the session lead that receives the report

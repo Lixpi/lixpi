@@ -37,7 +37,7 @@ export type BranchMarkerModelDetail = {
 }
 
 export type WorkspaceBranchMarkerModelsPorts = {
-    models: WorkspaceCanvasHost['models']
+    models: Pick<WorkspaceCanvasHost['models'], 'read' | 'modelIcon' | 'providerIcon'>
     getCanvasNodes: () => readonly CanvasNode[]
     getGeneratedOutputNodes: (node: BranchMarkerNode) => GeneratedOutputCanvasNode[]
 }

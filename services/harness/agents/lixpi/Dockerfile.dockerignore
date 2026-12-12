@@ -8,6 +8,7 @@
 !packages/lixpi/themes/**
 !packages/lixpi/ui-kit/**
 !packages/lixpi/ui-primitives/**
+!packages/lixpi/svg-primitives/**
 !packages/lixpi/test-utils/**
 !packages/lixpi/constants/*.json
 !packages/lixpi/constants/ts/*.ts

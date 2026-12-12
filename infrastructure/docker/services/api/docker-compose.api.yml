@@ -42,8 +42,8 @@ services:
             # Auth0 config
             AUTH0_DOMAIN: ${AUTH0_DOMAIN}
             AUTH0_API_IDENTIFIER: ${AUTH0_API_IDENTIFIER}
-            ACCOUNT_ADMISSION_ENABLED: ${ACCOUNT_ADMISSION_ENABLED}
-            ACCOUNT_ADMISSION_STREAM: ${ACCOUNT_ADMISSION_STREAM}
+            ACCOUNT_ADMISSION_ENABLED: ${ACCOUNT_ADMISSION_ENABLED-false}
+            ACCOUNT_ADMISSION_STREAM: ${ACCOUNT_ADMISSION_STREAM-}
 
             # LocalAuth0 mock config
             MOCK_AUTH0: ${MOCK_AUTH0}
@@ -57,6 +57,8 @@ services:
             NATS_AGENT_RUNNER_ENROLLMENTS: ${NATS_AGENT_RUNNER_ENROLLMENTS:-[]}
             NATS_REGISTRATION_PASSWORD: ${NATS_REGISTRATION_PASSWORD}
 
+            CANVAS_RENDERER_SOCKET_PATH: ${CANVAS_RENDERER_SOCKET_PATH-/run/lixpi-canvas-renderer/render.sock}
+
             AGENT_NATIVE_SANDBOX_RUNNER_ID: ${AGENT_NATIVE_SANDBOX_RUNNER_ID:-}
             AGENT_NATIVE_SANDBOX_PROFILE_ID: ${AGENT_NATIVE_SANDBOX_PROFILE_ID:-}
             AGENT_MAX_MODEL_CALLS: ${AGENT_MAX_MODEL_CALLS}
@@ -66,9 +68,17 @@ services:
             AGENT_DELEGATION_WAIT_MS: ${AGENT_DELEGATION_WAIT_MS}
             SAVE_LLM_RESPONSES_TO_DEBUG_DIR: ${SAVE_LLM_RESPONSES_TO_DEBUG_DIR}
 
-            METRICS_ENABLED: ${METRICS_ENABLED}
+            METRICS_ENABLED: ${METRICS_ENABLED-false}
+            METRICS_FAIL_OPEN: ${METRICS_FAIL_OPEN-false}
+            METRICS_REQUEST_TIMEOUT_MS: ${METRICS_REQUEST_TIMEOUT_MS-3000}
 
         volumes:
+            - type: volume
+              source: canvas-renderer-socket
+              target: /run/lixpi-canvas-renderer
+              read_only: true
+              volume:
+                  nocopy: true
             - browser-terminal-control:/run/lixpi-claude:ro
             - aws-config:/root/.aws:cached    # AWS SSO credentials
             - ../../../../.aws/config:/root/.aws/config:cached    # AWS SSO profile definitions

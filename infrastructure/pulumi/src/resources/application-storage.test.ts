@@ -8,9 +8,9 @@ import {
 import * as pulumi from '@pulumi/pulumi'
 
 vi.mock('../helpers/docker/build-helpers.ts', () => ({
-    buildDockerImage: () => ({
+    buildDockerImage: ({ imageName }: { imageName: string }) => ({
         imageRef: 'test:local',
-        image: new pulumi.ComponentResource('test:build:Image', 'application-image'),
+        image: new pulumi.ComponentResource('test:build:Image', `${imageName}-application-image`),
         repository: undefined,
     }),
 }))
@@ -22,11 +22,22 @@ vi.mock('../constants/logging.ts', () => ({
 const providerUsageEnvironment = {
     METRICS_ENABLED: 'true',
     METRICS_FAIL_OPEN: 'false',
-    METRICS_REQUEST_TIMEOUT_MS: '3000',
+    METRICS_REQUEST_TIMEOUT_MS: '4500',
 } as const
 const resources: pulumi.runtime.MockResourceArgs[] = []
 const resolveOutput = <T>(value: pulumi.Input<T>): Promise<T> => new Promise(resolve => void pulumi.output(value).apply(result => void resolve(result)))
+const readTaskEnvironment = (definitions: string): Record<string, string> => {
+    const [container] = JSON.parse(definitions) as Array<{
+        environment: Array<{
+            name: string
+            value: string
+        }>
+    }>
+
+    return Object.fromEntries(container.environment.map(entry => [entry.name, entry.value]))
+}
 let tableArns: string[]
+let deployApiWithUsageReporting: () => Promise<string>
 
 beforeAll(async () => {
     process.env.ORG_NAME = 'test'
@@ -68,7 +79,7 @@ beforeAll(async () => {
         ...tables
     } = await createDynamoDbTables()
     expect(outputs).not.toHaveProperty('applicationEventJournalTableName')
-    const api = await createMainApiService({
+    const args = {
         ecsCluster: {
             id: cluster.outputs.clusterId,
             arn: cluster.outputs.clusterArn,
@@ -82,13 +93,26 @@ beforeAll(async () => {
             accountAdmissionTableArn: 'arn:aws:dynamodb:us-east-1:123456789012:table/Test-Account-Admission-Storage',
         },
         environment: {
-            ...providerUsageEnvironment,
             NATS_SERVERS: 'nats://broker:4222',
             NATS_API_NKEY_SEED: 'synthetic-api-seed',
         } as any,
         dockerBuildContext: 'unused',
         dockerfilePath: 'unused',
-    })
+    }
+    const api = await createMainApiService(args)
+    deployApiWithUsageReporting = async () => {
+        const usageApi = await createMainApiService({
+            ...args,
+            serviceName: 'usage-api',
+            environment: {
+                ...args.environment,
+                ...providerUsageEnvironment,
+            },
+        })
+
+        return await resolveOutput(usageApi.taskDefinition.containerDefinitions)
+    }
+
     tableArns = await Promise.all(Object.values(tables).map(table => resolveOutput(table.arn)))
     await Promise.all([resolveOutput(api.ecsService.urn), resolveOutput(api.taskDefinition.containerDefinitions)])
     await vi.waitFor(() => expect(resources.some(resource => resource.name.endsWith('-dynamo-policy'))).toBe(true))
@@ -96,31 +120,20 @@ beforeAll(async () => {
 
 describe('API deployment with native NATS storage', () => {
     it.each([
-        {},
-        {
-            ...providerUsageEnvironment,
-            METRICS_ENABLED: 'false',
-        },
-        {
-            ...providerUsageEnvironment,
-            METRICS_FAIL_OPEN: 'true',
-        },
-        {
-            ...providerUsageEnvironment,
-            METRICS_REQUEST_TIMEOUT_MS: undefined,
-        },
-        {
-            ...providerUsageEnvironment,
-            METRICS_REQUEST_TIMEOUT_MS: '0',
-        },
-        {
-            ...providerUsageEnvironment,
-            METRICS_REQUEST_TIMEOUT_MS: '2147483648',
-        },
-    ])('rejects a hosted API without valid fail-closed metering (%j)', async environment => {
+        ['METRICS_ENABLED', '', 'METRICS_ENABLED must be true or false'],
+        ['METRICS_ENABLED', 'TRUE', 'METRICS_ENABLED must be true or false'],
+        ['METRICS_FAIL_OPEN', 'TRUE', 'METRICS_FAIL_OPEN must be true or false'],
+        ['METRICS_FAIL_OPEN', 'true', 'Enabled provider usage reporting requires fail-closed authorization'],
+        ['METRICS_REQUEST_TIMEOUT_MS', '0', 'METRICS_REQUEST_TIMEOUT_MS'],
+        ['METRICS_REQUEST_TIMEOUT_MS', '2147483648', 'METRICS_REQUEST_TIMEOUT_MS'],
+    ])('rejects %s=%s before creating infrastructure', async (setting, value, error) => {
         const { createMainApiService } = await import('./main-api-service.ts')
         const before = resources.length
-        await expect(createMainApiService({ environment } as any)).rejects.toThrow('Hosted API deployment requires')
+        const environment = {
+            ...providerUsageEnvironment,
+            [setting]: value,
+        }
+        await expect(createMainApiService({ environment } as any)).rejects.toThrow(error)
         expect(resources).toHaveLength(before)
     })
 
@@ -179,15 +192,13 @@ describe('API deployment with native NATS storage', () => {
 
     it('configures the API with NATS credentials and no archive or migration environment', () => {
         const task = resources.find(resource => resource.type === 'aws:ecs/taskDefinition:TaskDefinition')!
-        const container = JSON.parse(task.inputs.containerDefinitions)[0]
-        const environment = Object.fromEntries(container.environment.map((entry: {
-            name: string
-            value: string
-        }) => [entry.name, entry.value]))
+        const environment = readTaskEnvironment(task.inputs.containerDefinitions)
         expect(environment).toEqual({
-            ...providerUsageEnvironment,
             NATS_SERVERS: 'nats://broker:4222',
             NATS_API_NKEY_SEED: 'synthetic-api-seed',
+            METRICS_ENABLED: 'false',
+            METRICS_FAIL_OPEN: 'false',
+            METRICS_REQUEST_TIMEOUT_MS: '3000',
         })
         expect(task.inputs).toMatchObject({
             requiresCompatibilities: ['FARGATE'],
@@ -218,5 +229,10 @@ describe('API deployment with native NATS storage', () => {
         expect(resources.filter(resource => resource.type === 'aws:dynamodb/table:Table').some(resource => resource.inputs.name.includes('Admission'))).toBe(false)
         const actions: string[] = statements.flatMap(statement => statement.Action)
         expect(actions.filter(action => action.startsWith('s3:') || action.startsWith('ecs:'))).toEqual([])
+    })
+
+    it('preserves explicit enabled, fail-closed usage reporting in the ECS task', async () => {
+        const environment = readTaskEnvironment(await deployApiWithUsageReporting())
+        expect(environment).toMatchObject(providerUsageEnvironment)
     })
 })

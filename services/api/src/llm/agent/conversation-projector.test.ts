@@ -328,6 +328,93 @@ describe('conversation transcript projection', () => {
         expect(events).toHaveLength(count)
     })
 
+    it('carries recorded response metadata through streaming, completion and a metadata change', async () => {
+        const fixture = await projectionFixture()
+        const responseMetadata = {
+            harness: 'lixpi' as const,
+            provider: 'OpenAI',
+            modelId: 'gpt-5.6-terra',
+            modelTitle: 'GPT-5.6 Terra',
+            modelShortTitle: 'Terra',
+            iconName: 'gptColorIcon',
+            reasoningEffort: 'low',
+        }
+        const message = {
+            messageId: '0001-1-response',
+            turnId: 'turn',
+            role: 'assistant' as const,
+            text: 'Streaming',
+            responseMetadata,
+            complete: false,
+            createdAt: 1001,
+        }
+        const projectedResponse = async () => new HeadlessProseMirrorEngine({
+            registry: createCoreDocumentKindRegistry(),
+            kindId: DOCUMENT_TYPE.ASSET_CONVERSATION,
+            doc: (await fixture.document())!.doc,
+        }).doc.firstChild!.lastChild!
+
+        await fixture.owner.partialMessage(message, message.text, 0)
+        await fixture.projector.project(fixture.owner)
+        expect((await projectedResponse()).attrs).toMatchObject({
+            aiProvider: 'OpenAI',
+            responseMetadata,
+            isReceivingAnimation: true,
+        })
+
+        await fixture.owner.message({
+            ...message,
+            text: 'Streaming finished.',
+            complete: true,
+        })
+        await fixture.projector.project(fixture.owner)
+        expect((await projectedResponse()).attrs).toMatchObject({
+            aiProvider: 'OpenAI',
+            responseMetadata,
+            isReceivingAnimation: false,
+        })
+        const count = fixture.events.length
+        await fixture.projector.project(fixture.owner)
+        expect(fixture.events).toHaveLength(count)
+
+        const native = {
+            harness: 'claude-code' as const,
+            modelId: 'claude-unlisted',
+        }
+        await fixture.repository.commit([fixture.repository.replace(fixture.partition, `MESSAGE#${message.messageId}`, {
+            ...message,
+            text: 'Streaming finished.',
+            responseMetadata: native,
+            complete: true,
+        })])
+        await fixture.projector.project(fixture.owner)
+        const changed = await projectedResponse()
+        expect(changed.attrs.responseMetadata).toEqual(native)
+        expect(changed.attrs.aiProvider).toBe('')
+        expect(changed.textContent).toBe('Streaming finished.')
+    })
+
+    it('records no provider on a reply without response metadata', async () => {
+        const fixture = await projectionFixture()
+        await fixture.owner.message({
+            messageId: '0001-1-response',
+            turnId: 'turn',
+            role: 'assistant',
+            text: 'No recorded execution.',
+            complete: true,
+            createdAt: 1001,
+        })
+        await fixture.projector.project(fixture.owner)
+        const response = new HeadlessProseMirrorEngine({
+            registry: createCoreDocumentKindRegistry(),
+            kindId: DOCUMENT_TYPE.ASSET_CONVERSATION,
+            doc: (await fixture.document())!.doc,
+        }).doc.firstChild!.lastChild!
+        expect(response.attrs.aiProvider).toBe('')
+        expect(response.attrs.responseMetadata).toBeNull()
+        expect(fixture.events.every(event => event.aiProvider === undefined)).toBe(true)
+    })
+
     it('recovers a committed projection after transaction acknowledgement loss without appending again', async () => {
         const fixture = await projectionFixture()
         fixture.database.failAfterCommit = true

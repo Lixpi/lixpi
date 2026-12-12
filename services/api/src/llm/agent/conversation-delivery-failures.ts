@@ -1,4 +1,5 @@
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import {
     runnerBindingAdmissionFence,
     runnerSignInAllows,
@@ -108,6 +109,25 @@ const prompt = (
 })
 
 export class ConversationDeliveryFailures {
+    private async allowsBoundSignIn(binding: BoundRunnerParticipant): Promise<boolean> {
+        if (
+            !binding.claudeProfileScope
+            && !binding.codexProfileScope
+        )
+            return true
+
+        const identity = await RunnerAccountIdentity.forStoredSubject(binding.userId)
+
+        return RunnerAccountIdentity.run(
+            identity,
+            () => runnerSignInAllows(
+                binding,
+                binding.userId,
+                binding.account,
+            ),
+        )
+    }
+
     private readonly outbox: ConversationSessionOutbox
 
     constructor(private readonly repository: ConversationRepository) {
@@ -211,11 +231,7 @@ export class ConversationDeliveryFailures {
                 binding.workspaceId !== meta.workspaceId ||
                 binding.conversationAssetId !== meta.conversationAssetId ||
                 binding.leaseExpiresAt <= ports.now() ||
-                !runnerSignInAllows(
-                    binding,
-                    binding.userId,
-                    binding.account,
-                ))
+                !(await this.allowsBoundSignIn(binding)))
         )
             return 'defer'
 
@@ -286,6 +302,7 @@ export class ConversationDeliveryFailures {
                     },
                 },
             ),
+            userId,
         )
 
         if (result.status !== 'rejected')

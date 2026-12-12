@@ -38,6 +38,12 @@ export type RunnerLease = {
     sandboxUser?: string
     profileScope?: string
     mcpRelay?: boolean
+    nativeSubagents?: true
+    restartEpoch?: number
+    restartContainerId?: string
+    restartPendingStop?: true
+    restartInterrupt?: true
+    restartQuiesced?: true
     privateTools?: boolean
     privateToolOperations?: string[]
     grants: SandboxGrant[]

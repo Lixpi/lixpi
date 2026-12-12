@@ -42,15 +42,19 @@
     li {
         position: relative;
     }
-    p {
-        font-size: calc(var(--canvas-font-size, 15px) * 16 / 15);
-        margin-bottom: 0;
-        line-height: calc(var(--canvas-line-height, 1.5) * 1.45 / 1.5);
-        position: relative;
-        &::spelling-error {
-            border: 1px solid orange;
-            text-decoration: wavy orange;
-        }
+}
+
+// Document defaults must not override typography owned by embedded NodeViews.
+// Keep this fallback below component selectors in the cascade.
+:where(.ProseMirror p) {
+    font-size: var(--canvas-font-size, var(--web-client-font-body, 15px));
+    margin-bottom: 0;
+    line-height: var(--web-client-line-height-body, 1.65);
+    position: relative;
+
+    &::spelling-error {
+        border: 1px solid orange;
+        text-decoration: wavy orange;
     }
 }
 

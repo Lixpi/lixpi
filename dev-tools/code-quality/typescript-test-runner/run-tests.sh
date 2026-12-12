@@ -103,6 +103,13 @@ run_shared() {
 }
 
 case "$domain" in
+    canvas-renderer)
+        canvas_renderer_dir=/usr/src/service/canvas-renderer
+        mkdir -p "$canvas_renderer_dir/packages/lixpi"
+        tar -C /usr/src/canvas-renderer-source --exclude=node_modules --exclude=dist -cf - . | tar -C "$canvas_renderer_dir" -xf -
+        tar -C /usr/src/canvas-renderer-packages --exclude=node_modules -cf - capability-system canvas-engine canvas-components constants debug-tools prosemirror prosemirror-themes test-utils ui-kit themes ui-primitives svg-primitives web-client-service-factory | tar -C "$canvas_renderer_dir/packages/lixpi" -xf -
+        run_domain canvas-renderer "$@"
+        ;;
     infrastructure)
         mkdir -p /usr/src/nats-infrastructure/packages/lixpi
         cp -R /usr/src/infrastructure-source /usr/src/nats-infrastructure/infrastructure

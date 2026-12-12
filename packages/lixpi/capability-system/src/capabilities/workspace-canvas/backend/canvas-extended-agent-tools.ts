@@ -87,6 +87,8 @@ const failureGuidance: Record<string, string> = {
     CANVAS_NODE_ASSET_CHANGED: 'The node points to a different Asset. Inspect the canvas before retrying.',
     CANVAS_REMOVAL_NEIGHBORS_CHANGED: 'The node gained a child or connection while waiting. Inspect the canvas before retrying.',
     CANVAS_REVIEW_TARGETS_CHANGED: 'The generated outputs in this review changed while waiting. Inspect the canvas before retrying.',
+    CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE: 'The generated-output review changes layout and cannot be safely previewed and saved in one agent operation. Review the output through the workspace controls.',
+    CANVAS_GENERATION_HAS_GROUPED_CHILDREN: 'Move unrelated children out of the generation grouping before cancelling it.',
     CANVAS_GENERATION_TARGETS_CHANGED: 'The canvas placements of this generation changed while waiting. Inspect the generation before retrying.',
     CANVAS_REVISION_CONFLICT: 'The graph changed. Inspect the latest canvas and reapply the requested change to that state.',
     STALE_CANVAS_STATE: 'The graph changed. Inspect the latest canvas and reapply the requested change to that state.',

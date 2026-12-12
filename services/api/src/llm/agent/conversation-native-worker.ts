@@ -340,7 +340,9 @@ export class ConversationNativeWorker {
                     reason: 'CONVERSATION_RUNNER_PROFILE_UNAVAILABLE',
                 }
 
-            if (intent.account?.subject !== intent.actorUserId)
+            const identity = access.runnerIdentity ?? access.account
+
+            if (identity?.subject !== intent.actorUserId)
                 return {
                     status: 'waiting',
                     reason: 'CONVERSATION_LAUNCH_PRINCIPAL_MISMATCH',
@@ -351,7 +353,7 @@ export class ConversationNativeWorker {
                 profileId: placement.profileId,
                 isolation: placement.isolation,
                 participantKey: environmentParticipantKey(
-                    getAgentRunnerCustomerId(intent.account.identityKey),
+                    getAgentRunnerCustomerId(identity.identityKey),
                     {
                         organizationId: meta.organizationId,
                         workspaceId: meta.workspaceId,

@@ -455,9 +455,33 @@ describe('shared grouped wizard', () => {
                 updateMode = 'overwrite'
 
             await writeFiles(await collect())
-            const { manifest } = readRegistration(savedContent())
+            const {
+                env,
+                manifest,
+            } = readRegistration(savedContent())
+            expect(env.MOCK_AUTH0).toBe('true')
+            expect(env.ACCOUNT_ADMISSION_ENABLED).toBe('false')
+            expect(env.METRICS_ENABLED).toBe('false')
             expect(manifest.version).toBe(1)
             expect(manifest.browsers[0].issuer).toBe('http://localhost:3000/')
+            expect(manifest.browsers[0].admission).toBeUndefined()
+        })
+
+        it('preserves explicit admission and usage reporting settings on a partial save', async () => {
+            const updates = new EnvFileUpdates(original!)
+            updates.setValue('ACCOUNT_ADMISSION_ENABLED', 'true')
+            updates.setValue('ACCOUNT_ADMISSION_STREAM', 'ACCOUNTS')
+            updates.setValue('METRICS_ENABLED', 'true')
+            original = updates.render()
+
+            await writeFiles(await collect())
+            const {
+                env,
+                manifest,
+            } = readRegistration(savedContent())
+            expect(env.ACCOUNT_ADMISSION_ENABLED).toBe('true')
+            expect(env.METRICS_ENABLED).toBe('true')
+            expect(manifest.browsers[0].admission.stream).toBe('ACCOUNTS')
         })
 
         it('adds missing registration settings during a partial save with every group skipped', async () => {

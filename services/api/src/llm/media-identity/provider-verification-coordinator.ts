@@ -26,6 +26,7 @@ import { MediaGenerationRequestEventLog } from '../../services/media-generation-
 import { updateMediaGenerationOperationNode } from '../../services/media-generation-operation-projection.ts'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import {
     type AccountRequestScope,
 } from '../../services/account-request-scopes.ts'
@@ -177,13 +178,15 @@ export class ProviderVerificationCoordinator {
     }> {
         const scope = AccountRequestContext.current()
 
+        const identity = RunnerAccountIdentity.current(userId) ?? scope?.account
+
         if (
-            scope?.account.subject !== userId
+            identity?.subject !== userId
             || requester.userId !== userId
         )
             throw new Error('ACCOUNT_ADMISSION_DENIED')
 
-        scope.assertActive()
+        scope?.assertActive()
 
         const authorized = await MediaGenerationRequestModel.getAuthorized({
             generationRequestId,
@@ -242,7 +245,7 @@ export class ProviderVerificationCoordinator {
             generationRequestId,
             workspaceId,
             userId,
-            runnerCustomerId: getAgentRunnerCustomerId(scope.account.identityKey),
+            runnerCustomerId: getAgentRunnerCustomerId(identity.identityKey),
             provider: 'BytePlus',
             assetId,
             assetRevision: asset.revision,
@@ -377,11 +380,12 @@ export class ProviderVerificationCoordinator {
 
         const state = verifyProviderVerificationState(stateToken)
         const scope = AccountRequestContext.current()
+        const identity = RunnerAccountIdentity.current() ?? scope?.account
 
         if (
             state.userId !== userId
             || requester.userId !== userId
-            || (scope && (scope.account.subject !== userId || getAgentRunnerCustomerId(scope.account.identityKey) !== state.runnerCustomerId))
+            || (identity && (identity.subject !== userId || getAgentRunnerCustomerId(identity.identityKey) !== state.runnerCustomerId))
         )
             throw new Error('PROVIDER_VERIFICATION_USER_MISMATCH')
 

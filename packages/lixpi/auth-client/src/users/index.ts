@@ -1,4 +1,5 @@
 export {
+    AccountSetupConflict,
     createUserService,
     type UserRequestClient,
     type UserServiceConfig,

@@ -27,6 +27,11 @@ import (
 )
 
 func serve(ctx context.Context, config, routes string, check bool) error {
+	accountAdmission := os.Getenv("ACCOUNT_ADMISSION_ENABLED")
+	if accountAdmission != "" && accountAdmission != "false" && accountAdmission != "true" {
+		return errors.New("ACCOUNT_ADMISSION_ENABLED must be true or false")
+	}
+
 	p, err := policy.Transport()
 	if err != nil {
 		return fmt.Errorf("load broker transport policy: %w", err)
@@ -235,7 +240,7 @@ func serve(ctx context.Context, config, routes string, check bool) error {
 
 	var deployment *maintenance.DeploymentIdentity
 
-	if os.Getenv("ACCOUNT_ADMISSION_ENABLED") == "true" {
+	if accountAdmission == "true" {
 		hostname, err := os.Hostname()
 		if err != nil {
 			return fmt.Errorf("read broker container hostname: %w", err)

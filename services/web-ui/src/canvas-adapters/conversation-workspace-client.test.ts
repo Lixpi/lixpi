@@ -19,6 +19,60 @@ const auth = {
 beforeEach(() => vi.clearAllMocks())
 
 describe('ConversationWorkspaceClient', () => {
+    it('uses the authenticated workspace subjects for agent configuration decisions', async () => {
+        const request = vi.fn(async () => ({}))
+        vi.mocked(servicesStore.getData).mockReturnValue({ request } as never)
+        const client = new ConversationWorkspaceClient(auth as unknown as AuthClientInstance, {} as AssetService)
+        const configuration = client.ports.agentConfiguration!
+        const scope = { workspaceId: 'workspace' }
+        const update = {
+            ...scope,
+            expectedRevision: 3,
+            selectModelRouting: true as const,
+            settings: {
+                lead: { harnessId: 'lixpi' as const },
+                modelRouting: { kind: 'account-default' as const },
+                nativeSubagents: {
+                    codex: true,
+                    'claude-code': false,
+                },
+            },
+        }
+        const pending = {
+            ...scope,
+            expectedRevision: 3,
+            changeId: 'change',
+        }
+        const decision = {
+            ...pending,
+            obstacleDigest: 'current',
+            decision: 'finish-current-work' as const,
+        }
+        const subjects = NATS_SUBJECTS.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION
+        await configuration.get(scope)
+        await configuration.update(update)
+        await configuration.decide(decision)
+        await configuration.cancel(pending)
+        expect(request.mock.calls).toEqual([
+            [subjects.GET, {
+                token: 'token',
+                ...scope,
+            }],
+            [subjects.UPDATE, {
+                token: 'token',
+                ...update,
+            }],
+            [subjects.DECIDE, {
+                token: 'token',
+                ...decision,
+            }],
+            [subjects.CANCEL, {
+                token: 'token',
+                ...pending,
+            }],
+        ])
+    })
+
     it('requests account harness inventory independently of saved orchestration settings', async () => {
         const inventory = [{
             harness: 'codex',
@@ -33,6 +87,59 @@ describe('ConversationWorkspaceClient', () => {
             token: 'token',
             includeWorkspaceAgentInventory: true,
         }, 25_000)
+    })
+
+    it('reads native observations and child activity on the authenticated session activity subject', async () => {
+        const tree = {
+            view: 'native-agents' as const,
+            sessionGeneration: 2,
+            items: [],
+        }
+        const detail = {
+            view: 'native-agent-activity' as const,
+            sessionGeneration: 2,
+            observationId: 'observed-child',
+            items: [],
+        }
+        const request = vi.fn()
+            .mockResolvedValueOnce(tree)
+            .mockResolvedValueOnce(detail)
+            .mockResolvedValueOnce({ error: 'STALE_CONVERSATION_SESSION' })
+            .mockResolvedValueOnce({ error: 'The server could not finish the request.' })
+        vi.mocked(servicesStore.getData).mockReturnValue({ request } as never)
+        const client = new ConversationWorkspaceClient(auth as unknown as AuthClientInstance, {} as AssetService)
+        const scope = {
+            protocolVersion: 1 as const,
+            workspaceId: 'workspace',
+            conversationAssetId: 'conversation',
+            sessionGeneration: 2,
+        }
+        const treeRead = {
+            ...scope,
+            view: tree.view,
+        }
+        const detailRead = {
+            ...scope,
+            view: detail.view,
+            observationId: detail.observationId,
+            cursor: 'opaque-cursor',
+        }
+        await expect(client.ports.session?.nativeAgents?.(treeRead)).resolves.toBe(tree)
+        await expect(client.ports.session?.nativeAgentActivity?.(detailRead)).resolves.toBe(detail)
+        expect(request).toHaveBeenNthCalledWith(1, NATS_SUBJECTS.CONVERSATION_SUBJECTS.SESSION_ACTIVITY, {
+            token: 'token',
+            ...treeRead,
+        })
+        expect(request).toHaveBeenNthCalledWith(2, NATS_SUBJECTS.CONVERSATION_SUBJECTS.SESSION_ACTIVITY, {
+            token: 'token',
+            ...detailRead,
+        })
+        await expect(client.ports.session?.nativeAgentActivity?.(detailRead)).rejects.toMatchObject({
+            code: 'STALE_CONVERSATION_SESSION',
+        })
+        await expect(client.ports.session?.nativeAgentActivity?.(detailRead)).rejects.toMatchObject({
+            message: 'The server could not finish the request.',
+        })
     })
 
     it('requests local reasoning models using only the authenticated conversation client identity', async () => {

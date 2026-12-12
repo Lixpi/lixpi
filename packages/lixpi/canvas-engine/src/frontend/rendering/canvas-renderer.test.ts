@@ -22,6 +22,7 @@ vi.mock('pixi.js', async importOriginal => {
         renderer = {
             resize: vi.fn(),
             render: vi.fn(),
+            extract: { canvas: vi.fn(() => ({ marker: 'exported' })) },
             gpu: { device: { queue: { onSubmittedWorkDone: vi.fn(async () => {}) } } },
         }
         render = vi.fn()
@@ -92,6 +93,34 @@ const flushFrame = (): void => {
 }
 
 describe('CanvasRenderer lifecycle', () => {
+    it('exports the rendered viewport through the drawing backend', async () => {
+        const renderer = new CanvasRenderer({
+            root: root(),
+            onError: vi.fn(),
+            resolution: 1,
+        })
+        const app = applications[0]
+        app.finish()
+        await renderer.ready
+
+        const result = await renderer.exportDrawingLayer()
+
+        expect(result).toEqual({ marker: 'exported' })
+        expect(app.render).toHaveBeenCalled()
+        expect(app.renderer.extract.canvas).toHaveBeenCalledWith(expect.objectContaining({
+            target: app.stage,
+            frame: expect.objectContaining({
+                x: 0,
+                y: 0,
+                width: 400,
+                height: 300,
+            }),
+            resolution: 1,
+        }))
+        renderer.destroy()
+        await expect(renderer.exportDrawingLayer()).rejects.toThrow('CANVAS_RENDERER_UNAVAILABLE')
+    })
+
     it('keeps the displayed surface unchanged until a matching frame is drawn during live resize', async () => {
         const container = root()
         const renderer = new CanvasRenderer({

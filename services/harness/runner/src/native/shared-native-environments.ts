@@ -149,7 +149,7 @@ export class SharedNativeEnvironments {
     control = async (
         harness: SharedNativeHarness,
         target: string,
-        kind: 'start' | 'pause' | 'interrupt' | 'remove' | 'renew',
+        kind: 'start' | 'pause' | 'interrupt' | 'quiesce' | 'remove' | 'renew',
         expiresAt?: number,
     ): Promise<void> =>
         void (await this.request(

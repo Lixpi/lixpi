@@ -12,7 +12,10 @@ import {
 } from '@lixpi/constants'
 
 import { createUserStore } from '../stores/userStore.ts'
-import { createUserService } from './userService.ts'
+import {
+    AccountSetupConflict,
+    createUserService,
+} from './userService.ts'
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null
 
@@ -67,6 +70,23 @@ describe('current user service', () => {
             'Failed to load user:',
             expect.any(Error),
         )
+    })
+
+    it('preserves the account setup conflict while discarding unexpected reply details', async () => {
+        const store = createUserStore()
+        const request = vi.fn()
+            .mockResolvedValueOnce({ error: 'ACCOUNT_SETUP_CONFLICT' })
+            .mockResolvedValueOnce({ error: 'private server diagnostics' })
+        const service = createUserService({
+            getToken: async () => 'access-token',
+            requestClient: { request },
+            store,
+        })
+
+        await expect(service.getUser()).rejects.toBeInstanceOf(AccountSetupConflict)
+        await expect(service.getUser()).rejects.toThrow(/^CURRENT_USER_UNAVAILABLE$/)
+        expect(store.getData('userId')).toBe('')
+        expect(store.getMeta('loadingStatus')).toBe(LoadingStatus.error)
     })
 
     it('ignores a refresh that overlaps a newer settings write or store reset', async () => {

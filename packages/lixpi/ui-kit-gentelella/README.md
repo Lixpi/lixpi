@@ -6,6 +6,8 @@ Dependency versions in `package.json` are generated from [the version registry](
 
 Applications depend on this package instead of importing `gentelella` directly. That keeps the upstream dependency, markup contracts, and upgrade work in one place.
 
+The complete theme uses the [Web Client Service Factory foundation](../web-client-service-factory/README.md) for body size and line height when an application loads it. Standalone applications use the upstream typography defaults.
+
 ## Use the package
 
 Import the theme and any package-owned component styles once at the application root:

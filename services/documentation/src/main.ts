@@ -2,6 +2,7 @@ import '@lixpi/web-client-service-factory/styles/foundation'
 import '@lixpi/themes/dist/scss/lixpi-light/theme'
 import '@lixpi/themes/dist/scss/one-dark-pro-mariana/theme'
 import '@lixpi/ui-kit/styles/typography'
+import '@lixpi/ui-kit/styles/gradient-separator'
 import '@lixpi/prosemirror/styles/editor'
 import '@lixpi/prosemirror/styles/code-mirror'
 import '@lixpi/prosemirror/styles/nested-list'
@@ -20,6 +21,7 @@ import '@lixpi/ui-kit/styles/media-model-badge'
 import '@lixpi/ui-kit/styles/progress-ripple'
 import '@lixpi/prosemirror/styles/document-view'
 import '@lixpi/ui-kit/styles/documentation'
+import '@lixpi/ui-kit/styles/service-card'
 import '@lixpi/canvas-engine/styles/interaction'
 import '@lixpi/canvas-components/styles/loading-overlay'
 import '@lixpi/canvas-components/styles/library-examples'
@@ -64,6 +66,7 @@ const application = createWebClientService({
     routing: {
         routes: [
             { path: '/' },
+            { path: '/product/:pageId' },
             { path: '/examples/:exampleId' },
             { path: '/domains/:domainId' },
             { path: '/domains/:domainId/:exampleId' },

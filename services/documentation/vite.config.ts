@@ -9,14 +9,22 @@ export default createWebClientViteConfig({
         '@lixpi/debug-tools',
         '@lixpi/prosemirror',
         '@lixpi/prosemirror-themes',
+        '@lixpi/svg-shapes-library',
         '@lixpi/themes',
         '@lixpi/ui-kit',
         '@lixpi/ui-primitives',
+        '@lixpi/svg-primitives',
     ],
     overrides: {
         server: {
             port: 3003,
             allowedHosts: ['lixpi-documentation'],
+            proxy: {
+                '/shape-library': {
+                    target: 'http://lixpi-svg-shapes:3004',
+                    rewrite: path => path.replace(/^\/shape-library/, ''),
+                },
+            },
             watch: {
                 interval: 300,
                 binaryInterval: 600,

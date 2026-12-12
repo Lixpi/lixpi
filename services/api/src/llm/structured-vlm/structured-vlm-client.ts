@@ -15,6 +15,7 @@ import {
     type default as NatsService,
 } from '@lixpi/nats-service'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 import AiModel from '../../models/ai-model.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
 import {
@@ -286,9 +287,10 @@ export const callStructuredVlm = async <T>(args: VlmCallArgs): Promise<VlmCallRe
             }),
         ),
     )
-    const customerId = account
-        && (!identity || account.account.subject === identity.userId)
-        ? getAgentRunnerCustomerId(account.account.identityKey)
+    const runnerIdentity = RunnerAccountIdentity.current(identity?.userId) ?? account?.account
+    const customerId = runnerIdentity
+        && (!identity || runnerIdentity.subject === identity.userId)
+        ? getAgentRunnerCustomerId(runnerIdentity.identityKey)
         : ''
     const result = await dispatchRunnerInference(
         {

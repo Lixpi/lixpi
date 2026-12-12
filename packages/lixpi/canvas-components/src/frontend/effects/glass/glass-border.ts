@@ -1,4 +1,4 @@
-import { roundedRectanglePath } from '@lixpi/ui-primitives/svg'
+import { roundedRectanglePath } from '@lixpi/svg-primitives'
 import {
     type CanvasEngineRect,
     type Dispose,

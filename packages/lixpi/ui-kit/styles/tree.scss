@@ -1,0 +1,44 @@
+@use "@lixpi/ui-primitives/styles/transitions" as *;
+
+.ui-tree-row {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    padding-inline: calc(4px + var(--tree-depth) * 14px) 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: hoverTransition(background-color, $defaultHoverTransitionDuration);
+    &:hover {
+        background-color: color-mix(in srgb, currentColor 6%, transparent);
+    }
+    &[aria-selected="true"] {
+        background-color: color-mix(in srgb, currentColor 11%, transparent);
+        font-weight: 600;
+    }
+    &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+}
+.ui-tree-disclosure {
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    align-self: stretch;
+}
+.ui-tree-icon {
+    flex: none;
+    object-fit: contain;
+    margin-inline-end: 8px;
+}
+.ui-tree-row[aria-expanded] .ui-tree-disclosure::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+}
+.ui-tree-row[aria-expanded="true"] .ui-tree-disclosure::before {
+    transform: rotate(135deg);
+}

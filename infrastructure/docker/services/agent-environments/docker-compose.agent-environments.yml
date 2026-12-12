@@ -1,5 +1,5 @@
 x-agent-environment: &agent-environment
-    profiles: [agent-environments]
+    profiles: [main, agent-environments]
     user: "0:0"
     restart: unless-stopped
     init: true
@@ -23,7 +23,7 @@ x-supervisor-health: &supervisor-health
 
 services:
     lixpi-lixpi-agent:
-        profiles: [agent-environments]
+        profiles: [main, agent-environments]
         image: lixpi/lixpi-agent-environment:local
         user: "10001:0"
         restart: unless-stopped

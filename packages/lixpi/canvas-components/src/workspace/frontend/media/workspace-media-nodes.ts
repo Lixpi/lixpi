@@ -49,6 +49,7 @@ export type WorkspaceMediaNodesOptions = {
         height: number
     }) => void
     onPlaybackReady?: (nodeId: string) => void
+    onImageReady?: (nodeId: string) => void
     onPlaybackPresence?: (
         playback: CanvasCollaborationPresence['playback'],
         terminal: boolean,
@@ -120,13 +121,18 @@ export class WorkspaceMediaNodes {
                     }),
                     fit: kind === 'image' ? 'stretch' : 'contain',
                     minimumLoadZoom: kind === 'image' ? 0.1 : undefined,
-                    onImageLoaded: kind === 'image' ? (node, image) => options.onImageIntrinsicSize?.({
-                        nodeId: node.nodeId,
-                        ...image.intrinsicSize,
-                        preserveNodeGeometry: !image.initialLoad
-                            && node.data.node.type === 'image'
-                            && Boolean(node.data.node.generatedBy),
-                    }) : undefined,
+                    onImageLoaded: (node, image) => {
+                        options.onImageReady?.(node.nodeId)
+
+                        if (kind === 'image')
+                            options.onImageIntrinsicSize?.({
+                                nodeId: node.nodeId,
+                                ...image.intrinsicSize,
+                                preserveNodeGeometry: !image.initialLoad
+                                    && node.data.node.type === 'image'
+                                    && Boolean(node.data.node.generatedBy),
+                            })
+                    },
                     onError: options.onError,
                 }),
             )
@@ -147,8 +153,7 @@ export class WorkspaceMediaNodes {
                         return {
                             media,
                             playbackRenditionId: media.renditions.some(rendition => rendition.id === 'original') ? 'original' : null,
-                            posterRenditionId: kind === 'video'
-                                && media.renditions.some(rendition => rendition.id === 'poster')
+                            posterRenditionId: media.renditions.some(rendition => rendition.id === 'poster')
                                 ? 'poster'
                                 : undefined,
                         }
@@ -174,6 +179,7 @@ export class WorkspaceMediaNodes {
 
                         options.onPlaybackReady?.(node.nodeId)
                     },
+                    onImageLoaded: node => options.onImageReady?.(node.nodeId),
                     onReady: node => {
                         this.reflectPlayback(node.nodeId, true)
                         options.onPlaybackReady?.(node.nodeId)

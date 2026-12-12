@@ -1,0 +1,54 @@
+.ai-prompt-model-profile-menu {
+    display: grid;
+    gap: 12px;
+    width: min(480px, calc(100vw - 48px));
+
+    h3,
+    p {
+        margin: 0;
+    }
+}
+
+.model-profile-menu-editor,
+.model-profile-menu-section,
+.model-profile-menu-rows {
+    display: grid;
+    gap: 10px;
+}
+
+.model-profile-menu-matrix {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    align-items: end;
+
+    & + & {
+        padding-top: 10px;
+    }
+}
+
+.model-profile-menu-row-actions {
+    grid-column: 1 / -1;
+}
+
+.model-profile-menu-field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+
+    > .text-input {
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+    }
+}
+
+.model-profile-menu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.model-profile-menu-status:empty {
+    display: none;
+}

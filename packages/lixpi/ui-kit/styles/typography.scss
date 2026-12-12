@@ -16,7 +16,7 @@ html {
 }
 
 body {
-    font-size: scope.token("font-size", light.$roles);
+    font-size: var(--web-client-font-body, #{scope.token("font-size", light.$roles)});
 }
 
 html, body {

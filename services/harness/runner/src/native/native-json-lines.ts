@@ -3,6 +3,7 @@ import {
     type ChildProcessWithoutNullStreams,
 } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
+import { setTimeout } from 'node:timers/promises'
 import {
     nativeObject,
     type NativeJsonLines,
@@ -24,6 +25,8 @@ export class NativeJsonLinesProcess implements NativeJsonLines {
     private pending?: PromiseWithResolvers<NativeMessage | null>
     private ended = false
     private error?: Error
+    private readonly exited = Promise.withResolvers<number | null>()
+    private endingInput = false
 
     constructor(
         private readonly process: ChildProcessWithoutNullStreams,
@@ -35,6 +38,7 @@ export class NativeJsonLinesProcess implements NativeJsonLines {
         process.stdin.on('error', this.fail)
         process.once('error', this.fail)
         process.once('close', this.finish)
+        process.once('close', this.exited.resolve)
     }
 
     static inSandbox = (
@@ -197,6 +201,30 @@ export class NativeJsonLinesProcess implements NativeJsonLines {
     }
 
     endInput = (): void => void this.process.stdin.end()
+
+    closeGracefully = async (): Promise<boolean> => {
+        if (!this.endingInput) {
+            this.endingInput = true
+            this.endInput()
+        }
+
+        const timeout = new AbortController()
+
+        try {
+            const code = await Promise.race([
+                this.exited.promise,
+                setTimeout(
+                    5000,
+                    null,
+                    { signal: timeout.signal },
+                ),
+            ])
+
+            return code === 0
+        } finally {
+            timeout.abort()
+        }
+    }
 
     close = (): void => {
         this.ended = true

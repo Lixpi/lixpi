@@ -190,4 +190,23 @@ describe('layoutCanvasGraph', () => {
             },
         )).toThrow('Graph layout tree relationships must be forward edges')
     })
+
+    it('keeps per-edge floating endpoint overrides on routed edges', () => {
+        const layout = layoutCanvasGraph(
+            scene([
+                {
+                    ...link('root', 'left'),
+                    floatingEndpoints: 'side-center',
+                },
+                link('root', 'right'),
+            ]),
+            { edgeKind },
+        )
+        const byId = new Map(
+            layout.scene.edges.map(edge => [edge.edgeId, edge]),
+        )
+
+        expect(byId.get('root-left')?.floatingEndpoints).toBe('side-center')
+        expect(byId.get('root-right')).not.toHaveProperty('floatingEndpoints')
+    })
 })

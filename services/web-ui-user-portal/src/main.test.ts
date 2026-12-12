@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('@lixpi/auth-client', () => ({
+    AccountSetupConflict: class extends Error {},
     AuthenticationFailure: class {
         show = mocks.showAuthenticationFailure
 
@@ -83,6 +84,7 @@ vi.mock('@lixpi/user-portal', () => ({
 vi.mock('@lixpi/web-client-service-factory/styles/foundation', () => ({}))
 vi.mock('@lixpi/user-portal/styles', () => ({}))
 
+import { AccountSetupConflict } from '@lixpi/auth-client'
 import { shutdownApplication } from './main.ts'
 
 describe('user portal application composition', () => {
@@ -115,7 +117,7 @@ describe('user portal application composition', () => {
     it('keeps the sign-in panel hidden during a redirect and allows retry after failure', async () => {
         const config = mocks.state.portalConfig as {
             createDependencies: () => Promise<unknown>
-            onError: () => void
+            onError: (error?: unknown) => void
         }
         await config.createDependencies()
         const target = document.createElement('div')
@@ -131,6 +133,10 @@ describe('user portal application composition', () => {
         config.onError()
 
         expect(mocks.showAuthenticationFailure).toHaveBeenCalledWith(target)
+
+        const conflict = new AccountSetupConflict()
+        config.onError(conflict)
+        expect(mocks.showAuthenticationFailure).toHaveBeenLastCalledWith(target, conflict)
         await mocks.state.retrySignIn?.()
         expect(mocks.auth.login).toHaveBeenCalledWith(true)
     })

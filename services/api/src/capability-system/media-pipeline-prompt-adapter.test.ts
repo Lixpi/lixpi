@@ -13,6 +13,7 @@ import {
     type RunnerInferenceDispatcher,
 } from '../llm/agent/runner-inference-dispatch.ts'
 import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 
 const mocks = vi.hoisted(() => ({
     model: vi.fn(),
@@ -133,6 +134,7 @@ vi.mock('../llm/agent/runner-inference-dispatch.ts', async importOriginal => {
 })
 vi.mock('../services/account-request-context.ts', () => ({ AccountRequestContext: {
     assertActive: () => {},
+    current: () => undefined,
     prepareCleanup: callback => callback,
 } }))
 
@@ -328,13 +330,9 @@ describe('metered matrix prompt preparation', () => {
 
     it('dispatches only from the accepted account and preserves measured usage after cancellation', async () => {
         const f = await fixture()
-        f.owner.job.account = {
+        const identity = {
             identityKey: 'verified-account',
-            issuer: 'https://issuer.example',
             subject: f.context.userId,
-            epoch: 1,
-            personalOrganizationId: f.context.organizationId,
-            tokenExpiresAt: Date.now() + 60_000,
         }
         const request = {
             modelId: 'Anthropic:reasoning',
@@ -347,7 +345,7 @@ describe('metered matrix prompt preparation', () => {
             f.owner.abort.abort(new Error('Cancelled'))
             signal.throwIfAborted()
         })
-        await AgentExecutionScope.run(f.scope, async () => {
+        await RunnerAccountIdentity.run(identity, () => AgentExecutionScope.run(f.scope, async () => {
             await expect(f.ports.prepare({
                 ...f.context,
                 userId: 'different-account',
@@ -355,7 +353,7 @@ describe('metered matrix prompt preparation', () => {
                 .rejects.toThrow('PIPELINE_PROMPT_SCOPE_MISMATCH')
             expect(mocks.dispatch).not.toHaveBeenCalled()
             await expect(f.ports.prepare(f.context, request)).rejects.toThrow('AGENT_MODEL_CALL_OUTCOME_UNKNOWN')
-        })
+        }))
         expect(mocks.dispatch).toHaveBeenCalledTimes(2)
 
         for (const [, scope] of mocks.dispatch.mock.calls)

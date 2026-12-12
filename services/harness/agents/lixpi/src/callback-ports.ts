@@ -93,6 +93,7 @@ export const connectCallbackPorts = (
             tool => new DynamicStructuredTool({
                 name: tool.name,
                 description: tool.description,
+                verboseParsingErrors: true,
                 schema: tool.schema as ConstructorParameters<typeof DynamicStructuredTool>[0]['schema'],
                 func: async input => await call<string>({
                     operation: 'invoke-tool',

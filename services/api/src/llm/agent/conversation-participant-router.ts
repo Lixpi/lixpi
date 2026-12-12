@@ -1,3 +1,8 @@
+import {
+    readWorkspaceAgentConfiguration,
+    workspaceAgentAdmissionFence,
+    workspaceAgentStartDeferred,
+} from './workspace-agent-configuration.ts'
 import { hostedLaunchQueueMetrics } from '../../services/agent-runner-queue-metrics.ts'
 import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
@@ -1333,7 +1338,12 @@ export class ConversationParticipantRouter {
             return 'defer'
         }
 
-        if (!(await this.outbox.isFirst(pk, intent)))
+        const workspace = await readWorkspaceAgentConfiguration(this.repository, meta)
+
+        if (
+            (intent.kind !== 'interrupt' && intent.kind !== 'steer' && workspaceAgentStartDeferred(workspace))
+            || !(await this.outbox.isFirst(pk, intent))
+        )
             return 'defer'
 
         const participant = await this.read<ConversationParticipant>(
@@ -1359,6 +1369,12 @@ export class ConversationParticipantRouter {
             pk,
             intent,
             'offered',
+            undefined,
+            workspaceAgentAdmissionFence(
+                this.repository,
+                meta,
+                workspace,
+            ),
         )
 
         if (!offeredIntent)
@@ -1493,6 +1509,7 @@ export class ConversationParticipantRouter {
         intent: ConversationStoredSessionIntent,
         state: ConversationSessionIntentState,
         reason?: string,
+        admissionFence?: TransactOperation,
     ): Promise<ConversationStoredSessionIntent | undefined> {
         if (
             state === 'waiting'
@@ -1514,6 +1531,7 @@ export class ConversationParticipantRouter {
         try {
             await this.repository.commit([
                 update.operation,
+                ...(admissionFence ? [admissionFence] : []),
                 ...(state === 'cancelled' ? this.outbox.dequeue(pk, intent) : []),
             ])
 

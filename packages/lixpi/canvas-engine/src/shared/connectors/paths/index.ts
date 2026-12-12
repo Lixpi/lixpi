@@ -4,6 +4,7 @@ import {
     getBezierPath,
     getStraightPath,
     getSmoothStepPath,
+    type PathNormal,
 } from './standard.ts'
 import {
     type PathType,
@@ -14,6 +15,7 @@ import {
 
 import {
     isOrthogonalRouteClear,
+    nearestNodeAhead,
     orthogonalRouteBlockers,
     type NodeBounds,
     type OrthogonalPoint,
@@ -55,18 +57,20 @@ const buildHorizontalBezierPath = (
     return `M ${sourceX},${sourceY} C ${c1x},${c1y} ${c2x},${c2y} ${targetX},${targetY}`
 }
 
-// Find a safe vertical lane X position that avoids ALL nodes
+// Find vertical lane X positions that avoid ALL nodes
 // The vertical segment goes from sourceY to targetY, so any node that overlaps
 // this Y range AND would be intersected by our vertical line is a blocker
-// Returns X coordinate for the vertical segment that won't intersect any nodes
-const findSafeVerticalLane = (
+// Returns X coordinates for the vertical segment, nearest to the midpoint
+// first. The horizontal legs can still hit a node, so after the nearest lane
+// come the other lanes between the endpoints, which need no detour.
+const findSafeVerticalLanes = (
     sourceX: number,
     sourceY: number,
     targetX: number,
     targetY: number,
     obstacleNodes: NodeBounds[],
     margin: number = 15,
-): number => {
+): number[] => {
     const minY = Math.min(sourceY, targetY)
     const maxY = Math.max(sourceY, targetY)
 
@@ -85,7 +89,7 @@ const findSafeVerticalLane = (
 
     if (nodesInYRange.length === 0) {
         // No nodes in our Y range, use the midpoint
-        return (sourceX + targetX) / 2
+        return [(sourceX + targetX) / 2]
     }
 
     // Collect all "forbidden" X ranges where we can't place the vertical segment
@@ -165,27 +169,16 @@ const findSafeVerticalLane = (
 
     // If no valid ranges at all (shouldn't happen), fall back to midpoint
     if (validRanges.length === 0)
-        return midX
+        return [midX]
 
-    // Find the valid range closest to the midpoint
-    let bestX = midX
-    let bestDistance = Infinity
-
-    for (const range of validRanges) {
-        // Find closest point in this range to the midpoint
-        const clampedX = Math.max(
+    // Take the point of each range closest to the midpoint
+    return validRanges.map(
+        range => Math.max(
             range.left,
             Math.min(range.right, midX),
-        )
-        const distance = Math.abs(clampedX - midX)
-
-        if (distance < bestDistance) {
-            bestDistance = distance
-            bestX = clampedX
-        }
-    }
-
-    return bestX
+        ),
+    )
+        .sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX)).filter((x, index) => index === 0 || (x > minX && x < maxX))
 }
 
 // Find a safe Y position for a horizontal detour around a blocking node
@@ -301,6 +294,17 @@ const buildMultiSegmentPath = (
     return segments.join(' ')
 }
 
+// Distance between a detour lane and the node it passes. Where an endpoint is
+// close behind that node, the lane takes a third of the space and leaves the
+// rest as a straight run into the endpoint. The result always exceeds the
+// 10 unit route clearance.
+const detourStandoff = (distanceToEndpoint: number): number => distanceToEndpoint > 0
+    ? Math.max(
+        11,
+        Math.min(20, distanceToEndpoint / 3),
+    )
+    : 20
+
 // A local detour can clear its first blocker and enter another node on a
 // later leg. Check the complete candidate before painting it, then absorb
 // newly encountered blockers into the same detour envelope.
@@ -331,8 +335,11 @@ const buildObstacleDetourPoints = (
         const alternateY = preferredY === envelope.y - 15
             ? envelope.y + envelope.height + 15
             : envelope.y - 15
-        const beforeX = goingRight ? envelope.x - 20 : envelope.x + envelope.width + 20
-        const afterX = goingRight ? envelope.x + envelope.width + 20 : envelope.x - 20
+        const leftX = envelope.x - detourStandoff(envelope.x - (goingRight ? sourceX : targetX))
+        const envelopeRight = envelope.x + envelope.width
+        const rightX = envelopeRight + detourStandoff((goingRight ? targetX : sourceX) - envelopeRight)
+        const beforeX = goingRight ? leftX : rightX
+        const afterX = goingRight ? rightX : leftX
         let newlyBlocked: NodeBounds[] = []
 
         for (const detourY of [preferredY, alternateY]) {
@@ -420,47 +427,52 @@ const buildOrthogonalPoints = (
     )
         return [source, target]
 
-    let midX = findSafeVerticalLane(
+    const lanes = findSafeVerticalLanes(
         sourceX,
         sourceY,
         targetX,
         targetY,
         obstacleNodes,
     )
+    const offset = laneCount > 1
+        ? (laneIndex - (laneCount - 1) / 2) * (targetX > sourceX ? 15 : -15)
+        : 0
+    let firstBlocker: NodeBounds | undefined
 
-    if (laneCount > 1) {
-        const offset = (laneIndex - (laneCount - 1) / 2) * 15
-        midX += targetX > sourceX ? offset : -offset
+    for (const lane of lanes) {
+        const points = [
+            source,
+            {
+                x: lane + offset,
+                y: sourceY,
+            },
+            {
+                x: lane + offset,
+                y: targetY,
+            },
+            target,
+        ]
+        const blocker = orthogonalRouteBlockers(
+            points,
+            obstacleNodes,
+            10,
+        )[0]
+
+        if (!blocker)
+            return points
+
+        firstBlocker ??= blocker
     }
 
-    const points = [
-        source,
-        {
-            x: midX,
-            y: sourceY,
-        },
-        {
-            x: midX,
-            y: targetY,
-        },
-        target,
-    ]
-    const blocker = orthogonalRouteBlockers(
-        points,
+    // Two bends cannot clear the nodes, so go around the first one in the way.
+    return buildObstacleDetourPoints(
+        sourceX,
+        sourceY,
+        targetX,
+        targetY,
+        firstBlocker!,
         obstacleNodes,
-        10,
-    )[0]
-
-    return blocker
-        ? buildObstacleDetourPoints(
-            sourceX,
-            sourceY,
-            targetX,
-            targetY,
-            blocker,
-            obstacleNodes,
-        )
-        : points
+    )
 }
 
 export const getOrthogonalRoutePoints = (
@@ -638,17 +650,27 @@ export const getOrthogonalRoutePoints = (
     // Backward, equal-side or obstructed mixed ports need outward leads before
     // crossing to the other endpoint. Reuse the same obstacle solver between
     // those leads, now including endpoint bodies as intermediate obstacles.
-    const leadLength = Math.max(
-        20,
-        borderRadius,
-        minimumLeadLength,
-    )
     const lead = (
         point: OrthogonalPoint,
         position: AnchorPosition,
         nodeId: string | undefined,
     ): OrthogonalPoint => {
         const node = obstacleNodes.find(candidate => candidate.id === nodeId)
+        // A node close ahead shortens the lead to what its clearance leaves.
+        const ahead = nearestNodeAhead(
+            point,
+            position,
+            obstacleNodes.filter(candidate => candidate.id !== nodeId),
+            10,
+        )
+        const room = ahead ? ahead.distance - 11 : Infinity
+        const leadLength = Math.max(
+            minimumLeadLength,
+            Math.min(
+                Math.max(20, borderRadius),
+                room > 0 ? room : Infinity,
+            ),
+        )
 
         return {
             x: position === 'left'
@@ -746,6 +768,63 @@ const buildOrthogonalPath = (...args: Parameters<typeof getOrthogonalRoutePoints
     args[6],
 )
 
+// Draws a connector that has no clear route. A saved connection stays visible,
+// so each attempt ignores more of the nodes in the way: first only invalid bend
+// points, then the nodes covering an endpoint, then every node between the
+// endpoints. The last attempt is a plain corner, which always exists.
+export const computeObstructedOrthogonalPath = (
+    source: OrthogonalPoint,
+    target: OrthogonalPoint,
+    sourcePosition: AnchorPosition,
+    targetPosition: AnchorPosition,
+    borderRadius: number,
+    nodes: readonly NodeBounds[],
+    sourceNodeId: string,
+    targetNodeId: string,
+    laneIndex: number = 0,
+    laneCount: number = 1,
+): string => {
+    const isEndpoint = (node: NodeBounds): boolean => node.id === sourceNodeId || node.id === targetNodeId
+    const covers = (
+        node: NodeBounds,
+        point: OrthogonalPoint,
+    ): boolean => !isOrthogonalRouteClear([point, point], [node])
+    const attempts = [
+        [...nodes],
+        nodes.filter(node => isEndpoint(node) || !(covers(node, source) || covers(node, target))),
+        nodes.filter(isEndpoint),
+        [],
+    ]
+
+    for (const obstacles of attempts) {
+        try {
+            const path = buildOrthogonalPath(
+                source.x,
+                source.y,
+                target.x,
+                target.y,
+                sourcePosition,
+                targetPosition,
+                borderRadius,
+                undefined,
+                obstacles,
+                sourceNodeId,
+                targetNodeId,
+                laneIndex,
+                laneCount,
+            )
+
+            if (path)
+                return path
+        } catch (error) {
+            if (!(error instanceof OrthogonalRoutingError))
+                throw error
+        }
+    }
+
+    return `M ${source.x},${source.y} L ${target.x},${source.y} L ${target.x},${target.y}`
+}
+
 // Compute SVG path between two points using specified path type
 // Returns computed path with SVG string and label coordinates
 // allNodes is used by orthogonal paths to avoid node intersections
@@ -768,6 +847,12 @@ export const computePath = (
     targetNodeId?: string,
     laneIndex: number = 0,
     laneCount: number = 1,
+    // Anchor directions that replace the side normals of a bezier's handles.
+    // Other path types leave along their anchor sides.
+    normals: {
+        source?: PathNormal
+        target?: PathNormal
+    } = {},
 ): ComputedPath => {
     switch (pathType) {
         case 'bezier': {
@@ -779,6 +864,8 @@ export const computePath = (
                 targetY,
                 targetPosition: toPathDirection(targetPosition),
                 curvature,
+                sourceNormal: normals.source,
+                targetNormal: normals.target,
             })
 
             return {

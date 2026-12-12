@@ -21,9 +21,10 @@ export const validateJsonSchemaValue = (
         schema,
     )
 
+    // A property checked by both an object and its matching branch fails twice.
     return errors.length === 0 ? { valid: true } : {
         valid: false,
-        errors,
+        errors: [...new Set(errors)],
     }
 }
 
@@ -80,7 +81,7 @@ const validateNode = (
         Array.isArray(schema.enum)
         && !schema.enum.some(item => deepEqual(item, value))
     )
-        errors.push(`${path}: value is not in enum`)
+        errors.push(`${path}: value is not in enum (accepted: ${schema.enum.map(stableStringify).join(', ')})`)
 
     if (
         Object.hasOwn(schema, 'const')
@@ -111,7 +112,15 @@ const validateNode = (
         )
 
         if (matches.length === 0)
-            errors.push(`${path}: value does not match anyOf`)
+            reportUnmatchedBranches(
+                schema.anyOf,
+                value,
+                path,
+                errors,
+                depth,
+                rootSchema,
+                'value does not match anyOf',
+            )
     }
 
     if (Array.isArray(schema.oneOf)) {
@@ -124,7 +133,17 @@ const validateNode = (
             ),
         )
 
-        if (matches.length !== 1)
+        if (matches.length === 0)
+            reportUnmatchedBranches(
+                schema.oneOf,
+                value,
+                path,
+                errors,
+                depth,
+                rootSchema,
+                'value must match exactly one oneOf branch',
+            )
+        else if (matches.length > 1)
             errors.push(`${path}: value must match exactly one oneOf branch`)
     }
 
@@ -139,17 +158,13 @@ const validateNode = (
     )
         errors.push(`${path}: value matches forbidden schema`)
 
-    const allowedTypes = typeof schema.type === 'string'
-        ? [schema.type]
-        : Array.isArray(schema.type)
-            ? schema.type.filter(type => typeof type === 'string')
-            : []
+    const allowedTypes = readAllowedTypes(schema)
 
     if (
         allowedTypes.length > 0
         && !allowedTypes.some(type => matchesType(type, value))
     ) {
-        errors.push(`${path}: expected ${allowedTypes.join(' or ')}`)
+        errors.push(`${path}: ${describeTypeMismatch(allowedTypes, value)}`)
 
         return
     }
@@ -212,7 +227,7 @@ const validateString = (
     if (typeof schema.pattern === 'string') {
         try {
             if (!new RegExp(schema.pattern, 'u').test(value))
-                errors.push(`${path}: string does not match pattern`)
+                errors.push(`${path}: string does not match pattern ${schema.pattern}`)
         } catch {
             errors.push(`${path}: schema pattern is invalid`)
         }
@@ -332,7 +347,7 @@ const validateObject = (
                 rootSchema,
             )
         else if (schema.additionalProperties === false)
-            errors.push(`${path}.${key}: additional property is not allowed`)
+            errors.push(`${path}.${key}: additional property is not allowed (accepted: ${Object.keys(properties).join(', ') || 'none'})`)
         else if (
             isRecord(schema.additionalProperties)
             || typeof schema.additionalProperties === 'boolean'
@@ -367,6 +382,74 @@ const validateBranch = (
     return errors.length === 0
 }
 
+// The type and the const properties of a value usually single out the branch it
+// was written for. The errors of that branch name the fields to correct, while
+// a general message covers a value that fits no branch or several.
+const reportUnmatchedBranches = (
+    branches: unknown[],
+    value: unknown,
+    path: string,
+    errors: string[],
+    depth: number,
+    rootSchema: unknown,
+    message: string,
+): void => {
+    const branchTypes = branches.map(branch => (isRecord(branch) ? readAllowedTypes(branch) : []))
+
+    if (branchTypes.every(types => types.length > 0 && !types.some(type => matchesType(type, value)))) {
+        errors.push(`${path}: ${describeTypeMismatch(
+            [...new Set(
+                branchTypes.flat(),
+            )],
+            value,
+        )}`)
+
+        return
+    }
+
+    const intended = branches.filter(branch => isIntendedBranch(branch, value))
+
+    if (intended.length === 1)
+        validateNode(
+            intended[0],
+            value,
+            path,
+            errors,
+            depth + 1,
+            rootSchema,
+        )
+    else
+        errors.push(`${path}: ${message}`)
+}
+
+const isIntendedBranch = (
+    branch: unknown,
+    value: unknown,
+): boolean => {
+    if (!isRecord(branch))
+        return false
+
+    const allowedTypes = readAllowedTypes(branch)
+
+    if (
+        allowedTypes.length > 0
+        && !allowedTypes.some(type => matchesType(type, value))
+    )
+        return false
+
+    if (
+        !isRecord(value)
+        || !isRecord(branch.properties)
+    )
+        return true
+
+    return Object.entries(branch.properties).every(
+        ([key, property]) => !isRecord(property)
+            || !Object.hasOwn(property, 'const')
+            || (Object.hasOwn(value, key) && deepEqual(property.const, value[key])),
+    )
+}
+
 const resolveLocalReference = (
     rootSchema: unknown,
     reference: string,
@@ -393,6 +476,22 @@ const resolveLocalReference = (
     }
 
     return cursor
+}
+
+const readAllowedTypes = (schema: JsonSchema): string[] => {
+    if (typeof schema.type === 'string')
+        return [schema.type]
+
+    return Array.isArray(schema.type) ? schema.type.filter(type => typeof type === 'string') : []
+}
+
+const describeTypeMismatch = (
+    allowedTypes: string[],
+    value: unknown,
+): string => {
+    const received = Array.isArray(value) ? 'array' : typeof value
+
+    return `expected ${allowedTypes.join(' or ')}, received ${value === null ? 'null' : received}`
 }
 
 const matchesType = (

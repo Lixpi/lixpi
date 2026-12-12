@@ -1,1 +1,6 @@
 @use "gentelella/scss/v4/main.scss";
+
+body {
+    font-size: var(--web-client-font-body, var(--font-size));
+    line-height: var(--web-client-line-height-body, var(--line-height));
+}

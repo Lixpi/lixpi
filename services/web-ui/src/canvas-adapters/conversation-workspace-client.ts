@@ -22,6 +22,12 @@ import {
     type AssetService,
 } from '$src/services/asset-service.ts'
 
+class ConversationRequestError extends Error {
+    constructor(readonly code: string) {
+        super(code)
+    }
+}
+
 export class ConversationWorkspaceClient {
     readonly ports: WorkspaceConversationPorts
 
@@ -31,7 +37,14 @@ export class ConversationWorkspaceClient {
         openPreferences?: (scope: Omit<AgentOrchestrationParticipantScope, 'kind' | 'organizationId'> & { participantName: string }) => void,
     ) {
         const subjects = NATS_SUBJECTS.CONVERSATION_SUBJECTS
+        const configuration = NATS_SUBJECTS.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION
         this.ports = {
+            agentConfiguration: {
+                get: request => this.request(configuration.GET, request),
+                update: request => this.request(configuration.UPDATE, request),
+                decide: request => this.request(configuration.DECIDE, request),
+                cancel: request => this.request(configuration.CANCEL, request),
+            },
             rename: async (
                 workspaceId,
                 conversationAssetId,
@@ -63,6 +76,8 @@ export class ConversationWorkspaceClient {
                 participants: request => this.request(subjects.SESSION_PARTICIPANTS, request),
                 status: request => this.request(subjects.SESSION_STATUS, request),
                 activity: request => this.request(subjects.SESSION_ACTIVITY, request),
+                nativeAgents: request => this.request(subjects.SESSION_ACTIVITY, request),
+                nativeAgentActivity: request => this.request(subjects.SESSION_ACTIVITY, request),
                 reports: request => this.request(subjects.SESSION_REPORTS, request),
                 approvals: request => this.request(subjects.SESSION_APPROVALS, request),
                 command: request => this.request(subjects.SESSION_COMMAND, request),
@@ -219,8 +234,15 @@ export class ConversationWorkspaceClient {
             result
             && typeof result === 'object'
             && 'error' in result
-        )
+        ) {
+            if (
+                typeof result.error === 'string'
+                && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/u.test(result.error)
+            )
+                throw new ConversationRequestError(result.error)
+
             throw new Error(typeof result.error === 'string' ? result.error : JSON.stringify(result.error))
+        }
 
         return result as T
     }

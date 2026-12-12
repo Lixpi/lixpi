@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountRequestScopes, type AccountRequestScope } from './account-request-scopes.ts'
 import { AccountRequestContext } from './account-request-context.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 
 const runtime = vi.hoisted(() => ({ current: vi.fn() }))
 vi.mock('./account-admission-runtime.ts', () => ({ AccountAdmissionRuntime: runtime }))
@@ -55,6 +56,32 @@ describe('authenticated request execution', () => {
         expect(handler).toHaveBeenCalledOnce()
         await expect(AccountRequestContext.runPayload(payload, handler)).rejects.toThrow('ACCOUNT_ADMISSION_DENIED')
         expect(AccountRequestContext.current()).toBeUndefined()
+    })
+
+    it('uses only middleware-bound claims for standalone runner identity and consumes that binding once', async () => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false')
+        const payload = {
+            user: { userId: 'forged' },
+            iss: 'https://forged.example/',
+            sub: 'forged',
+        }
+        await AccountRequestContext.runPayload(payload, async () => void expect(RunnerAccountIdentity.current()).toBeUndefined())
+
+        AccountRequestContext.remember(payload, decoded)
+        await AccountRequestContext.runPayload(payload, async () => {
+            expect(RunnerAccountIdentity.current()).toEqual({
+                subject: account.subject,
+                identityKey: account.identityKey,
+            })
+            expect(RunnerAccountIdentity.current('forged')).toBeUndefined()
+            expect(await RunnerAccountIdentity.forStoredSubject(undefined as never)).toBeUndefined()
+            expect(await RunnerAccountIdentity.forStoredSubject('')).toBeUndefined()
+            expect(AccountRequestContext.current()).toBeUndefined()
+            expect(AccountRequestContext.workContext()).toBeUndefined()
+        })
+
+        await AccountRequestContext.runPayload(payload, async () => void expect(RunnerAccountIdentity.current()).toBeUndefined())
+        expect(RunnerAccountIdentity.current()).toBeUndefined()
     })
 
     it('resumes only the queued identity, epoch and organization after durable admission', async () => {

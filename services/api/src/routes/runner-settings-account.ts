@@ -1,7 +1,7 @@
 import {
     type Request,
 } from 'express'
-import { getAccountIdentityKey } from '@lixpi/constants'
+import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 import { jwtVerifier } from '../helpers/auth.ts'
 import {
     getAgentRunnerClaudeProfileScope,
@@ -40,13 +40,14 @@ export const authenticateRunnerSettingsAccount = async (
             return undefined
 
         const expiresAt = decoded.exp * 1000
-        const identityKey = getAccountIdentityKey(decoded.iss, decoded.sub)
+        const identity = RunnerAccountIdentity.fromClaims(decoded)
 
-        return Number.isFinite(expiresAt)
+        return identity
+            && Number.isFinite(expiresAt)
             && expiresAt > now()
             ? {
-                scope: getAgentRunnerClaudeProfileScope(stage, identityKey),
-                customerId: getAgentRunnerCustomerId(identityKey),
+                scope: getAgentRunnerClaudeProfileScope(stage, identity.identityKey),
+                customerId: getAgentRunnerCustomerId(identity.identityKey),
                 expiresAt,
             }
             : undefined

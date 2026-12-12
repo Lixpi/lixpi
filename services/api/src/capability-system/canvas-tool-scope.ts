@@ -7,14 +7,17 @@ import {
     assertLegacyMutationTargets,
     type AgentExecution,
 } from '../llm/agent/agent-execution-scope.ts'
+import { allowsWorkspaceToolImages } from '../llm/agent/agent-tool-image-sources.ts'
 
 export type CanvasToolOwner = Pick<AgentExecution['owner'], 'ownerId' | 'abort' | 'fences'> & {
     participantName?: string
     job: Pick<AgentExecution['owner']['job'], 'workspaceId' | 'organizationId' | 'conversationAssetId' | 'userId'>
 }
 
-export type CanvasToolExecution = Pick<AgentExecution, 'continuationEpoch' | 'createdAssetIds' | 'assertContextCurrent'> & {
+export type CanvasToolExecution = Pick<AgentExecution, 'continuationEpoch' | 'createdAssetIds' | 'assertContextCurrent' | 'modelAcceptsImageInput'> & {
     owner:CanvasToolOwner
+    invocationId?: string
+    allowWorkspaceImageSources?: boolean
     turn:Pick<AgentExecution['turn'],'fragment'>
     documentEffectFence?: (
         assetId:string,
@@ -44,6 +47,7 @@ export class CanvasToolScope {
 
         return {
             ...execution,
+            allowWorkspaceImageSources: allowsWorkspaceToolImages(execution.turn, !!execution.invocationId),
             assertReadTargets: ids => AgentExecutionScope.assertReadTargets(ids),
             assertMutationTargets: ids => assertLegacyMutationTargets(
                 execution.permissions.legacyIntent,

@@ -10,6 +10,7 @@ import {
     type NextFunction,
 } from 'express'
 import { AccountAdmissionRuntime } from './account-admission-runtime.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 import {
     type AccountRequestScope,
 } from './account-request-scopes.ts'
@@ -29,11 +30,13 @@ export class AccountRequestContext {
         payload: object,
         decoded: Record<string, unknown>,
     ): void {
-        if (process.env.ACCOUNT_ADMISSION_ENABLED === 'true')
-            this.verified.set(
-                payload,
-                structuredClone(decoded),
-            )
+        this.verified.set(
+            payload,
+            process.env.ACCOUNT_ADMISSION_ENABLED === 'true' ? structuredClone(decoded) : {
+                iss: decoded.iss,
+                sub: decoded.sub,
+            },
+        )
     }
 
     static current(): AccountRequestScope | undefined {
@@ -63,9 +66,16 @@ export class AccountRequestContext {
     static async resumeWork<T>(
         account: AccountWorkContext | undefined,
         operation: () => Promise<T>,
+        storedSubject?: string,
     ): Promise<T> {
-        if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true')
-            return await operation()
+        if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true') {
+            if (storedSubject === undefined)
+                return await operation()
+
+            const identity = await RunnerAccountIdentity.forStoredSubject(storedSubject)
+
+            return await RunnerAccountIdentity.run(identity, operation)
+        }
 
         if (
             !account
@@ -104,17 +114,24 @@ export class AccountRequestContext {
         payload: unknown,
         operation: (assertActive: () => void) => Promise<void>,
     ): Promise<void> {
-        if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true')
-            return await operation(() => {})
+        let decoded: Record<string, unknown> | undefined
 
         if (
-            !payload
-            || typeof payload !== 'object'
-        )
-            throw new Error('ACCOUNT_ADMISSION_DENIED')
+            payload
+            && typeof payload === 'object'
+        ) {
+            decoded = this.verified.get(payload)
+            this.verified.delete(payload)
+        }
 
-        const decoded = this.verified.get(payload)
-        this.verified.delete(payload)
+        if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true') {
+            await RunnerAccountIdentity.run(
+                RunnerAccountIdentity.fromClaims(decoded),
+                () => operation(() => {}),
+            )
+
+            return
+        }
 
         if (!decoded)
             throw new Error('ACCOUNT_ADMISSION_DENIED')
@@ -134,7 +151,7 @@ export class AccountRequestContext {
                         decoded,
                         scope,
                     },
-                    async () => await operation(scope),
+                    async () => await RunnerAccountIdentity.run(scope.account, () => operation(scope)),
                 ),
         )
     }
@@ -173,7 +190,7 @@ export class AccountRequestContext {
     static prepareCleanup<T>(operation: () => Promise<T>): () => Promise<T> {
         this.assertActive()
 
-        return async () => await this.execution.exit(operation)
+        return async () => await this.execution.exit(() => RunnerAccountIdentity.run(undefined, operation))
     }
 
     static async runHttp(
@@ -183,7 +200,10 @@ export class AccountRequestContext {
         next: NextFunction,
     ): Promise<void> {
         if (process.env.ACCOUNT_ADMISSION_ENABLED !== 'true') {
-            next()
+            RunnerAccountIdentity.run(
+                RunnerAccountIdentity.fromClaims(decoded),
+                next,
+            )
 
             return
         }

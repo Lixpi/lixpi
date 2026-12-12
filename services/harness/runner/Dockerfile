@@ -22,6 +22,7 @@ COPY packages/lixpi/prosemirror-themes ./packages/lixpi/prosemirror-themes
 COPY packages/lixpi/themes ./packages/lixpi/themes
 COPY packages/lixpi/ui-kit ./packages/lixpi/ui-kit
 COPY packages/lixpi/ui-primitives ./packages/lixpi/ui-primitives
+COPY packages/lixpi/svg-primitives ./packages/lixpi/svg-primitives
 COPY packages/lixpi/test-utils ./packages/lixpi/test-utils
 COPY packages/lixpi/constants ./packages/lixpi/constants
 COPY packages/lixpi/debug-tools/ts ./packages/lixpi/debug-tools/ts

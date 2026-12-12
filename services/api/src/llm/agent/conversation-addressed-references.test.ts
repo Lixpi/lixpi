@@ -3,6 +3,7 @@ import { ConversationParticipantExecutionEndpoint } from './conversation-partici
 import { conversationSessionKeys } from './conversation-repository.ts'
 import { type authorizeConversationSource } from './agent-context.ts'
 import { getAgentRunnerClaudeProfileScope } from '../../services/account-orchestration-options.ts'
+import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
 
 const binding = {
     workspaceId: 'workspace',
@@ -127,6 +128,7 @@ describe('account-bound Claude participant delivery', () => {
     it('unlocks the scoped addressed message only for the profile-owning verified account', async () => {
         vi.stubEnv('ENVIRONMENT', 'local')
         vi.stubEnv('STAGE', 'Shelby-local')
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false')
 
         try {
             const snapshot: typeof authorizeConversationSource = async (_repo, _pk, _turn, retained) => retained
@@ -135,13 +137,18 @@ describe('account-bound Claude participant delivery', () => {
                 userId: 'author',
                 claudeProfileScope: getAgentRunnerClaudeProfileScope('Shelby-local', 'owner-fixture'),
             }
-            expect(await fixture(snapshot, 'owner-fixture').execute(bound, request)).toMatchObject({ kind: 'deliver-message' })
-            expect(await fixture(snapshot, 'other-fixture').execute(bound, request)).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
-            expect(await fixture(snapshot).execute(bound, request)).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
-            expect(await fixture(snapshot, 'owner-fixture').execute({
+            const execute = (identityKey: string, record = bound) =>
+                RunnerAccountIdentity.run({
+                    subject: 'author',
+                    identityKey,
+                }, () => fixture(snapshot).execute(record, request))
+            expect(await execute('owner-fixture')).toMatchObject({ kind: 'deliver-message' })
+            expect(await execute('other-fixture')).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
+            expect(await fixture(snapshot, 'owner-fixture').execute(bound, request)).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
+            expect(await execute('owner-fixture', {
                 ...bound,
                 userId: 'other',
-            }, request)).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
+            })).toMatchObject({ code: 'CONVERSATION_DELIVERY_UNAVAILABLE' })
         } finally {
             vi.unstubAllEnvs()
         }
