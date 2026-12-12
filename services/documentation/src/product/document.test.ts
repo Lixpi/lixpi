@@ -6,6 +6,7 @@ import {
 import {
     parseProductDiagram,
     renderProductDocument,
+    serviceDescription,
 } from './document.ts'
 import { productPages } from './catalog.ts'
 import { arrangeProductDiagramScene } from './scene.ts'
@@ -48,6 +49,23 @@ const diagram = {
 // =============================================================================
 
 describe('Product Markdown', () => {
+    it('allows service explanations with inline emphasis and no metadata rows', () => {
+        const summary = 'An **embedded verifier** admits clients. **JetStream** stores the data.'
+        const definition = parseProductDiagram(JSON.stringify({
+            ...diagram,
+            nodes: [{
+                ...diagram.nodes[0],
+                summary,
+                service: { provider: 'NATS' },
+            }, diagram.nodes[1]],
+        }))
+        expect(serviceDescription(definition.nodes[0].summary)).toEqual([
+            'An ', { strong: 'embedded verifier' }, ' admits clients. ', { strong: 'JetStream' }, ' stores the data.',
+        ])
+        const literal = '<b>text</b> and [a link](https://example.com)'
+        expect(serviceDescription(literal).join('')).toBe(literal)
+    })
+
     it('renders ordinary Markdown around an embedded native canvas', () => {
         const result = renderProductDocument(`# Guide\n\nA **shared** record.\n\n\`\`\`lixpi-canvas\n${JSON.stringify(diagram)}\n\`\`\`\n\n## Read the result\n\n- Inspect\n- Continue`)
         expect(result.document.content?.[1].content).toContainEqual({
@@ -164,7 +182,12 @@ describe('Product Markdown', () => {
                 source: 'request',
                 target: 'api',
                 kind: 'forward',
-                sourceOffset: 2,
+                label: {
+                    text: 'Request',
+                    x: 20,
+                    y: 40,
+                    width: 80,
+                },
             }],
         },
         {
@@ -212,6 +235,7 @@ describe('Product content', () => {
                 expect(result.scene.nodes).toHaveLength(definition.nodes.length)
                 expect(result.scene.edges).toHaveLength(definition.edges.length)
                 expect(result.scene.edges.every(edge => edge.path === 'orthogonal')).toBe(true)
+                expect(scene.edges.map(edge => edge.label)).toEqual(definition.edges.map(edge => edge.label))
                 expect(result.bounds.width).toBeGreaterThan(0)
                 expect(result.bounds.height).toBeGreaterThan(0)
                 expect(result.bounds.width).toBeLessThanOrEqual(1200)
@@ -225,13 +249,6 @@ describe('Product content', () => {
                     for (const [index, box] of boxes.entries()) {
                         for (const other of boxes.slice(index + 1))
                             expect(rectanglesOverlap(box, other)).toBe(false)
-
-                        for (const { label } of definition.edges)
-                            if (label)
-                                expect(rectanglesOverlap(box, {
-                                    ...label,
-                                    height: 46,
-                                }), `${definition.title}: ${label.text} overlaps node at ${box.x}, ${box.y}`).toBe(false)
                     }
                 }
             }

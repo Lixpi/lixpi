@@ -18,21 +18,11 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
     {
       "id": "hosted",
       "title": "Hosted runners",
-      "summary": "Lixpi operates a separate execution fleet.",
+      "summary": "Lixpi runs agents on a **separate private EC2 fleet**. Each enrolled runner advertises its capacity and isolates each workload.",
       "detail": "Enrolled controllers advertise profiles and capacity, then supervise leased workloads.",
       "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
       "service": {
-        "provider": "AWS · EC2",
-        "metadata": [
-          {
-            "label": "Placement",
-            "value": "Private runner fleet"
-          },
-          {
-            "label": "Execution",
-            "value": "Isolated workloads"
-          }
-        ]
+        "provider": "AWS · EC2"
       },
       "position": {
         "x": 0,
@@ -40,27 +30,17 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "customer",
       "title": "Customer runners",
-      "summary": "Run where approved customer resources live.",
+      "summary": "An **enrolled runner** uses the customer’s Docker engine to run tasks near the files and models the customer approves.",
       "detail": "Customer controllers enroll with an approved identity and route grants. File access follows runner policy.",
       "icon": "code",
       "service": {
-        "provider": "Customer infrastructure",
-        "metadata": [
-          {
-            "label": "Runtime",
-            "value": "Docker engine"
-          },
-          {
-            "label": "Identity",
-            "value": "Runner enrollment"
-          }
-        ]
+        "provider": "Customer infrastructure"
       },
       "position": {
         "x": 440,
@@ -68,27 +48,17 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "registry",
       "title": "AI model registry",
-      "summary": "Owns the model catalog and its table.",
+      "summary": "The registry merges model data, writes its own **catalog table** and publishes an event when the catalog changes.",
       "detail": "Fetches and merges catalog data before publishing catalog changes.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "AWS · ECS / Fargate",
-        "metadata": [
-          {
-            "label": "Storage",
-            "value": "Model catalog table"
-          },
-          {
-            "label": "Publication",
-            "value": "Catalog events"
-          }
-        ]
+        "provider": "AWS · ECS / Fargate"
       },
       "position": {
         "x": 880,
@@ -96,147 +66,97 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "clients",
       "title": "Browser applications",
-      "summary": "Research workspace and account portal.",
+      "summary": "The research canvas, documents and account portal use a **secure WebSocket** for requests and events.",
       "detail": "Both browser applications use scoped NATS subjects for requests and live events.",
       "icon": "lixpi",
       "service": {
-        "provider": "Lixpi",
-        "metadata": [
-          {
-            "label": "Interface",
-            "value": "Canvas + documents"
-          },
-          {
-            "label": "Transport",
-            "value": "Secure WebSocket"
-          }
-        ]
+        "provider": "Lixpi"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "nats",
       "title": "NATS cluster",
-      "summary": "Routes scoped traffic and retains work.",
+      "summary": "An **embedded verifier** admits clients. NATS routes scoped traffic and stores streams on EBS with **JetStream**.",
       "detail": "The embedded broker verifies each connection. JetStream supplies replay logs, work queues and Object Store.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS · EC2 brokers",
-        "metadata": [
-          {
-            "label": "Admission",
-            "value": "Embedded verifier"
-          },
-          {
-            "label": "Persistence",
-            "value": "JetStream + EBS"
-          }
-        ]
+        "provider": "NATS · EC2 brokers"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "api",
       "title": "Application API",
-      "summary": "Authorizes operations and commits state.",
+      "summary": "The API runs in a **private subnet**. It checks access for each operation before saving changes.",
       "detail": "Replicas own application decisions, dispatch, document authority and transcript projection.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "AWS · ECS / Fargate",
-        "metadata": [
-          {
-            "label": "Placement",
-            "value": "Private subnet"
-          },
-          {
-            "label": "Authority",
-            "value": "Per operation"
-          }
-        ]
+        "provider": "AWS · ECS / Fargate"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "nex",
       "title": "NEX file worker",
-      "summary": "Runs document conversion and file processing.",
+      "summary": "The worker converts documents and processes files. It reads and writes **Blobs** in the organization’s storage.",
       "detail": "The workload reads originals and writes immutable renditions. The API owns Asset state and retries.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "AWS · ECS / Fargate",
-        "metadata": [
-          {
-            "label": "Workload",
-            "value": "File conversion"
-          },
-          {
-            "label": "Storage",
-            "value": "Organization Blobs"
-          }
-        ]
+        "provider": "AWS · ECS / Fargate"
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 532
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "records",
       "title": "DynamoDB records",
-      "summary": "Retains committed application state.",
+      "summary": "The API uses **conditional transactions** to save Assets, conversations, document references and execution records in DynamoDB.",
       "detail": "The API applies conditional transactions to Asset, conversation, execution and document reference records.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "AWS · DynamoDB",
-        "metadata": [
-          {
-            "label": "Owns",
-            "value": "Application records"
-          },
-          {
-            "label": "Writes",
-            "value": "Conditional transactions"
-          }
-        ]
+        "provider": "AWS · DynamoDB"
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 532
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -245,121 +165,49 @@ The browser connects directly to NATS over secure WebSocket. API replicas receiv
       "source": "clients",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "NATS WebSocket\nRequests + events",
-        "x": 326,
-        "y": 307,
-        "width": 108
-      },
+      "label": "WebSocket",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "NATS commands\nReplies + events",
-        "x": 766,
-        "y": 307,
-        "width": 108
-      },
+      "label": "RPC + events",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "customer",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Runner dispatch\nand control",
-        "x": 613,
-        "y": 207,
-        "width": 82
-      },
+      "label": "Run control",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "nex",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Conversion jobs\nand Blob access",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      },
+      "label": "File jobs",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "records",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read + commit\nApplication records",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      },
+      "label": "Read / write",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "hosted",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Hosted dispatch\nand callbacks",
-        "x": 182,
-        "y": 199,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 490,
-          "y": 250
-        },
-        {
-          "x": 160,
-          "y": 250
-        }
-      ],
-      "sourceOffset": 0.15625
+      "label": "Dispatch",
+      "bidirectional": true
     },
     {
       "source": "registry",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Publish\ncatalog changes",
-        "x": 820,
-        "y": 248,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 945,
-          "y": 235
-        },
-        {
-          "x": 710,
-          "y": 235
-        }
-      ],
-      "sourceOffset": 0.203125,
-      "targetOffset": 0.84375
+      "label": "Catalog events"
     }
   ],
   "columns": [
@@ -395,20 +243,10 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
     {
       "id": "identity",
       "title": "Identity",
-      "summary": "Issues the browser login token.",
+      "summary": "**Auth0** issues the browser’s login token in production. **LocalAuth0** does the same in development.",
       "detail": "Auth0 provides production sign-in. LocalAuth0 implements the development identity flow.",
       "service": {
-        "provider": "Auth0 / LocalAuth0",
-        "metadata": [
-          {
-            "label": "Production",
-            "value": "Auth0"
-          },
-          {
-            "label": "Development",
-            "value": "LocalAuth0"
-          }
-        ]
+        "provider": "Auth0 / LocalAuth0"
       },
       "position": {
         "x": 0,
@@ -416,27 +254,17 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "cdn",
       "title": "CloudFront",
-      "summary": "Delivers the static browser applications.",
+      "summary": "CloudFront serves each app’s static files from its own S3 bucket through a **dedicated distribution**.",
       "detail": "Each application has its own distribution and origin.",
       "shapeId": "cloud/aws/architecture-service-icons/networking-content-delivery/arch_amazon-cloudfront_64",
       "service": {
-        "provider": "AWS · CloudFront",
-        "metadata": [
-          {
-            "label": "Deployment",
-            "value": "One per application"
-          },
-          {
-            "label": "Origin",
-            "value": "S3 application bucket"
-          }
-        ]
+        "provider": "AWS · CloudFront"
       },
       "position": {
         "x": 440,
@@ -444,27 +272,17 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "static",
       "title": "Application assets",
-      "summary": "Stores versioned browser bundles.",
+      "summary": "**Separate S3 buckets** hold versioned builds of the workspace and the account portal.",
       "detail": "The workspace and account portal use separate origins and bucket contents.",
       "shapeId": "cloud/aws/architecture-service-icons/storage/arch_amazon-simple-storage-service_64",
       "service": {
-        "provider": "AWS · S3",
-        "metadata": [
-          {
-            "label": "Contents",
-            "value": "Application files"
-          },
-          {
-            "label": "Isolation",
-            "value": "Separate buckets"
-          }
-        ]
+        "provider": "AWS · S3"
       },
       "position": {
         "x": 880,
@@ -472,119 +290,79 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "browser",
       "title": "Browser applications",
-      "summary": "Loads the application and opens a session.",
+      "summary": "The app opens a **NATS WebSocket** session with the login JWT and transfers files over HTTPS via the API.",
       "detail": "Browser login supplies the JWT used for NATS admission. The browser reads and uploads content through API HTTPS endpoints.",
       "icon": "lixpi",
       "service": {
-        "provider": "Lixpi",
-        "metadata": [
-          {
-            "label": "Live traffic",
-            "value": "NATS WebSocket"
-          },
-          {
-            "label": "File transport",
-            "value": "API HTTPS"
-          }
-        ]
+        "provider": "Lixpi"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "api",
       "title": "Application API",
-      "summary": "Authorizes transfers and snapshots.",
+      "summary": "The API checks access to the Asset or workspace before moving files or snapshots through **NATS Object Store**.",
       "detail": "File uploads, downloads, snapshots and workspace archives use API HTTP routes. The API resolves live bytes through Object Store.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "AWS · ECS / Fargate",
-        "metadata": [
-          {
-            "label": "Access",
-            "value": "Per Asset or workspace"
-          },
-          {
-            "label": "Storage",
-            "value": "NATS Object Store"
-          }
-        ]
+        "provider": "AWS · ECS / Fargate"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "nats",
       "title": "NATS + Object Store",
-      "summary": "Routes live traffic and stores immutable bytes.",
+      "summary": "NATS routes live commands and events. **Object Store** keeps each organization’s Blobs as immutable bytes.",
       "detail": "Broker admission scopes client subjects. Object Store keeps organization file and package bytes.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS · JetStream",
-        "metadata": [
-          {
-            "label": "Traffic",
-            "value": "Commands and events"
-          },
-          {
-            "label": "Data",
-            "value": "Organization Blobs"
-          }
-        ]
+        "provider": "NATS · JetStream"
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "ebs",
       "title": "Broker storage",
-      "summary": "Persists broker stream and object data.",
+      "summary": "Each broker writes JetStream files for streams and objects to its own **encrypted EBS volume**. The volume outlives the host.",
       "detail": "Each broker mounts its encrypted retained volume. Replacing a host requires controlled storage recovery.",
       "shapeId": "cloud/aws/architecture-service-icons/storage/arch_amazon-elastic-block-store_64",
       "service": {
-        "provider": "AWS · EBS",
-        "metadata": [
-          {
-            "label": "Volume",
-            "value": "Retained per broker"
-          },
-          {
-            "label": "Data",
-            "value": "JetStream files"
-          }
-        ]
+        "provider": "AWS · EBS"
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -593,128 +371,49 @@ Supporting services have narrower responsibilities. NEX starts the file-conversi
       "source": "browser",
       "target": "identity",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Sign in\nLogin JWT",
-        "x": 73,
-        "y": 215,
-        "width": 74
-      },
+      "label": "Sign-in JWT",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "cdn",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "left",
-      "label": {
-        "text": "Load workspace or\naccount portal",
-        "x": 225,
-        "y": 210,
-        "width": 136
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 245,
-          "y": 261
-        },
-        {
-          "x": 383,
-          "y": 261
-        },
-        {
-          "x": 383,
-          "y": 96
-        }
-      ],
-      "sourceOffset": 0.765625
+      "label": "Web app",
+      "bidirectional": true
     },
     {
       "source": "cdn",
       "target": "static",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Fetch static origin",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Static files",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "HTTPS files +\ndocument snapshots",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      },
+      "label": "HTTPS files",
       "bidirectional": true
     },
     {
       "source": "browser",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Secure WebSocket\nCommands + events",
-        "x": 238,
-        "y": 506,
-        "width": 152
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 205,
-          "y": 557
-        },
-        {
-          "x": 381,
-          "y": 557
-        },
-        {
-          "x": 381,
-          "y": 696
-        }
-      ],
-      "sourceOffset": 0.640625
+      "label": "WebSocket",
+      "bidirectional": true
     },
     {
       "source": "api",
       "target": "nats",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read + write\nObject Store",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      },
+      "label": "Blob access",
       "bidirectional": true
     },
     {
       "source": "nats",
       "target": "ebs",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist JetStream files",
-        "x": 766,
-        "y": 645,
-        "width": 108
-      }
+      "label": "Stream files"
     }
   ],
   "columns": [
@@ -747,20 +446,10 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
     {
       "id": "identity",
       "title": "Connection identity",
-      "summary": "Present the appropriate credential.",
+      "summary": "Browsers present a **login JWT**. Services and runners use registered identities and may also need NKey proof.",
       "detail": "The browser presents a login JWT. Services and runners use registered identities and, where configured, native NKey proof.",
       "service": {
-        "provider": "Browser, service or runner",
-        "metadata": [
-          {
-            "label": "Browser",
-            "value": "Login JWT"
-          },
-          {
-            "label": "Service",
-            "value": "Registered identity"
-          }
-        ]
+        "provider": "Browser, service or runner"
       },
       "position": {
         "x": 0,
@@ -768,27 +457,17 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "dispatcher",
       "title": "Admission dispatcher",
-      "summary": "Verify against the pinned policy.",
+      "summary": "The dispatcher starts with limited in-process access and pins the **signed registration policy** for each check.",
       "detail": "The embedded dispatcher manages a fixed admission deadline and requests a verification decision.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "Accepting NATS broker",
-        "metadata": [
-          {
-            "label": "Bootstrap",
-            "value": "Restricted in-process scope"
-          },
-          {
-            "label": "Policy",
-            "value": "Signed registration"
-          }
-        ]
+        "provider": "Accepting NATS broker"
       },
       "position": {
         "x": 440,
@@ -796,26 +475,16 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "local",
       "title": "Local verifier",
-      "summary": "Try local verification first.",
+      "summary": "A **bounded pool** checks credentials locally first. A denial ends the attempt without a peer retry.",
       "detail": "A bounded worker returns an allow, denial or operational failure. A credential denial is terminal.",
       "service": {
-        "provider": "Embedded Go worker",
-        "metadata": [
-          {
-            "label": "Capacity",
-            "value": "Bounded verification slots"
-          },
-          {
-            "label": "Denials",
-            "value": "Terminal"
-          }
-        ]
+        "provider": "Embedded Go worker"
       },
       "position": {
         "x": 880,
@@ -823,91 +492,61 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "grant",
       "title": "Admitted connection",
-      "summary": "Apply the account and subject grant.",
+      "summary": "The broker enforces **account and subject permissions** for as long as the client socket stays open.",
       "detail": "The client socket remains on the accepting broker. The broker enforces the granted publish and subscribe permissions.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS connection",
-        "metadata": [
-          {
-            "label": "Scope",
-            "value": "Account + subjects"
-          },
-          {
-            "label": "Lifetime",
-            "value": "Accepted socket"
-          }
-        ]
+        "provider": "NATS connection"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "peer",
       "title": "Peer verification",
-      "summary": "Use compatible available peer capacity.",
+      "summary": "Only an **operational failure** lets a compatible peer with a free slot try within the original deadline.",
       "detail": "The dispatcher consults signed membership and keeps the same deadline and registration snapshot.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "Eligible broker peer",
-        "metadata": [
-          {
-            "label": "Fallback",
-            "value": "Operational failure only"
-          },
-          {
-            "label": "Deadline",
-            "value": "Original request"
-          }
-        ]
+        "provider": "Eligible broker peer"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "api",
       "title": "Application request",
-      "summary": "Check the workspace, Asset and operation.",
+      "summary": "The API checks whether the **authenticated actor** may perform this operation on the workspace or Asset.",
       "detail": "An admitted subject can reach a handler. That handler still authorizes the requested resource and effect.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Authenticated actor"
-          },
-          {
-            "label": "Authority",
-            "value": "Resource-specific checks"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 0,
-        "y": 600
+        "y": 512
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -916,95 +555,34 @@ Each broker embeds the upstream NATS server and Lixpi's admission dispatcher, bo
       "source": "identity",
       "target": "dispatcher",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Connection\nchallenge",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Challenge",
       "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "local",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Local verification",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Local check",
       "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "peer",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Deadline-bound\npeer RPC",
-        "x": 685,
-        "y": 215,
-        "width": 120
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 670,
-          "y": 266
-        },
-        {
-          "x": 820,
-          "y": 266
-        },
-        {
-          "x": 820,
-          "y": 396
-        }
-      ],
-      "sourceOffset": 0.71875
+      "label": "Peer RPC",
+      "bidirectional": true
     },
     {
       "source": "dispatcher",
       "target": "grant",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Install account +\nsubject permissions",
-        "x": 257,
-        "y": 220,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 505,
-          "y": 271
-        },
-        {
-          "x": 160,
-          "y": 271
-        }
-      ],
-      "sourceOffset": 0.203125
+      "label": "Permissions"
     },
     {
       "source": "grant",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Authorized subject\nRequest / reply",
-        "x": 173,
-        "y": 515,
-        "width": 148
-      },
+      "label": "API request",
       "bidirectional": true
     }
   ],
@@ -1049,21 +627,11 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
     {
       "id": "placement",
       "title": "Canvas placement",
-      "summary": "Positions an Asset in the workspace.",
+      "summary": "Each **workspace revision** records an Asset’s position on the canvas and links the placement to its Asset ID.",
       "detail": "Geometry, connections and local presentation live on the workspace graph.",
       "icon": "lixpi",
       "service": {
-        "provider": "Workspace graph",
-        "metadata": [
-          {
-            "label": "Links",
-            "value": "Asset ID"
-          },
-          {
-            "label": "Version",
-            "value": "Workspace revision"
-          }
-        ]
+        "provider": "Workspace graph"
       },
       "position": {
         "x": 0,
@@ -1071,27 +639,17 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "reference",
       "title": "Asset Reference",
-      "summary": "Records an Asset’s use in a workspace.",
+      "summary": "A reference records **workspace membership**. A conditional write updates it together with the related counters.",
       "detail": "Placement and membership changes commit with their related counters and projections.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB reference",
-        "metadata": [
-          {
-            "label": "Scope",
-            "value": "Workspace membership"
-          },
-          {
-            "label": "Changes",
-            "value": "Conditional commit"
-          }
-        ]
+        "provider": "DynamoDB reference"
       },
       "position": {
         "x": 440,
@@ -1099,27 +657,17 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "asset",
       "title": "Asset",
-      "summary": "Gives retained work a stable product identity.",
+      "summary": "A document, conversation or file keeps a **stable Asset ID** as its current document pointers change.",
       "detail": "The Asset record governs revision, access and pointers to its documents or renditions.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB record",
-        "metadata": [
-          {
-            "label": "Examples",
-            "value": "Document, conversation, file"
-          },
-          {
-            "label": "Owns",
-            "value": "Current document pointers"
-          }
-        ]
+        "provider": "DynamoDB record"
       },
       "position": {
         "x": 880,
@@ -1127,91 +675,61 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "bytes",
       "title": "Object Store bytes",
-      "summary": "Stores immutable bytes by content hash.",
+      "summary": "Each organization stores immutable bytes under their **content hash** in its own bucket.",
       "detail": "Organization buckets retain bytes for files, snapshots and other sealed content.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS Object Store",
-        "metadata": [
-          {
-            "label": "Key",
-            "value": "Content hash"
-          },
-          {
-            "label": "Scope",
-            "value": "Organization bucket"
-          }
-        ]
+        "provider": "NATS Object Store"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "blob",
       "title": "Blob record",
-      "summary": "Describes stored content.",
+      "summary": "The **organization and SHA-256 hash** identify a Blob. Its record tracks when to keep or collect it.",
       "detail": "The organization and SHA-256 identity locates immutable bytes. Metadata tracks size, type and lifecycle.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB metadata",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Organization + SHA-256"
-          },
-          {
-            "label": "Lifecycle",
-            "value": "Retain or collect"
-          }
-        ]
+        "provider": "DynamoDB metadata"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "retention",
       "title": "Blob Reference",
-      "summary": "Connects the content owner to its Blob.",
+      "summary": "A **Blob Reference** ties the bytes to an Asset or another owner. The content survives as long as an owner needs it.",
       "detail": "The reference preserves the relationship independently of canvas placement and supports safe cleanup.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB reference",
-        "metadata": [
-          {
-            "label": "Owner",
-            "value": "Asset or retained consumer"
-          },
-          {
-            "label": "Purpose",
-            "value": "Content lifetime"
-          }
-        ]
+        "provider": "DynamoDB reference"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -1220,66 +738,31 @@ A canvas node is a placement. An Asset is the stable identity of a document, con
       "source": "placement",
       "target": "reference",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit placement\n+ reference",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Placement"
     },
     {
       "source": "reference",
       "target": "asset",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Resolve Asset ID",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Asset ID"
     },
     {
       "source": "asset",
       "target": "retention",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Retain content\nreference",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Retain Blob"
     },
     {
       "source": "retention",
       "target": "blob",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Resolve Blob key",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Blob key"
     },
     {
       "source": "blob",
       "target": "bytes",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Fetch immutable\nbytes",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Read bytes"
     }
   ],
   "columns": [
@@ -1317,20 +800,10 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
     {
       "id": "editor",
       "title": "Optimistic editor",
-      "summary": "Apply changes locally while submitting steps.",
+      "summary": "With a **workspace edit lease**, the editor applies changes locally and assigns an ID to each step before sending it.",
       "detail": "The editor retains pending steps with identities, base version and authority context.",
       "service": {
-        "provider": "Browser · ProseMirror",
-        "metadata": [
-          {
-            "label": "Precondition",
-            "value": "Workspace edit lease"
-          },
-          {
-            "label": "Identity",
-            "value": "Client step ID"
-          }
-        ]
+        "provider": "Browser · ProseMirror"
       },
       "position": {
         "x": 0,
@@ -1338,27 +811,17 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "api",
       "title": "Document authority",
-      "summary": "Validate access, lease and current version.",
+      "summary": "The API checks access, the edit lease and the document schema. It accepts steps only against the **expected version**.",
       "detail": "The API replays pending canonical steps and checks the proposed change against the shared document schema.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "API",
-        "metadata": [
-          {
-            "label": "Validation",
-            "value": "Lease and schema"
-          },
-          {
-            "label": "Concurrency",
-            "value": "Expected version"
-          }
-        ]
+        "provider": "API"
       },
       "position": {
         "x": 440,
@@ -1366,27 +829,17 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "log",
       "title": "Canonical step log",
-      "summary": "Append accepted steps in order.",
+      "summary": "JetStream appends steps to a **bounded log**. Message IDs prevent duplicates and sequence checks keep the steps in order.",
       "detail": "Deduplication and expected stream sequences protect individual appends. A batch can be partially accepted.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS JetStream",
-        "metadata": [
-          {
-            "label": "Retention",
-            "value": "Bounded"
-          },
-          {
-            "label": "Identity",
-            "value": "Message ID + sequence"
-          }
-        ]
+        "provider": "NATS JetStream"
       },
       "position": {
         "x": 880,
@@ -1394,90 +847,60 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "editors",
       "title": "Participating editors",
-      "summary": "Apply echoes and rebase pending local work.",
+      "summary": "An echo clears the matching local step. On resume, editors replay missed steps, then **rebase and resubmit** pending edits.",
       "detail": "Resume returns ordered steps or the settled snapshot. Echo identities retire pending local steps.",
       "service": {
-        "provider": "Browser · ProseMirror",
-        "metadata": [
-          {
-            "label": "Replay",
-            "value": "Resume protocol"
-          },
-          {
-            "label": "Conflict",
-            "value": "Rebase and resubmit"
-          }
-        ]
+        "provider": "Browser · ProseMirror"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "relay",
       "title": "Authorized relay",
-      "summary": "Publish accepted steps to allowed viewers.",
+      "summary": "The API checks each user’s access to the document before relaying steps. Viewers can **replay retained steps** on reconnect.",
       "detail": "The API relays canonical progress through scoped document event subjects.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "API + NATS",
-        "metadata": [
-          {
-            "label": "Audience",
-            "value": "Per user and document"
-          },
-          {
-            "label": "Recovery",
-            "value": "Retained step replay"
-          }
-        ]
+        "provider": "API + NATS"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "settle",
       "title": "Snapshot settlement",
-      "summary": "Store a snapshot and advance the Asset.",
+      "summary": "Replay produces an **immutable snapshot**. A conditional write advances the Asset’s document pointer and updates its references.",
       "detail": "Replay yields content-addressed bytes. Conditional persistence advances the pointer and associated references.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "Object Store + DynamoDB",
-        "metadata": [
-          {
-            "label": "Bytes",
-            "value": "Immutable snapshot"
-          },
-          {
-            "label": "Write",
-            "value": "Conditional Asset update"
-          }
-        ]
+        "provider": "Object Store + DynamoDB"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -1486,90 +909,37 @@ A human editor first acquires the Asset's edit lease and resumes its document. T
       "source": "editor",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Submit identified\nProseMirror steps",
-        "x": 326,
-        "y": 7,
-        "width": 108
-      }
+      "label": "Submit steps"
     },
     {
       "source": "api",
       "target": "log",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Append approved\nsteps",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Append steps"
     },
     {
       "source": "log",
       "target": "settle",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Replay over prior\nsnapshot",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Replay steps"
     },
     {
       "source": "log",
       "target": "relay",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Relay accepted\nstep envelopes",
-        "x": 754,
-        "y": 219,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 935,
-          "y": 270
-        },
-        {
-          "x": 600,
-          "y": 270
-        }
-      ],
-      "sourceOffset": 0.171875
+      "label": "Accepted steps"
     },
     {
       "source": "relay",
       "target": "editors",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Publish scoped\ndocument events",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Edit events"
     },
     {
       "source": "editors",
       "target": "editor",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Rebase pending\nsteps",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Rebase"
     }
   ],
   "columns": [
@@ -1607,20 +977,10 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
     {
       "id": "output",
       "title": "Accepted text or edit",
-      "summary": "Retain the authorized application result.",
+      "summary": "The API saves a message or typed edit only when the **current owner** or a valid grant authorizes it.",
       "detail": "Conversation messages and admitted canvas document mutations preserve their own application evidence.",
       "service": {
-        "provider": "API-owned work",
-        "metadata": [
-          {
-            "label": "Inputs",
-            "value": "Messages or typed edit"
-          },
-          {
-            "label": "Authority",
-            "value": "Current owner or grant"
-          }
-        ]
+        "provider": "API-owned work"
       },
       "position": {
         "x": 0,
@@ -1628,26 +988,16 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "project",
       "title": "Headless document engine",
-      "summary": "Build valid steps and snapshot bytes.",
+      "summary": "The server uses the editor’s **ProseMirror schema** to produce versioned steps and a JSON snapshot keyed by content hash.",
       "detail": "The projector assembles the transcript or applies the typed mutation with the same shared schema as clients.",
       "service": {
-        "provider": "Shared ProseMirror schemas",
-        "metadata": [
-          {
-            "label": "Output",
-            "value": "Versioned steps"
-          },
-          {
-            "label": "Snapshot",
-            "value": "Content-addressed JSON"
-          }
-        ]
+        "provider": "Shared ProseMirror schemas"
       },
       "position": {
         "x": 440,
@@ -1655,27 +1005,17 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "commit",
       "title": "State and outbox commit",
-      "summary": "Advance the pointer with pending publication.",
+      "summary": "One **conditional transaction** advances the Asset pointer and records the steps awaiting publication in the outbox.",
       "detail": "The API conditionally commits Asset state and the step publication record together.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB + Blob references",
-        "metadata": [
-          {
-            "label": "Commit",
-            "value": "One conditional transaction"
-          },
-          {
-            "label": "Outbox",
-            "value": "Pending step publication"
-          }
-        ]
+        "provider": "DynamoDB + Blob references"
       },
       "position": {
         "x": 880,
@@ -1683,91 +1023,61 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "display",
       "title": "Document views",
-      "summary": "Apply the ordinary document step stream.",
+      "summary": "**ProseMirror** applies the shared step stream and resumes from the last document version.",
       "detail": "Transcript and supported workspace views recover through the document authority resume protocol.",
       "icon": "lixpi",
       "service": {
-        "provider": "Workspace and conversation UI",
-        "metadata": [
-          {
-            "label": "Render",
-            "value": "ProseMirror"
-          },
-          {
-            "label": "Resume",
-            "value": "Versioned steps"
-          }
-        ]
+        "provider": "Workspace and conversation UI"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "steps",
       "title": "Canonical steps",
-      "summary": "Retain and relay steps in order.",
+      "summary": "A **bounded log** keeps steps in order for replay. The API relays them to authorized user feeds.",
       "detail": "Deterministic identities and expected sequence checks support publication retries.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS JetStream",
-        "metadata": [
-          {
-            "label": "Replay",
-            "value": "Bounded log"
-          },
-          {
-            "label": "Relay",
-            "value": "Authorized user feeds"
-          }
-        ]
+        "provider": "NATS JetStream"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "publish",
       "title": "Outbox publisher",
-      "summary": "Drain the committed publication record.",
+      "summary": "The publisher retries a committed batch safely. It skips **steps the stream already accepted**.",
       "detail": "Publication recognizes steps already accepted by the stream before releasing the outbox record.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Input",
-            "value": "Committed step batch"
-          },
-          {
-            "label": "Recovery",
-            "value": "Duplicate-safe retry"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -1776,66 +1086,31 @@ Server-authored changes take the reverse commit order. An agent's accepted messa
       "source": "output",
       "target": "project",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Apply scoped\nresult",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Apply result"
     },
     {
       "source": "project",
       "target": "commit",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit snapshot\n+ step record",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Save snapshot"
     },
     {
       "source": "commit",
       "target": "publish",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Drain committed\npublication",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Drain outbox"
     },
     {
       "source": "publish",
       "target": "steps",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Publish identified\nsteps",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Publish steps"
     },
     {
       "source": "steps",
       "target": "display",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Relay + replay\nversioned steps",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Step replay"
     }
   ],
   "columns": [
@@ -1871,21 +1146,11 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
     {
       "id": "command",
       "title": "API admission",
-      "summary": "Check the actor, context and recipient.",
+      "summary": "The API checks the sender, context and recipient. A **client message ID** prevents duplicate turns.",
       "detail": "The API normalizes input and acknowledges only after the turn and its dispatch intent are committed.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Request",
-            "value": "Conversation submit"
-          },
-          {
-            "label": "Deduplication",
-            "value": "Client message ID"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 0,
@@ -1893,27 +1158,17 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "outbox",
       "title": "Accepted transaction",
-      "summary": "Commit the turn and due work together.",
+      "summary": "One transaction saves the message, turn, command and a **pending outbox record** for dispatch recovery.",
       "detail": "The same transaction records the user message, event, idempotent acknowledgement and canonical dispatch.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB",
-        "metadata": [
-          {
-            "label": "Commit",
-            "value": "Command + due outbox"
-          },
-          {
-            "label": "Recovery",
-            "value": "Stored dispatch record"
-          }
-        ]
+        "provider": "DynamoDB"
       },
       "position": {
         "x": 440,
@@ -1921,27 +1176,17 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "queue",
       "title": "JetStream work queue",
-      "summary": "Carry durable dispatch to API consumers.",
+      "summary": "JetStream queues dispatches for API consumers. Each retry uses the **original dispatch ID**.",
       "detail": "The dispatcher removes the due row after JetStream confirms publication. The consumer reloads the stored record.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS JetStream",
-        "metadata": [
-          {
-            "label": "Delivery",
-            "value": "Work queue"
-          },
-          {
-            "label": "Retry",
-            "value": "Canonical dispatch identity"
-          }
-        ]
+        "provider": "NATS JetStream"
       },
       "position": {
         "x": 880,
@@ -1949,91 +1194,61 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "result",
       "title": "Callback authority",
-      "summary": "Apply authorized results and checkpoints.",
+      "summary": "The API saves receipts and checkpoints, then projects authorized results into the **conversation document**.",
       "detail": "The API checks current ownership and continuation before accepting tool effects and other callbacks.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Retains",
-            "value": "Checkpoints + receipts"
-          },
-          {
-            "label": "Projects",
-            "value": "Conversation document"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "placement",
       "title": "Runner assignment",
-      "summary": "Select an eligible runner and persist it.",
+      "summary": "The API saves its runner choice and sends a scoped NATS manifest. Each invocation allows **one execution nonce**.",
       "detail": "Placement considers customer, model route, environment and load. The runner admits a single execution nonce for the invocation.",
       "icon": "code",
       "service": {
-        "provider": "API directory + trusted runner",
-        "metadata": [
-          {
-            "label": "Dispatch",
-            "value": "Scoped NATS manifest"
-          },
-          {
-            "label": "Fence",
-            "value": "Invocation + execution nonce"
-          }
-        ]
+        "provider": "API directory + trusted runner"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "owner",
       "title": "Conversation owner",
-      "summary": "Acquire the lease and advance the epoch.",
+      "summary": "The next owner confirms the previous owner’s exit, takes a **renewable lease** and advances the epoch.",
       "detail": "Current account and workspace access supplement the owner and continuation fences. A prior graph exit needs reconciliation before new ownership.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API + DynamoDB",
-        "metadata": [
-          {
-            "label": "Ownership",
-            "value": "Renewable lease"
-          },
-          {
-            "label": "Recovery",
-            "value": "Confirmed predecessor exit"
-          }
-        ]
+        "provider": "API + DynamoDB"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -2042,66 +1257,31 @@ Acceptance, dispatch, execution and completion are distinct states. The API acce
       "source": "command",
       "target": "outbox",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Conditional\nacceptance",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Accept task"
     },
     {
       "source": "outbox",
       "target": "queue",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Publish due\nwork",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Queue work"
     },
     {
       "source": "queue",
       "target": "owner",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Reload dispatch\nand take lease",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Take lease"
     },
     {
       "source": "owner",
       "target": "placement",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Persist runner\nassignment",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Assign runner"
     },
     {
       "source": "placement",
       "target": "result",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Typed callbacks",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Callbacks",
       "bidirectional": true
     }
   ],
@@ -2138,21 +1318,11 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
     {
       "id": "hosted",
       "title": "Hosted placement",
-      "summary": "Accept work on the private runner fleet.",
+      "summary": "Lixpi’s private fleet accepts hosted work through enrolled controllers that advertise **available execution slots**.",
       "detail": "Lixpi operates enrolled controllers on EC2 with configured profiles and finite execution slots.",
       "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
       "service": {
-        "provider": "AWS · EC2",
-        "metadata": [
-          {
-            "label": "Policy",
-            "value": "Hosted enrollment"
-          },
-          {
-            "label": "Capacity",
-            "value": "Advertised slots"
-          }
-        ]
+        "provider": "AWS · EC2"
       },
       "position": {
         "x": 0,
@@ -2160,27 +1330,17 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "api",
       "title": "API placement",
-      "summary": "Choose from enrolled eligible runtimes.",
+      "summary": "The API picks an eligible runtime from its **scoped list of enrolled runners** and sends work over NATS control subjects.",
       "detail": "Route, environment, account eligibility and capacity constrain selection. Native work uses an authenticated participant binding.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Directory",
-            "value": "Scoped runner inventory"
-          },
-          {
-            "label": "Dispatch",
-            "value": "NATS control subjects"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 440,
@@ -2188,27 +1348,17 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "customer",
       "title": "Customer placement",
-      "summary": "Run near customer-approved files and models.",
+      "summary": "An enrolled customer runner works near approved files and models. It checks each file path against the **granted roots**.",
       "detail": "An enrolled customer controller checks allowed roots and retains its local workload state.",
       "icon": "code",
       "service": {
-        "provider": "Customer Docker engine",
-        "metadata": [
-          {
-            "label": "Policy",
-            "value": "Customer enrollment"
-          },
-          {
-            "label": "Resources",
-            "value": "Approved grant roots"
-          }
-        ]
+        "provider": "Customer Docker engine"
       },
       "position": {
         "x": 880,
@@ -2216,173 +1366,113 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "graph",
       "title": "Built-in environment",
-      "summary": "Run isolated graph workers over a Unix socket.",
+      "summary": "Each invocation runs an isolated **Deep Agents graph**. The worker talks to its runner over a private Unix socket.",
       "detail": "Shared and dedicated environments use one-invocation graph workers. The trusted runner keeps network and credentials.",
       "icon": "lixpi",
       "service": {
-        "provider": "Lixpi runtime",
-        "metadata": [
-          {
-            "label": "Process",
-            "value": "Deep Agents graph"
-          },
-          {
-            "label": "Boundary",
-            "value": "Private Unix socket"
-          }
-        ]
+        "provider": "Lixpi runtime"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "controller",
       "title": "Trusted runner",
-      "summary": "Reserve capacity and supervise workloads.",
+      "summary": "The runner reserves capacity, manages Docker and tracks ownership locally. When a **lease expires**, it stops that exact workload.",
       "detail": "Each controller enforces leases and limits, controls its engine and keeps durable local ownership state.",
       "icon": "code",
       "service": {
-        "provider": "Enrolled controller",
-        "metadata": [
-          {
-            "label": "Control",
-            "value": "Docker and local state"
-          },
-          {
-            "label": "Expiry",
-            "value": "Stop exact workload"
-          }
-        ]
+        "provider": "Enrolled controller"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "native",
       "title": "Native environment",
-      "summary": "Run a bound Claude, Codex or custom workload.",
+      "summary": "The bound participant runs Claude Code, Codex or a custom workload. Each **MCP grant** covers a single attempt.",
       "detail": "Shared or dedicated placement contains the adapter and its runtime. An attempt receives a distinct grant for application tools.",
       "icon": "code",
       "service": {
-        "provider": "Runner-managed environment",
-        "metadata": [
-          {
-            "label": "Execution",
-            "value": "Bound participant"
-          },
-          {
-            "label": "Tools",
-            "value": "Attempt-scoped MCP"
-          }
-        ]
+        "provider": "Runner-managed environment"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "provider",
       "title": "Configured inference",
-      "summary": "Execute requests on supported model routes.",
+      "summary": "The **trusted runner** sends built-in requests to the selected endpoint. A native harness uses its own provider account.",
       "detail": "The trusted runner makes built-in inference requests. A native harness uses its separately configured provider session.",
       "service": {
-        "provider": "Provider or local endpoint",
-        "metadata": [
-          {
-            "label": "Built-in",
-            "value": "Trusted runner"
-          },
-          {
-            "label": "Native",
-            "value": "Harness account"
-          }
-        ]
+        "provider": "Provider or local endpoint"
       },
       "position": {
         "x": 0,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "scratch",
       "title": "File and scratch boundary",
-      "summary": "Apply the current lease and file grants.",
+      "summary": "The sandbox checks the **current lease** and explicit file grants. Customer file writes also require claims and tickets.",
       "detail": "Scratch commands use a controlled sandbox. The runner checks allowed roots and per-file claims for granted writes.",
       "icon": "code",
       "service": {
-        "provider": "Runner-managed sandbox",
-        "metadata": [
-          {
-            "label": "Customer files",
-            "value": "Explicit grants"
-          },
-          {
-            "label": "Writes",
-            "value": "Claims + tickets"
-          }
-        ]
+        "provider": "Runner-managed sandbox"
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "native-inference",
       "title": "Native provider session",
-      "summary": "Keep native credentials with trusted processes.",
+      "summary": "Trusted processes hold the credentials for the **bound harness account**. The native provider meters its calls.",
       "detail": "The native adapter uses its configured account or route. Native provider calls stay outside built-in model authorization.",
       "service": {
-        "provider": "Claude, Codex or adapter",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Bound harness account"
-          },
-          {
-            "label": "Metering",
-            "value": "Native provider"
-          }
-        ]
+        "provider": "Claude, Codex or adapter"
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2391,124 +1481,55 @@ Checkpoints retain graph progress and pending operations. Operation receipts ret
       "source": "api",
       "target": "hosted",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Hosted inventory\nand controls",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Hosted pool",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "customer",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Customer inventory\nand controls",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Customer pool",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "controller",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Scoped dispatch\nto selected runner",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      },
+      "label": "Dispatch",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "graph",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Invoke graph\nUnix socket",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Unix socket",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "native",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Prepare and\nbind workload",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Bind workload",
       "bidirectional": true
     },
     {
       "source": "controller",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Built-in\ninference",
-        "x": 218,
-        "y": 506,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 515,
-          "y": 557
-        },
-        {
-          "x": 160,
-          "y": 557
-        }
-      ],
-      "sourceOffset": 0.234375
+      "label": "Inference",
+      "bidirectional": true
     },
     {
       "source": "controller",
       "target": "scratch",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Apply sandbox\nlease + grants",
-        "x": 678,
-        "y": 515,
-        "width": 148
-      },
-      "sourceOffset": 0.703125,
-      "targetOffset": 0.703125
+      "label": "Sandbox grants"
     },
     {
       "source": "native",
       "target": "native-inference",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Native model\nrequests",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      },
+      "label": "Model calls",
       "bidirectional": true
     }
   ],
@@ -2544,21 +1565,11 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
     {
       "id": "graph",
       "title": "Lixpi agent graph",
-      "summary": "Interpret the instruction and choose tools.",
+      "summary": "The graph interprets the request and chooses tools. It uses a **private Unix socket** and has no network access or credentials.",
       "detail": "Deep Agents runs with a LangGraph checkpointer, scoped tools, approved Skills and private scratch.",
       "icon": "lixpi",
       "service": {
-        "provider": "Isolated invocation worker",
-        "metadata": [
-          {
-            "label": "Environment",
-            "value": "No network or credentials"
-          },
-          {
-            "label": "Transport",
-            "value": "Private Unix socket"
-          }
-        ]
+        "provider": "Isolated invocation worker"
       },
       "position": {
         "x": 0,
@@ -2566,27 +1577,17 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "runner",
       "title": "Trusted runner",
-      "summary": "Handle provider transport and typed callbacks.",
+      "summary": "The runner handles provider traffic and typed callbacks on **registered routes** while its execution lease is active.",
       "detail": "A registered runner hosts the invocation and drains active requests and settlements before clean exit.",
       "icon": "code",
       "service": {
-        "provider": "Enrolled execution host",
-        "metadata": [
-          {
-            "label": "Lifecycle",
-            "value": "Execution lease"
-          },
-          {
-            "label": "Authority",
-            "value": "Registered routes"
-          }
-        ]
+        "provider": "Enrolled execution host"
       },
       "position": {
         "x": 440,
@@ -2594,26 +1595,16 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "provider",
       "title": "Inference endpoint",
-      "summary": "Run the request on the admitted model route.",
+      "summary": "The trusted runner sends each request to the **approved model endpoint**, either hosted or local to the runner.",
       "detail": "Provider credentials stay in the trusted runner. Customer-local routes stay within their runner placement.",
       "service": {
-        "provider": "Built-in inference route",
-        "metadata": [
-          {
-            "label": "Route",
-            "value": "Hosted or runner-local"
-          },
-          {
-            "label": "Submission",
-            "value": "Trusted runner"
-          }
-        ]
+        "provider": "Built-in inference route"
       },
       "position": {
         "x": 880,
@@ -2621,90 +1612,60 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "tools",
       "title": "Scoped tool operations",
-      "summary": "Validate and apply application operations.",
+      "summary": "Handlers validate typed arguments and check the **current scope** before applying a tool’s changes to the application.",
       "detail": "Typed handlers check the current action, concrete arguments and admitted sources before any application effect.",
       "service": {
-        "provider": "API & Capability services",
-        "metadata": [
-          {
-            "label": "Inputs",
-            "value": "Typed arguments"
-          },
-          {
-            "label": "Access",
-            "value": "Current scope"
-          }
-        ]
+        "provider": "API & Capability services"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "authority",
       "title": "API callbacks",
-      "summary": "Authorize model calls and application effects.",
+      "summary": "The API checks **ownership and continuation** before tool effects or model calls. It authorizes and settles metered usage.",
       "detail": "Checkpoint, scratch and tool operations stay scoped to the invocation. Hosted metered requests use API-created authorization receipts.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Scoped NATS callback channels",
-        "metadata": [
-          {
-            "label": "Fence",
-            "value": "Owner + continuation"
-          },
-          {
-            "label": "Inference",
-            "value": "Authorize and settle usage"
-          }
-        ]
+        "provider": "Scoped NATS callback channels"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "checkpoint",
       "title": "Execution records",
-      "summary": "Retain checkpoints, model receipts and results.",
+      "summary": "**LangGraph checkpoints** preserve progress. The API keeps results and receipts for model calls and tool operations.",
       "detail": "Large checkpoint and result payloads use retained Blob references. A saved response can be reused without another provider call.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB + Blob references",
-        "metadata": [
-          {
-            "label": "Progress",
-            "value": "LangGraph checkpoints"
-          },
-          {
-            "label": "Effects",
-            "value": "Model and tool receipts"
-          }
-        ]
+        "provider": "DynamoDB + Blob references"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2713,70 +1674,35 @@ The built-in Lixpi agent runs a Deep Agents graph with LangGraph checkpointing i
       "source": "graph",
       "target": "runner",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Unix socket\nTyped requests",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Unix socket",
       "bidirectional": true
     },
     {
       "source": "runner",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Submit admitted\nmodel request",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Model call",
       "bidirectional": true
     },
     {
       "source": "runner",
       "target": "authority",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Scoped NATS\ncallbacks",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      },
+      "label": "NATS callbacks",
       "bidirectional": true
     },
     {
       "source": "authority",
       "target": "tools",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Validate and invoke\nallowed operation",
-        "x": 326,
-        "y": 307,
-        "width": 108
-      },
+      "label": "Tool call",
       "bidirectional": true
     },
     {
       "source": "authority",
       "target": "checkpoint",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Read + commit\nexecution state",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Checkpoints",
       "bidirectional": true
     }
   ],
@@ -2815,21 +1741,11 @@ Claude Code and Codex use runner-managed environments with their own native exec
     {
       "id": "ledger",
       "title": "Participant ledger",
-      "summary": "Record the binding, attempt and grant.",
+      "summary": "The API records the authenticated binding, attempt and grant. The **attempt epoch and lease** identify the current owner.",
       "detail": "The API validates the runner, workspace, session generation and active participant attempt.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "Application API",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Authenticated binding"
-          },
-          {
-            "label": "Ownership",
-            "value": "Attempt epoch + lease"
-          }
-        ]
+        "provider": "Application API"
       },
       "position": {
         "x": 0,
@@ -2837,27 +1753,17 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "host",
       "title": "Runner manager",
-      "summary": "Prepare and supervise the bound workload.",
+      "summary": "The runner prepares the workload in a **bound participant offer**. A scoped grant lets it launch and supervise the work.",
       "detail": "Native NATS and supported Synadia Agents delivery resolve to the same fenced execution path.",
       "icon": "code",
       "service": {
-        "provider": "Enrolled runner",
-        "metadata": [
-          {
-            "label": "Delivery",
-            "value": "Bound participant offer"
-          },
-          {
-            "label": "Start",
-            "value": "Scoped execution grant"
-          }
-        ]
+        "provider": "Enrolled runner"
       },
       "position": {
         "x": 440,
@@ -2865,27 +1771,17 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "harness",
       "title": "Native adapter",
-      "summary": "Drive the configured harness and return results.",
+      "summary": "The adapter drives **Claude Code or Codex** and returns results. Custom adapters can run other workloads.",
       "detail": "Claude Code uses stream JSON and Codex uses its app server. A custom workload negotiates the supported adapter protocol.",
       "icon": "code",
       "service": {
-        "provider": "Isolated participant workload",
-        "metadata": [
-          {
-            "label": "Native options",
-            "value": "Claude Code or Codex"
-          },
-          {
-            "label": "Extension",
-            "value": "Custom adapter"
-          }
-        ]
+        "provider": "Isolated participant workload"
       },
       "position": {
         "x": 880,
@@ -2893,89 +1789,59 @@ Claude Code and Codex use runner-managed environments with their own native exec
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "api",
       "title": "Application tool checks",
-      "summary": "Validate the effect under current permission.",
+      "summary": "The API checks current permissions and the **execution grant** before applying a tool’s effects. It rejects stale attempts.",
       "detail": "The participant execution endpoint can reauthorize resources, schema, attempt state and specific tool arguments.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "API participant MCP endpoints",
-        "metadata": [
-          {
-            "label": "Grant",
-            "value": "Current execution only"
-          },
-          {
-            "label": "Effects",
-            "value": "Fenced API operations"
-          }
-        ]
+        "provider": "API participant MCP endpoints"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "relay",
       "title": "Scoped MCP relay",
-      "summary": "Relay application tools for a supported binding.",
+      "summary": "For supported bindings, the relay exposes only **authorized tool schemas** and limits calls to the current attempt.",
       "detail": "Native and built-in tool authority converge at the API, while the runner enforces the active attempt channel.",
       "service": {
-        "provider": "Runner-owned relay",
-        "metadata": [
-          {
-            "label": "Discovery",
-            "value": "Authorized tool schemas"
-          },
-          {
-            "label": "Calls",
-            "value": "Attempt-scoped"
-          }
-        ]
+        "provider": "Runner-owned relay"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "provider",
       "title": "Native provider session",
-      "summary": "Use the configured native account and route.",
+      "summary": "The native harness makes inference calls over the configured route using the account in its **verified runner binding**.",
       "detail": "The native provider relationship is independent of built-in model-call and usage receipts.",
       "service": {
-        "provider": "Harness provider route",
-        "metadata": [
-          {
-            "label": "Account",
-            "value": "Verified runner binding"
-          },
-          {
-            "label": "Inference",
-            "value": "Native harness"
-          }
-        ]
+        "provider": "Harness provider route"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -2984,95 +1850,42 @@ Claude Code and Codex use runner-managed environments with their own native exec
       "source": "ledger",
       "target": "host",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Scoped offer\nand attempt grant",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      },
+      "label": "Attempt grant",
       "bidirectional": true
     },
     {
       "source": "host",
       "target": "harness",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Start bound\nnative turn",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Start turn",
       "bidirectional": true
     },
     {
       "source": "harness",
       "target": "provider",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Native model\nrequests",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      },
+      "label": "Inference",
       "bidirectional": true
     },
     {
       "source": "harness",
       "target": "relay",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "MCP tool calls\nwhen supported",
-        "x": 753,
-        "y": 220,
-        "width": 140
-      },
-      "bidirectional": true,
-      "bendPoints": [
-        {
-          "x": 930,
-          "y": 271
-        },
-        {
-          "x": 600,
-          "y": 271
-        }
-      ],
-      "sourceOffset": 0.15625
+      "label": "MCP calls",
+      "bidirectional": true
     },
     {
       "source": "relay",
       "target": "api",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Check scope\nand arguments",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      },
+      "label": "Check scope",
       "bidirectional": true
     },
     {
       "source": "api",
       "target": "ledger",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Current attempt\nand access",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      },
+      "label": "Access check",
       "bidirectional": true
     }
   ],
@@ -3109,20 +1922,10 @@ A session distinguishes participants, tasks, assignments and execution attempts.
     {
       "id": "lead",
       "title": "Lead or delegator",
-      "summary": "Assign a task under the current session scope.",
+      "summary": "The lead sets an objective and limits under the **current lead revision**. A delegator can assign only work within its own task.",
       "detail": "A lead or person may assign top-level work. A participant may split the work assigned to it.",
       "service": {
-        "provider": "Session participant or person",
-        "metadata": [
-          {
-            "label": "Authority",
-            "value": "Lead revision or task scope"
-          },
-          {
-            "label": "Instruction",
-            "value": "Objective + limits"
-          }
-        ]
+        "provider": "Session participant or person"
       },
       "position": {
         "x": 0,
@@ -3130,27 +1933,17 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "task",
       "title": "Task and assignment",
-      "summary": "Record responsibility and the target participant.",
+      "summary": "The API saves the **stable task ID**, responsible participant and delivery intent together so the assignment survives a disconnect.",
       "detail": "The API retains the task ID, lineage, recipient and intent. An independent assignment can request an allowed sibling.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API session ledger",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Stable task ID"
-          },
-          {
-            "label": "Delivery",
-            "value": "Durable intent"
-          }
-        ]
+        "provider": "API session ledger"
       },
       "position": {
         "x": 440,
@@ -3158,27 +1951,17 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "attempt",
       "title": "Participant attempt",
-      "summary": "Execute an admitted attempt under its lease.",
+      "summary": "The participant works within the **admitted context** while its attempt holds the lease. Callbacks identify that attempt.",
       "detail": "The selected participant receives the authorized task context. Binding and attempt identity constrain every later callback.",
       "icon": "code",
       "service": {
-        "provider": "Built-in or native harness",
-        "metadata": [
-          {
-            "label": "Ownership",
-            "value": "Current attempt"
-          },
-          {
-            "label": "Scope",
-            "value": "Admitted context"
-          }
-        ]
+        "provider": "Built-in or native harness"
       },
       "position": {
         "x": 880,
@@ -3186,90 +1969,60 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "pickup",
       "title": "Report pickup",
-      "summary": "Wake the delegator when execution is available.",
+      "summary": "When capacity opens, the API wakes the delegator or current lead. They can fetch **report references** a page at a time.",
       "detail": "A departed delegator can leave pending reports for the current lead. Busy workers retain the wake until they can receive it.",
       "service": {
-        "provider": "Durable wake intent",
-        "metadata": [
-          {
-            "label": "Recipient",
-            "value": "Delegator or lead"
-          },
-          {
-            "label": "Recovery",
-            "value": "Paged report references"
-          }
-        ]
+        "provider": "Durable wake intent"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "inbox",
       "title": "Report inbox",
-      "summary": "Retain accepted report references.",
+      "summary": "The inbox indexes accepted report references by **sequence number** and keeps them across disconnects.",
       "detail": "Reports committed before pickup can share a wake. The pickup names the report references instead of copying all content.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API report delivery",
-        "metadata": [
-          {
-            "label": "Index",
-            "value": "Report sequence"
-          },
-          {
-            "label": "Delivery",
-            "value": "Persistent across disconnect"
-          }
-        ]
+        "provider": "API report delivery"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "report",
       "title": "Attempt settlement",
-      "summary": "Accept the report from the current attempt.",
+      "summary": "The API verifies ownership and accepts a task report only from the **current attempt**. A receipt records completion.",
       "detail": "The API checks the task, participant, lease, session and ownership before committing results.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "API execution authority",
-        "metadata": [
-          {
-            "label": "Receipt",
-            "value": "Fenced completion"
-          },
-          {
-            "label": "Return",
-            "value": "Task report"
-          }
-        ]
+        "provider": "API execution authority"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -3278,79 +2031,37 @@ A session distinguishes participants, tasks, assignments and execution attempts.
       "source": "lead",
       "target": "task",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Accept scoped\nassignment",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "Assign task"
     },
     {
       "source": "task",
       "target": "attempt",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Deliver pending\nintent",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Send intent"
     },
     {
       "source": "attempt",
       "target": "report",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Submit report\nwith attempt identity",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Report"
     },
     {
       "source": "report",
       "target": "inbox",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Commit report\nand wake intent",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Report + wake"
     },
     {
       "source": "inbox",
       "target": "pickup",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Deliver retained\nreferences",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "References"
     },
     {
       "source": "pickup",
       "target": "lead",
       "kind": "forward",
-      "sourcePort": "top",
-      "targetPort": "bottom",
-      "label": {
-        "text": "Wake report\nrecipient",
-        "x": 173,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Wake lead"
     }
   ],
   "columns": [
@@ -3384,21 +2095,11 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
     {
       "id": "task-a",
       "title": "Independent task A",
-      "summary": "Run a scoped attempt on the first objective.",
+      "summary": "Task A’s **current attempt** tackles the first objective within its own scope. It can run alongside task B.",
       "detail": "The separately assigned worker runs under its own attempt and can progress while another task is active.",
       "icon": "code",
       "service": {
-        "provider": "Participant execution",
-        "metadata": [
-          {
-            "label": "Input",
-            "value": "First task objective"
-          },
-          {
-            "label": "Authority",
-            "value": "Current attempt"
-          }
-        ]
+        "provider": "Participant execution"
       },
       "position": {
         "x": 0,
@@ -3406,27 +2107,17 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "report-a",
       "title": "Completed report A",
-      "summary": "Retain the first accepted result.",
+      "summary": "The API keeps the first accepted result with its **task ID and report sequence** and records completion.",
       "detail": "The report identity belongs to a specific completed task and attempt.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API session ledger",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "First task + report sequence"
-          },
-          {
-            "label": "State",
-            "value": "Completed"
-          }
-        ]
+        "provider": "API session ledger"
       },
       "position": {
         "x": 440,
@@ -3434,90 +2125,60 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "task-b",
       "title": "Independent task B",
-      "summary": "Run a separate attempt on the next objective.",
+      "summary": "Task B’s **current attempt** tackles the second objective within its own scope. It can proceed while task A is still running.",
       "detail": "An unrelated ready assignment can progress while other work waits for report inputs.",
       "icon": "code",
       "service": {
-        "provider": "Participant execution",
-        "metadata": [
-          {
-            "label": "Input",
-            "value": "Second task objective"
-          },
-          {
-            "label": "Authority",
-            "value": "Current attempt"
-          }
-        ]
+        "provider": "Participant execution"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "report-b",
       "title": "Completed report B",
-      "summary": "Retain the second accepted result.",
+      "summary": "The API keeps the second accepted result with its **task ID and report sequence** and records completion.",
       "detail": "The synthesis task waits for a completed report from each named prerequisite.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API session ledger",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Second task + report sequence"
-          },
-          {
-            "label": "State",
-            "value": "Completed"
-          }
-        ]
+        "provider": "API session ledger"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 256
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "synthesis",
       "title": "Synthesis task",
-      "summary": "Interpret the original question with pinned inputs.",
+      "summary": "Synthesis uses every required report to answer the original question. Retries reuse the **same report sequences**.",
       "detail": "The API waits for each prerequisite and retains the exact report sequence for retries and handoff.",
       "service": {
-        "provider": "Session workflow inputs",
-        "metadata": [
-          {
-            "label": "Readiness",
-            "value": "All prerequisite reports"
-          },
-          {
-            "label": "Recovery",
-            "value": "Pinned report sequences"
-          }
-        ]
+        "provider": "Session workflow inputs"
       },
       "position": {
         "x": 880,
-        "y": 150
+        "y": 123
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -3526,75 +2187,25 @@ Tasks can depend on earlier tasks assigned by the same delegator. A synthesis ta
       "source": "task-a",
       "target": "report-a",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit first\nresult",
-        "x": 326,
-        "y": 45,
-        "width": 108
-      }
+      "label": "First result"
     },
     {
       "source": "task-b",
       "target": "report-b",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Commit second\nresult",
-        "x": 326,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Second result"
     },
     {
       "source": "report-a",
       "target": "synthesis",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Pin first\nreport sequence",
-        "x": 770,
-        "y": 26,
-        "width": 96
-      },
-      "bendPoints": [
-        {
-          "x": 835,
-          "y": 96
-        },
-        {
-          "x": 835,
-          "y": 198
-        }
-      ],
-      "targetOffset": 0.25
+      "label": "Pin report A"
     },
     {
       "source": "report-b",
       "target": "synthesis",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Pin second\nreport sequence",
-        "x": 770,
-        "y": 409,
-        "width": 96
-      },
-      "bendPoints": [
-        {
-          "x": 835,
-          "y": 396
-        },
-        {
-          "x": 835,
-          "y": 294
-        }
-      ],
-      "targetOffset": 0.75
+      "label": "Pin report B"
     }
   ],
   "columns": [
@@ -3625,21 +2236,11 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
     {
       "id": "correction",
       "title": "Correction or expiry",
-      "summary": "Record new instructions or loss of ownership.",
+      "summary": "New instructions or a lease expiry trigger recovery. The API keeps the **original task ID** and records the previous attempt’s ID.",
       "detail": "The API preserves the same task identity while recording the reason and the predecessor attempt.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "API session ledger",
-        "metadata": [
-          {
-            "label": "Trigger",
-            "value": "Steer or lease expiry"
-          },
-          {
-            "label": "Retains",
-            "value": "Task + predecessor ID"
-          }
-        ]
+        "provider": "API session ledger"
       },
       "position": {
         "x": 0,
@@ -3647,27 +2248,17 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "fence",
       "title": "Predecessor authority",
-      "summary": "Fence old writes and request interruption.",
+      "summary": "The API rejects stale writes by lease, epoch or generation. It asks the runner to stop **only the named invocation or attempt**.",
       "detail": "An expired lease or revised continuation blocks stale callbacks. Exact invocation or attempt identity scopes the stop request.",
       "icon": "code",
       "service": {
-        "provider": "API + trusted runner",
-        "metadata": [
-          {
-            "label": "Fence",
-            "value": "Lease, epoch or generation"
-          },
-          {
-            "label": "Stop",
-            "value": "Exact invocation or attempt"
-          }
-        ]
+        "provider": "API + trusted runner"
       },
       "position": {
         "x": 440,
@@ -3675,26 +2266,16 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "exit",
       "title": "Exit evidence",
-      "summary": "Confirm the predecessor outcome.",
+      "summary": "The API confirms exit and settlement against the **attempt ID or execution nonce** before another worker takes over.",
       "detail": "The API matches exit evidence to the tracked invocation or attempt before allowing successor execution.",
       "service": {
-        "provider": "Runner receipt + API reconciliation",
-        "metadata": [
-          {
-            "label": "Identity",
-            "value": "Attempt or execution nonce"
-          },
-          {
-            "label": "Checks",
-            "value": "Exit and settlement"
-          }
-        ]
+        "provider": "Runner receipt + API reconciliation"
       },
       "position": {
         "x": 880,
@@ -3702,90 +2283,60 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "effects",
       "title": "Retained effects",
-      "summary": "Inspect checkpoints and operation receipts.",
+      "summary": "Recovery checks the **saved checkpoint** and operation receipts to see which results the next attempt can reuse.",
       "detail": "The next attempt can reuse verified results. An uncertain external effect must be reconciled before repeating it.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "DynamoDB + Blob references",
-        "metadata": [
-          {
-            "label": "Progress",
-            "value": "Retained checkpoint"
-          },
-          {
-            "label": "Effects",
-            "value": "Operation receipts"
-          }
-        ]
+        "provider": "DynamoDB + Blob references"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "successor",
       "title": "Successor attempt",
-      "summary": "Resume with a new execution identity.",
+      "summary": "A **fresh attempt** resumes the existing task under a new execution identity. The original permissions and limits still apply.",
       "detail": "The next attempt receives the correction or a recovery instruction and retains the original task’s authority and applied limits.",
       "icon": "code",
       "service": {
-        "provider": "Eligible participant",
-        "metadata": [
-          {
-            "label": "Task",
-            "value": "Existing task ID"
-          },
-          {
-            "label": "Execution",
-            "value": "Fresh attempt"
-          }
-        ]
+        "provider": "Eligible participant"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "unresolved",
       "title": "Uncertain operation",
-      "summary": "Keep unverified effects unresolved.",
+      "summary": "A lost reply leaves the outcome unknown. **Verify the result** before retrying the operation.",
       "detail": "A lost response does not establish that the external request failed. Recovery can keep verified work while waiting for evidence.",
       "service": {
-        "provider": "API operation state",
-        "metadata": [
-          {
-            "label": "Trigger",
-            "value": "Unclear submission outcome"
-          },
-          {
-            "label": "Action",
-            "value": "Reconcile before retry"
-          }
-        ]
+        "provider": "API operation state"
       },
       "position": {
         "x": 880,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     }
   ],
@@ -3794,67 +2345,32 @@ Lead promotion checks eligibility and an expected lead revision. The new revisio
       "source": "correction",
       "target": "fence",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist correction\nor loss",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Record change"
     },
     {
       "source": "fence",
       "target": "exit",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Request stop\n+ reconcile",
-        "x": 766,
-        "y": 45,
-        "width": 108
-      },
+      "label": "Stop request",
       "bidirectional": true
     },
     {
       "source": "exit",
       "target": "effects",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Inspect verified\nprior work",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Verify effects"
     },
     {
       "source": "effects",
       "target": "successor",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Continue verified\nwork",
-        "x": 766,
-        "y": 326,
-        "width": 108
-      }
+      "label": "Resume"
     },
     {
       "source": "effects",
       "target": "unresolved",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Hold uncertain\neffect",
-        "x": 1053,
-        "y": 515,
-        "width": 145
-      }
+      "label": "Hold for review"
     }
   ],
   "columns": [
@@ -3886,20 +2402,10 @@ Capabilities supply domain behavior through registered contracts. A conversation
     {
       "id": "module",
       "title": "Capability module",
-      "summary": "Own related behavior and published contracts.",
+      "summary": "The module owns its behavior and public contracts. It registers its packages and uses **typed ports** for host services.",
       "detail": "A module packages domain rules, entry registrations, Tool and Skill resources and any Artifact types.",
       "service": {
-        "provider": "Module catalog",
-        "metadata": [
-          {
-            "label": "Registers",
-            "value": "Owned package references"
-          },
-          {
-            "label": "Host binding",
-            "value": "Typed infrastructure ports"
-          }
-        ]
+        "provider": "Module catalog"
       },
       "position": {
         "x": 440,
@@ -3907,172 +2413,112 @@ Capabilities supply domain behavior through registered contracts. A conversation
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "tool",
       "title": "Tool packages",
-      "summary": "Bind typed inputs to allowlisted actions.",
+      "summary": "A Tool maps typed arguments to a **directed acyclic graph** of allowed actions. Independent steps can run in parallel.",
       "detail": "A package can declare dependencies, bindings and conditions. The workflow runner executes independent ready steps concurrently.",
       "service": {
-        "provider": "Manifest-backed package",
-        "metadata": [
-          {
-            "label": "Entry",
-            "value": "Typed arguments"
-          },
-          {
-            "label": "Execution",
-            "value": "Allowlisted action DAG"
-          }
-        ]
+        "provider": "Manifest-backed package"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "skill",
       "title": "Skill packages",
-      "summary": "Supply authorized instructions and resources.",
+      "summary": "A **sealed Skill package** supplies authorized instructions and resources. A turn can pin the exact files it uses.",
       "detail": "Skills use sealed package resources. A turn can retain a frozen bundle of permitted paths and bytes.",
       "service": {
-        "provider": "Manifest-backed package",
-        "metadata": [
-          {
-            "label": "Content",
-            "value": "Instructions + resources"
-          },
-          {
-            "label": "Identity",
-            "value": "Sealed package"
-          }
-        ]
+        "provider": "Manifest-backed package"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "expert",
       "title": "Domain expert",
-      "summary": "Run bounded reasoning or an owned workflow.",
+      "summary": "An expert runs a focused agent or its own workflow. The host narrows its scope to the **caller’s permissions**.",
       "detail": "The expert declares its inputs, available tools and execution scope. The host intersects that scope with the caller’s authority.",
       "service": {
-        "provider": "Invocation registration",
-        "metadata": [
-          {
-            "label": "Runtime",
-            "value": "Agent or workflow"
-          },
-          {
-            "label": "Authority",
-            "value": "Narrowed from caller"
-          }
-        ]
+        "provider": "Invocation registration"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "registry",
       "title": "Invocation registry",
-      "summary": "Expose the entries available to this turn.",
+      "summary": "The registry exposes only the **Tools, Skills and experts** this invocation can use on the current turn.",
       "detail": "Current tools, experts and Skill resources depend on admitted context, application authority and the turn’s active execution scope.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "Conversation host",
-        "metadata": [
-          {
-            "label": "Discovery",
-            "value": "Tools, Skills and experts"
-          },
-          {
-            "label": "Access",
-            "value": "Current invocation"
-          }
-        ]
+        "provider": "Conversation host"
       },
       "position": {
         "x": 440,
-        "y": 600
+        "y": 552
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 148
       }
     },
     {
       "id": "execute",
       "title": "Application authority",
-      "summary": "Check the requested operation before effects.",
+      "summary": "The API checks the **typed arguments**, requested operation and resource access before applying changes.",
       "detail": "The API verifies current ownership, permission and concrete arguments before invoking the registered handler.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
       "service": {
-        "provider": "API authority + typed ports",
-        "metadata": [
-          {
-            "label": "Inputs",
-            "value": "Typed tool arguments"
-          },
-          {
-            "label": "Checks",
-            "value": "Resources + operation"
-          }
-        ]
+        "provider": "API authority + typed ports"
       },
       "position": {
         "x": 440,
-        "y": 900
+        "y": 808
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "artifact",
       "title": "Artifacts and runs",
-      "summary": "Keep typed domain results and run history.",
+      "summary": "An **Artifact** is an instance of a registered type. A **Capability Run** records execution history and results.",
       "detail": "Artifact types define schemas and document presentation. An Artifact instance is an Asset. A Capability Run retains execution state.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
       "service": {
-        "provider": "Asset + Capability Run records",
-        "metadata": [
-          {
-            "label": "Artifact",
-            "value": "Instance of registered type"
-          },
-          {
-            "label": "Run",
-            "value": "Execution and results"
-          }
-        ]
+        "provider": "Asset + Capability Run records"
       },
       "position": {
         "x": 880,
-        "y": 900
+        "y": 808
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -4081,161 +2527,49 @@ Capabilities supply domain behavior through registered contracts. A conversation
       "source": "module",
       "target": "tool",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "top",
-      "label": {
-        "text": "Own Tool\npackages",
-        "x": 256,
-        "y": 126,
-        "width": 108
-      },
-      "bendPoints": [
-        {
-          "x": 377,
-          "y": 96
-        },
-        {
-          "x": 377,
-          "y": 247
-        },
-        {
-          "x": 160,
-          "y": 247
-        }
-      ]
+      "label": "Tools"
     },
     {
       "source": "module",
       "target": "skill",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Own sealed\nSkill resources",
-        "x": 613,
-        "y": 215,
-        "width": 148
-      }
+      "label": "Skills"
     },
     {
       "source": "module",
       "target": "expert",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "top",
-      "label": {
-        "text": "Register domain\nexperts",
-        "x": 837,
-        "y": 126,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 824,
-          "y": 96
-        },
-        {
-          "x": 824,
-          "y": 245
-        },
-        {
-          "x": 1040,
-          "y": 245
-        }
-      ]
+      "label": "Experts"
     },
     {
       "source": "tool",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "left",
-      "label": {
-        "text": "Expose Tool\nschema",
-        "x": 266,
-        "y": 505,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 160,
-          "y": 556
-        },
-        {
-          "x": 379,
-          "y": 556
-        },
-        {
-          "x": 379,
-          "y": 696
-        }
-      ]
+      "label": "Tool schema"
     },
     {
       "source": "skill",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Read authorized\nSkill context",
-        "x": 613,
-        "y": 515,
-        "width": 148
-      }
+      "label": "Skill context"
     },
     {
       "source": "expert",
       "target": "registry",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "right",
-      "label": {
-        "text": "Expose expert\nentry",
-        "x": 805,
-        "y": 505,
-        "width": 140
-      },
-      "bendPoints": [
-        {
-          "x": 1040,
-          "y": 556
-        },
-        {
-          "x": 824,
-          "y": 556
-        },
-        {
-          "x": 824,
-          "y": 696
-        }
-      ]
+      "label": "Expert entry"
     },
     {
       "source": "registry",
       "target": "execute",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Validate proposed\noperation",
-        "x": 613,
-        "y": 815,
-        "width": 148
-      }
+      "label": "Validate"
     },
     {
       "source": "execute",
       "target": "artifact",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Record run or\ntyped Asset",
-        "x": 766,
-        "y": 945,
-        "width": 108
-      }
+      "label": "Save result"
     }
   ],
   "columns": [
@@ -4288,20 +2622,10 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
     {
       "id": "observe",
       "title": "Select a retirement candidate",
-      "summary": "Require sustained low load and healthy replicas.",
+      "summary": "The controller needs complete samples, sustained low load and healthy replicas. It keeps **a host in every zone**.",
       "detail": "The controller checks EC2 state, complete metrics, CPU, headroom and zone coverage. It selects at most one candidate.",
       "service": {
-        "provider": "Serialized scale-in controller",
-        "metadata": [
-          {
-            "label": "Input",
-            "value": "Complete low-load samples"
-          },
-          {
-            "label": "Zone safety",
-            "value": "Keep a host in each zone"
-          }
-        ]
+        "provider": "Serialized scale-in controller"
       },
       "position": {
         "x": 0,
@@ -4309,27 +2633,17 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "fence",
       "title": "Exclude new placement",
-      "summary": "Fence one broker and confirm the leader sees it.",
+      "summary": "The controller blocks new assignments to **one named broker** and checks that the metadata leader honors the restriction.",
       "detail": "The retirement marker persists across task restarts. A constrained placement probe verifies the metadata leader’s view.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "NATS placement fence",
-        "metadata": [
-          {
-            "label": "Scope",
-            "value": "Named broker"
-          },
-          {
-            "label": "Proof",
-            "value": "Placement exclusion"
-          }
-        ]
+        "provider": "NATS placement fence"
       },
       "position": {
         "x": 440,
@@ -4337,27 +2651,17 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "move",
       "title": "Evacuate data",
-      "summary": "Move streams and consumers off the candidate.",
+      "summary": "JetStream moves streams and consumers to peers. The controller waits for **zero local assignments** and healthy replicas.",
       "detail": "NATS transfers assignments onto surviving peers. The controller waits for no remaining local assignments and healthy replicas.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "JetStream evacuation",
-        "metadata": [
-          {
-            "label": "Moves",
-            "value": "Streams + consumers"
-          },
-          {
-            "label": "Gate",
-            "value": "Zero local assignments"
-          }
-        ]
+        "provider": "JetStream evacuation"
       },
       "position": {
         "x": 880,
@@ -4365,91 +2669,61 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "terminate",
       "title": "Terminate the host",
-      "summary": "Remove the specific EC2 instance.",
+      "summary": "The controller verifies the EC2 instance ID before terminating that host. It **retains the EBS volume** for recovery.",
       "detail": "The controller rechecks the group minimum. EBS remains retained for controlled recovery and later cleanup.",
       "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
       "service": {
-        "provider": "AWS · EC2 Auto Scaling",
-        "metadata": [
-          {
-            "label": "Target",
-            "value": "Verified instance ID"
-          },
-          {
-            "label": "Disk",
-            "value": "Retained EBS"
-          }
-        ]
+        "provider": "AWS · EC2 Auto Scaling"
       },
       "position": {
         "x": 0,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "verify",
       "title": "Verify removal",
-      "summary": "Observe disabled JetStream and settled membership.",
+      "summary": "On a later pass, the controller verifies that JetStream is disabled and **every surviving broker** excludes the retired peer.",
       "detail": "A later controller pass verifies the candidate is disabled and every surviving broker excludes it from metadata membership.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "Post-removal observation",
-        "metadata": [
-          {
-            "label": "Wait",
-            "value": "Later controller pass"
-          },
-          {
-            "label": "Proof",
-            "value": "All surviving views agree"
-          }
-        ]
+        "provider": "Post-removal observation"
       },
       "position": {
         "x": 440,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     },
     {
       "id": "membership",
       "title": "Remove the peer",
-      "summary": "Commit removal from JetStream metadata.",
+      "summary": "Once the broker is empty, the controller removes it from JetStream metadata and **protects the host** until it verifies removal.",
       "detail": "If the candidate is metadata leader it steps down first. The controller keeps the instance protected until removal is observed.",
       "shapeId": "messaging/synadia/logos/nats",
       "service": {
-        "provider": "JetStream membership",
-        "metadata": [
-          {
-            "label": "Admission",
-            "value": "Evacuation complete"
-          },
-          {
-            "label": "Protection",
-            "value": "Until verified removal"
-          }
-        ]
+        "provider": "JetStream membership"
       },
       "position": {
         "x": 880,
-        "y": 300
+        "y": 276
       },
       "dimensions": {
         "width": 320,
-        "height": 192
+        "height": 168
       }
     }
   ],
@@ -4458,66 +2732,31 @@ The hosted broker deployment starts with three EC2 hosts across availability zon
       "source": "observe",
       "target": "fence",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Persist retirement\ncandidate",
-        "x": 326,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Mark retiring"
     },
     {
       "source": "fence",
       "target": "move",
       "kind": "forward",
-      "sourcePort": "right",
-      "targetPort": "left",
-      "label": {
-        "text": "Prove placement\nexclusion",
-        "x": 766,
-        "y": 26,
-        "width": 108
-      }
+      "label": "Confirm fence"
     },
     {
       "source": "move",
       "target": "membership",
       "kind": "forward",
-      "sourcePort": "bottom",
-      "targetPort": "top",
-      "label": {
-        "text": "Verify replica\nhealth + drain",
-        "x": 1053,
-        "y": 215,
-        "width": 145
-      }
+      "label": "Drain replicas"
     },
     {
       "source": "membership",
       "target": "verify",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Observe peer\nexclusion",
-        "x": 766,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Verify peers"
     },
     {
       "source": "verify",
       "target": "terminate",
       "kind": "forward",
-      "sourcePort": "left",
-      "targetPort": "right",
-      "label": {
-        "text": "Verify safe\ntermination",
-        "x": 326,
-        "y": 345,
-        "width": 108
-      }
+      "label": "Terminate"
     }
   ],
   "columns": [

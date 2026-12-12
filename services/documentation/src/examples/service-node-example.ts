@@ -10,12 +10,13 @@ import {
     type EngineNode,
     type SceneSnapshot,
 } from '@lixpi/canvas-engine/shared'
-import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'
-import { canvasThemeConnectorSettings } from '@lixpi/canvas-components/theme'
 import {
+    createServiceNodeRegistration,
+    serviceNodeDimensions,
     type ServiceCardData,
     type ServiceCardAppearance,
-} from '@lixpi/ui-kit/components/service-card'
+} from '@lixpi/canvas-components/nodes/service'
+import { canvasThemeConnectorSettings } from '@lixpi/canvas-components/theme'
 import {
     createArrowRightMarker,
     arrowRightMarkerBodyLengthFraction,
@@ -30,19 +31,14 @@ export class ServiceNodeExample {
     private revision = 0
     private radius = 12
     private border = true
-    private showMetadata = true
-    private appearance: ServiceCardAppearance = {
-        iconSize: 48,
-        titleSize: 18,
-        bodySize: 14,
-        metadataSize: 13,
-    }
+    private showMetadata = false
+    private appearance: ServiceCardAppearance = {}
 
     constructor(host: HTMLElement) {
         try {
             this.frame = new ExampleFrame(
                 host,
-                'Service artwork, identity and metadata share one node footprint. Drag or resize either node; its connector stays at the visible frame. The controls update content and appearance through the shared registration.',
+                'Drag or resize either service. The connector follows the visible frame. You can adjust the type and artwork or show additional metadata beneath the explanation.',
             )
             this.lifetime.own(() => this.frame.destroy())
             const runtime = window as Window & { LIXPI_SHAPES_BASE_URL?: string }
@@ -55,7 +51,7 @@ export class ServiceNodeExample {
                 {
                     title: 'Application API',
                     subtitle: 'AWS · ECS / Fargate',
-                    description: 'Authorizes operations and persists work.',
+                    description: ['The API checks access ', { strong: 'for each operation' }, ' before saving changes.'],
                     icon: { url: new URL('assets/cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64.svg', endpoint).href },
                     metadata: [{
                         label: 'Placement',
@@ -68,7 +64,7 @@ export class ServiceNodeExample {
                 {
                     title: 'DynamoDB',
                     subtitle: 'AWS · DynamoDB',
-                    description: 'Application records and model catalogue.',
+                    description: ['DynamoDB keeps application records and the model catalog in ', { strong: 'separate tables' }, '.'],
                     icon: { url: new URL('assets/cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64.svg', endpoint).href },
                     metadata: [{
                         label: 'Data',
@@ -88,14 +84,8 @@ export class ServiceNodeExample {
                         x: 80 + index * 440,
                         y: 100,
                     },
-                    dimensions: {
-                        width: 320,
-                        height: 208,
-                    },
-                    ports: createCanvasSidePorts({
-                        width: 320,
-                        height: 208,
-                    }),
+                    dimensions: { ...serviceNodeDimensions },
+                    ports: createCanvasSidePorts(serviceNodeDimensions),
                 }),
             )
             this.canvas = new CanvasController({
@@ -151,12 +141,23 @@ export class ServiceNodeExample {
                 },
             )
 
-            for (const [key, label] of [
-                ['iconSize', 'Artwork size'], ['titleSize', 'Title size'], ['bodySize', 'Description size'], ['metadataSize', 'Metadata size'],
+            const styles = getComputedStyle(this.frame.stage)
+
+            for (const [key, label, initial] of [
+                ['iconSize', 'Artwork size', 40],
+                ['titleSize', 'Title size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-heading'),
+                )],
+                ['bodySize', 'Description size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-body'),
+                )],
+                ['metadataSize', 'Metadata size', Number.parseFloat(
+                    styles.getPropertyValue('--web-client-font-small'),
+                )],
             ] as const)
                 this.frame.number(
                     label,
-                    { value: this.appearance[key]! },
+                    { value: initial },
                     value => {
                         if (
                             !Number.isFinite(value)
@@ -206,7 +207,7 @@ export class ServiceNodeExample {
                 () => [
                     "import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'",
                     "import '@lixpi/canvas-components/styles/basic-node'",
-                    "import '@lixpi/ui-kit/styles/service-card'",
+                    "import '@lixpi/canvas-components/styles/service-node'",
                     '',
                     'const registration = createServiceNodeRegistration({',
                     '    getContent: node => node.data,',

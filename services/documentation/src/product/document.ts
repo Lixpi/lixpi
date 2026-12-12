@@ -1,4 +1,5 @@
 import {
+    Lexer,
     Marked,
     type Token,
 } from 'marked'
@@ -15,7 +16,7 @@ export type ProductDiagramNode = {
     icon?: 'lixpi' | 'code'
     service?: {
         provider: string
-        metadata: {
+        metadata?: {
             label: string
             value: string
         }[]
@@ -39,21 +40,8 @@ export type ProductDiagram = {
         source: string
         target: string
         kind: 'forward' | 'relation' | 'feedback'
-        sourcePort?: 'left' | 'right' | 'top' | 'bottom'
-        targetPort?: 'left' | 'right' | 'top' | 'bottom'
-        sourceOffset?: number
-        targetOffset?: number
         bidirectional?: boolean
-        bendPoints?: {
-            x: number
-            y: number
-        }[]
-        label?: {
-            text: string
-            x: number
-            y: number
-            width: number
-        }
+        label?: string
     }[]
     columns: string[][]
 }
@@ -81,6 +69,17 @@ export type ProductDocument = {
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+
+// Keep the canvas package independent of Markdown. Only strong text gets
+// special presentation. Other syntax stays literal, including inline HTML.
+export const serviceDescription = (summary: string) => Lexer.lexInline(summary).map(
+    token => (token.type === 'strong' ? { strong: token.text } : token.raw),
+)
+
+const validService = (value: unknown): boolean => record(value)
+    && text(value.provider)
+    && (value.metadata === undefined || (Array.isArray(value.metadata)
+        && value.metadata.every(fact => record(fact) && text(fact.label) && text(fact.value))))
 
 const point = (value: unknown): value is Record<string, unknown> & {
     x: number
@@ -121,8 +120,7 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
             || (node.icon !== undefined && !['lixpi', 'code'].includes(
                 String(node.icon),
             ))
-            || (node.service !== undefined && (!record(node.service) || !text(node.service.provider) || !Array.isArray(node.service.metadata) || !node.service.metadata
-                .every(fact => record(fact) && text(fact.label) && text(fact.value))))
+            || (node.service !== undefined && !validService(node.service))
             || (node.position !== undefined && !point(node.position))
             || (node.dimensions !== undefined && !size(node.dimensions))
         )
@@ -158,21 +156,8 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
         ))
             throw new Error(`${value.title}: an edge needs a forward, relation or feedback kind`)
 
-        for (const port of [edge.sourcePort, edge.targetPort])
-            if (
-                port !== undefined
-                && !['left', 'right', 'top', 'bottom'].includes(
-                    String(port),
-                )
-            )
-                throw new Error(`${value.title}: invalid connection port`)
-
-        for (const offset of [edge.sourceOffset, edge.targetOffset])
-            if (
-                offset !== undefined
-                && (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0 || offset > 1)
-            )
-                throw new Error(`${value.title}: connection offsets must be between zero and one`)
+        if (['bendPoints', 'sourceOffset', 'targetOffset', 'sourcePort', 'targetPort'].some(key => key in edge))
+            throw new Error(`${value.title}: the canvas routes connections automatically`)
 
         if (
             edge.bidirectional !== undefined
@@ -181,16 +166,10 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
             throw new Error(`${value.title}: bidirectional must be a boolean`)
 
         if (
-            edge.bendPoints !== undefined
-            && (!Array.isArray(edge.bendPoints) || !edge.bendPoints.every(point))
-        )
-            throw new Error(`${value.title}: invalid connection bend points`)
-
-        if (
             edge.label !== undefined
-            && (!point(edge.label) || !record(edge.label) || !text(edge.label.text) || !Number.isFinite(edge.label.width) || Number(edge.label.width) <= 0)
+            && !text(edge.label)
         )
-            throw new Error(`${value.title}: invalid connection label`)
+            throw new Error(`${value.title}: a connector label must be nonempty text`)
     }
 
     if (

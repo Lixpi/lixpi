@@ -74,6 +74,8 @@ Custom canvas controls can use `interaction: false` and install their callbacks 
 
 The shared `getFacingConnectorSides` helper chooses consistent endpoint sides for graph layout and workspace projection. Connector spreading supports all four sides and can preserve stored attachment fractions; arrow geometry follows the selected path direction.
 
+For a positioned scene, call `planOrthogonalPorts` from `@lixpi/canvas-engine/frontend/connectors` with the connector's marker geometry. The planner reserves straight runs first and chooses clear side ports for the remaining orthogonal edges. Set `label` on an edge to supply plain text. The [connector manager](docs/EDGES-AND-CONNECTIONS.md#connector-labels) measures and places it after routing and updates it as the path moves.
+
 Orthogonal connector gaps fit within the free space outside their ports. When zoom compensation would consume that space, the engine closes the gaps and keeps every arrowhead at the configured size, so nearby nodes stay connected as the viewport zoom changes.
 
 Connector policies can supply centering, alternate geometry, source anchors and marker selection without replacing controller lifetime or mutation handling. `sourceMarker` and `targetMarker` choose the artwork at each end of one connector, so a bidirectional relationship uses one path with two arrowheads. Source-anchor callbacks receive opaque edge data and the owning node's DOM root. Input listens on the supplied canvas root, including a separately supplied `overlayRoot` inside that root.

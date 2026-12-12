@@ -157,6 +157,67 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
+describe('ConnectionManager labels', () => {
+    it('keeps paths and arrows identical with a label and follows the endpoints', () => {
+        const {
+            manager,
+            paneEl,
+            onConnectorGeometry,
+        } = setup()
+        const edge: ConnectionEdge = {
+            ...existingEdge,
+            pathType: 'orthogonal',
+        }
+        manager.syncEdges([edge])
+        manager.render()
+        const geometry = onConnectorGeometry.mock.lastCall![0]
+        expect(geometry[0].arrowEnd).toBeTruthy()
+
+        manager.syncEdges([{
+            ...edge,
+            label: 'Peer RPC',
+        }])
+        manager.render()
+        expect(onConnectorGeometry.mock.lastCall![0]).toEqual(geometry)
+        const label = paneEl.querySelector<HTMLElement>('.canvas-connector-label')!
+        expect(label.textContent).toBe('Peer RPC')
+        expect(label.style.visibility).toBe('visible')
+        const width = vi.spyOn(label, 'offsetWidth', 'get').mockReturnValue(62)
+        vi.spyOn(label, 'offsetHeight', 'get').mockReturnValue(18)
+        expect(manager.recomputeConnectorGeometry(1)).toBe(true)
+        const narrow = label.style.transform
+        width.mockReturnValue(98)
+        expect(manager.recomputeConnectorGeometry(1)).toBe(true)
+        expect(label.style.transform).not.toBe(narrow)
+        expect(onConnectorGeometry.mock.lastCall![0]).toEqual(geometry)
+        const originalPosition = label.style.transform
+        manager.syncNodes(nodes.map(node => ({
+            ...node,
+            position: {
+                ...node.position,
+                y: node.position.y + 100,
+            },
+        })))
+        manager.render()
+        expect(label.style.transform).not.toBe(originalPosition)
+        manager.syncEdges([{
+            ...edge,
+            label: 'Challenge',
+        }])
+        manager.render()
+        expect(label.textContent).toBe('Challenge')
+        manager.syncEdges([edge])
+        expect(label.isConnected).toBe(false)
+        manager.syncEdges([{
+            ...edge,
+            label: 'Challenge',
+        }])
+        manager.render()
+        manager.destroy()
+        expect(paneEl.querySelector('.canvas-connector-label')).toBeNull()
+    })
+})
+
 describe('ConnectionManager gesture ownership', () => {
     it('paints a remotely selected edge without selecting it locally', () => {
         const onSelectedEdgeChange = vi.fn()

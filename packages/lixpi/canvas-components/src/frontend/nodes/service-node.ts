@@ -2,7 +2,7 @@ import {
     ServiceCard,
     type ServiceCardData,
     type ServiceCardAppearance,
-} from '@lixpi/ui-kit/components/service-card'
+} from './service-card.ts'
 import {
     type EngineNode,
     type NodeGeometryPolicy,
@@ -11,6 +11,21 @@ import {
     createBasicNodeRegistration,
     type CanvasBasicNodeAppearance,
 } from './basic-node.ts'
+
+export {
+    ServiceCard,
+    type ServiceCardData,
+    type ServiceCardAppearance,
+}
+export type {
+    ServiceCardIcon,
+    ServiceCardOptions,
+} from './service-card.ts'
+
+export const serviceNodeDimensions = {
+    width: 320,
+    height: 168,
+} as const
 
 export type ServiceNodeOptions<Data> = {
     type?: string
@@ -46,7 +61,7 @@ export const createServiceNodeGeometry = <Data>(options: {
         resize: {
             min: {
                 width: 260,
-                height: 180,
+                height: 148,
             },
             preserveAspectRatio: false,
         },

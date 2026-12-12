@@ -62,6 +62,18 @@ Scene edges and lower-level `EdgeConfig` callers may supply world-space `bendPoi
 
 Local detours are not a general maze solver. If neither candidate can clear the obstacles and no new blocker can be absorbed, path computation throws `OrthogonalRoutingError`. `ConnectionManager` catches only that routing failure per edge, reports its edge ID through `onError`, and omits the unsafe drawing without deleting the edge. Later geometry or zoom updates retry it. If reporting disposes the owner, rendering stops immediately; unrelated errors retain their normal propagation.
 
+## Planning ports for positioned scenes
+
+Call `planOrthogonalPorts(scene, style, hasSourceMarker)` after arranging nodes with standard side ports. Pass the same `markerOffset`, `worldMarkerSize` and `markerBodyLengthFraction` as the renderer. The optional callback specifies which edges have a source arrow. The planner assumes a target arrow on every edge and defaults to arrows on both ends.
+
+The planner gives aligned nodes first choice of ports. It evaluates candidate sides with the native orthogonal router and checks the whole run from one node boundary to the other. It protects the straight space behind each arrowhead, separates shared attachment points and avoids overlapping or crossing runs before comparing turns and distance. The returned scene retains edge order and adds ports where a side needs another attachment. Explicit waypoints, floating edges and other path types keep their original endpoints.
+
+## Connector labels
+
+Set `label` to plain text on `EngineEdge` or `ConnectionEdge`. The connector manager measures the text in the canvas world layer. Once the renderer has determined the path and markers, `layoutConnectorLabels` considers positions alongside the flattened path. It tries both sides, favors the middle of long runs and checks node bounds, arrowheads, line strokes and labels already placed. A label with no clear position stays hidden until space opens up. Labels never change port selection, bends or arrow geometry.
+
+The manager recalculates positions when connectors move, zoom changes their geometry or the text resizes. The world layer handles panning. Labels ignore pointer input and leave the line available for hit testing. The midpoint returned by `computePath` describes path geometry only.
+
 ## Floating endpoints
 
 A stored port fixes where a connector leaves a node. That suits a diagram whose nodes keep their places, but when a user drags one node below another, a right-to-left connector has to loop around both of them. Floating endpoints solve this by drawing each connector from the node sides that face each other, while the edge keeps its stored ports as its identity. Connect and reconnect intents, persisted edges and port roles are the same with floating on or off.

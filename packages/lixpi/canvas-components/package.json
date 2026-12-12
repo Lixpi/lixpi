@@ -30,6 +30,12 @@
         "./connectors": "./src/frontend/connectors/connector-settings.ts",
         "./nodes/basic": "./src/frontend/nodes/basic-node.ts",
         "./nodes/service": "./src/frontend/nodes/service-node.ts",
+        "./styles/service-node": {
+            "types": "./src/styles.d.ts",
+            "sass": "./src/frontend/nodes/service-node.scss",
+            "style": "./src/frontend/nodes/service-node.scss",
+            "default": "./src/frontend/nodes/service-node.scss"
+        },
         "./styles/basic-node": {
             "types": "./src/styles.d.ts",
             "sass": "./src/frontend/nodes/basic-node.scss",

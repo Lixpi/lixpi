@@ -12,7 +12,8 @@ export type ServiceCardIcon = {
 export type ServiceCardData = {
     title: string
     subtitle?: string
-    description?: string
+    description?: string | readonly (string | { strong: string })[]
+    detail?: string
     icon?: ServiceCardIcon
     metadata?: readonly {
         label: string
@@ -40,8 +41,7 @@ export type ServiceCardOptions = {
     appearance?: ServiceCardAppearance
 }
 
-// Accessible, text-heavy service information. The surrounding host owns its
-// frame and geometry; this component can also be used outside a canvas.
+// CanvasBasicNode owns the frame. Callers supply text runs, never markup.
 export class ServiceCard {
     readonly element: HTMLElement
     private destroyed = false
@@ -85,8 +85,13 @@ export class ServiceCard {
 
         const subtitle = html`<p className="ui-service-card-subtitle">${data.subtitle ?? ''}</p>` as HTMLElement
         subtitle.hidden = !data.subtitle
-        const description = html`<p className="ui-service-card-description">${data.description ?? ''}</p>` as HTMLElement
-        description.hidden = !data.description
+        const description = html`<p className="ui-service-card-description"></p>` as HTMLElement
+        const parts = typeof data.description === 'string' ? [data.description] : (data.description ?? [])
+
+        for (const part of parts)
+            description.append(typeof part === 'string' ? part : (html`<strong>${part.strong}</strong>` as HTMLElement))
+
+        description.hidden = !description.textContent
         const metadata = html`<dl className="ui-service-card-metadata"></dl>` as HTMLElement
         metadata.hidden = !data.metadata?.length
 
@@ -98,7 +103,21 @@ export class ServiceCard {
                 </div>
             ` as HTMLElement)
 
+        const body = html`
+            <div className="ui-service-card-body">
+                ${description}
+                ${metadata}
+            </div>
+        ` as HTMLElement
+        body.hidden = description.hidden && metadata.hidden
+
         this.element.setAttribute('aria-label', data.title)
+
+        if (data.detail)
+            this.element.setAttribute('aria-description', data.detail)
+        else
+            this.element.removeAttribute('aria-description')
+
         this.element.replaceChildren(
             html`
                 <header className="ui-service-card-header">
@@ -109,8 +128,7 @@ export class ServiceCard {
                     </div>
                 </header>
             ` as HTMLElement,
-            description,
-            metadata,
+            body,
         )
     }
 

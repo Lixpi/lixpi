@@ -3,6 +3,13 @@ import {
     createBranchMarkerGraphLayout,
 } from '@lixpi/canvas-components/workspace/shared'
 import {
+    getConnectorWorldSizes,
+    planOrthogonalPorts,
+} from '@lixpi/canvas-engine/frontend/connectors'
+import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings'
+import { arrowRightMarkerBodyLengthFraction } from '@lixpi/ui-kit/svg'
+import { serviceNodeDimensions } from '@lixpi/canvas-components/nodes/service'
+import {
     createCanvasSidePorts,
     layoutCanvasGraph,
     unionRectangles,
@@ -12,18 +19,20 @@ import {
     type ProductDiagram,
 } from './document.ts'
 
+type ProductEdgeData = {
+    kind: ProductDiagram['edges'][number]['kind']
+    bidirectional: boolean
+}
+
 export const createProductDiagramScene = (
     diagram: ProductDiagram,
     sceneKey: string,
-): SceneSnapshot<ProductDiagram['nodes'][number]> => ({
+): SceneSnapshot<ProductDiagram['nodes'][number], ProductEdgeData> => ({
     sceneKey,
     revision: '1',
     nodes: diagram.nodes.map(node => {
         const dimensions = node.dimensions ?? (node.service
-            ? {
-                width: 320,
-                height: 192,
-            }
+            ? { ...serviceNodeDimensions }
             : node.shapeId
                 ? {
                     width: 180,
@@ -34,36 +43,6 @@ export const createProductDiagramScene = (
                     height: 72,
                 })
 
-        const ports = createCanvasSidePorts(dimensions)
-
-        for (const [index, edge] of diagram.edges.entries())
-            for (const endpoint of ['source', 'target'] as const) {
-                const offset = edge[`${endpoint}Offset`]
-
-                if (
-                    edge[endpoint] !== node.id
-                    || offset === undefined
-                )
-                    continue
-
-                const direction = edge[`${endpoint}Port`] ?? (endpoint === 'source' ? 'right' : 'left')
-                const side = ports.find(port => port.id === direction)!
-                ports.push({
-                    ...side,
-                    id: `edge-${index}-${endpoint}`,
-                    anchor: direction === 'left'
-                        || direction === 'right'
-                        ? {
-                            x: side.anchor.x,
-                            y: dimensions.height * offset,
-                        }
-                        : {
-                            x: dimensions.width * offset,
-                            y: side.anchor.y,
-                        },
-                })
-            }
-
         return {
             nodeId: node.id,
             type: node.service ? 'product-service-node' : 'product-diagram-node',
@@ -72,7 +51,7 @@ export const createProductDiagramScene = (
                 y: 0,
             },
             dimensions,
-            ports,
+            ports: createCanvasSidePorts(dimensions),
             data: node,
         }
     }),
@@ -83,18 +62,13 @@ export const createProductDiagramScene = (
             edge.target,
             edge.kind,
         )
-        connection.source.portId = edge.sourceOffset === undefined ? edge.sourcePort ?? 'right' : `edge-${index}-source`
-        connection.target.portId = edge.targetOffset === undefined ? edge.targetPort ?? 'left' : `edge-${index}-target`
-
-        connection.path = 'orthogonal'
-
-        if (edge.bendPoints?.length)
-            connection.bendPoints = edge.bendPoints
 
         return {
             ...connection,
+            path: 'orthogonal',
+            label: edge.label,
             data: {
-                ...connection.data,
+                kind: edge.kind,
                 bidirectional: edge.bidirectional ?? false,
             },
         }
@@ -118,11 +92,21 @@ export const createProductDiagramLayout = (diagram: ProductDiagram) =>
 export const arrangeProductDiagramScene = (
     diagram: ProductDiagram,
     sceneKey: string,
+    connector = createLixpiCanvasSettings().connector,
 ) => {
     const initial = createProductDiagramScene(diagram, sceneKey)
+    const largest = getConnectorWorldSizes(connector, connector.scaling.zoomScaling.minZoom)
     const result = diagram.nodes[0].position
         ? {
-            scene: initial,
+            scene: planOrthogonalPorts(
+                initial,
+                {
+                    markerOffset: largest.markerOffset,
+                    worldMarkerSize: largest.markerSize,
+                    markerBodyLengthFraction: arrowRightMarkerBodyLengthFraction,
+                },
+                edge => edge.data.bidirectional,
+            ),
             bounds: unionRectangles(
                 initial.nodes.map(
                     node => ({

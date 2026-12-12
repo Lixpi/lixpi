@@ -49,6 +49,22 @@
     }
 }
 
+.canvas-connector-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    width: max-content;
+    max-width: 7em;
+    color: var(--canvas-text, inherit);
+    font-family: var(--canvas-font-family, inherit);
+    font-size: var(--web-client-font-small, 14px);
+    line-height: 1.25;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
 .canvas-node-shell {
     pointer-events: auto;
 }

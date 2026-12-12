@@ -18,22 +18,34 @@ Connector settings come from `createCanvasConnectorSettings`, the same factory a
 
 ### Service nodes
 
-`createServiceNodeRegistration` from `/nodes/service` composes `CanvasBasicNode` with UI-kit's `ServiceCard`. A node contains service artwork, a title, provider or runtime, a description and labeled metadata. The declared dimensions are the visible frame and the connector, collision, selection and hit-test bounds; the engine's normal endpoint gap starts at that frame. There is no extra invisible icon box.
+Use `createServiceNodeRegistration` from `@lixpi/canvas-components/nodes/service` for a canvas node with artwork, a title, a provider or runtime, a description and labeled metadata. The registration mounts a `ServiceCard` in a `CanvasBasicNode`. Its visible frame sets the bounds for selection, hit testing, collisions and connector attachment. The engine measures the endpoint gap from that frame.
 
 ```typescript
-import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'
-import { type ServiceCardData } from '@lixpi/ui-kit/components/service-card'
+import {
+    createServiceNodeRegistration,
+    serviceNodeDimensions,
+    type ServiceCardData,
+} from '@lixpi/canvas-components/nodes/service'
 import '@lixpi/canvas-components/styles/basic-node'
-import '@lixpi/ui-kit/styles/service-card'
+import '@lixpi/canvas-components/styles/service-node'
 
 const registration = createServiceNodeRegistration<ServiceCardData>({
     getContent: node => node.data,
-    getAppearance: () => ({ radius: 12, shadow: null }),
-    getContentAppearance: () => ({ iconSize: 48 }),
 })
+const dimensions = { ...serviceNodeDimensions }
 ```
 
-`getContent` returns `ServiceCardData`: `title`, optional `subtitle`, `description`, `icon` and `metadata` entries with `label` and `value`. An icon is either a lazy URL image or trusted monochrome SVG markup. Callers resolve registry URLs; the component imports no shape catalogue and supplies no substitute artwork when an icon is absent. The default frame uses the canvas theme's raised surface and border. `getAppearance` overrides its fill, border, radius, shadow and text color. `getContentAppearance` customizes icon and text sizes and colors, plus the card's `background`, `headerBackground`, `metadataBackground` and `dividerColor`. The shared ServiceCard supplies compact section spacing, theme-derived surfaces and separators; Web Client Service Factory typography supplies the text defaults. Node updates refresh both content and appearance, and disposal releases the mounted card. Nodes are movable and resizable by default with a minimum of 260 by 180; set `movable: false` or `resizable: false` for a read-only scene. Text uses accessible DOM semantics, so metadata remains readable and selectable outside a canvas too.
+`ServiceCardData` requires a `title`. Supply an optional `subtitle` and `icon` for the header. Use a short `description` to explain how the service works. Pass a plain string or an array such as `['An ', { strong: 'embedded verifier' }, ' admits clients.']`. The card renders each part as text and gives the marked words semantic emphasis. Include spaces around emphasized terms where needed.
+
+Use `detail` for additional context in the article’s accessible description. If a service has extra labeled facts, pass them in `metadata`. These pairs wrap within the same body as the description. Both fields are optional.
+
+An icon accepts `{ url, label? }` for a lazy image or `{ svg, label? }` for trusted monochrome artwork. The caller resolves shape URLs. Omitting the icon leaves the artwork out.
+
+`serviceNodeDimensions` gives a 320 by 168 frame. With a one-line title, one-line subtitle and default artwork, allow up to four lines of body text or three lines at a height of 148. Allow more space for additional facts, wrapping titles or larger artwork. The minimum resize bounds are 260 by 148. Set `movable: false` and `resizable: false` to lock the node in a diagram.
+
+`getAppearance` controls the frame's fill, border, radius, shadow and text color. `getContentAppearance` controls artwork size, typography, text and icon colors, `background`, `headerBackground`, `metadataBackground` and the header separator’s `dividerColor`. Defaults use the canvas theme, 40px artwork and the shared web client's heading, body and small text sizes. The `--service-card-*` properties also support scoped styling.
+
+The registration updates the content and appearance together and releases the card on disposal. For a standalone view, import `ServiceCard` from the same entry point and construct it with `{ document, data, appearance? }`. Mount its `element` and call `update(data)`, `setAppearance(appearance)` and `destroy()` as the view changes. Omitted appearance fields revert to the defaults.
 
 Workspace edges with automatic attachments use facing sides when the route and arrowhead fit. In crowded layouts the projection can choose other sides with a clear route and room for the arrowhead, then spread shared endpoints. It bases this choice on the workspace geometry and the largest configured world-space marker so zooming keeps the chosen sides stable. Stored attachment sides and fractions still take precedence.
 

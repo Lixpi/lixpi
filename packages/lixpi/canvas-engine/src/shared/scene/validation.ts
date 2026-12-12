@@ -139,6 +139,7 @@ export const validateScene = (scene: SceneSnapshot): void => {
             || !target
             || source.role === 'input'
             || target.role === 'output'
+            || (edge.label !== undefined && (typeof edge.label !== 'string' || !edge.label.trim()))
             || edge.bendPoints?.some(point => ![point.x, point.y].every(Number.isFinite))
             || (edge.floatingEndpoints !== undefined && !isConnectorFloatingEndpointMode(edge.floatingEndpoints))
         )
