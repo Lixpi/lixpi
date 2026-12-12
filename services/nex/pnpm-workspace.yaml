@@ -1,6 +1,7 @@
 packages:
   - "packages/lixpi/capability-system"
   - "packages/lixpi/ui-primitives"
+  - "packages/lixpi/svg-primitives"
   - "packages/lixpi/canvas-engine"
   - "packages/lixpi/constants/ts"
   - "packages/lixpi/debug-tools/ts"

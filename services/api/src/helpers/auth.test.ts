@@ -5,12 +5,19 @@ const mocks = vi.hoisted(() => ({
     currentAdmission: vi.fn(),
     admitVerifiedToken: vi.fn(),
     readFixture: vi.fn(),
+    ensureVerifiedAccount: vi.fn(),
 }))
 vi.mock('../services/account-admission-runtime.ts', () => ({ AccountAdmissionRuntime: { current: mocks.currentAdmission } }))
 vi.mock('../services/account-admission.ts', () => ({ AccountAdmission: { forEnvironment: () => ({ admitVerifiedToken: mocks.readFixture }) } }))
+vi.mock('../services/standalone-account-bootstrap.ts', () => ({
+    ACCOUNT_SETUP_CONFLICT: 'ACCOUNT_SETUP_CONFLICT',
+    StandaloneAccountBootstrap: class {
+        ensureVerifiedAccount = mocks.ensureVerifiedAccount
+    },
+}))
 vi.mock('@lixpi/auth-service', () => ({ createJwtVerifier: () => ({ verify: mocks.verify }) }))
 
-describe('read-only request authentication', () => {
+describe('request authentication', () => {
     beforeEach(() => {
         vi.resetModules()
         vi.clearAllMocks()
@@ -23,6 +30,7 @@ describe('read-only request authentication', () => {
         mocks.currentAdmission.mockReturnValue({ admission: { admitVerifiedToken: mocks.admitVerifiedToken } })
         mocks.admitVerifiedToken.mockResolvedValue({ epoch: 1 })
         mocks.readFixture.mockResolvedValue({ epoch: 1 })
+        mocks.ensureVerifiedAccount.mockResolvedValue(undefined)
     })
     afterEach(() => vi.unstubAllEnvs())
 
@@ -37,6 +45,7 @@ describe('read-only request authentication', () => {
 
         expect(mocks.admitVerifiedToken).toHaveBeenCalledTimes(3)
         expect(mocks.readFixture).not.toHaveBeenCalled()
+        expect(mocks.ensureVerifiedAccount).not.toHaveBeenCalled()
     })
 
     it('enforces the same denial for HTTP, NATS and explicitly fresh verification', async () => {
@@ -51,6 +60,7 @@ describe('read-only request authentication', () => {
             requireFreshVerification: true,
         })).toEqual({ error: 'ACCOUNT_ADMISSION_DENIED' })
         expect(await jwtVerifier.verify('missing')).toEqual({ error: 'ACCOUNT_ADMISSION_DENIED' })
+        expect(mocks.ensureVerifiedAccount).not.toHaveBeenCalled()
     })
 
     it('reports temporary unavailability if control delivery fails before or during the read', async () => {
@@ -63,15 +73,24 @@ describe('read-only request authentication', () => {
         expect(await jwtVerifier.verify('token')).toEqual({ error: 'ACCOUNT_ADMISSION_UNAVAILABLE' })
     })
 
-    it('denies real Auth0 when coordinated admission is disabled', async () => {
+    it('opens a standalone account from verified real Auth0 claims when admission is disabled', async () => {
         vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false')
-        const {
-            authenticateTokenOnRequest,
-            jwtVerifier,
-        } = await import('./auth.ts')
-        expect(await authenticateTokenOnRequest({ token: 'token' })).toEqual({ error: 'ACCOUNT_ADMISSION_DENIED' })
-        expect(await jwtVerifier.verify('token')).toEqual({ error: 'ACCOUNT_ADMISSION_DENIED' })
+        const { authenticateTokenOnRequest } = await import('./auth.ts')
+        const result = await authenticateTokenOnRequest({ token: 'token' })
+
+        expect(result).toHaveProperty('decoded')
+        expect(mocks.ensureVerifiedAccount).toHaveBeenCalledExactlyOnceWith(result.decoded)
         expect(mocks.readFixture).not.toHaveBeenCalled()
+        expect(mocks.admitVerifiedToken).not.toHaveBeenCalled()
+    })
+
+    it('reports account setup conflicts and hides standalone storage failures', async () => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false')
+        const { jwtVerifier } = await import('./auth.ts')
+        mocks.ensureVerifiedAccount.mockRejectedValueOnce(new Error('ACCOUNT_SETUP_CONFLICT'))
+        expect(await jwtVerifier.verify('token')).toEqual({ error: 'ACCOUNT_SETUP_CONFLICT' })
+        mocks.ensureVerifiedAccount.mockRejectedValueOnce(new Error('private transaction details'))
+        expect(await jwtVerifier.verify('token')).toEqual({ error: 'ACCOUNT_ADMISSION_UNAVAILABLE' })
         expect(mocks.admitVerifiedToken).not.toHaveBeenCalled()
     })
 
@@ -88,6 +107,7 @@ describe('read-only request authentication', () => {
         expect(await authenticateTokenOnRequest({ token: 'mock' })).toEqual({ error: 'ACCOUNT_ADMISSION_DENIED' })
         expect(await jwtVerifier.verify('mock')).toHaveProperty('decoded')
         expect(mocks.readFixture).toHaveBeenCalledTimes(3)
+        expect(mocks.ensureVerifiedAccount).not.toHaveBeenCalled()
     })
 
     it('never accepts the mock path outside local development', async () => {

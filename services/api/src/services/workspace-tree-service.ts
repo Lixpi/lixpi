@@ -7,7 +7,11 @@ import { WorkspaceTreeService } from './workspace-navigation/workspace-tree-serv
 import AssetModel from '../models/asset.ts'
 import Organization from '../models/organization.ts'
 import { ConversationAdapters } from '../llm/agent/conversation-adapters.ts'
-import { ConversationRepository } from '../llm/agent/conversation-repository.ts'
+import {
+    ConversationRepository,
+    conversationWorkspacePartition,
+} from '../llm/agent/conversation-repository.ts'
+import { workspaceAgentConfigurationKey } from '../llm/agent/workspace-agent-configuration.ts'
 import { MediaGenerationRequestService } from './media-generation-request-service.ts'
 import { createAssetRequesterForWorkspaceUser } from './workspace-reference-scope.ts'
 import { workspaceTreeRepository } from './workspace-tree.ts'
@@ -55,6 +59,19 @@ export const workspaceTreeService = (): WorkspaceTreeService =>
             // general Asset scope leaves out. The cleanup acts as that owner
             // within this workspace only.
             cleanupWorkspace: async (workspace, userId) => {
+                const conversations = new ConversationRepository()
+                const partition = conversationWorkspacePartition(workspace.organizationId, workspace.workspaceId)
+                const pending = await conversations.query<{
+                    sk: string
+                    purpose?: string
+                }>(partition, 'DISPATCH#')
+
+                await conversations.commit([
+                    conversations.remove(partition, workspaceAgentConfigurationKey),
+                    ...pending.items.filter(row => row.purpose === 'workspace-agent-configuration').map(
+                        row => conversations.remove(partition, row.sk),
+                    ),
+                ])
                 const removedMediaRequests = await new MediaGenerationRequestService().cleanupWorkspace(workspace.workspaceId)
                 info(`Removed ${removedMediaRequests} media generation requests for ${workspace.workspaceId}`)
                 const removedAssetReferences = await AssetModel.removeAllWorkspaceReferences({

@@ -1,0 +1,15 @@
+// Shared paint for DOM separators and decorative pseudo-elements.
+@mixin paint($direction: horizontal) {
+    --gradient-separator-angle: #{if($direction == vertical, 180deg, 90deg)};
+    background: var(
+        --gradient-separator-background,
+        linear-gradient(
+            var(--gradient-separator-angle),
+            var(--gradient-separator-start-color, transparent) 0%,
+            var(--gradient-separator-color, var(--theme-divider, rgba(0, 0, 0, 0.14))) var(--gradient-separator-fade-length, 30%),
+            var(--gradient-separator-color, var(--theme-divider, rgba(0, 0, 0, 0.14))) calc(100% - var(--gradient-separator-fade-length, 30%)),
+            var(--gradient-separator-end-color, transparent) 100%
+        )
+    );
+    border-radius: var(--gradient-separator-radius, 999px);
+}

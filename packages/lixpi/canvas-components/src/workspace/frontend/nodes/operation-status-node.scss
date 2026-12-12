@@ -10,16 +10,16 @@
     height: auto !important;
     min-height: 0;
     padding: 0;
-    border: none;
-    border-radius: var(--canvas-node-radius, var(--workspace-media-node-border-radius));
-    background: var(--canvas-surface-raised, rgba(248, 250, 252, 0.94));
-    box-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
-    color: var(--canvas-text, #39455d);
+    --canvas-basic-node-border-width: 0px;
+    --canvas-basic-node-radius: var(--canvas-node-radius, var(--workspace-media-node-border-radius));
+    --canvas-basic-node-fill: var(--canvas-surface-raised, rgba(248, 250, 252, 0.94));
+    --canvas-basic-node-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
+    --canvas-basic-node-text-color: var(--canvas-text, #39455d);
     overflow: hidden;
 
     &.is-failed {
-        background: var(--canvas-surface-raised, rgba(254, 242, 242, 0.96));
-        color: var(--canvas-danger, #7f1d1d);
+        --canvas-basic-node-fill: var(--canvas-surface-raised, rgba(254, 242, 242, 0.96));
+        --canvas-basic-node-text-color: var(--canvas-danger, #7f1d1d);
     }
 }
 

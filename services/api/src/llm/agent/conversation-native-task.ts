@@ -169,7 +169,7 @@ export class ConversationNativeTask {
 
         const outcome = outcomes[state]
         const correction = isCorrectedAttempt(task, attempt.attemptId) ? task : undefined
-        const result = state === 'completed' ? await this.summary(transcriptPartition, turn) : undefined
+        const result = state === 'completed' ? (await this.summary(transcriptPartition, turn)).text : undefined
         const delivery = transcriptPartition !== pk
             && attempt.intentSeq !== undefined
             ? await this.repository.read<ConversationStoredSessionIntent>(
@@ -362,7 +362,7 @@ export class ConversationNativeTask {
         pk: string,
         meta: ConversationMeta,
         scope: ConversationOutboxScope & { userId: string },
-        delta: ConversationEventPayloads['message.delta'],
+        delta: ConversationEventPayloads['message.delta'] & Pick<ConversationMessage, 'responseMetadata'>,
         owner: {
             ownerId: string
             epoch: number
@@ -430,6 +430,7 @@ export class ConversationNativeTask {
         if (!text)
             return undefined
 
+        const responseMetadata = delta.responseMetadata ?? previous?.responseMetadata
         const message: ConversationMessage = {
             messageId,
             turnId: source.turnId,
@@ -438,6 +439,7 @@ export class ConversationNativeTask {
             authorLabel: participant.displayName,
             participantId: worker.participantId,
             nativeResponseAttemptId: attemptId,
+            ...(responseMetadata && { responseMetadata }),
             complete: false,
             createdAt: previous?.createdAt ?? now,
         }
@@ -539,13 +541,16 @@ export class ConversationNativeTask {
             && !previous.complete
             ? previous
             : undefined
-        const response: ConversationMessage | undefined = state === 'completed' ? {
+        const summary = state === 'completed' ? await this.summary(transcriptPartition, turn) : undefined
+        const responseMetadata = summary?.responseMetadata ?? partial?.responseMetadata
+        const response: ConversationMessage | undefined = summary ? {
             messageId,
             turnId: source.turnId,
             role: 'assistant',
-            text: await this.summary(transcriptPartition, turn),
+            text: summary.text,
             authorLabel: participant?.displayName ?? worker.participantId,
             participantId: worker.participantId,
+            ...(responseMetadata && { responseMetadata }),
             complete: true,
             createdAt: partial?.createdAt ?? now,
         } : partial && {
@@ -671,12 +676,15 @@ export class ConversationNativeTask {
         ]
     }
 
-    // The report is the assistant text the turn produced.
+    // The report is the assistant text the turn produced. It carries the
+    // metadata of the latest reply that recorded one, which is the execution
+    // that finished the turn.
     private async summary(
         pk: string,
         turn: ConversationTurn,
-    ): Promise<string> {
+    ): Promise<Pick<ConversationMessage, 'text' | 'responseMetadata'>> {
         const parts: string[] = []
+        let responseMetadata: ConversationMessage['responseMetadata']
         let after: string | undefined
 
         do {
@@ -687,14 +695,19 @@ export class ConversationNativeTask {
             )
 
             for (const message of page.items)
-                if (message.role === 'assistant')
+                if (message.role === 'assistant') {
                     parts.push(message.text)
+                    responseMetadata = message.responseMetadata ?? responseMetadata
+                }
 
             after = page.cursor
         } while (after)
 
         const text = parts.join('\n\n').trim()
 
-        return (text || 'The task finished without a written answer.').slice(0, SUMMARY_LIMIT)
+        return {
+            text: (text || 'The task finished without a written answer.').slice(0, SUMMARY_LIMIT),
+            ...(responseMetadata && { responseMetadata }),
+        }
     }
 }

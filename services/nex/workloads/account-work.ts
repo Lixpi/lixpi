@@ -141,6 +141,20 @@ export class AccountWorkScopes {
 
     constructor(private readonly enabled: boolean) {}
 
+    static fromEnvironment(): AccountWorkScopes {
+        const enabled = process.env.ACCOUNT_ADMISSION_ENABLED
+
+        if (
+            enabled !== undefined
+            && enabled !== ''
+            && enabled !== 'false'
+            && enabled !== 'true'
+        )
+            throw new Error('ACCOUNT_ADMISSION_ENABLED must be true or false')
+
+        return new AccountWorkScopes(enabled === 'true')
+    }
+
     start(service: NatsService): void {
         this.service = service
 

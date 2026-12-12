@@ -1,4 +1,5 @@
 import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
+import { NativeAgentObservationRelay } from './native-agent-observation-relay.ts'
 import {
     createHash,
     randomBytes,
@@ -7,6 +8,7 @@ import { setTimeout as scheduleTimeout } from 'node:timers'
 import { setTimeout } from 'node:timers/promises'
 import {
     CONVERSATION_NATIVE_REPLY_MAX_BYTES,
+    CONVERSATION_MCP_IMAGE_CHUNK_METHOD,
     DEFAULT_AGENT_ATTEMPT_HEARTBEAT,
     type ConversationAttemptGrant,
     type ConversationNativeResultEvidence,
@@ -28,6 +30,7 @@ import {
     type NativeTurn,
     type NativeTurnResult,
 } from '@lixpi/agent-runtime/native-harness'
+import { resolveNativeToolImage } from './native-tool-image.ts'
 
 type DeliveryStatus = { status: 'offered' | 'unreachable' }
 
@@ -40,6 +43,7 @@ type ExecutionRequest = ConversationParticipantExecutionRequest extends infer Re
 type NativeExecutionPorts = {
     ownerId: string
     toolsChanged?: () => void
+    disconnectMcpClients?: () => void
     request: (input: ConversationParticipantExecutionRequest) => Promise<unknown>
     reserveSignal: (intentSeq: number) => Promise<boolean>
     fence: () => Promise<void>
@@ -247,6 +251,9 @@ export class NativeParticipantExecution {
         expiresAt?: number
     }
     private closed = false
+    private admissionPaused = false
+    private interruptingForRestart = false
+    private readonly observations?: NativeAgentObservationRelay
     private readonly signals = new Set<number>()
 
     constructor(
@@ -254,11 +261,49 @@ export class NativeParticipantExecution {
         private readonly session: NativeHarnessSession,
         private readonly harness: NativeHarness,
         private readonly ports: NativeExecutionPorts,
-    ) {}
+    ) {
+        if (harness.agentObservations)
+            this.observations = new NativeAgentObservationRelay(harness.agentObservations)
+    }
+
+    obstacles = (): {
+        activeTurn: boolean
+        nativeChildren: number
+    } => ({
+        activeTurn: this.active !== undefined || this.signals.size > 0,
+        nativeChildren: this.harness.agentObservations?.activeChildren() ?? 0,
+    })
+
+    pauseForRestart = (): boolean => {
+        const obstacles = this.obstacles()
+
+        if (
+            this.isClosed()
+            || this.admissionPaused
+            || obstacles.activeTurn
+            || obstacles.nativeChildren
+        )
+            return false
+
+        this.admissionPaused = true
+        this.observations?.reset()
+
+        return true
+    }
+
+    suspendAdmission = (): void => void (this.admissionPaused = true)
+
+    fenceForRestart = (): void => {
+        this.interruptingForRestart = true
+        this.suspendAdmission()
+    }
+
+    resumeAdmission = (): void => void (this.admissionPaused = false)
 
     offer = async (delivery: ConversationParticipantDelivery): Promise<DeliveryStatus> => {
         if (
             this.closed
+            || this.admissionPaused
             || !delivery
             || delivery.protocolVersion !== 1
             || delivery.workspaceId !== this.target.workspaceId
@@ -282,6 +327,10 @@ export class NativeParticipantExecution {
         if (this.active)
             return { status: this.active.delivery.intentSeq === delivery.intentSeq ? 'offered' : 'unreachable' }
 
+        if (this.obstacles().nativeChildren)
+            return { status: 'unreachable' }
+
+        this.observations?.reset()
         this.active = { delivery }
         void this.run(delivery)
 
@@ -350,6 +399,8 @@ export class NativeParticipantExecution {
 
         if (
             this.closed
+            || this.admissionPaused
+            || request.method === CONVERSATION_MCP_IMAGE_CHUNK_METHOD
             || !active?.grant
             || !active.expiresAt
             || active.expiresAt <= Date.now()
@@ -382,7 +433,66 @@ export class NativeParticipantExecution {
         )
             return undefined
 
-        return response
+        if (request.method !== 'tools/call')
+            return response
+
+        try {
+            return await resolveNativeToolImage(response, async (attachmentId, index) => {
+                if (
+                    this.active !== active
+                    || this.closed
+                    || this.admissionPaused
+                    || !active.grant
+                    || !active.expiresAt
+                    || active.expiresAt <= Date.now()
+                )
+                    return undefined
+
+                const chunkId = createHash('sha256').update(
+                    JSON.stringify([request.id, index]),
+                ).digest('hex')
+                const reply = nativeObject(
+                    await this.call(
+                        active.delivery,
+                        {
+                            kind: 'mcp',
+                            ownershipEpoch: active.grant.ownershipEpoch,
+                            request: {
+                                jsonrpc: '2.0',
+                                id: chunkId,
+                                method: CONVERSATION_MCP_IMAGE_CHUNK_METHOD,
+                                params: {
+                                    callRpcId: request.id,
+                                    attachmentId,
+                                    index,
+                                },
+                            },
+                        },
+                    ),
+                )
+
+                if (
+                    this.active !== active
+                    || this.closed
+                    || this.admissionPaused
+                    || active.expiresAt <= Date.now()
+                    || reply?.jsonrpc !== '2.0'
+                    || reply.id !== chunkId
+                )
+                    return undefined
+
+                return reply.result
+            })
+        } catch {
+            return {
+                jsonrpc: '2.0',
+                id: request.id,
+                error: {
+                    code: -32001,
+                    message: 'Tool image unavailable. Request the image again if needed.',
+                },
+            }
+        }
     }
 
     approve = async ({
@@ -589,6 +699,7 @@ export class NativeParticipantExecution {
                 !accepted
                 || accepted.grant.duplicate
                 || this.closed
+                || this.admissionPaused
             ) {
                 trace('native-claim-unconfirmed')
 
@@ -631,6 +742,7 @@ export class NativeParticipantExecution {
                 || typeof lease !== 'number'
                 || lease <= Date.now()
                 || this.closed
+                || this.admissionPaused
                 || !this.active
             ) {
                 trace('native-start-denied')
@@ -657,11 +769,14 @@ export class NativeParticipantExecution {
             )
             trace(result.outcome === 'outcome-unknown' ? 'native-turn-abandoned' : 'native-turn-ended')
 
-            await this.finish(
+            if (await this.finish(
                 delivery,
                 grant,
                 result,
-            )
+            ))
+                this.observations?.seal()
+            else
+                this.observations?.reset()
         } catch {
             // After acceptance, an ambiguous native outcome stays uncertain
             // instead of being replayed under the same or another identity.
@@ -734,10 +849,61 @@ export class NativeParticipantExecution {
             if (typeof registered?.leaseExpiresAt === 'number') {
                 trace('native-turn-recorded')
                 relay?.start(turn.turnId)
+                this.observations?.begin(
+                    async observations => await this.call(
+                        delivery,
+                        {
+                            kind: 'native-agent-observations',
+                            ownershipEpoch: grant.ownershipEpoch,
+                            nativeTurnId: turn.turnId,
+                            observations,
+                        },
+                    ),
+                )
             } else
                 trace('native-turn-unconfirmed')
 
-            return turn.result
+            const result = await turn.result
+
+            if (
+                result.outcome !== 'outcome-unknown'
+                && this.observations
+            ) {
+                let observationDeadline: number | undefined
+
+                while (
+                    !stop.signal.aborted
+                    && !this.closed
+                ) {
+                    await this.observations.flush()
+
+                    if (this.obstacles().nativeChildren)
+                        observationDeadline = undefined
+                    else if (!this.observations.pendingLive())
+                        break
+                    else {
+                        observationDeadline ??= Date.now() + 5000
+
+                        if (Date.now() >= observationDeadline) {
+                            trace('native-observations-unconfirmed')
+
+                            throw new Error('The native child activity could not be recorded before execution ended.')
+                        }
+                    }
+
+                    await setTimeout(
+                        100,
+                        undefined,
+                        { signal: stop.signal },
+                    )
+                }
+
+                this.observations.hold()
+            }
+
+            this.ports.disconnectMcpClients?.()
+
+            return result
         }
 
         try {
@@ -842,6 +1008,9 @@ export class NativeParticipantExecution {
     private fence = async (): Promise<void> => {
         this.close()
 
+        if (this.interruptingForRestart)
+            return
+
         try {
             await this.ports.fence()
         } catch {
@@ -854,9 +1023,9 @@ export class NativeParticipantExecution {
         grant: ConversationAttemptGrant,
         result: NativeTurnResult,
         preflightEvidence?: ConversationNativeResultEvidence,
-    ): Promise<void> => {
+    ): Promise<boolean> => {
         if (result.outcome === 'outcome-unknown')
-            return
+            return false
 
         const completed = result.outcome === 'completed'
         const turnId = this.active?.turn?.turnId
@@ -875,7 +1044,7 @@ export class NativeParticipantExecution {
                 result.providerQuota,
             )
 
-            return
+            return false
         }
 
         const text = result.text.trim() ? Buffer.from(result.text).subarray(0, 15996).toString('utf8') : undefined
@@ -912,7 +1081,7 @@ export class NativeParticipantExecution {
                     || reply?.status === 'duplicate'
                     || typeof reply?.duplicate === 'boolean'
                 )
-                    return
+                    return result.outcome === 'completed' || result.outcome === 'failed'
             } catch {
                 // The fenced result may have committed before the reply was lost.
             }
@@ -924,6 +1093,8 @@ export class NativeParticipantExecution {
                 grant,
                 evidence,
             )
+
+        return false
     }
 
     private async finishQuota(
@@ -1151,6 +1322,7 @@ export class NativeParticipantExecution {
 
     close = (): void => {
         this.closed = true
+        this.observations?.close()
         this.harness.close()
     }
 }

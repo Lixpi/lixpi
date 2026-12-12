@@ -5,11 +5,14 @@ import {
     CONVERSATION_INITIAL_SESSION_GENERATION,
     getDynamoDbTableStageName,
     type AccountWorkContext,
+    type AgentFileGrantSelection,
+    type AgentOrchestrationAuthMode,
     type ConversationBuiltInEnvironment,
     type ConversationDelegation,
     type ConversationNativeWorkerFunding,
     type ConversationRun,
     type ConversationParticipant,
+    type ConversationParticipantHarness,
     type ConversationSessionIntent,
     type ConversationSessionLifecycle,
     type ConversationSessionRecovery,
@@ -36,6 +39,33 @@ export type NativeSessionWorker = {
     attemptId?: string
     sourceTurnId?: string
 }
+
+// How a saved lead starts in a new conversation. Only the launch selection is
+// kept; a participant, binding or environment from the source conversation is
+// never reused.
+export type WorkspaceAgentLeadTemplate = {
+    harness: ConversationParticipantHarness
+    displayName: string
+    runnerId?: string
+    profileId?: string
+    expectedAuthMode?: AgentOrchestrationAuthMode
+    fileGrants?: AgentFileGrantSelection[]
+}
+
+export type ConversationInheritedLead = {
+    participantId: string
+    commandId: string
+    template: WorkspaceAgentLeadTemplate
+    // Set when the launch request itself was refused.
+    failedReason?: string
+}
+
+export type ConversationPendingLeadChange = ConversationInheritedLead & {
+    expectedLeadRevision: number
+    sessionGeneration: number
+}
+
+export const pendingConversationLead = (meta: ConversationMeta): ConversationInheritedLead | undefined => meta.pendingLeadChange ?? meta.inheritedLead
 
 export type ConversationMeta = {
     protocolVersion: 1
@@ -86,6 +116,12 @@ export type ConversationMeta = {
         leadRevision: number
     }
     sessionModelProfileId?: string
+    workspaceAgentRevision?: number
+    workspaceLeadUnavailableReason?: string
+    // The lead inherited at creation until it is promoted or the owner
+    // chooses another lead.
+    inheritedLead?: ConversationInheritedLead
+    pendingLeadChange?: ConversationPendingLeadChange
     leadRevision?: number
     sessionCommandSeq?: number
     sessionReportSeq?: number
@@ -248,6 +284,8 @@ export const readConversationProjectionClear = async (
 }
 
 export type ConversationStoredTurn = ConversationTurn & {
+    workspaceAdmissionHold?: string
+    workspaceRequestedParticipantId?: string
     // The authenticated human submit admitted this exact native recipient.
     nativeWorkerUserAdmission?: {
         participantId: string
@@ -261,7 +299,7 @@ export type ConversationDispatch = {
     jobId: string
     // A session intent job delivers one intent to its participant instead of
     // running the built-in agent.
-    purpose?: 'projection' | 'session-intent' | 'session-recovery' | 'attempt-expiry' | 'canvas-document-publication'
+    purpose?: 'projection' | 'session-intent' | 'session-recovery' | 'attempt-expiry' | 'canvas-document-publication' | 'workspace-agent-configuration'
     projectionRevision?: number
     sessionGeneration?: number
     participantId?: string

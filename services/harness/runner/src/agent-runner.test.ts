@@ -39,6 +39,7 @@ class FakeEngine implements SandboxEngine {
     specs: SandboxContainerSpec[] = []
     starts: string[] = []
     interrupts: string[] = []
+    quiesced: string[] = []
     removals: string[] = []
     stoppedTerminals: string[] = []
 
@@ -146,7 +147,16 @@ class FakeEngine implements SandboxEngine {
             container.state = 'paused'
     }
 
-    interrupt = async (id: string) => void this.interrupts.push(id)
+    quiesceNative = async (id: string): Promise<void> => {
+        const container = this.containers.get(id)!
+        this.quiesced.push(id)
+        this.containers.set(id, {
+            ...container,
+            state: 'exited',
+        })
+    }
+
+    interrupt = async (id: string): Promise<void> => void this.interrupts.push(id)
 
     remove = async (id: string) => {
         if (this.failedRemoval)
@@ -398,6 +408,12 @@ describe('Codex Settings subscription launches', () => {
         expect(arguments_.join(' ')).toContain(volume)
         expect(arguments_.join(' ')).toContain(transcript)
         expect(arguments_.join(' ')).not.toContain('target=/run/lixpi-mcp')
+        expect(arguments_).toContain('features.multi_agent_v2.disable_native_tools=true')
+        expect(codexAccountArguments({
+            ...codexAccountRuntime(updated,actor),
+            relay:true,
+            nativeSubagents:true,
+        },'',instanceId,'e'.repeat(64))).toContain('features.multi_agent_v2.disable_native_tools=false')
         expect(arguments_.slice(-4)).toEqual([
             '--config',
             'mcp_servers.lixpi.environment_id="workspace"',
@@ -1261,6 +1277,296 @@ describe('agent runner', () => {
         })).toMatchObject({
             ok: true,
             instance: { availability: 'starting' },
+        })
+    })
+
+    it('fences a native restart until the same instance and resume handle are verified', async () => {
+        const {
+            runner,
+            engine,
+        } = await setup({
+            profiles: [claudeProfile],
+            claudeSettings: settings,
+        })
+        const payload = settingsLaunch()
+        const instanceTarget = target(payload)
+        const starting = {
+            kind: 'restart-native' as const,
+            target: instanceTarget,
+            restartEpoch: 7,
+            nativeSubagents: true,
+        }
+        const managed = {
+            modelId: 'fixture-model',
+            nativeResumeHandle: 'original-chat',
+            supportedOperations: ['prompt'],
+            nativeDelegation: {
+                control: 'supported' as const,
+                observation: 'unsupported' as const,
+                effectiveMode: 'managed-only' as const,
+            },
+        }
+        const allowed = {
+            ...managed,
+            nativeDelegation: {
+                ...managed.nativeDelegation,
+                effectiveMode: 'native-allowed' as const,
+            },
+        }
+        expect(await launch(runner, payload)).toMatchObject({ ok: true })
+        runner.setNativeBinding(instanceTarget, managed)
+        expect(await runner.control({
+            kind: 'bind',
+            target: instanceTarget,
+            binding: managed,
+        })).toMatchObject({ ok: true })
+
+        expect(await runner.control(starting)).toMatchObject({
+            ok: false,
+            code: 'native-busy',
+        })
+        const exit = Promise.withResolvers<boolean>()
+        const stop = vi.fn(async () => await exit.promise)
+        const guard = vi.fn(() => ({ stop }))
+        runner.setNativeRestartGuard(guard)
+
+        expect(await runner.control(starting)).toMatchObject({
+            ok: true,
+            instance: {
+                availability: 'starting',
+                restartEpoch: 7,
+                instanceId: instanceTarget.instanceId,
+            },
+        })
+        expect(await runner.control(starting)).toMatchObject({
+            ok: true,
+            instance: { restartEpoch: 7 },
+        })
+        expect(await runner.control({
+            ...starting,
+            nativeSubagents: false,
+        })).toMatchObject({
+            ok: false,
+            code: 'restart-stale',
+        })
+        expect(() => runner.setNativeBinding(instanceTarget, allowed)).toThrow()
+        expect(stop).toHaveBeenCalledOnce()
+
+        const [before] = await runner.nativeCandidates()
+        expect(before).toMatchObject({
+            restartPendingStop: true,
+            resumeHandle: 'original-chat',
+        })
+        exit.resolve(true)
+        await vi.waitFor(async () => expect((await runner.nativeCandidates())[0].restartPendingStop).toBeUndefined())
+        const [after] = await runner.nativeCandidates()
+        expect(after.containerId).toBe(before.containerId)
+        expect(after.resumeHandle).toBe('original-chat')
+        expect(after.nativeSubagents).toBe(true)
+        expect(() => runner.setNativeBinding(instanceTarget, {
+            ...allowed,
+            nativeResumeHandle: 'new-chat',
+        })).toThrow()
+        runner.setNativeBinding(instanceTarget, allowed)
+        expect(await runner.control({
+            kind: 'bind',
+            target: instanceTarget,
+            binding: allowed,
+        })).toMatchObject({
+            ok: true,
+            instance: {
+                availability: 'ready',
+                restartEpoch: 7,
+                binding: allowed,
+            },
+        })
+        expect(await runner.control(starting)).toMatchObject({
+            ok: true,
+            instance: {
+                availability: 'ready',
+                restartEpoch: 7,
+            },
+        })
+        expect(await runner.control({
+            ...starting,
+            restartEpoch: 6,
+        })).toMatchObject({
+            ok: false,
+            code: 'restart-stale',
+        })
+        expect(guard).toHaveBeenCalledOnce()
+        expect(engine.containers.size).toBe(1)
+    })
+
+    it('quiesces the confirmed busy runtime without removing its container, volumes or resume handle', async () => {
+        const {
+            runner,
+            engine,
+        } = await setup({
+            profiles: [claudeProfile],
+            claudeSettings: settings,
+        })
+        const payload = settingsLaunch()
+        const instanceTarget = target(payload)
+        const request = {
+            kind: 'restart-native' as const,
+            target: instanceTarget,
+            restartEpoch: 2,
+            nativeSubagents: true,
+        }
+        const binding = {
+            modelId: 'fixture-model',
+            nativeResumeHandle: 'existing-claude-chat',
+            supportedOperations: ['prompt', 'mcp'],
+            nativeDelegation: {
+                control: 'supported' as const,
+                observation: 'unsupported' as const,
+                effectiveMode: 'managed-only' as const,
+            },
+        }
+        const bound = {
+            ...binding,
+            supportedOperations: ['prompt'],
+        }
+        expect(await launch(runner, payload)).toMatchObject({ ok: true })
+        runner.setNativeBinding(instanceTarget, bound)
+        expect(await runner.control({
+            kind: 'bind',
+            target: instanceTarget,
+            binding: bound,
+        })).toMatchObject({ ok: true })
+        const stop = vi.fn(async () => true)
+        runner.setNativeRestartGuard((_target, _container, _epoch, interrupt) => interrupt ? { stop } : undefined)
+
+        expect(await runner.control(request)).toMatchObject({
+            ok: false,
+            code: 'native-busy',
+        })
+        expect(engine.quiesced).toEqual([])
+        const [before] = await runner.nativeCandidates()
+        const interrupted = {
+            ...request,
+            interruptActive: true as const,
+        }
+        expect(await runner.control(interrupted)).toMatchObject({
+            ok: true,
+            instance: { restartEpoch: 2 },
+        })
+
+        await vi.waitFor(async () => expect(await runner.control(interrupted)).toMatchObject({
+            ok: true,
+            instance: {
+                restartEpoch: 2,
+                restartQuiesced: true,
+                restartContainerId: before.containerId,
+                restartResumeHandle: binding.nativeResumeHandle,
+            },
+        }))
+        expect(await runner.control(request)).toMatchObject({
+            ok: false,
+            code: 'restart-stale',
+        })
+        expect(stop).toHaveBeenCalledOnce()
+        expect(engine.quiesced).toEqual([before.containerId])
+        expect(engine.starts).toEqual([before.containerId, before.containerId])
+        expect(engine.specs).toHaveLength(1)
+        expect(engine.removals).toEqual([])
+        expect(engine.removedVolumes).toEqual([])
+        expect((await runner.nativeCandidates())[0]).toMatchObject({
+            containerId: before.containerId,
+            resumeHandle: bound.nativeResumeHandle,
+            nativeSubagents: true,
+        })
+    })
+
+    it('keeps the native subagent choice in the launch identity and binds only a matching mode', async () => {
+        const { runner } = await setup({
+            profiles: [
+                config.profiles[0],
+                {
+                    ...config.profiles[0],
+                    customAdapter: undefined,
+                    profileId: 'codex',
+                    harness: 'codex',
+                    owner: 'lixpi',
+                    authModes: ['customer-sign-in'],
+                },
+            ],
+        })
+        const enabled = request({
+            profileId: 'codex',
+            authMode: 'customer-sign-in',
+            nativeSubagents: true,
+        })
+        const enabledTarget = target(enabled)
+        const managedOnly = {
+            modelId: 'fixture-model',
+            nativeResumeHandle: 'native-thread',
+            supportedOperations: ['prompt'],
+            nativeDelegation: {
+                control: 'unknown' as const,
+                observation: 'unsupported' as const,
+                effectiveMode: 'managed-only' as const,
+            },
+        }
+        const allowed = {
+            ...managedOnly,
+            nativeDelegation: {
+                control: 'unknown' as const,
+                observation: 'unsupported' as const,
+                effectiveMode: 'native-allowed' as const,
+            },
+        }
+
+        expect(await launch(runner, enabled)).toMatchObject({ ok: true })
+        expect(await launch(runner, {
+            ...enabled,
+            nativeSubagents: false,
+        })).toMatchObject({
+            ok: false,
+            code: 'launch-request-conflict',
+        })
+        await expect(runner.nativeCandidates()).resolves.toMatchObject([{ nativeSubagents: true }])
+        expect(() => runner.setNativeBinding(enabledTarget, managedOnly)).toThrow()
+        runner.setNativeBinding(enabledTarget, allowed)
+        expect(await runner.control({
+            kind: 'bind',
+            target: enabledTarget,
+            binding: allowed,
+        })).toMatchObject({
+            ok: true,
+            instance: { binding: { nativeDelegation: allowed.nativeDelegation } },
+        })
+
+        const disabled = request({
+            launchRequestId: 'launch-b',
+            profileId: 'codex',
+            authMode: 'customer-sign-in',
+        })
+        expect(await launch(runner, disabled)).toMatchObject({ ok: true })
+        expect(() => runner.setNativeBinding(target(disabled), allowed)).toThrow()
+        expect(() => runner.setNativeBinding(target(disabled), {
+            ...managedOnly,
+            nativeDelegation: {
+                control: 'maybe',
+                observation: 'unsupported',
+            } as never,
+        })).toThrow()
+        runner.setNativeBinding(target(disabled), managedOnly)
+
+        expect(await launch(runner, request({
+            launchRequestId: 'launch-c',
+            nativeSubagents: true,
+        }))).toMatchObject({
+            ok: false,
+            code: 'invalid-request',
+        })
+        expect(await launch(runner, request({
+            launchRequestId: 'launch-d',
+            nativeSubagents: 'yes' as never,
+        }))).toMatchObject({
+            ok: false,
+            code: 'invalid-request',
         })
     })
 

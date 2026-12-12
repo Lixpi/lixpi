@@ -23,6 +23,57 @@ type PolicyMessage = {
     respond: (data: string) => boolean
 }
 
+type SignedBrowserProfile = {
+    issuer?: string
+    audience?: string
+    admission?: {
+        subject?: string
+        claim?: string
+        stream?: string
+    }
+}
+
+const readBrowserRegistration = (configuration: Record<string, string | undefined>) => {
+    const issuer = configuration.MOCK_AUTH0 === 'true'
+        ? `http://${configuration.MOCK_AUTH0_DOMAIN}/`
+        : `${configuration.AUTH0_DOMAIN?.replace(/\/+$/, '')}/`
+    const envelope = JSON.parse(configuration.NATS_APPLICATION_REGISTRATION ?? '')
+    const payload = Buffer.from(envelope.payload, 'base64')
+    const manifest = JSON.parse(
+        payload.toString('utf8'),
+    )
+    const browser = (manifest.browsers as SignedBrowserProfile[] | undefined)?.find(profile => profile.issuer === issuer)
+
+    return {
+        issuer,
+        payload,
+        browser,
+    }
+}
+
+const matchesAdmission = (
+    browser: SignedBrowserProfile | undefined,
+    configuration: Record<string, string | undefined>,
+): boolean =>
+    browser?.admission?.subject === ACCOUNT_ADMISSION_CHECK_SUBJECT
+        && browser.admission.claim === ACCOUNT_ADMISSION_CLAIM
+        && browser.admission.stream === configuration.ACCOUNT_ADMISSION_STREAM
+        && browser.audience === configuration.AUTH0_API_IDENTIFIER
+
+export const assertAccountAdmissionRegistration = (configuration: Record<string, string | undefined>): void => {
+    const { browser } = readBrowserRegistration(configuration)
+
+    if (configuration.ACCOUNT_ADMISSION_ENABLED === 'true') {
+        if (!matchesAdmission(browser, configuration))
+            throw new Error('Signed browser registration does not match the configured account admission policy')
+
+        return
+    }
+
+    if (browser?.admission)
+        throw new Error('Signed browser registration requires account admission. Enable account admission or refresh the signed registration for standalone access.')
+}
+
 export class AccountAdmissionRuntime {
     private static serving?: AccountAdmissionRuntime
 
@@ -50,7 +101,6 @@ export class AccountAdmissionRuntime {
         configuration: Record<string, string | undefined>,
     ) {
         const mock = configuration.MOCK_AUTH0 === 'true'
-        const issuer = mock ? `http://${configuration.MOCK_AUTH0_DOMAIN}/` : `${configuration.AUTH0_DOMAIN?.replace(/\/+$/, '')}/`
         const organization = configuration.ORG_NAME
         const stage = configuration.STAGE
         const audience = configuration.AUTH0_API_IDENTIFIER
@@ -65,22 +115,16 @@ export class AccountAdmissionRuntime {
         )
             throw new Error('Incomplete account admission deployment configuration')
 
-        const envelope = JSON.parse(configuration.NATS_APPLICATION_REGISTRATION ?? '')
-        const payload = Buffer.from(envelope.payload, 'base64')
-        const manifest = JSON.parse(
-            payload.toString('utf8'),
-        )
-        const browser = manifest.browsers?.find((profile: { issuer: string }) => profile.issuer === issuer)
+        const {
+            issuer,
+            payload,
+            browser,
+        } = readBrowserRegistration(configuration)
         this.applicationRevision = createHash('sha256').update(payload).digest('hex')
         this.issuer = issuer
 
-        if (
-            browser?.admission?.subject !== ACCOUNT_ADMISSION_CHECK_SUBJECT
-            || browser.admission.claim !== ACCOUNT_ADMISSION_CLAIM
-            || browser.admission.stream !== stream
-            || browser.audience !== audience
-        )
-            throw new Error('Signed browser registration does not require account admission')
+        if (!matchesAdmission(browser, configuration))
+            throw new Error('Signed browser registration does not match the configured account admission policy')
 
         this.admission = AccountAdmission.forEnvironment(reader, configuration)
         this.scopes = new AccountRequestScopes(this.admission)
@@ -125,10 +169,10 @@ export class AccountAdmissionRuntime {
             )
             await connection.flush()
             AccountAdmissionRuntime.serving = this
-        } catch {
+        } catch (error) {
             this.stop()
 
-            throw new Error('Account admission startup failed')
+            throw new Error('Account admission startup failed', { cause: error })
         }
     }
 

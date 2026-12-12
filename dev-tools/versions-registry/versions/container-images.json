@@ -1,5 +1,6 @@
 {
     "node": "{{typescript.node}}-alpine",
+    "mcr.microsoft.com/playwright": "v{{typescript.npmPackages.playwright-core}}-noble",
     "public.ecr.aws/lambda/nodejs": "{{typescript.node|major}}",
     "golang": "{{go.go}}-bookworm",
     "golangci/golangci-lint": "{{go.tools.golangci-lint}}",

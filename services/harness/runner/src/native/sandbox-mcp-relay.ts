@@ -19,6 +19,7 @@ import {
     join,
 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { CONVERSATION_MCP_IMAGE_RESULT_MAX_BYTES } from '@lixpi/constants'
 import {
     nativeObject,
     type NativeMessage,
@@ -93,6 +94,9 @@ class McpRelayClient {
                     const message = nativeObject(
                         JSON.parse(line),
                     )
+
+                    if (this.socket.destroyed)
+                        return
 
                     if (message)
                         await this.handle(message)
@@ -194,6 +198,19 @@ class McpRelayClient {
             : method === 'resources/list'
                 ? { resources: [] }
                 : undefined
+        const content = nativeObject(response?.result)?.content
+
+        if (
+            method === 'tools/call'
+            && response
+            && Array.isArray(content)
+            && content.some(block => nativeObject(block)?.type === 'image')
+        ) {
+            await this.sendImage(response)
+
+            return
+        }
+
         this.send(response ?? (idle ? mcpResult(id, idle) : mcpUnavailable(id)))
     }
 
@@ -224,6 +241,30 @@ class McpRelayClient {
         }
 
         this.socket.write(buffer)
+    }
+
+    private async sendImage(message: NativeMessage): Promise<void> {
+        if (this.socket.destroyed)
+            return
+
+        const buffer = `${JSON.stringify(message)}\n`
+
+        if (
+            Buffer.byteLength(buffer) > CONVERSATION_MCP_IMAGE_RESULT_MAX_BYTES
+            || this.socket.writableLength > MAX_BUFFERED_OUTPUT
+        ) {
+            this.socket.destroy()
+
+            return
+        }
+
+        const timeout = setTimeout(() => this.socket.destroy(), 10_000).unref()
+
+        try {
+            await new Promise<void>(resolve => this.socket.write(buffer, () => resolve()))
+        } finally {
+            clearTimeout(timeout)
+        }
     }
 
     close = (): void => void this.socket.destroy()

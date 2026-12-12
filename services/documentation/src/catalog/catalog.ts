@@ -10,6 +10,7 @@ import {
 } from './nodes.ts'
 import { uiExamples } from './ui-examples.ts'
 import { html } from '@lixpi/ui-primitives/dom'
+import { productPages } from '../product/catalog.ts'
 
 export type DocumentationExample = {
     id: string
@@ -22,6 +23,13 @@ export type DocumentationExample = {
 }
 
 const coreExamples: readonly DocumentationExample[] = [
+    {
+        id: 'svg-shapes-browser',
+        title: 'SVG shapes library',
+        group: 'SVG shapes library',
+        summary: 'Browse shapes by domain, provider and collection. Artwork loads only for visible previews.',
+        source: '@lixpi/svg-shapes-library',
+    },
     {
         id: 'nested-list',
         title: 'Nested list navigation',
@@ -129,7 +137,15 @@ const coreExamples: readonly DocumentationExample[] = [
     },
 ]
 
-export const documentationExamples: readonly DocumentationExample[] = [...coreExamples.map(
+export const documentationExamples: readonly DocumentationExample[] = [...productPages.map(
+    page => ({
+        id: page.id,
+        title: page.title,
+        group: 'Product',
+        summary: 'Lixpi product documentation with interactive architecture diagrams.',
+        source: `src/product/content/${page.slug}.md`,
+    }),
+), ...coreExamples.map(
     example => ({
         ...example,
         components: componentCoverage[example.id],
@@ -187,6 +203,7 @@ const uiExampleModules: Readonly<Record<string, () => Promise<ExampleModule>>> =
     'ui-kit-context-preview': overlayExamples,
     'ui-kit-interactive-preview': overlayExamples,
     'ui-kit-application-panel': surfaceExamples,
+    'ui-kit-gradient-separator': () => import('../examples/ui-kit/separator-example.ts'),
     'ui-kit-auth-panel': surfaceExamples,
     'ui-kit-block-card-tiles': surfaceExamples,
     'ui-kit-typography': surfaceExamples,
@@ -257,7 +274,21 @@ export const mountDocumentationExample = async (
     host: HTMLElement,
     id: string,
 ): Promise<DocumentationExampleInstance> => {
+    if (id === 'svg-shapes-browser') {
+        const { ShapeBrowser } = await import('../shapes/browser.ts')
+
+        return new ShapeBrowser(host)
+    }
+
     const uiExampleModule = uiExampleModules[id]
+
+    const productPage = productPages.find(page => page.id === id)
+
+    if (productPage) {
+        const { ProductPage } = await import('../product/page.ts')
+
+        return new ProductPage(host, productPage)
+    }
 
     if (uiExampleModule) {
         const { createExample } = await uiExampleModule()
@@ -281,6 +312,28 @@ export const mountDocumentationExample = async (
         return ownExample(
             new IconsExample(host),
         )
+    }
+
+    if (id === 'node-service') {
+        const { ServiceNodeExample } = await import('../examples/service-node-example.ts')
+        const example = new ServiceNodeExample(host)
+
+        try {
+            if (!(await example.canvas.ready))
+                throw new Error('Canvas renderer failed to initialize')
+
+            return ownExample(example)
+        } catch (error) {
+            example.destroy()
+
+            throw error
+        }
+    }
+
+    if (id === 'node-basic') {
+        const { mountBasicNodeExample } = await import('../examples/node-example-variants.ts')
+
+        return mountBasicNodeExample(host)
     }
 
     if (id === 'node-shell') {

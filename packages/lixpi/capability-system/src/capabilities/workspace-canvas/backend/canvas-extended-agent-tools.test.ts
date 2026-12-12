@@ -368,6 +368,27 @@ describe('Generated output review and generation control', () => {
         expect(reviewGeneratedOutput).not.toHaveBeenCalled()
     })
 
+    it('keeps output review read-only when the host cannot atomically validate its reflow', async () => {
+        const harness = createHarness(initial)
+        const reviewGeneratedOutput = vi.fn()
+        const result = await tool('review_canvas_generated_output', harness.session, {
+            planGeneratedOutputReview: async () => ({
+                nodeIds: ['output'],
+                edgeIds: [],
+                assetIds: ['generated'],
+                requiresAtomicLayoutReview: true,
+            }),
+            reviewGeneratedOutput,
+        })({
+            nodeId: 'marker',
+            scope: 'branch-lineage',
+            action: 'reject',
+        }, undefined as never)
+
+        expect(result.error?.code).toBe('CANVAS_ATOMIC_LAYOUT_REVIEW_UNAVAILABLE')
+        expect(reviewGeneratedOutput).not.toHaveBeenCalled()
+    })
+
     it('cancels a generation while holding its canvas placements', async () => {
         const harness = createHarness(initial)
         const request = {

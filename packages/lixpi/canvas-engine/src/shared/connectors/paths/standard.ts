@@ -4,6 +4,10 @@ import {
 import { smoothStepPoints } from './smoothstep.ts'
 import { roundedBend } from './rounding.ts'
 
+export type PathNormal = {
+    x: number
+    y: number
+}
 export type StandardPathOptions = {
     sourceX: number
     sourceY: number
@@ -11,6 +15,9 @@ export type StandardPathOptions = {
     targetY: number
     sourcePosition?: PortDirection
     targetPosition?: PortDirection
+    // Unit vectors that replace the side normals of a bezier's handles.
+    sourceNormal?: PathNormal
+    targetNormal?: PathNormal
     curvature?: number
     borderRadius?: number
     offset?: number
@@ -42,7 +49,16 @@ const control = (
     otherX: number,
     otherY: number,
     curvature: number,
+    normal?: PathNormal,
 ): [number, number] => {
+    // The handle reaches along the normal by the same rule as a side handle,
+    // measured on the other endpoint's distance along that normal.
+    if (normal) {
+        const reach = controlOffset((otherX - x) * normal.x + (otherY - y) * normal.y, curvature)
+
+        return [x + normal.x * reach, y + normal.y * reach]
+    }
+
     switch (side) {
         case 'left':
             return [x - controlOffset(x - otherX, curvature), y]
@@ -63,6 +79,8 @@ export const getBezierPath = (options: StandardPathOptions): PathResult => {
         targetY,
         sourcePosition = 'bottom',
         targetPosition = 'top',
+        sourceNormal,
+        targetNormal,
         curvature = 0.25,
     } = options
     const [sx, sy] = control(
@@ -72,6 +90,7 @@ export const getBezierPath = (options: StandardPathOptions): PathResult => {
         targetX,
         targetY,
         curvature,
+        sourceNormal,
     )
     const [tx, ty] = control(
         targetPosition,
@@ -80,6 +99,7 @@ export const getBezierPath = (options: StandardPathOptions): PathResult => {
         sourceX,
         sourceY,
         curvature,
+        targetNormal,
     )
     const x = sourceX * 0.125 + sx * 0.375 + tx * 0.375 + targetX * 0.125
     const y = sourceY * 0.125 + sy * 0.375 + ty * 0.375 + targetY * 0.125

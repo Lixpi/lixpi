@@ -25,7 +25,7 @@ const harness = (session?: WorkspaceConversationPorts['session']) => {
     const subscriptions: Array<ReturnType<typeof vi.fn>> = []
     const ports: WorkspaceConversationPorts = {
         session,
-        create: async () => snapshot('created'),
+        create: vi.fn(async () => snapshot('created')),
         list: async () => ({ conversations: [data, snapshot('other')] }),
         get: vi.fn(async request => structuredClone(request.conversationAssetId === 'conversation' ? data : snapshot(request.conversationAssetId))),
         submit: vi.fn(async request => ({
@@ -528,6 +528,11 @@ describe('WorkspaceConversationController', () => {
         } = harness()
         await controller.initialize()
         await controller.create()
+        expect(ports.create).toHaveBeenCalledWith({
+            protocolVersion: 1,
+            workspaceId: 'workspace',
+            clientConversationId: 'id-1',
+        })
         await controller.refreshList()
         expect(controller.current?.conversationAssetId).toBe('created')
         expect(controller.conversations.map(item => item.conversationAssetId)).toContain('created')
@@ -562,6 +567,76 @@ describe('WorkspaceConversationController', () => {
         expect(anotherUser.pendingSubmission).toBeUndefined()
         restored.destroy()
         anotherUser.destroy()
+    })
+
+    it('creates an empty reservation when no chat is selected', async () => {
+        const {
+            controller,
+            ports,
+        } = harness()
+        ports.list = async () => ({ conversations: [] })
+
+        try {
+            await controller.initialize()
+            expect(controller.current).toBeUndefined()
+            await controller.create()
+            expect(ports.create).toHaveBeenCalledWith({
+                protocolVersion: 1,
+                workspaceId: 'workspace',
+                clientConversationId: 'id-1',
+            })
+            expect(controller.current?.conversationAssetId).toBe('created')
+        } finally {
+            controller.destroy()
+        }
+    })
+
+    it('creates and submits a new chat without overriding the workspace settings', async () => {
+        const {
+            controller,
+            ports,
+        } = harness()
+        ports.list = async () => ({ conversations: [] })
+
+        try {
+            await controller.initialize()
+            await controller.submit({ type: 'aiUserMessage' }, [], createConversationSettings().models)
+            expect(ports.create).toHaveBeenCalledExactlyOnceWith({
+                protocolVersion: 1,
+                workspaceId: 'workspace',
+                clientConversationId: 'id-1',
+            })
+            expect(ports.submit).toHaveBeenCalledWith(expect.objectContaining({ conversationAssetId: 'created' }))
+        } finally {
+            controller.destroy()
+        }
+    })
+
+    it('retries a first message with a lost acknowledgement using the same chat and client message ID', async () => {
+        const {
+            controller,
+            ports,
+        } = harness()
+        ports.list = async () => ({ conversations: [] })
+        vi.mocked(ports.submit).mockImplementationOnce(async () => {
+            vi.mocked(ports.get).mockRejectedValueOnce(new Error('Disconnected'))
+
+            throw new Error('Disconnected')
+        })
+        const message = { type: 'aiUserMessage' }
+
+        try {
+            await controller.initialize()
+            await expect(controller.submit(message, [], createConversationSettings().models)).rejects.toThrow('Disconnected')
+            expect(controller.pendingSubmission).toBeDefined()
+            await controller.submit(message, [], createConversationSettings().models)
+            expect(ports.create).toHaveBeenCalledTimes(1)
+            const calls = vi.mocked(ports.submit).mock.calls
+            expect(calls).toHaveLength(2)
+            expect(calls[1]![0].clientMessageId).toBe(calls[0]![0].clientMessageId)
+        } finally {
+            controller.destroy()
+        }
     })
 
     it('tries an authorized GET for the private selection before falling back from an expired reservation', async () => {
@@ -965,5 +1040,159 @@ describe('WorkspaceConversationController', () => {
         expect(controller.error).toBe('')
         expect(controller.current?.conversationAssetId).toBe('other')
         controller.destroy()
+    })
+
+    it('sends the same message again once the inherited lead has started', async () => {
+        const {
+            session,
+            status,
+        } = sessionFixture()
+        const {
+            controller,
+            data,
+            ports,
+        } = harness(session)
+        const submitted = ports.submit
+        vi.mocked(submitted).mockImplementationOnce(async request => ({
+            status: 'rejected',
+            clientMessageId: request.clientMessageId,
+            error: {
+                code: 'CONVERSATION_INHERITED_LEAD_PENDING',
+                message: 'The lead agent saved for this workspace is still starting.',
+                recoverable: true,
+            },
+        }))
+        vi.mocked(session.status).mockResolvedValue({
+            ...status,
+            inheritedLead: {
+                state: 'pending',
+                participantId: 'lead-1',
+                displayName: 'Codex',
+                harness: 'codex',
+            },
+        })
+        await controller.initialize()
+        await vi.waitFor(() => expect(controller.session?.status).toBeDefined())
+        const waits: Array<string | undefined> = []
+        controller.onChange(() => waits.push(controller.waitingForLead))
+
+        await controller.submit({
+            type: 'aiUserMessage',
+            content: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'First message',
+                }],
+            }],
+        }, [], data.settings.models)
+
+        const ids = vi.mocked(submitted).mock.calls.map(([request]) => request.clientMessageId)
+        expect(ids).toHaveLength(2)
+        expect(new Set(ids).size).toBe(1)
+        expect(waits).toContain('Codex')
+        expect(controller.waitingForLead).toBeUndefined()
+        expect(controller.error).toBe('')
+        controller.destroy()
+    })
+
+    it('reports an inherited lead that could not start without sending again', async () => {
+        const {
+            controller,
+            data,
+            ports,
+        } = harness()
+        vi.mocked(ports.submit).mockImplementation(async request => ({
+            status: 'rejected',
+            clientMessageId: request.clientMessageId,
+            error: {
+                code: 'CONVERSATION_INHERITED_LEAD_FAILED',
+                message: 'The lead agent saved for this workspace could not start.',
+                recoverable: true,
+            },
+        }))
+        await controller.initialize()
+
+        await expect(controller.submit({
+            type: 'aiUserMessage',
+            content: [{
+                type: 'paragraph',
+                content: [{
+                    type: 'text',
+                    text: 'First message',
+                }],
+            }],
+        }, [], data.settings.models)).rejects.toThrow('could not start')
+        expect(ports.submit).toHaveBeenCalledTimes(1)
+        controller.destroy()
+    })
+
+    it.each(['retry timer', 'session refresh'])('keeps the pending draft when destroyed during the %s', async stage => {
+        const { session } = sessionFixture()
+        const {
+            controller,
+            data,
+            ports,
+            storage,
+        } = harness(session)
+        const key = 'lixpi:conversation-active:user:workspace:pending:conversation'
+        vi.mocked(ports.submit).mockImplementationOnce(async request => ({
+            status: 'rejected',
+            clientMessageId: request.clientMessageId,
+            error: {
+                code: 'CONVERSATION_INHERITED_LEAD_PENDING',
+                message: 'The lead agent is still starting.',
+                recoverable: true,
+            },
+        }))
+        await controller.initialize()
+        await controller.session!.refresh()
+        const refreshed = Promise.withResolvers<void>()
+        const refresh = vi.spyOn(controller.session!, 'refresh').mockReturnValueOnce(refreshed.promise)
+        const waiting = Promise.withResolvers<void>()
+        const unsubscribe = controller.onChange(() => {
+            if (controller.waitingForLead)
+                waiting.resolve()
+        })
+        vi.useFakeTimers()
+
+        try {
+            const submission = controller.submit({
+                type: 'aiUserMessage',
+                content: [{
+                    type: 'paragraph',
+                    content: [{
+                        type: 'text',
+                        text: 'Keep this message',
+                    }],
+                }],
+            }, [], data.settings.models)
+            const cancelled = expect(submission).rejects.toThrow('The chat changed before the message could be sent.')
+            await waiting.promise
+            const draft = storage.getItem(key)
+            expect(JSON.parse(draft!)).toEqual(controller.pendingSubmission)
+
+            if (stage === 'session refresh') {
+                await vi.advanceTimersByTimeAsync(1000)
+                expect(refresh).toHaveBeenCalledOnce()
+            }
+
+            controller.destroy()
+            refreshed.resolve()
+            await vi.advanceTimersByTimeAsync(1000)
+            await cancelled
+
+            if (stage === 'retry timer')
+                expect(refresh).not.toHaveBeenCalled()
+
+            expect(ports.submit).toHaveBeenCalledOnce()
+            expect(storage.getItem(key)).toBe(draft)
+            expect(controller.error).toBe('')
+        } finally {
+            unsubscribe()
+            refreshed.resolve()
+            vi.useRealTimers()
+            controller.destroy()
+        }
     })
 })

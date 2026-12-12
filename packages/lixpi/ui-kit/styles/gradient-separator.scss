@@ -1,0 +1,16 @@
+@use "../src/components/gradientSeparator/gradient-separator" as separator;
+
+.gradient-separator {
+    @include separator.paint;
+    display: block;
+    flex: none;
+    width: var(--gradient-separator-length, 100%);
+    height: var(--gradient-separator-thickness, 1px);
+    pointer-events: none;
+}
+
+.gradient-separator[data-direction="vertical"] {
+    --gradient-separator-angle: 180deg;
+    width: var(--gradient-separator-thickness, 1px);
+    height: var(--gradient-separator-length, 100%);
+}

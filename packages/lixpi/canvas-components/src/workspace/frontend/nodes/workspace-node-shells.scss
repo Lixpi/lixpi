@@ -1,9 +1,12 @@
 @import "@lixpi/ui-primitives/styles/transitions";
+@import "../../../frontend/nodes/basic-node.scss";
 
+// Every workspace shell is a basic node frame. These rules choose each node
+// type's theme appearance through the frame's properties; the frame paints it.
 .workspace-document-node {
-    background: var(--canvas-surface, white);
-    border-radius: var(--canvas-node-radius, 8px);
-    box-shadow: var(--canvas-shadow, 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08));
+    --canvas-basic-node-fill: var(--canvas-surface, white);
+    --canvas-basic-node-radius: var(--canvas-node-radius, 8px);
+    --canvas-basic-node-shadow: var(--canvas-shadow, 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08));
     display: flex;
     flex-direction: column;
     overflow: visible;
@@ -12,7 +15,7 @@
     &.is-selected,
     &:focus-within {
         outline: none;
-        box-shadow: var(--canvas-selected-shadow, var(--canvas-shadow, 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08)));
+        --canvas-basic-node-shadow: var(--canvas-selected-shadow, var(--canvas-shadow, 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08)));
     }
 
     &.is-resizing {
@@ -25,9 +28,9 @@
 }
 
 .workspace-image-node {
-    background: transparent;
-    border-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
-    box-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
+    --canvas-basic-node-fill: transparent;
+    --canvas-basic-node-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
+    --canvas-basic-node-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
     overflow: visible;
     padding: 0;
 
@@ -44,11 +47,11 @@
     // The node shadow/frame may sit behind the PIXI sprite.
 
     &.is-selected {
-        box-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
+        --canvas-basic-node-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
     }
 
     &.is-pending-generated-media-before-frame {
-        box-shadow: none;
+        --canvas-basic-node-shadow: none;
         pointer-events: none;
 
         .image-drag-overlay {
@@ -81,14 +84,14 @@
 
 .workspace-media-document-node,
 .workspace-audio-node {
-    background: transparent;
-    border-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
-    box-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
+    --canvas-basic-node-fill: transparent;
+    --canvas-basic-node-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
+    --canvas-basic-node-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
     overflow: visible;
     padding: 0;
 
     &.is-selected {
-        box-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
+        --canvas-basic-node-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
     }
 }
 
@@ -104,9 +107,9 @@
 }
 
 .workspace-video-node {
-    background: transparent;
-    border-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
-    box-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
+    --canvas-basic-node-fill: transparent;
+    --canvas-basic-node-radius: var(--canvas-media-radius, var(--workspace-media-node-border-radius));
+    --canvas-basic-node-shadow: var(--canvas-shadow, var(--workspace-media-node-default-box-shadow));
     overflow: visible;
     padding: 0;
 
@@ -119,11 +122,11 @@
     }
 
     &.is-selected {
-        box-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
+        --canvas-basic-node-shadow: var(--canvas-selected-shadow, var(--workspace-media-node-selected-box-shadow));
     }
 
     &.is-pending-generated-media-before-frame {
-        box-shadow: none;
+        --canvas-basic-node-shadow: none;
         pointer-events: none;
 
         .video-drag-overlay {
@@ -152,6 +155,13 @@
     bottom: 0;
     z-index: 15;
     background: transparent;
+}
+
+// A node whose content is still loading after the workspace is on screen
+// shows the loading overlay inside its own content area.
+.workspace-node-content-loading {
+    position: relative;
+    min-height: 96px;
 }
 
 .document-resize-handle {
@@ -202,18 +212,60 @@
     cursor: nwse-resize;
 }
 
+// A shape's stored configuration sets the frame properties inline; these
+// rules only lay out its label. Selection replaces the configured shadow with
+// the theme selection shadow so a selected shape stays visible.
+.workspace-shape-node {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    padding: 0;
+    --canvas-basic-node-selected-shadow: var(--canvas-selected-shadow, var(--canvas-shadow, 0 2px 8px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08)));
+
+    &.is-resizing {
+        user-select: none;
+    }
+
+    &.is-dragging {
+        cursor: move;
+    }
+}
+
+.shape-drag-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    background: transparent;
+    border-radius: inherit;
+}
+
+.workspace-shape-node-text {
+    max-width: 100%;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+    font-size: var(--canvas-font-size, 14px);
+    line-height: 1.35;
+    text-align: center;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    pointer-events: none;
+}
+
 .workspace-branch-origin-node,
 .workspace-branch-fork-node,
 .workspace-branch-line-node {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--canvas-lixpi-branch-background, var(--workspace-branch-origin-background-color));
-    border: var(--canvas-node-border-width, 1px) solid var(--canvas-lixpi-branch-border, var(--workspace-branch-origin-border-color));
-    border-radius: 9999px;
-    box-sizing: border-box;
-    box-shadow: var(--canvas-lixpi-branch-shadow, var(--workspace-branch-origin-box-shadow));
-    color: var(--canvas-lixpi-branch-icon, var(--workspace-branch-origin-icon-color));
+    --canvas-basic-node-fill: var(--canvas-lixpi-branch-background, var(--workspace-branch-origin-background-color));
+    --canvas-basic-node-border-width: var(--canvas-node-border-width, 1px);
+    --canvas-basic-node-border-style: solid;
+    --canvas-basic-node-border-color: var(--canvas-lixpi-branch-border, var(--workspace-branch-origin-border-color));
+    --canvas-basic-node-radius: 9999px;
+    --canvas-basic-node-shadow: var(--canvas-lixpi-branch-shadow, var(--workspace-branch-origin-box-shadow));
+    --canvas-basic-node-text-color: var(--canvas-lixpi-branch-icon, var(--workspace-branch-origin-icon-color));
     cursor: pointer;
     overflow: visible;
     padding: 0;

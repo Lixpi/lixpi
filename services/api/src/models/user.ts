@@ -33,6 +33,7 @@ export default {
             appearancePreference,
             agentPreferences,
             agentOrchestrationPreferences,
+            standaloneAccount: _standaloneAccount,
             ...profile
         } = item
 

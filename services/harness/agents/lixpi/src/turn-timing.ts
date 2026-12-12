@@ -26,6 +26,7 @@ type TurnTimingStage =
     | 'native-start-failed'
     | 'native-turn-recorded'
     | 'native-turn-unconfirmed'
+    | 'native-observations-unconfirmed'
     | 'native-heartbeat-confirmed'
     | 'native-heartbeat-unconfirmed'
     | 'native-lease-expired'

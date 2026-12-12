@@ -9,7 +9,7 @@ import {
     normalizeHexColor,
     type ColorAdjustment,
 } from '@lixpi/ui-primitives/gradients'
-import { svgToCssImageUrl } from '@lixpi/ui-primitives/svg'
+import { svgToCssImageUrl } from '@lixpi/svg-primitives'
 import { tPatternSvgTexture } from '@lixpi/ui-kit/svg'
 
 export type BranchMediaModelCircleSettings = {

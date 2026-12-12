@@ -54,6 +54,14 @@ export type WebClientUserService = {
     ) => Promise<AccountModelProfileDefaultResult>
 }
 
+const accountSetupConflict = 'ACCOUNT_SETUP_CONFLICT'
+
+export class AccountSetupConflict extends Error {
+    constructor() {
+        super(accountSetupConflict)
+    }
+}
+
 const orchestrationPreferenceErrors = new Set([
     'ACCOUNT_ORCHESTRATION_PREFERENCES_STALE',
     'ACCOUNT_RUNNER_ENROLLMENT_UNAVAILABLE',
@@ -244,10 +252,21 @@ class UserService implements WebClientUserService {
     }
 
     private async readUser(payload?: Record<string, unknown>): Promise<Partial<User>> {
-        const user = (await this.request(NATS_SUBJECTS.USER_SUBJECTS.GET_USER, payload)) as Partial<User>
+        const reply = await this.request(NATS_SUBJECTS.USER_SUBJECTS.GET_USER, payload)
+
+        if (
+            reply
+            && typeof reply === 'object'
+            && 'error' in reply
+            && reply.error === accountSetupConflict
+        )
+            throw new AccountSetupConflict()
+
+        const user = reply as Partial<User> | undefined
 
         if (
             !user
+            || typeof user !== 'object'
             || typeof user.userId !== 'string'
             || !user.userId
             || 'error' in user

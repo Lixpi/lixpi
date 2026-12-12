@@ -13,6 +13,7 @@ import {
 import {
     type WorkspaceDomNodeView,
 } from './workspace-node-registry.ts'
+import { WorkspaceShapeNode } from './workspace-shape-node.ts'
 
 type BranchMarker = BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode
 export type WorkspaceDomNodesOptions = {
@@ -40,6 +41,7 @@ export class WorkspaceDomNodes {
 class WorkspaceDomNode implements WorkspaceDomNodeView {
     element: HTMLElement
     private destroyed = false
+    private shape: WorkspaceShapeNode | null = null
 
     constructor(
         private node: CanvasNode,
@@ -71,6 +73,12 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
         )
             return this.options.branch(node)
 
+        if (node.type === 'shape') {
+            this.shape = new WorkspaceShapeNode(node, this.options.shells)
+
+            return this.shape.element
+        }
+
         return this.options.shells.createMedia(node)
     }
 
@@ -87,6 +95,11 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             || node.type === 'branchLine'
         )
             this.options.updateBranch(node, this.element)
+        else if (
+            node.type === 'shape'
+            && this.shape
+        )
+            this.shape.update(node)
         else if (this.needsReplacement(previous, node))
             this.element = this.options.shells.replace(node.nodeId, () => this.create(node))
         else if ('assetId' in node)

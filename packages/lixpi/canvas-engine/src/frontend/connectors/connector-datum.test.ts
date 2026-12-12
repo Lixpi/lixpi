@@ -86,6 +86,94 @@ describe('Connector geometry', () => {
         expect(result.isDashed).toBe(true)
         expect(computeConnectorDatum(edge, new Map(), style)).toBeNull()
     })
+
+    it('points straight and horizontal Bezier arrowheads along the path tangent on every side', () => {
+        const world = new Map<string, NodeConfig>([
+            ...nodes,
+            ['c', {
+                id: 'c',
+                shape: 'rect',
+                x: 300,
+                y: 300,
+                width: 100,
+                height: 100,
+            }],
+            ['d', {
+                id: 'd',
+                shape: 'rect',
+                x: 0,
+                y: 300,
+                width: 100,
+                height: 100,
+            }],
+        ])
+        const arrows = (config: EdgeConfig) => {
+            const datum = computeConnectorDatum(
+                {
+                    ...config,
+                    marker: 'arrowhead',
+                    markerStart: 'arrowhead',
+                },
+                world,
+                style,
+            )!
+
+            return {
+                end: datum.arrowEnd!.angle,
+                start: datum.arrowStart!.angle,
+            }
+        }
+        const diagonal: EdgeConfig = {
+            ...edge,
+            source: {
+                nodeId: 'a',
+                position: 'bottom',
+            },
+            target: {
+                nodeId: 'c',
+                position: 'top',
+            },
+        }
+        const straight = arrows(diagonal)
+        expect(straight.end).toBeCloseTo(Math.atan2(170, 300))
+        expect(straight.start).toBeCloseTo(Math.atan2(-170, -300))
+        const curved = arrows({
+            ...diagonal,
+            pathType: 'bezier',
+        })
+        expect(curved.end).toBeCloseTo(Math.PI / 2)
+        expect(curved.start).toBeCloseTo(-Math.PI / 2)
+        const rightToRight = arrows({
+            ...edge,
+            target: {
+                nodeId: 'b',
+                position: 'right',
+            },
+            pathType: 'horizontal-bezier',
+        })
+        expect(rightToRight.end).toBeCloseTo(0)
+        expect(rightToRight.start).toBeCloseTo(Math.PI)
+        const leftToLeft = arrows({
+            ...edge,
+            source: {
+                nodeId: 'a',
+                position: 'left',
+            },
+            pathType: 'horizontal-bezier',
+        })
+        expect(leftToLeft.end).toBeCloseTo(0)
+        expect(leftToLeft.start).toBeCloseTo(Math.PI)
+        const stacked = arrows({
+            ...edge,
+            target: {
+                nodeId: 'd',
+                position: 'right',
+            },
+            pathType: 'horizontal-bezier',
+        })
+        expect(stacked.end).toBeCloseTo(Math.PI / 2)
+        expect(stacked.start).toBeCloseTo(-Math.PI / 2)
+    })
 })
 
 
@@ -132,5 +220,89 @@ describe('captured connector matrix datum regression', () => {
             expect(datum, `${label} creates a connector datum`).not.toBeNull()
             expect(datum?.svgPath, `${label} creates an SVG route`).toMatch(/^M /)
         }
+    })
+})
+
+describe('Connector anchor normals', () => {
+    const diagonal = {
+        x: Math.SQRT1_2,
+        y: Math.SQRT1_2,
+    }
+    const turning: EdgeConfig = {
+        ...edge,
+        source: {
+            nodeId: 'a',
+            position: 'right',
+            t: 1,
+            normal: diagonal,
+        },
+        target: {
+            nodeId: 'b',
+            position: 'left',
+            normal: {
+                x: -1,
+                y: 0,
+            },
+        },
+        marker: 'arrowhead',
+    }
+
+    it('keeps the side gap along a side normal given explicitly', () => {
+        const plain = computeConnectorEndpoints({
+            ...edge,
+            marker: 'arrowhead',
+        }, nodes, style)
+        const explicit = computeConnectorEndpoints({
+            ...turning,
+            source: {
+                ...turning.source,
+                t: 0.5,
+                normal: {
+                    x: 1,
+                    y: 0,
+                },
+            },
+        }, nodes, style)
+
+        expect(explicit).toEqual(plain)
+    })
+
+    it('moves a turning end out of its corner along the anchor normal', () => {
+        const endpoints = computeConnectorEndpoints(turning, nodes, style)!
+
+        expect(endpoints.source.x).toBeCloseTo(100 + 5 * Math.SQRT1_2)
+        expect(endpoints.source.y).toBeCloseTo(100 + 5 * Math.SQRT1_2)
+    })
+
+    it('points a turning bezier handle and arrowhead along the anchor normal', () => {
+        const datum = computeConnectorDatum({
+            ...turning,
+            pathType: 'bezier',
+            target: {
+                ...turning.target,
+                normal: diagonal,
+            },
+        }, nodes, style)!
+        const [, sx, sy, c1x, c1y] = datum.svgPath.match(/^M([-\d.]+),([-\d.]+) C([-\d.]+),([-\d.]+)/)!.map(Number)
+
+        expect(c1x! - sx!).toBeCloseTo(c1y! - sy!)
+        expect(c1x! - sx!).toBeGreaterThan(0)
+        expect(datum.arrowEnd!.angle).toBeCloseTo(Math.atan2(-Math.SQRT1_2, -Math.SQRT1_2))
+    })
+
+    it('keeps orthogonal arrowheads on the route axis while the end turns', () => {
+        const datum = computeConnectorDatum({
+            ...turning,
+            pathType: 'orthogonal',
+            target: {
+                ...turning.target,
+                normal: {
+                    x: -Math.SQRT1_2,
+                    y: -Math.SQRT1_2,
+                },
+            },
+        }, nodes, style)!
+
+        expect(datum.arrowEnd!.angle).toBe(0)
     })
 })

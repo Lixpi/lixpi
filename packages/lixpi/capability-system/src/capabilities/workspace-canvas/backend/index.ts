@@ -32,6 +32,10 @@ import {
 import {
     type CanvasAgentAccess,
 } from './canvas-agent-ports.ts'
+import {
+    createCanvasImageTool,
+    type CanvasImageCaptureAccess,
+} from './canvas-image-tool.ts'
 
 export const createWorkspaceCanvasModule = (
     access: CanvasAgentAccess,
@@ -40,6 +44,7 @@ export const createWorkspaceCanvasModule = (
     handoff?: CanvasHandoffAccess,
     composer?: CanvasComposerAccess,
     recovery?: CanvasGenerationRecoveryAccess,
+    capture?: CanvasImageCaptureAccess,
 ): CapabilityModuleDefinition => ({
     moduleId: 'workspace-canvas',
     name: 'Workspace Canvas',
@@ -79,5 +84,6 @@ export const createWorkspaceCanvasModule = (
         ...handoff ? createCanvasHandoffAgentTools(handoff) : [],
         ...composer ? createCanvasComposerAgentTools(composer) : [],
         ...recovery ? createCanvasGenerationRecoveryTools(access, recovery) : [],
+        ...capture ? [createCanvasImageTool(capture)] : [],
     ],
 })

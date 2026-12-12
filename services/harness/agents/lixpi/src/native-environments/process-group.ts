@@ -84,15 +84,17 @@ export class NativeProcessGroup {
     }
 }
 
-const belongsToUid = (
+const belongsToIdentity = (
     pid: number,
-    uid: number,
+    identity: number,
+    kind: 'uid' | 'gid',
 ): boolean => {
     try {
         const status = readFileSync(`/proc/${pid}/status`, 'utf8')
-        const ids = /^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/mu.exec(status)
+        const pattern = kind === 'uid' ? /^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/mu : /^Gid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/mu
+        const ids = pattern.exec(status)
 
-        return ids?.slice(1).every(id => Number(id) === uid) ?? false
+        return ids?.slice(1).every(id => Number(id) === identity) ?? false
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT')
             return false
@@ -101,21 +103,28 @@ const belongsToUid = (
     }
 }
 
-// Call inside the service's own PID namespace while the execution UID is still reserved.
-export const reapNativeUid = async (uid: number): Promise<void> => {
+// Call inside the service's PID namespace while the participant identity is still reserved.
+const reapNativeIdentity = async (
+    identity: number,
+    kind: 'uid' | 'gid',
+): Promise<void> => {
     if (
-        !Number.isInteger(uid)
-        || uid < 100_000
-        || uid > 2_147_483_647
+        !Number.isInteger(identity)
+        || identity < 100_000
+        || identity > 2_147_483_647
     )
-        throw new Error('Invalid native execution UID')
+        throw new Error('Invalid native execution identity')
 
     for (;;) {
         const processes = readdirSync('/proc').filter(entry => /^[1-9]\d*$/u.test(entry)).map(Number)
         let remaining = false
 
         for (const pid of processes) {
-            if (!belongsToUid(pid, uid))
+            if (!belongsToIdentity(
+                pid,
+                identity,
+                kind,
+            ))
                 continue
 
             remaining = true
@@ -134,3 +143,7 @@ export const reapNativeUid = async (uid: number): Promise<void> => {
         await delay(20)
     }
 }
+
+export const reapNativeUid = async (uid: number): Promise<void> => await reapNativeIdentity(uid, 'uid')
+
+export const reapNativeGid = async (gid: number): Promise<void> => await reapNativeIdentity(gid, 'gid')

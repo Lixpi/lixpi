@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/ui-primitives/styles/transitions" as *;
 
 .bubble-menu {
@@ -110,7 +111,7 @@
     display: block;
     width: var(--bubble-menu-separator-width);
     height: var(--bubble-menu-separator-height);
-    background-color: var(--bubble-menu-separator-color);
+    @include gradientSeparator.paint(vertical);
     margin: 0 var(--bubble-menu-separator-margin);
 }
 

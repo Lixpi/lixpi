@@ -24,7 +24,7 @@ import {
 
 const servers = process.env.NATS_SERVERS
 const nkeySeed = process.env.NATS_CHARACTER_FIDELITY_NKEY_SEED
-const scopes = new AccountWorkScopes(process.env.ACCOUNT_ADMISSION_ENABLED === 'true')
+const scopes = AccountWorkScopes.fromEnvironment()
 
 if (
     !servers

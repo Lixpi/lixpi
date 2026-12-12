@@ -1,6 +1,7 @@
 {
     "containerImages": {
         "NODE_JS_ALPINE_IMAGE_REFERENCE": "node",
+        "PLAYWRIGHT_IMAGE_REFERENCE": "mcr.microsoft.com/playwright",
         "AWS_LAMBDA_NODE_JS_IMAGE_REFERENCE": "public.ecr.aws/lambda/nodejs",
         "GO_BOOKWORM_IMAGE_REFERENCE": "golang",
         "GOLANGCI_LINT_IMAGE_REFERENCE": "golangci/golangci-lint",

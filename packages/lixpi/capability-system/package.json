@@ -11,7 +11,9 @@
         ".": "./src/index.ts",
         "./shared": "./src/shared/index.ts",
         "./backend": "./src/backend/index.ts",
-        "./frontend": "./src/frontend/index.ts"
+        "./frontend": "./src/frontend/index.ts",
+        "./json-schema": "./src/shared/capability-json-schema.ts",
+        "./workspace-canvas/render-contract": "./src/capabilities/workspace-canvas/shared/canvas-render-contract.ts"
     },
     "devDependencies": {
         "vitest": "5.0.5"

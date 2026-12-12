@@ -10,6 +10,7 @@ export * from './account-model-profiles.ts'
 export * from './agent-private-sandbox.ts'
 export * from './codex-account.ts'
 export * from './media-generation-progress.ts'
+export * from './canvas-shape.ts'
 export {
     mediaGenerationLayoutSettings,
     workspaceCollisionSettings,
@@ -139,3 +140,5 @@ export {
     localAgentModelId,
     type AgentLocalModelDescriptor,
 } from './agent-local-model.ts'
+
+export * from './workspace-agent-configuration.ts'

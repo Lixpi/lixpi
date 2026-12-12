@@ -282,15 +282,15 @@ describe('workspace canvas surface', () => {
         expect(view.ports.synchronizeAssets).toHaveBeenLastCalledWith('b')
     })
 
-    it('opens the real Agents monitor lazily for the loaded workspace and preserves the Main renderer', async () => {
+    it('loads the connected agent inventory lazily and preserves the Main renderer', async () => {
         const list = vi.fn(async () => ({ conversations: [] }))
-        const release = vi.fn()
+        const inventory = vi.fn(async () => [])
         const test = setup({ configure: ports => {
             ports.agents = {
                 appearance: createLixpiCanvasSettings(),
                 conversations: {
                     list,
-                    subscribeWorkspace: () => release,
+                    agentHarnessInventory: inventory,
                     create: vi.fn(),
                     get: vi.fn(),
                     submit: vi.fn(),
@@ -308,14 +308,14 @@ describe('workspace canvas surface', () => {
         const main = owner.el.querySelector<HTMLElement>('.workspace-canvas')!
         const choose = (page: string) => owner.el.querySelector(`.workspace-canvas-page-switch [data-value="${page}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
         const viewport = test.renderer.getViewport()
-        expect(list).not.toHaveBeenCalled()
+        expect(inventory).not.toHaveBeenCalled()
         choose('agents')
-        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce(), { timeout: 10_000 })
+        await vi.waitFor(() => expect(inventory).toHaveBeenCalledOnce(), { timeout: 10_000 })
         const agents = owner.el.querySelector<HTMLElement>('.workspace-agents-page')!
         expect(agents.inert).toBe(false)
         expect(agents.querySelector('.workspace-canvas > .workspace-pane > .workspace-viewport-mount')).not.toBeNull()
         expect(agents.querySelector('select, .workspace-agents-toolbar, .workspace-agents-inspector')).toBeNull()
-        expect(list).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'a' }))
+        expect(list).not.toHaveBeenCalled()
         expect(main.inert).toBe(true)
         choose('main')
         expect(agents.inert).toBe(true)
@@ -324,14 +324,81 @@ describe('workspace canvas surface', () => {
         expect(test.renderer.destroy).not.toHaveBeenCalled()
         expect(test.save).not.toHaveBeenCalled()
         choose('agents')
-        expect(list).toHaveBeenCalledOnce()
+        expect(inventory).toHaveBeenCalledTimes(2)
         test.change({
             workspaceId: 'b',
             loadedWorkspaceId: 'b',
         })
-        expect(release).toHaveBeenCalledOnce()
         expect(main.inert).toBe(false)
         expect(owner.el.querySelector('.workspace-agents-page .workspace-pane')).toBeNull()
+    })
+
+    it('starts Activity reads and subscriptions only while Activity is open', async () => {
+        const pending = deferred<{ conversations: [] }>()
+        const list = vi.fn(async () => pending.promise)
+        const unsubscribe = vi.fn()
+        const subscribeWorkspace = vi.fn(() => unsubscribe)
+        const test = setup({ configure: ports => {
+            ports.agents = {
+                appearance: createLixpiCanvasSettings(),
+                conversations: {
+                    list,
+                    subscribeWorkspace,
+                    create: vi.fn(),
+                    get: vi.fn(),
+                    submit: vi.fn(),
+                    settings: vi.fn(),
+                    stop: vi.fn(),
+                    queue: vi.fn(),
+                    replay: vi.fn(),
+                    subscribe: vi.fn(),
+                },
+            }
+        } })
+        const owner = test.mount()
+        document.body.append(owner.el)
+        vi.useRealTimers()
+        const choose = (switcher: string, value: string) => owner.el.querySelector(`.${switcher} [data-value="${value}"]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        choose('workspace-canvas-page-switch', 'agents')
+        const overview = '.workspace-agents-page [aria-label="System agents"]'
+        const activity = '.workspace-agents-page [aria-label="Agent activity graph"]'
+        await vi.waitFor(() => expect(owner.el.querySelector(overview)).not.toBeNull())
+        const overviewCanvas = owner.el.querySelector(overview)!.closest<HTMLElement>('.workspace-canvas')!
+        expect(list).not.toHaveBeenCalled()
+        expect(subscribeWorkspace).not.toHaveBeenCalled()
+        expect(overviewCanvas.inert).toBe(false)
+        expect(owner.el.querySelector(activity)).toBeNull()
+
+        choose('workspace-agents-view-switch', 'activity')
+        choose('workspace-agents-view-switch', 'overview')
+        await Promise.resolve()
+        expect(list).not.toHaveBeenCalled()
+
+        choose('workspace-agents-view-switch', 'activity')
+        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+        expect(subscribeWorkspace).toHaveBeenCalledOnce()
+        expect(overviewCanvas.inert).toBe(true)
+        expect(owner.el.querySelector(activity)).not.toBeNull()
+
+        choose('workspace-agents-view-switch', 'overview')
+        expect(unsubscribe).toHaveBeenCalledOnce()
+        expect(overviewCanvas.inert).toBe(false)
+        expect(owner.el.querySelector(activity)).toBeNull()
+        pending.resolve({ conversations: [] })
+        choose('workspace-agents-view-switch', 'activity')
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+        choose('workspace-canvas-page-switch', 'main')
+        expect(unsubscribe).toHaveBeenCalledTimes(2)
+        expect(owner.el.querySelector(activity)).toBeNull()
+
+        choose('workspace-canvas-page-switch', 'agents')
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+        test.change({
+            workspaceId: 'b',
+            loadedWorkspaceId: 'b',
+        })
+        expect(unsubscribe).toHaveBeenCalledTimes(3)
+        expect(owner.el.querySelector(activity)).toBeNull()
     })
 
     it('hydrates document and conversation placements through document ports', () => {

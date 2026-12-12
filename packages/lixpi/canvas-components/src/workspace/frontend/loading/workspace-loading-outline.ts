@@ -18,6 +18,8 @@ import {
     type WorkspaceLoadingOutlineSettings,
 } from '../settings/types.ts'
 
+export * from './workspace-node-content-loading.ts'
+
 export type WorkspaceLoadingSettings = {
     mediaBranchLineage: { generatedMediaSize: number }
     workspaceLoadingOutline: WorkspaceLoadingOutlineSettings

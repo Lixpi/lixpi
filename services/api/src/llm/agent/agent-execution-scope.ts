@@ -71,6 +71,7 @@ export type AgentExecution = {
     permissions: AgentExecutionPermissions
     responseMessageId: string
     continuationEpoch: number
+    modelAcceptsImageInput?: boolean
     invocationId?: string
     createdAssetIds: Set<string>
     assertReadTarget?: (assetId: string) => Promise<void>

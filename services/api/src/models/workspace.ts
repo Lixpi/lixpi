@@ -14,6 +14,7 @@ import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
 
+import { isShapeCanvasNode } from '../services/canvas-collaboration-input.ts'
 import {
     appendCanvasTransactionFences,
     isCanvasTransactionConflict,
@@ -317,6 +318,12 @@ const assertRevision2CanvasStorage = (canvasState: CanvasState): void => {
             ) || typeof node.title !== 'string' || typeof node.message !== 'string')
         )
             throw new Error('INVALID_OPERATION_STATUS_NODE')
+
+        if (
+            node.type === 'shape'
+            && !isShapeCanvasNode(node)
+        )
+            throw new Error('INVALID_SHAPE_NODE')
     }
 }
 

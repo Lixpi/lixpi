@@ -8,6 +8,8 @@ services:
             dockerfile: services/documentation/Dockerfile
         container_name: lixpi-documentation
         init: true
+        depends_on:
+            - lixpi-svg-shapes
         ports:
             - '127.0.0.1:3003:3003'
         environment:

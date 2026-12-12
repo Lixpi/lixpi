@@ -1,3 +1,15 @@
+import {
+    readWorkspaceAgentConfiguration,
+    workspaceNativeRestartKey,
+    workspaceNativeRestartClaimKey,
+    workspaceNativeRestartIssuedKey,
+    workspaceAgentInterruptFence,
+    workspaceAgentAdmissionFence,
+    workspaceAgentStartDeferred,
+    workspaceAgentConfigurationKey,
+    type WorkspaceNativeRestartIssued,
+    type WorkspaceNativeRestartEvidence,
+} from './workspace-agent-configuration.ts'
 import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -20,6 +32,7 @@ import {
     type ConversationParticipantBinding,
     type ConversationNativeWorkerFunding,
     type ConversationParticipantExecution,
+    type ConversationParticipantExecutionRequest,
     type ConversationSessionIntent,
     type ConversationTask,
     type ConversationTaskAttempt,
@@ -34,6 +47,7 @@ import {
     conversationDueKey,
     conversationDuePartition,
     conversationPartition,
+    conversationWorkspacePartition,
     conversationSequenceKey,
     conversationSessionKeys,
     conversationSessionState,
@@ -56,7 +70,12 @@ import {
     type BoundRunnerParticipant,
 } from '../../services/agent-runner-bindings.ts'
 import { ConversationDeliveryFailures } from './conversation-delivery-failures.ts'
+import {
+    nativeResponseMetadata,
+    type ConversationResponseModelReader,
+} from './conversation-response-models.ts'
 import { ConversationSessionOutbox } from './conversation-session-outbox.ts'
+import { ConversationNativeAgentObservations } from './conversation-native-agent-observations.ts'
 import {
     correctedTaskDelivery,
     correctionEvent,
@@ -79,6 +98,7 @@ export type ConversationExecutionScope = {
 
 export type ConversationExecutionPorts = {
     modelProfile?: ConversationModelProfileReader
+    responseModel?: ConversationResponseModelReader
     authorize: (
         workspaceId: string,
         userId: string,
@@ -399,12 +419,14 @@ const attemptEvent = (attempt: ConversationTaskAttempt): SessionEvent => ({
 // finishes or reports through the same fenced identity.
 export class ConversationParticipantExecutionLedger {
     private readonly outbox: ConversationSessionOutbox
+    private readonly nativeAgents: ConversationNativeAgentObservations
 
     constructor(
         private readonly repository: ConversationRepository,
         private readonly ports: ConversationExecutionPorts,
     ) {
         this.outbox = new ConversationSessionOutbox(repository)
+        this.nativeAgents = new ConversationNativeAgentObservations(repository)
     }
 
     // Accepting the same delivery again with the same owner returns the
@@ -458,6 +480,11 @@ export class ConversationParticipantExecutionLedger {
                 ))
             )
                 return this.deliveryUnavailable()
+
+            const workspace = await readWorkspaceAgentConfiguration(this.repository, meta)
+
+            if (workspaceAgentStartDeferred(workspace))
+                return this.busy()
 
             const taskId = conversationWorkId(intent)
             const attemptId = conversationAttemptId(intent.intentSeq)
@@ -664,7 +691,17 @@ export class ConversationParticipantExecutionLedger {
                 )
                 : undefined
             const leaseExpiresAt = now + (heartbeat ? heartbeat.intervalMs * heartbeat.missedThreshold : AGENT_OWNER_LEASE_MS)
+            const responseMetadata = await nativeResponseMetadata(
+                { runnerProfile: request.profile },
+                profileParticipant ?? await this.read<ConversationParticipant>(
+                    pk,
+                    conversationSessionKeys.participant(participantId),
+                ),
+                binding,
+                this.ports.responseModel,
+            )
             const accepted: ConversationTaskAttempt = {
+                ...(responseMetadata && { responseMetadata }),
                 taskId,
                 attemptId,
                 participantId,
@@ -732,6 +769,11 @@ export class ConversationParticipantExecutionLedger {
                 operations: [
                     ...tierFences,
                     ...access.fences,
+                    workspaceAgentAdmissionFence(
+                        this.repository,
+                        meta,
+                        workspace,
+                    ),
                     // Abandonment replaces the same row, so its write is folded in here.
                     this.repository.put(
                         pk,
@@ -928,6 +970,11 @@ export class ConversationParticipantExecutionLedger {
             )
             : undefined
 
+        const workspace = progress?.nativeStart ? await readWorkspaceAgentConfiguration(this.repository, meta) : undefined
+
+        if (workspaceAgentStartDeferred(workspace))
+            return this.busy()
+
         const advancesNative = Boolean(progress?.nativeStart || progress?.nativeTurnId)
         const leaseExpiresAt = advancesNative
             && execution.heartbeatIntervalMs !== undefined
@@ -960,7 +1007,13 @@ export class ConversationParticipantExecutionLedger {
         )
 
         try {
-            await this.repository.commit([...access.fences, this.metaRevisionCheck(pk, meta), ...(quotaKey
+            await this.repository.commit([...access.fences, this.metaRevisionCheck(pk, meta), ...(progress?.nativeStart ? [
+                workspaceAgentAdmissionFence(
+                    this.repository,
+                    meta,
+                    workspace,
+                ),
+            ] : []), ...(quotaKey
                 ? [runnerQuotaAdmissionFence(
                     this.repository,
                     pk,
@@ -1016,6 +1069,236 @@ export class ConversationParticipantExecutionLedger {
             leaseExpiresAt: Math.max(leaseExpiresAt, execution.leaseExpiresAt ?? 0),
             ...(progress?.nativeStart && { nativeStartGranted: true as const }),
         }
+    }
+
+    async observeNativeAgents(
+        scope: ConversationExecutionScope,
+        identity: ConversationAttemptIdentity & { taskId: string },
+        reporter: ConversationParticipantBinding,
+        input: Extract<ConversationParticipantExecutionRequest, { kind: 'native-agent-observations' }>,
+    ): Promise<{ duplicate: boolean } | Rejection> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+        const bindingKey = `PARTICIPANT_BINDING#${identity.sessionGeneration}#${identity.participantId}`
+
+        for (let retry = 0; retry < ATTEMPTS; retry++) {
+            const now = this.ports.now()
+            const [meta, attempt, execution, binding] = await Promise.all([
+                this.repository.read<ConversationMeta>(pk, 'META'),
+                this.read<ConversationTaskAttempt>(
+                    pk,
+                    conversationSessionKeys.attempt(identity.taskId, identity.attemptId),
+                ),
+                this.read<ConversationParticipantExecution>(
+                    pk,
+                    conversationSessionKeys.execution(identity.participantId),
+                ),
+                this.read<BoundRunnerParticipant>(pk, bindingKey),
+            ])
+
+            if (
+                !meta
+                || !isConversationGenerationOpen(meta, identity.sessionGeneration)
+                || meta.sessionClearRequestedAt !== undefined
+                || attempt?.participantId !== identity.participantId
+                || attempt.sessionGeneration !== identity.sessionGeneration
+                || attempt.ownershipEpoch !== identity.ownershipEpoch
+                || attempt.ownerId !== identity.ownerId
+                || attempt.intentSeq !== input.intentSeq
+                || attempt.nativeReceiptVersion !== 1
+                || attempt.nativeStartGrantedAt === undefined
+                || attempt.nativeTurnId !== input.nativeTurnId
+                || !attempt.nativeThreadId
+            )
+                return this.ownerLost()
+
+            const afterCompletion = attempt.terminationRequestedAt === undefined
+                && attempt.terminationConfirmedAt === undefined
+                && attempt.lateResultHash === undefined
+                && attempt.providerQuotaRetryAt === undefined
+                && attempt.provisionalSummary === undefined
+                && (attempt.state === 'completed' || (attempt.state === 'failed' && attempt.nativeObservationSealedAt !== undefined))
+            const live = attempt.state === 'running' && conversationAttemptOwned(
+                execution,
+                identity,
+                now,
+            )
+            const sameRuntime = execution?.sessionGeneration === identity.sessionGeneration
+                && execution.nativeThreadId === attempt.nativeThreadId
+                && execution.recoveryUntil === undefined
+
+            if (
+                !live
+                && !(afterCompletion && sameRuntime)
+            )
+                return this.ownerLost()
+
+            if (
+                !binding?.harness
+                || binding.harness === 'lixpi'
+                || binding.runnerId !== reporter.runnerId
+                || binding.instanceId !== reporter.instanceId
+                || binding.organizationId !== scope.organizationId
+                || binding.workspaceId !== meta.workspaceId
+                || binding.conversationAssetId !== scope.conversationAssetId
+                || binding.participantId !== identity.participantId
+                || binding.sessionGeneration !== identity.sessionGeneration
+                || binding.leaseExpiresAt <= now
+                || binding.nativeDelegation?.effectiveMode !== 'native-allowed'
+                || binding.nativeDelegation.observation !== 'supported'
+            )
+                return this.deliveryUnavailable()
+
+            const [access, active, open] = await Promise.all([
+                this.access(scope, meta),
+                this.isActive(
+                    pk,
+                    identity.participantId,
+                    identity.sessionGeneration,
+                ),
+                isConversationParticipantTreeOpen(
+                    this.repository,
+                    pk,
+                    meta,
+                    identity.participantId,
+                ),
+            ])
+
+            if (
+                !access
+                || !active
+                || !open
+                || !runnerSignInAllows(
+                    binding,
+                    scope.userId,
+                    access.account,
+                )
+            )
+                return this.ownerLost()
+
+            const write = await this.nativeAgents.prepare(
+                pk,
+                meta,
+                {
+                    parentParticipantId: identity.participantId,
+                    parentAttemptId: identity.attemptId,
+                    nativeThreadId: attempt.nativeThreadId,
+                    sessionGeneration: identity.sessionGeneration,
+                    intentSeq: input.intentSeq,
+                    harness: binding.harness,
+                    afterCompletion,
+                },
+                input.observations,
+                now,
+            )
+
+            if (isConversationExecutionRejection(write))
+                return write
+
+            if (!write.operations.length)
+                return { duplicate: true }
+
+            const fenceAt = this.ports.now()
+
+            if (await this.commit(
+                scope,
+                meta,
+                {
+                    operations: [...access.fences, ...(afterCompletion ? this.finishedNativeObservationFences(
+                        pk,
+                        identity,
+                        attempt,
+                    ) : [conversationAttemptFence(
+                        this.repository,
+                        pk,
+                        identity,
+                        fenceAt,
+                    )]), runnerBindingAdmissionFence(
+                        this.repository,
+                        pk,
+                        binding,
+                        fenceAt,
+                    ), ...write.operations],
+                    events: write.summaries.map(
+                        payload => ({
+                            type: 'native.child.changed',
+                            payload,
+                        }),
+                    ),
+                    intents: [],
+                },
+                fenceAt,
+            ))
+                return { duplicate: false }
+        }
+
+        return this.busy()
+    }
+
+    private finishedNativeObservationFences(
+        pk: string,
+        identity: ConversationAttemptIdentity & { taskId: string },
+        attempt: ConversationTaskAttempt,
+    ): TransactOperation[] {
+        return [
+            {
+                type: 'check',
+                tableName: this.repository.tableName,
+                key: {
+                    pk,
+                    sk: conversationSessionKeys.attempt(identity.taskId, identity.attemptId),
+                },
+                conditionExpression: `#generation = :generation AND #participant = :participant AND #owner = :owner`
+                    + ` AND #epoch = :epoch AND #state = :state AND #thread = :thread AND #turn = :turn AND #intent = :intent`
+                    + ` AND attribute_not_exists(#stopping) AND attribute_not_exists(#stopped) AND attribute_not_exists(#reconciled)`
+                    + ` AND attribute_not_exists(#quota) AND attribute_not_exists(#corrected)${
+                     attempt.state === 'failed' ? ' AND #seal = :sealedAt' : ''}`,
+                expressionAttributeNames: {
+                    '#generation': 'sessionGeneration',
+                    '#participant': 'participantId',
+                    '#owner': 'ownerId',
+                    '#epoch': 'ownershipEpoch',
+                    '#state': 'state',
+                    '#thread': 'nativeThreadId',
+                    '#turn': 'nativeTurnId',
+                    '#intent': 'intentSeq',
+                    '#stopping': 'terminationRequestedAt',
+                    '#stopped': 'terminationConfirmedAt',
+                    '#reconciled': 'lateResultHash',
+                    '#quota': 'providerQuotaRetryAt',
+                    '#corrected': 'provisionalSummary',
+                    ...(attempt.state === 'failed' && { '#seal': 'nativeObservationSealedAt' }),
+                },
+                expressionAttributeValues: {
+                    ':generation': identity.sessionGeneration,
+                    ':participant': identity.participantId,
+                    ':owner': identity.ownerId,
+                    ':epoch': identity.ownershipEpoch,
+                    ':state': attempt.state,
+                    ':thread': attempt.nativeThreadId,
+                    ':turn': attempt.nativeTurnId,
+                    ':intent': attempt.intentSeq,
+                    ...(attempt.state === 'failed' && { ':sealedAt': attempt.nativeObservationSealedAt }),
+                },
+            },
+            {
+                type: 'check',
+                tableName: this.repository.tableName,
+                key: {
+                    pk,
+                    sk: conversationSessionKeys.execution(identity.participantId),
+                },
+                conditionExpression: '#generation = :generation AND #thread = :thread AND attribute_not_exists(#recovery)',
+                expressionAttributeNames: {
+                    '#generation': 'sessionGeneration',
+                    '#thread': 'nativeThreadId',
+                    '#recovery': 'recoveryUntil',
+                },
+                expressionAttributeValues: {
+                    ':generation': identity.sessionGeneration,
+                    ':thread': attempt.nativeThreadId,
+                },
+            },
+        ]
     }
 
     async appendNativeText(
@@ -1261,10 +1544,17 @@ export class ConversationParticipantExecutionLedger {
                 ? conversationQuotaProfileKey(current.sessionGeneration, current.runnerProfile)
                 : undefined
             const previousQuota = quotaProfileKey ? await this.read<{ retryAt: number }>(pk, quotaProfileKey) : undefined
+            const cleanNativeFinish = !providerQuota
+                && quotaWorkOpen
+                && current.nativeReceiptVersion === 1
+                && current.nativeStartGrantedAt !== undefined
+                && current.nativeTurnId
+                && current.terminationRequestedAt === undefined
             const ended: ConversationTaskAttempt = {
                 ...current,
                 state: outcome,
                 ...(responseHash ? { responseHash } : {}),
+                ...(cleanNativeFinish && { nativeObservationSealedAt: now }),
                 ...(quotaRetryAt !== undefined && {
                     nativeTurnEndedAt: now,
                     providerQuotaRetryAt: quotaRetryAt,
@@ -1672,6 +1962,479 @@ export class ConversationParticipantExecutionLedger {
         return this.busy()
     }
 
+    async protectWorkspaceRestart(
+        scope: ConversationExecutionScope,
+        binding: BoundRunnerParticipant,
+        control: {
+            changeId: string
+            epoch: number
+            consent: number
+            attemptIds: string[]
+        },
+    ): Promise<boolean> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+        const generation = binding.sessionGeneration
+        const meta = await this.repository.read<ConversationMeta>(pk, 'META')
+
+        if (
+            !meta
+            || meta.ownerUserId !== scope.userId
+            || binding.userId !== scope.userId
+            || binding.workspaceId !== meta.workspaceId
+            || !binding.nativeResumeHandle
+            || !isConversationGenerationOpen(meta, generation)
+        )
+            return false
+
+        const access = await this.access(scope, meta)
+
+        if (!access)
+            return false
+
+        const executionKey = conversationSessionKeys.execution(binding.participantId)
+        const execution = await this.read<ConversationParticipantExecution>(pk, executionKey)
+        const ops: TransactOperation[] = [
+            ...access.fences,
+            this.repository.revisionFence(pk, meta.revision),
+            workspaceAgentInterruptFence(
+                this.repository,
+                meta,
+                {
+                    ...control,
+                    userId: scope.userId,
+                },
+            ),
+        ]
+
+        if (
+            execution?.sessionGeneration === generation
+            && execution.activeAttemptId
+            && execution.activeTaskId
+        ) {
+            if (!control.attemptIds.includes(execution.activeAttemptId))
+                return false
+
+            ops.push({
+                type: 'check',
+                tableName: this.repository.tableName,
+                key: {
+                    pk,
+                    sk: conversationSessionKeys.attempt(execution.activeTaskId, execution.activeAttemptId),
+                },
+                conditionExpression: '#state = :running',
+                expressionAttributeNames: { '#state': 'state' },
+                expressionAttributeValues: { ':running': 'running' },
+            })
+        }
+
+        const issuedKey = workspaceNativeRestartIssuedKey(generation, binding.participantId)
+        const issued = await this.repository.read<WorkspaceNativeRestartIssued>(pk, issuedKey)
+        const attemptIds = [...new Set([
+            ...control.attemptIds,
+            ...(issued?.restartEpoch === control.epoch ? issued.attemptIds : []),
+        ])]
+
+        if (attemptIds.length > 40)
+            return false
+
+        ops.push(
+            this.repository.put(
+                pk,
+                issuedKey,
+                {
+                    revision: (issued?.revision ?? 0) + 1,
+                    instanceId: binding.instanceId,
+                    runnerId: binding.runnerId,
+                    nativeResumeHandle: binding.nativeResumeHandle,
+                    restartEpoch: control.epoch,
+                    attemptIds,
+                } satisfies WorkspaceNativeRestartIssued,
+                issued?.revision,
+            ),
+        )
+
+        for (const attemptId of attemptIds)
+            ops.push(
+                this.repository.replace(
+                    pk,
+                    workspaceNativeRestartClaimKey(
+                        generation,
+                        binding.participantId,
+                        attemptId,
+                    ),
+                    {
+                        instanceId: binding.instanceId,
+                        restartEpoch: control.epoch,
+                        changeId: control.changeId,
+                    },
+                ),
+            )
+
+        try {
+            await this.repository.commit(ops)
+        } catch (error) {
+            if (isTransactionConditionalCheckFailure(error))
+                return false
+
+            throw error
+        }
+
+        return true
+    }
+
+    // The caller verifies the authenticated runner's exact restart receipt
+    // before retiring any of the acknowledged attempts.
+    async confirmWorkspaceRestart(
+        scope: ConversationExecutionScope,
+        binding: BoundRunnerParticipant,
+        control: {
+            changeId: string
+            epoch: number
+            attemptIds: string[]
+        },
+    ): Promise<boolean> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+        const generation = binding.sessionGeneration
+        const meta = await this.repository.read<ConversationMeta>(pk, 'META')
+        const resume = binding.nativeResumeHandle
+
+        if (
+            !meta
+            || !resume
+            || meta.ownerUserId !== scope.userId
+            || binding.userId !== scope.userId
+            || binding.workspaceId !== meta.workspaceId
+            || binding.conversationAssetId !== meta.conversationAssetId
+            || !isConversationGenerationOpen(meta, generation)
+        )
+            return false
+
+        const access = await this.access(scope, meta)
+
+        if (!access)
+            return false
+
+        const issuedKey = workspaceNativeRestartIssuedKey(generation, binding.participantId)
+        const issued = await this.repository.read<WorkspaceNativeRestartIssued>(pk, issuedKey)
+
+        if (
+            !issued
+            || issued.restartEpoch !== control.epoch
+            || issued.instanceId !== binding.instanceId
+            || issued.runnerId !== binding.runnerId
+            || issued.nativeResumeHandle !== resume
+        )
+            return false
+
+        const now = this.ports.now()
+        const executionKey = conversationSessionKeys.execution(binding.participantId)
+        const execution = await this.read<ConversationParticipantExecution>(pk, executionKey)
+        const active = execution?.sessionGeneration === generation
+            && execution.activeAttemptId
+            ? execution
+            : undefined
+
+        if (
+            active?.activeAttemptId
+            && !issued.attemptIds.includes(active.activeAttemptId)
+        )
+            return false
+
+        const evidence: WorkspaceNativeRestartEvidence = {
+            instanceId: binding.instanceId,
+            runnerId: binding.runnerId,
+            nativeResumeHandle: resume,
+            restartEpoch: control.epoch,
+            confirmedAt: now,
+        }
+        const operations: TransactOperation[] = [
+            ...access.fences,
+            this.workspaceRestartFence(meta, control),
+            {
+                type: 'check',
+                tableName: this.repository.tableName,
+                key: {
+                    pk,
+                    sk: issuedKey,
+                },
+                conditionExpression: '#revision = :revision',
+                expressionAttributeNames: { '#revision': 'revision' },
+                expressionAttributeValues: { ':revision': issued.revision },
+            },
+            {
+                type: 'check',
+                tableName: this.repository.tableName,
+                key: {
+                    pk,
+                    sk: `PARTICIPANT_BINDING#${generation}#${binding.participantId}`,
+                },
+                conditionExpression: '#instance = :instance AND #runner = :runner AND #resume = :resume',
+                expressionAttributeNames: {
+                    '#instance': 'instanceId',
+                    '#runner': 'runnerId',
+                    '#resume': 'nativeResumeHandle',
+                },
+                expressionAttributeValues: {
+                    ':instance': binding.instanceId,
+                    ':runner': binding.runnerId,
+                    ':resume': resume,
+                },
+            },
+            ...[undefined, ...issued.attemptIds].map(
+                attemptId => this.repository.replace(
+                    pk,
+                    workspaceNativeRestartKey(
+                        generation,
+                        binding.participantId,
+                        attemptId,
+                    ),
+                    evidence,
+                ),
+            ),
+            ...issued.attemptIds.map(
+                attemptId => this.repository.remove(
+                    pk,
+                    workspaceNativeRestartClaimKey(
+                        generation,
+                        binding.participantId,
+                        attemptId,
+                    ),
+                ),
+            ),
+        ]
+        const events: SessionEvent[] = []
+
+        if (
+            active?.activeAttemptId
+            && active.activeTaskId
+        ) {
+            const attemptKey = conversationSessionKeys.attempt(active.activeTaskId, active.activeAttemptId)
+            const attempt = await this.read<ConversationTaskAttempt>(pk, attemptKey)
+
+            if (
+                attempt?.participantId !== binding.participantId
+                || attempt.sessionGeneration !== generation
+            )
+                return false
+
+            const ended: ConversationTaskAttempt = {
+                ...attempt,
+                state: 'failed',
+                terminationConfirmedAt: now,
+                updatedAt: now,
+            }
+            operations.push(
+                this.repository.put(
+                    pk,
+                    executionKey,
+                    {
+                        participantId: active.participantId,
+                        sessionGeneration: generation,
+                        ownershipEpoch: active.ownershipEpoch,
+                        revision: active.revision + 1,
+                        updatedAt: now,
+                    } satisfies ConversationParticipantExecution,
+                    active.revision,
+                ),
+                this.repository.replace(
+                    pk,
+                    attemptKey,
+                    ended,
+                ),
+            )
+            events.push(
+                attemptEvent(ended),
+            )
+
+            if (attempt.turnId) {
+                const key = `TURN#${attempt.turnId}`
+                const turn = await this.read<ConversationTurn>(pk, key)
+
+                if (turn?.state === 'running')
+                    operations.push(
+                        this.repository.replace(
+                            pk,
+                            key,
+                            {
+                                ...turn,
+                                state: 'stopped',
+                            },
+                        ),
+                    )
+            } else {
+                const key = conversationSessionKeys.task(attempt.taskId)
+                const task = await this.read<ConversationTask>(pk, key)
+
+                if (
+                    task?.currentAttemptId === attempt.attemptId
+                    && ['running', 'outcome-unknown'].includes(task.state)
+                )
+                    operations.push(
+                        this.repository.replace(
+                            pk,
+                            key,
+                            {
+                                ...task,
+                                state: 'cancelled',
+                                updatedAt: now,
+                            },
+                        ),
+                    )
+            }
+        }
+
+        return await this.commit(
+            scope,
+            meta,
+            {
+                operations,
+                events,
+                intents: [],
+            },
+            now,
+        )
+    }
+
+    async cancelWorkspaceQueuedWork(
+        scope: ConversationExecutionScope,
+        control: {
+            changeId: string
+            epoch: number
+            consent: number
+            taskId?: string
+            intentSeq?: number
+        },
+    ): Promise<boolean> {
+        const pk = conversationPartition(scope.organizationId, scope.conversationAssetId)
+        const meta = await this.repository.read<ConversationMeta>(pk, 'META')
+
+        if (
+            !meta
+            || meta.ownerUserId !== scope.userId
+        )
+            return false
+
+        const access = await this.access(scope, meta)
+
+        if (!access)
+            return false
+
+        const generation = conversationSessionState(meta).sessionGeneration
+        const intent = control.intentSeq !== undefined
+            ? await this.read<ConversationStoredSessionIntent>(
+                pk,
+                conversationSessionKeys.intent(control.intentSeq),
+            )
+            : undefined
+
+        if (
+            control.intentSeq !== undefined
+            && (!intent || intent.sessionGeneration !== generation || !['pending', 'offered', 'waiting'].includes(intent.state) || !['deliver-message', 'deliver-task'].includes(intent.kind))
+        )
+            return false
+
+        const taskId = control.taskId ?? intent?.taskId
+        const task = taskId ? await this.read<ConversationTask>(
+            pk,
+            conversationSessionKeys.task(taskId),
+        ) : undefined
+        const turn = intent?.turnId ? await this.read<ConversationTurn>(pk, `TURN#${intent.turnId}`) : undefined
+
+        if (
+            (turn && turn.state !== 'queued' && turn.state !== 'stopped')
+            || (task && (task.sessionGeneration !== generation || !['accepted', 'awaiting-review', 'cancelled', 'failed'].includes(task.state)))
+            || (!task && !turn)
+        )
+            return false
+
+        const now = this.ports.now()
+        const operations = [
+            ...access.fences,
+            workspaceAgentInterruptFence(
+                this.repository,
+                meta,
+                {
+                    ...control,
+                    userId: scope.userId,
+                },
+            ),
+            ...(task
+                && task.state !== 'cancelled'
+                && task.state !== 'failed'
+                ? [this.repository.replace(
+                    pk,
+                    conversationSessionKeys.task(task.taskId),
+                    {
+                        ...task,
+                        state: 'cancelled',
+                        updatedAt: now,
+                    },
+                )]
+                : []),
+            ...(turn?.state === 'queued' ? [
+                this.repository.replace(
+                    pk,
+                    `TURN#${turn.turnId}`,
+                    {
+                        ...turn,
+                        state: 'stopped',
+                    },
+                ),
+                this.repository.remove(pk, `QUEUED#${conversationSequenceKey(turn.commandSeq)}`),
+            ] : []),
+            ...(intent ? [
+                this.outbox.transition(
+                    pk,
+                    intent,
+                    {
+                        state: 'cancelled',
+                        reason: 'WORKSPACE_AGENT_CONFIGURATION_INTERRUPTED',
+                    },
+                    now,
+                ).operation,
+                ...this.outbox.dequeue(pk, intent),
+            ] : []),
+        ]
+
+        return await this.commit(
+            scope,
+            meta,
+            {
+                operations,
+                events: [],
+                intents: [],
+            },
+            now,
+        )
+    }
+
+    private workspaceRestartFence(
+        meta: ConversationMeta,
+        control: {
+            changeId: string
+            epoch: number
+        },
+    ): TransactOperation {
+        return {
+            type: 'check',
+            tableName: this.repository.tableName,
+            key: {
+                pk: conversationWorkspacePartition(meta.organizationId, meta.workspaceId),
+                sk: workspaceAgentConfigurationKey,
+            },
+            conditionExpression: '#fence = :change AND #pending.#epoch = :epoch',
+            expressionAttributeNames: {
+                '#fence': 'admissionFence',
+                '#pending': 'pending',
+                '#epoch': 'applicationEpoch',
+            },
+            expressionAttributeValues: {
+                ':change': control.changeId,
+                ':epoch': control.epoch,
+            },
+        }
+    }
+
     async executeExpiry(
         job: ConversationDispatch,
         stop: (job: ConversationDispatch) => Promise<boolean>,
@@ -1698,6 +2461,15 @@ export class ConversationParticipantExecutionLedger {
         const pk = conversationPartition(job.organizationId, job.conversationAssetId)
         const attemptKey = conversationSessionKeys.attempt(taskId, attemptId)
         const executionKey = conversationSessionKeys.execution(participantId)
+        const claimKey = workspaceNativeRestartClaimKey(
+            sessionGeneration,
+            participantId,
+            attemptId,
+        )
+
+        if (await this.repository.read(pk, claimKey))
+            return 'defer'
+
         const [meta, execution, attempt] = await Promise.all([
             this.repository.read<ConversationMeta>(pk, 'META'),
             this.read<ConversationParticipantExecution>(pk, executionKey),
@@ -1748,6 +2520,16 @@ export class ConversationParticipantExecutionLedger {
                 meta,
                 {
                     operations: [
+                        {
+                            type: 'check',
+                            tableName: this.repository.tableName,
+                            key: {
+                                pk,
+                                sk: claimKey,
+                            },
+                            conditionExpression: 'attribute_not_exists(#pk)',
+                            expressionAttributeNames: { '#pk': 'pk' },
+                        },
                         this.repository.put(
                             pk,
                             executionKey,
@@ -2538,6 +3320,9 @@ export class ConversationParticipantExecutionLedger {
             pk,
             conversationSessionKeys.participant(attempt.participantId),
         )
+        // Attribution belongs to the admitted attempt, not a later binding
+        // of the same participant or runner profile.
+        const responseMetadata = attempt.responseMetadata
 
         return {
             messageId: nativeResponseKey(turn).slice('MESSAGE#'.length),
@@ -2546,6 +3331,7 @@ export class ConversationParticipantExecutionLedger {
             text,
             authorLabel: participant?.displayName ?? attempt.participantId,
             participantId: attempt.participantId,
+            ...(responseMetadata && { responseMetadata }),
             complete: true,
             createdAt: now,
         }

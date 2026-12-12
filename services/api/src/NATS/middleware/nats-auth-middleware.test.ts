@@ -47,6 +47,11 @@ describe('jwtAuthMiddleware', () => {
         await expect(jwtAuthMiddleware({ token: 'verified-but-blocked' }, { subject: 'user.get' } as never)).rejects.toThrow(/^ACCOUNT_ADMISSION_DENIED$/)
     })
 
+    it('preserves a standalone account setup conflict for the authenticated caller', async () => {
+        authenticateTokenOnRequestMock.mockResolvedValue({ error: 'ACCOUNT_SETUP_CONFLICT' })
+        await expect(jwtAuthMiddleware({ token: 'verified-token' }, { subject: 'user.get' } as never)).rejects.toThrow(/^ACCOUNT_SETUP_CONFLICT$/)
+    })
+
     it.each([
         '$SYS.REQ.USER.AUTH',
         membershipSubject,

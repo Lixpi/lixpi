@@ -111,6 +111,9 @@ export type SandboxLaunchRequest = {
     billingPrincipalId: string
     grants: readonly AgentFileGrantSelection[]
     privateTools?: boolean
+    // The workspace's permission for this harness to start its own
+    // subagents. Absent means off.
+    nativeSubagents?: boolean
     // A child may only receive a subset of this sandbox's grants.
     parentInstanceId?: string
 }
@@ -161,6 +164,9 @@ export type SandboxFailureCode =
     | 'parent-unavailable'
     | 'write-conflict'
     | 'launch-request-conflict'
+    | 'native-busy'
+    | 'native-control-unverified'
+    | 'restart-stale'
     | 'launch-cancelled'
     | 'launch-expired'
     | 'tenant-mismatch'

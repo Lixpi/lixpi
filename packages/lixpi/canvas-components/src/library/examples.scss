@@ -1,3 +1,5 @@
+@import "../frontend/nodes/basic-node.scss";
+
 .canvas-example,
 .canvas-example-stage {
     position: relative;
@@ -239,4 +241,15 @@
     &:empty {
         display: none;
     }
+}
+
+.canvas-example-basic-node-content {
+    box-sizing: border-box;
+    display: grid;
+    align-content: center;
+    gap: 6px;
+    height: 100%;
+    padding: 16px 20px;
+    text-align: center;
+    font: var(--canvas-font-size) / var(--canvas-line-height) var(--canvas-font-family);
 }

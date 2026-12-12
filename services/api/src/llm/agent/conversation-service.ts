@@ -1,6 +1,24 @@
-import { readConversationLaunchChoices } from '../../services/account-orchestration-options.ts'
+import {
+    readConnectedLeadChoices,
+    readConversationLaunchChoices,
+} from '../../services/account-orchestration-options.ts'
 import { logAgentTurnTiming } from '@lixpi/agent-runtime/turn-timing'
-import { readConversationResourceClaims } from '../../services/agent-runner-bindings.ts'
+import {
+    readConversationResourceClaims,
+    runnerSignInAllows,
+    type BoundRunnerParticipant,
+} from '../../services/agent-runner-bindings.ts'
+import { AccountRequestContext } from '../../services/account-request-context.ts'
+import {
+    RunnerAccountIdentity,
+    type VerifiedRunnerAccount,
+} from '../../services/runner-account-identity.ts'
+import {
+    defaultWorkspaceAgentSettings,
+    readWorkspaceAgentConfiguration,
+    workspaceAgentAdmissionFence,
+    type WorkspaceAgentConfigurationRecord,
+} from './workspace-agent-configuration.ts'
 import { randomUUID } from 'node:crypto'
 import { err } from '@lixpi/debug-tools'
 import {
@@ -12,6 +30,8 @@ import {
     type AgentOperation,
     type AgentOrchestrationParticipantScope,
     type ConversationActivityPage,
+    type ConversationActivityReadRequest,
+    type ConversationActivityReadResult,
     type ConversationDeliveryFailureNotice,
     type ConversationParticipantsPage,
     type ConversationPeerMessage,
@@ -21,6 +41,7 @@ import {
     type ConversationSessionReadRequest,
     type ConversationSessionStatus,
     type ConversationTask,
+    type ConversationParticipant,
     type AccountWorkContext,
     type ConversationAcknowledgement,
     type ConversationChildTrace,
@@ -66,12 +87,15 @@ import {
     conversationDuePartition,
     conversationPartition,
     conversationSequenceKey,
+    conversationSessionKeys,
     conversationSessionLifecycle,
     conversationSessionState,
     conversationWorkspacePartition,
+    pendingConversationLead,
     type ConversationRepository,
     type ConversationDispatch,
     type ConversationMeta,
+    type WorkspaceAgentLeadTemplate,
     type ConversationStoredTurn,
     type NativeSessionWorker,
 } from './conversation-repository.ts'
@@ -84,6 +108,10 @@ import {
     ConversationSessionService,
     isConversationSessionRejection,
 } from './conversation-session.ts'
+import {
+    ConversationLeadInheritance,
+    planConnectedLeadChange,
+} from './conversation-lead-inheritance.ts'
 
 export type ConversationAccess = {
     userId: string
@@ -91,9 +119,16 @@ export type ConversationAccess = {
     workspaceId: string
     fences: TransactOperation[]
     account?: AccountWorkContext
+    runnerIdentity?: VerifiedRunnerAccount
 }
 
 export type ConversationServicePorts = {
+    workspaceLeadTemplate?: (
+        scope: Pick<ConversationMeta, 'organizationId' | 'workspaceId' | 'conversationAssetId'> & { sessionGeneration: number },
+        userId: string,
+        record: WorkspaceAgentConfigurationRecord,
+    ) => Promise<WorkspaceAgentLeadTemplate | undefined>
+    connectedLeadChoices?: typeof readConnectedLeadChoices
     modelProfileExists?: (
         userId: string,
         profileId: string,
@@ -227,15 +262,32 @@ const runMigration = (
 
 export class ConversationService {
     readonly sessions: ConversationSessionService
+    private readonly leadInheritance: ConversationLeadInheritance
 
     constructor(
         readonly repository: ConversationRepository,
         private readonly ports: ConversationServicePorts,
     ) {
+        this.leadInheritance = new ConversationLeadInheritance(
+            repository,
+            {
+                command: async (
+                    request,
+                    actor,
+                    inheritedCommandId,
+                ) => await this.sessions.inheritedLeadCommand(
+                    request,
+                    actor,
+                    inheritedCommandId,
+                ),
+                now: () => this.ports.now(),
+            },
+        )
         this.sessions = new ConversationSessionService(
             repository,
             {
                 clarificationRecipient: this.ports.clarificationRecipient,
+                connectedLeadChoices: this.ports.connectedLeadChoices ?? readConnectedLeadChoices,
                 modelProfileExists: this.ports.modelProfileExists,
                 modelProfile: this.ports.modelProfile,
                 load: async (
@@ -272,13 +324,26 @@ export class ConversationService {
         request: ConversationSessionCommandRequest,
         userId: string,
     ): Promise<ConversationSessionAcknowledgement> {
-        return await this.sessions.command(
+        if (['promote', 'make-connected-lead', 'select-model-configuration'].includes(request.command.kind))
+            return {
+                status: 'rejected',
+                commandId: request.commandId,
+                error: {
+                    code: 'CONVERSATION_SETTING_OWNED_BY_WORKSPACE',
+                    message: 'Change the workspace agent configuration on the Agents canvas.',
+                    recoverable: true,
+                },
+            }
+
+        const result = await this.sessions.command(
             request,
             {
                 kind: 'user',
                 userId,
             },
         )
+
+        return result
     }
 
     async authorizeParticipantPreference(
@@ -334,60 +399,19 @@ export class ConversationService {
         return await this.sessions.participants(request, userId)
     }
 
-    private async modelConfigurationStatus(
-        meta: ConversationMeta,
-        userId: string,
-        request: ConversationSessionReadRequest,
-    ): Promise<ConversationSessionStatus['modelConfiguration']> {
+    private async modelConfigurationStatus(meta: ConversationMeta): Promise<ConversationSessionStatus['modelConfiguration']> {
         if (!this.ports.modelProfile)
             return undefined
 
         const active = (await this.ports.modelProfile(meta)) ?? activeAgentModelProfile()
-        const canSelect = userId === meta.ownerUserId && await this.ports.authorize(
-            meta.workspaceId,
-            userId,
-            true,
-        ).then(
-            access => (
-                access.userId === userId && access.workspaceId === meta.workspaceId && access.organizationId === meta.organizationId
-            ),
-            () => false,
-        )
-        const page = canSelect
-            && this.ports.listModelProfiles
-            ? await this.ports.listModelProfiles(
-                userId,
-                request.cursor,
-                request.limit,
-            )
-            : {
-                profiles: [],
-                cursor: undefined,
-                catalogRevision: undefined,
-            }
-        const profiles = page.profiles.map(
-            ({
-                id,
-                name,
-            }) => ({
-                id,
-                name,
-            }),
-        )
-
-        if (!profiles.some(profile => profile.id === active.id))
-            profiles.push({
-                id: active.id,
-                name: active.name,
-            })
 
         return {
-            profiles,
+            profiles: [{
+                id: active.id,
+                name: active.name,
+            }],
             activeProfileId: active.id,
-            ...(page.catalogRevision !== undefined && { catalogRevision: page.catalogRevision }),
-            ...(page.cursor && { cursor: page.cursor }),
-            ...(active.id === meta.sessionModelProfileId && { selectedProfileId: active.id }),
-            canSelect,
+            canSelect: false,
         }
     }
 
@@ -395,7 +419,7 @@ export class ConversationService {
         request: ConversationSessionReadRequest,
         userId: string,
     ): Promise<ConversationSessionStatus> {
-        const {
+        let {
             meta,
             pk,
         } = await this.load(
@@ -404,8 +428,29 @@ export class ConversationService {
             false,
             'session-status',
         )
+
+        if (
+            pendingConversationLead(meta)
+            && meta.ownerUserId === userId
+        ) {
+            await this.advanceInheritedLead(request, userId)
+
+                ({
+                    meta,
+                    pk,
+                } = await this.load(
+                    request,
+                    userId,
+                    false,
+                    'session-status',
+                ))
+        }
+
         const session = conversationSessionState(meta)
         const lifecycle = conversationSessionLifecycle(meta)
+        const pendingLead = lifecycle === 'active'
+            ? await this.leadInheritance.describe(pk, meta)
+            : undefined
         const fileLocks = lifecycle === 'clearing'
             || lifecycle === 'cleared'
             ? undefined
@@ -435,11 +480,7 @@ export class ConversationService {
             userId,
         ).catch(() => undefined) : []
         const modelConfiguration = lifecycle === 'active'
-            ? await this.modelConfigurationStatus(
-                meta,
-                userId,
-                request,
-            )
+            ? await this.modelConfigurationStatus(meta)
             : undefined
         const outstandingTasks: ConversationSessionStatus['outstandingTasks'] = []
         let cursor: string | undefined
@@ -486,6 +527,8 @@ export class ConversationService {
 
         return {
             lifecycle,
+            workspaceLead: (await readWorkspaceAgentConfiguration(this.repository, meta))?.applied.settings.lead
+                ?? defaultWorkspaceAgentSettings.lead,
             sessionGeneration: session.sessionGeneration,
             leadParticipantId: lifecycle === 'clearing'
                 || lifecycle === 'cleared'
@@ -497,6 +540,9 @@ export class ConversationService {
                 ? { recovery: meta.sessionRecovery }
                 : {}),
             ...(modelConfiguration && { modelConfiguration }),
+            ...(pendingLead && (meta.pendingLeadChange
+                ? { pendingLeadChange: pendingLead }
+                : { inheritedLead: pendingLead })),
             outstandingTasks: outstandingTasks.slice(0, 50),
             ...(effects?.items.length ? {
                 effects:effects.items.map(
@@ -530,9 +576,19 @@ export class ConversationService {
     }
 
     async activity(
-        request: ConversationSessionReadRequest,
+        request: ConversationSessionReadRequest & { view?: never },
         userId: string,
-    ): Promise<ConversationActivityPage> {
+    ): Promise<ConversationActivityPage>
+
+    async activity(
+        request: ConversationActivityReadRequest,
+        userId: string,
+    ): Promise<ConversationActivityReadResult>
+
+    async activity(
+        request: ConversationActivityReadRequest,
+        userId: string,
+    ): Promise<ConversationActivityReadResult> {
         return await this.sessions.activity(request, userId)
     }
 
@@ -577,6 +633,12 @@ export class ConversationService {
             nativeSessionWorker?: NativeSessionWorker
         } = {},
     ): Promise<ConversationSnapshot> {
+        if (
+            request.inheritFromConversationAssetId !== undefined
+            || request.modelProfileId !== undefined
+        )
+            throw new Error('CONVERSATION_SETTING_OWNED_BY_WORKSPACE')
+
         const access = await this.ports.authorize(
             request.workspaceId,
             userId,
@@ -596,6 +658,7 @@ export class ConversationService {
                 : request,
         )
         const now = this.ports.now()
+        const existing = await this.repository.read<ConversationMeta>(pk, 'META')
         const meta: ConversationMeta = {
             protocolVersion: 1,
             organizationId: access.organizationId,
@@ -626,15 +689,25 @@ export class ConversationService {
             updatedAt: now,
             expiresAt: Math.floor(now / 1000) + 86400,
         }
-        const existing = await this.repository.read<ConversationMeta>(pk, 'META')
 
         if (!existing) {
             try {
-                await this.repository.commit([...access.fences, this.repository.put(
-                    pk,
-                    'META',
-                    meta,
-                )])
+                await this.repository.commit([
+                    ...access.fences,
+                    this.repository.put(
+                        pk,
+                        'META',
+                        meta,
+                    ),
+                    ...(!options.nativeSessionWorker ? [this.repository.replace(
+                        conversationWorkspacePartition(access.organizationId, request.workspaceId),
+                        `CONVERSATION#${conversationAssetId}`,
+                        {
+                            conversationAssetId,
+                            expiresAt: meta.expiresAt,
+                        },
+                    )] : []),
+                ])
             } catch (error) {
                 if (!isTransactionConditionalCheckFailure(error))
                     throw error
@@ -812,11 +885,14 @@ export class ConversationService {
         )
     }
 
-    submitUser(
+    async submitUser(
         request: ConversationSubmitRequest,
         userId: string,
     ): Promise<ConversationAcknowledgement> {
-        return this.submit(
+        if (!request.interruptId)
+            await this.prepareWorkspaceLead(request, userId)
+
+        return await this.submit(
             request,
             userId,
             { userSubmission: true },
@@ -911,6 +987,51 @@ export class ConversationService {
                     },
                 }
 
+            const guardedSubmission = options.userSubmission && !request.interruptId
+            const workspace = guardedSubmission ? await readWorkspaceAgentConfiguration(this.repository, meta) : undefined
+            const workspaceHold = workspace?.admissionFence
+                ?? (workspace
+                    && pendingConversationLead(meta)
+                    ? `lead-${workspace.appliedRevision}`
+                    : undefined)
+
+            if (
+                guardedSubmission
+                && workspace
+                && !workspaceHold
+                && meta.workspaceAgentRevision !== workspace.appliedRevision
+            ) {
+                await this.prepareWorkspaceLead(request, userId)
+
+                continue
+            }
+
+            if (
+                guardedSubmission
+                && !workspaceHold
+                && meta.workspaceLeadUnavailableReason
+            )
+                return this.reject(
+                    request,
+                    'CONVERSATION_WORKSPACE_LEAD_UNAVAILABLE',
+                    meta.workspaceLeadUnavailableReason,
+                )
+
+            if (
+                guardedSubmission
+                && !workspace?.admissionFence
+                && (meta.inheritedLead || meta.pendingLeadChange)
+            ) {
+                const lead = await this.leadInheritance.describe(pk, meta)
+
+                if (lead?.state === 'failed')
+                    return this.reject(
+                        request,
+                        'CONVERSATION_INHERITED_LEAD_FAILED',
+                        'The lead agent saved for this workspace could not start.',
+                    )
+            }
+
             // Answers and delegated turns continue the built-in agent's run,
             // so they always go to it whoever leads the session.
             const internalAddress = options.sessionReportPickup
@@ -931,7 +1052,10 @@ export class ConversationService {
                     'This reply belongs to the built-in agent and cannot go to another participant.',
                 )
 
-            const recipient = await this.sessions.resolveRecipient(
+            const recipient = workspaceHold ? {
+                recipientParticipantId: CONVERSATION_DEFAULT_PARTICIPANT_ID,
+                leadRevision: conversationSessionState(meta).leadRevision,
+            } : await this.sessions.resolveRecipient(
                 pk,
                 meta,
                 continuesNativeRun ? CONVERSATION_DEFAULT_PARTICIPANT_ID : request.recipientParticipantId,
@@ -983,7 +1107,8 @@ export class ConversationService {
                 ...meta.settings,
                 ...agentPreferences,
             }
-            const midRunPolicy = delegation
+            const midRunPolicy = workspaceHold
+                || delegation
                 || options.sessionTask
                 || options.sessionReportPickup
                 || options.sessionPeerMessage
@@ -1068,6 +1193,10 @@ export class ConversationService {
                 ...(agentPreferences ? { contextModeSource: 'account' as const } : {}),
                 state: 'queued',
                 createdAt: now,
+                ...(workspaceHold && {
+                    workspaceAdmissionHold: workspaceHold,
+                    ...(request.recipientParticipantId && { workspaceRequestedParticipantId: request.recipientParticipantId }),
+                }),
                 ...(request.interruptId ? { interruptId: request.interruptId } : {}),
                 ...(humanActionAnswer ? { humanActionAnswer } : {}),
                 ...(delegation ? { delegation } : {}),
@@ -1208,8 +1337,18 @@ export class ConversationService {
                 ...(!nativeRecipient ? { purpose: 'projection' as const } : {}),
                 ...(access.account ? { account: access.account } : {}),
             }
+            const heldProjection: ConversationDispatch | undefined = workspaceHold ? {
+                ...dispatch,
+                jobId: `project-held-${turnId}`,
+                purpose: 'projection',
+            } : undefined
             const operations = [
                 ...access.fences,
+                ...(guardedSubmission ? [workspaceAgentAdmissionFence(
+                    this.repository,
+                    meta,
+                    workspace,
+                )] : []),
                 ...(prepared?.operations(acknowledgement) ?? []),
                 ...(options.sessionDelivery?.operations(acknowledgement) ?? []),
                 ...(request.interruptId ? [this.repository.put(
@@ -1258,6 +1397,7 @@ export class ConversationService {
                         {
                             turnId,
                             commandSeq,
+                            ...(workspaceHold && { workspaceAdmissionHold: workspaceHold }),
                         },
                     )]
                     : []),
@@ -1290,6 +1430,18 @@ export class ConversationService {
                     sessionEvent,
                 )] : []),
                 ...delivery?.operations ?? [],
+                ...(heldProjection ? [
+                    this.repository.put(
+                        pk,
+                        `DISPATCH#${heldProjection.jobId}`,
+                        heldProjection,
+                    ),
+                    this.repository.put(
+                        conversationDuePartition(meta.conversationAssetId),
+                        conversationDueKey(heldProjection),
+                        heldProjection,
+                    ),
+                ] : []),
                 this.repository.put(
                     pk,
                     `DISPATCH#${dispatch.jobId}`,
@@ -1491,6 +1643,7 @@ export class ConversationService {
         options: {
             pauseQueue?: boolean
             sessionGeneration?: number
+            workspaceFence?: TransactOperation
         } = {},
     ): Promise<ConversationSnapshot> {
         return await this.commandMutation(
@@ -1515,7 +1668,7 @@ export class ConversationService {
                     },
                 }
             },
-            [],
+            options.workspaceFence ? [options.workspaceFence] : [],
             0,
             options.sessionGeneration === undefined ? undefined : `SESSION_CONTROL#${request.clientCommandId}`,
         )
@@ -1634,6 +1787,7 @@ export class ConversationService {
     async queue(
         request: ConversationQueueRequest,
         userId: string,
+        workspaceFence?: TransactOperation,
     ): Promise<ConversationSnapshot> {
         const changes: TransactOperation[] = []
 
@@ -1646,6 +1800,9 @@ export class ConversationService {
                 access,
             ) => {
                 changes.length = 0
+
+                if (workspaceFence)
+                    changes.push(workspaceFence)
 
                 if (request.expectedRevision !== meta.queueRevision)
                     throw new Error('STALE_CONVERSATION_QUEUE')
@@ -1903,6 +2060,393 @@ export class ConversationService {
         await this.ports.publish(event)
 
         return await this.snapshot(next, userId)
+    }
+
+    private async prepareWorkspaceLead(
+        address: ConversationCommandBase,
+        userId: string,
+    ): Promise<void> {
+        const { meta } = await this.load(
+            address,
+            userId,
+            true,
+        )
+        const record = await readWorkspaceAgentConfiguration(this.repository, meta)
+
+        if (
+            !record
+            || record.admissionFence
+            || meta.delegatedBy
+            || meta.nativeSessionWorker
+        )
+            return
+
+        const apply = async () => {
+            const owner = meta.ownerUserId
+            const current = await this.load(
+                address,
+                owner,
+                true,
+            )
+
+            if (
+                current.meta.workspaceAgentRevision !== record.appliedRevision
+                || current.meta.workspaceLeadUnavailableReason
+            )
+                await this.bindWorkspaceLead(current, record)
+
+            await this.advanceInheritedLead(address, owner)
+        }
+
+        if (userId === meta.ownerUserId)
+            await apply()
+        else if (
+            meta.ownerAccount
+            || process.env.ACCOUNT_ADMISSION_ENABLED !== 'true'
+        )
+            await AccountRequestContext.resumeWork(
+                meta.ownerAccount,
+                async () => {
+                    if (RunnerAccountIdentity.current(meta.ownerUserId))
+                        await apply()
+                },
+                meta.ownerUserId,
+            )
+    }
+
+    private async bindWorkspaceLead(
+        loaded: {
+            meta: ConversationMeta
+            pk: string
+            access: ConversationAccess
+        },
+        record: WorkspaceAgentConfigurationRecord,
+    ): Promise<void> {
+        const {
+            meta,
+            pk,
+            access,
+        } = loaded
+        const session = conversationSessionState(meta)
+        const { lead } = record.applied.settings
+        const next: ConversationMeta = {
+            ...meta,
+            workspaceAgentRevision: record.appliedRevision,
+            workspaceLeadUnavailableReason: undefined,
+            revision: meta.revision + 1,
+            updatedAt: this.ports.now(),
+        }
+
+        if (lead.harnessId === 'lixpi') {
+            next.inheritedLead = undefined
+            next.pendingLeadChange = undefined
+            next.nativeUserLead = undefined
+            next.leadParticipantId = CONVERSATION_DEFAULT_PARTICIPANT_ID
+            next.leadRevision = session.leadRevision + Number(session.leadParticipantId !== CONVERSATION_DEFAULT_PARTICIPANT_ID)
+        } else {
+            const choice = await this.ports.workspaceLeadTemplate?.(
+                {
+                    organizationId: meta.organizationId,
+                    workspaceId: meta.workspaceId,
+                    conversationAssetId: meta.conversationAssetId,
+                    sessionGeneration: session.sessionGeneration,
+                },
+                meta.ownerUserId,
+                record,
+            )
+
+            if (!choice)
+                next.workspaceLeadUnavailableReason = 'The workspace lead has no eligible profile for this chat owner.'
+            else {
+                const active = await this.repository.read<BoundRunnerParticipant>(
+                    pk,
+                    `PARTICIPANT_BINDING#${session.sessionGeneration}#${session.leadParticipantId}`,
+                )
+                const alreadyBound = active?.runnerId === choice.runnerId
+                    && active?.profileId === choice.profileId
+                    && active?.harness === choice.harness
+                    && active.userId === meta.ownerUserId
+                    && active.leaseExpiresAt > this.ports.now()
+                    && runnerSignInAllows(
+                        active,
+                        meta.ownerUserId,
+                        access.account,
+                    )
+
+                if (!alreadyBound) {
+                    next.inheritedLead = undefined
+                    next.pendingLeadChange = planConnectedLeadChange(
+                        meta,
+                        `workspace-${record.appliedRevision}`,
+                        choice,
+                        await this.reusableWorkspaceLead(
+                            pk,
+                            meta,
+                            choice,
+                            access,
+                        ),
+                    )
+                }
+            }
+        }
+
+        try {
+            await this.repository.commit([
+                ...access.fences,
+                workspaceAgentAdmissionFence(
+                    this.repository,
+                    meta,
+                    record,
+                ),
+                this.repository.put(
+                    pk,
+                    'META',
+                    next,
+                    meta.revision,
+                ),
+            ])
+        } catch (error) {
+            if (!isTransactionConditionalCheckFailure(error))
+                throw error
+        }
+    }
+
+    private async reusableWorkspaceLead(
+        pk: string,
+        meta: ConversationMeta,
+        choice: WorkspaceAgentLeadTemplate,
+        access: ConversationAccess,
+    ): Promise<string | undefined> {
+        const generation = conversationSessionState(meta).sessionGeneration
+        const prefix = `PARTICIPANT_BINDING#${generation}#lead-`
+        let after: string | undefined
+        let matching: string | undefined
+
+        do {
+            const page = await this.repository.query<BoundRunnerParticipant>(
+                pk,
+                prefix,
+                { after },
+            )
+
+            for (const binding of page.items) {
+                if (
+                    binding.harness !== choice.harness
+                    || binding.runnerId !== choice.runnerId
+                    || binding.profileId !== choice.profileId
+                    || binding.userId !== meta.ownerUserId
+                    || binding.leaseExpiresAt <= this.ports.now()
+                    || !runnerSignInAllows(
+                        binding,
+                        meta.ownerUserId,
+                        access.account,
+                    )
+                )
+                    continue
+
+                const participant = await this.repository.read<ConversationParticipant>(
+                    pk,
+                    conversationSessionKeys.participant(binding.participantId),
+                )
+
+                if (
+                    participant?.state !== 'available'
+                    || participant.sessionGeneration !== generation
+                )
+                    continue
+
+                if (matching)
+                    return undefined
+
+                matching = participant.participantId
+            }
+
+            after = page.cursor
+        } while (after)
+
+        return matching
+    }
+
+    async releaseWorkspaceTurn(job: ConversationDispatch): Promise<'ready' | 'defer' | 'delivered'> {
+        const address = {
+            protocolVersion: 1 as const,
+            workspaceId: job.workspaceId,
+            conversationAssetId: job.conversationAssetId,
+        }
+        const initial = await this.load(
+            address,
+            job.userId,
+            true,
+        )
+        const turn = await this.repository.read<ConversationStoredTurn>(initial.pk, `TURN#${job.turnId}`)
+
+        if (
+            !turn?.workspaceAdmissionHold
+            || turn.state !== 'queued'
+        )
+            return 'ready'
+
+        let workspace = await readWorkspaceAgentConfiguration(this.repository, initial.meta)
+
+        if (workspace?.admissionFence)
+            return 'defer'
+
+        await this.prepareWorkspaceLead(address, job.userId)
+        const {
+            meta,
+            pk,
+            access,
+        } = await this.load(
+            address,
+            job.userId,
+            true,
+        )
+        workspace = await readWorkspaceAgentConfiguration(this.repository, meta)
+
+        if (
+            workspace?.admissionFence
+            || (workspace && meta.workspaceAgentRevision !== workspace.appliedRevision)
+            || pendingConversationLead(meta)
+            || meta.workspaceLeadUnavailableReason
+        )
+            return 'defer'
+
+        const current = await this.repository.read<ConversationStoredTurn>(pk, `TURN#${job.turnId}`)
+
+        if (
+            !current?.workspaceAdmissionHold
+            || current.state !== 'queued'
+        )
+            return 'ready'
+
+        const recipient = await this.sessions.resolveRecipient(
+            pk,
+            meta,
+            current.workspaceRequestedParticipantId,
+            job.userId,
+            access.account,
+        )
+
+        if (isConversationSessionRejection(recipient))
+            return 'defer'
+
+        const updated = {
+            ...current,
+            recipientParticipantId: recipient.recipientParticipantId,
+            leadRevision: recipient.leadRevision,
+            workspaceAdmissionHold: undefined,
+            workspaceRequestedParticipantId: undefined,
+        }
+        const nativeRecipient = recipient.recipientParticipantId === CONVERSATION_DEFAULT_PARTICIPANT_ID
+        const now = this.ports.now()
+        const delivery = nativeRecipient ? undefined : this.sessions.deliveryIntent(
+            meta,
+            {
+                commandId: current.clientMessageId,
+                participantId: recipient.recipientParticipantId,
+                turnId: current.turnId,
+                userId: job.userId,
+                account: access.account,
+                now,
+            },
+        )
+        const queueKey = `QUEUED#${conversationSequenceKey(current.commandSeq)}`
+
+        try {
+            await this.repository.commit([
+                ...access.fences,
+                workspaceAgentAdmissionFence(
+                    this.repository,
+                    meta,
+                    workspace,
+                ),
+                this.repository.put(
+                    pk,
+                    'META',
+                    {
+                        ...meta,
+                        revision: meta.revision + 1,
+                        ...(delivery && { sessionIntentSeq: delivery.sessionIntentSeq }),
+                        updatedAt: now,
+                    },
+                    meta.revision,
+                ),
+                this.repository.replace(
+                    pk,
+                    `TURN#${current.turnId}`,
+                    updated,
+                ),
+                this.repository.replace(
+                    pk,
+                    `COMMAND#${conversationSequenceKey(current.commandSeq)}`,
+                    updated,
+                ),
+                nativeRecipient ? this.repository.replace(
+                    pk,
+                    queueKey,
+                    {
+                        turnId: current.turnId,
+                        commandSeq: current.commandSeq,
+                    },
+                ) : this.repository.remove(pk, queueKey),
+                ...(delivery?.operations ?? []),
+            ])
+        } catch (error) {
+            if (isTransactionConditionalCheckFailure(error))
+                return 'defer'
+
+            throw error
+        }
+
+        if (delivery)
+            this.ports.dispatchScheduled(now)
+
+        return nativeRecipient ? 'ready' : 'delivered'
+    }
+
+    // Takes the inherited lead's next launch or promotion step for its owner.
+    // A failure leaves the durable state unchanged, so the next status read or
+    // message retries the same step.
+    private async advanceInheritedLead(
+        address: Pick<ConversationCommandBase, 'workspaceId' | 'conversationAssetId'>,
+        userId: string,
+    ): Promise<void> {
+        let loaded: {
+            meta: ConversationMeta
+            pk: string
+        }
+
+        try {
+            loaded = await this.load(
+                {
+                    protocolVersion: 1,
+                    workspaceId: address.workspaceId,
+                    conversationAssetId: address.conversationAssetId,
+                },
+                userId,
+                true,
+                'session-control',
+            )
+        } catch {
+            // The caller's own request reports access and lookup failures.
+            return
+        }
+
+        const {
+            meta,
+            pk,
+        } = loaded
+
+        try {
+            await this.leadInheritance.advance(
+                address,
+                pk,
+                meta,
+                userId,
+            )
+        } catch (error) {
+            err('Inherited conversation lead could not advance', error)
+        }
     }
 
     private async load(
@@ -2198,6 +2742,7 @@ export class ConversationService {
                 orderKey: row.sk.slice('MESSAGE#'.length),
                 ...(row.clientMessageId ? { clientMessageId: row.clientMessageId } : {}),
                 ...(row.authorLabel ? { authorLabel: row.authorLabel } : {}),
+                ...(row.responseMetadata ? { responseMetadata: row.responseMetadata } : {}),
                 ...(row.participantId ? { participantId: row.participantId } : {}),
             }
             const messageOperations = message.role === 'assistant' ? await this.messageOperations(meta, message.messageId) : []

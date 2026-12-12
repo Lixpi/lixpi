@@ -46,6 +46,7 @@ export type CanvasGeneratedOutputReviewPlan = {
     nodeIds: string[]
     edgeIds: string[]
     assetIds: string[]
+    requiresAtomicLayoutReview?: boolean
 }
 
 // Every operation runs as the conversation owner in the active workspace.

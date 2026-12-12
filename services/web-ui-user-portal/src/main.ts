@@ -1,4 +1,5 @@
 import {
+    AccountSetupConflict,
     AuthenticationFailure,
     BrowserClaudeHandoff,
     CodexAccountConnection,
@@ -72,13 +73,18 @@ const application = createUserPortal({
             ),
         }
     },
-    onError: () => {
+    onError: error => {
         if (auth?.authStore.getMeta('isRedirecting'))
             return
 
         const target = document.getElementById('app')
 
-        if (target)
+        if (!target)
+            return
+
+        if (error instanceof AccountSetupConflict)
+            authenticationFailure.show(target, error)
+        else
             authenticationFailure.show(target)
     },
 })

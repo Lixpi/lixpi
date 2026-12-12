@@ -20,6 +20,7 @@ import {
 } from '@lixpi/prosemirror/shared/thread-doc'
 
 export type AiPromptComposerSubmitData = {
+    modelProfileId?: string
     contentJSON: any[]
     mediaGenerationMode: 'image' | 'video'
     aiReasoningModels: string[]

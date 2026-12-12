@@ -9,6 +9,7 @@ import {
 const mocks = vi.hoisted(() => ({
     removeAllWorkspaceReferences: vi.fn(),
     cleanupMediaRequests: vi.fn(),
+    deleteWorkspaceConfiguration: vi.fn(),
     stopWorkspace: vi.fn(),
     getSelfMembership: vi.fn(),
 }))
@@ -32,7 +33,15 @@ vi.mock('../llm/agent/conversation-adapters.ts', () => ({
     },
 }))
 vi.mock('../llm/agent/conversation-repository.ts', () => ({
-    ConversationRepository: class {},
+    ConversationRepository: class {
+        query = async () => ({ items: [] })
+        remove = (pk: string, sk: string) => ({
+            pk,
+            sk,
+        })
+        commit = mocks.deleteWorkspaceConfiguration
+    },
+    conversationWorkspacePartition: (organizationId: string, workspaceId: string) => `ORG#${organizationId}#WORKSPACE#${workspaceId}`,
 }))
 
 import { workspaceTreeService } from './workspace-tree-service.ts'
@@ -78,6 +87,10 @@ describe('API workspace tree deletion ports', () => {
 
         await ports().deletion.cleanupWorkspace(workspace, 'user-1')
 
+        expect(mocks.deleteWorkspaceConfiguration).toHaveBeenCalledWith([{
+            pk: 'ORG#org-1#WORKSPACE#ws-1',
+            sk: 'AGENT_CONFIGURATION',
+        }])
         expect(mocks.cleanupMediaRequests).toHaveBeenCalledWith('ws-1')
         expect(mocks.removeAllWorkspaceReferences).toHaveBeenCalledWith({
             workspaceId: 'ws-1',

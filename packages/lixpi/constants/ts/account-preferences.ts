@@ -6,6 +6,7 @@ import {
     type AgentModelConfigurations,
 } from './agent-model-configuration.ts'
 import {
+    type ConversationNativeDelegation,
     type ConversationParticipantHarness,
 } from './agent-session.ts'
 
@@ -222,6 +223,7 @@ export type AgentHarnessInventoryEntry = {
     harness: Extract<ConversationParticipantHarness, 'claude-code' | 'codex'>
     connection: 'connected' | 'disconnected' | 'unavailable'
     runnerAvailability: 'available' | 'busy' | 'offline' | 'unavailable'
+    nativeDelegation?: Pick<ConversationNativeDelegation, 'control' | 'observation'>
 }
 
 export type AgentOrchestrationResolutionScope = Partial<AgentOrchestrationSessionScope & {

@@ -2109,6 +2109,59 @@ describe('createAiPromptInputPlugin — placeholder decoration', () => {
 // =============================================================================
 
 describe('createAiPromptInputPlugin — keyboard shortcuts', () => {
+    it('mounts the saved profile popup and includes the selected profile on submit', () => {
+        const profileDom = document.createElement('section')
+        const profile = {
+            dom: profileDom,
+            open: vi.fn(),
+            closeMenus: vi.fn(),
+            destroy: vi.fn(),
+        }
+        const createModelProfileMenu = vi.fn<NonNullable<PluginOptions['createModelProfileMenu']>>(() => profile)
+        const { options } = createPluginOptions({ createModelProfileMenu })
+        const plugin = createAiPromptInputPlugin(options)
+        const testDoc = doc(promptInput({ aiReasoningModels: '["gpt-4"]' }, p('Hello world')))
+        const state = createEditorStateWithPlugins(testDoc, [plugin])
+        const mockView = {
+            dom: document.createElement('div'),
+            state,
+            dispatch: vi.fn(),
+        } as unknown as EditorView
+        const nodeView = plugin.props.nodeViews![aiPromptInputNodeType]!(
+            testDoc.firstChild!,
+            mockView,
+            () => 0,
+            [],
+            {} as never,
+        )
+        const selector = createModelProfileMenu.mock.calls[0]![0]
+        const element = nodeView.dom as HTMLElement
+
+        expect(element.contains(profileDom)).toBe(true)
+        expect(element.querySelector('.ai-prompt-model-menu-section')).toBeNull()
+        expect(element.querySelector('.ai-prompt-media-mode-switch')).toBeTruthy()
+
+        selector.setSelectedProfileId('saved-profile')
+        plugin.props.handleDOMEvents!.keydown!(
+            mockView,
+            new KeyboardEvent('keydown', {
+                key: 'Enter',
+                metaKey: true,
+            }),
+        )
+        expect(options.onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+            modelProfileId: 'saved-profile',
+        }))
+
+        const tr = state.tr.setMeta(SUBMIT_AI_PROMPT_META, true)
+        selector.setSelectedProfileId(undefined)
+        options.onSubmit.mockClear()
+        plugin.spec.appendTransaction!([tr], state, state)
+        expect(options.onSubmit.mock.calls[0]?.[0]).not.toHaveProperty('modelProfileId')
+        nodeView.destroy?.()
+        expect(profile.destroy).toHaveBeenCalledOnce()
+    })
+
     it('Cmd+Enter triggers submit with content JSON', () => {
         const { options } = createPluginOptions()
         const plugin = createAiPromptInputPlugin(options)

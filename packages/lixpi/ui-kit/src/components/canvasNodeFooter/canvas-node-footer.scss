@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/ui-primitives/styles/transitions" as *;
 
 .canvas-node-footer {
@@ -96,33 +97,12 @@
 }
 
 .canvas-node-footer-separator::before {
-    --canvas-node-footer-separator-mask: linear-gradient(
-        90deg,
-        transparent 0,
-        transparent 5px,
-        rgb(0 0 0 / 18%) 10px,
-        #000 14px,
-        #000 calc(100% - 14px),
-        rgb(0 0 0 / 18%) calc(100% - 10px),
-        transparent calc(100% - 5px),
-        transparent 100%
-    );
-
+    @include gradientSeparator.paint(vertical);
     content: "";
     position: absolute;
     top: 50%;
     left: 50%;
-    width: var(--canvas-node-footer-icon-size, 34px);
-    height: 1px;
-    border-radius: 999px;
-    background: var(
-        --canvas-node-footer-separator-gradient,
-        linear-gradient(90deg, rgb(255 255 255 / 0%) 0%, rgb(255 255 255 / 18%) 10%, rgb(255 255 255 / 34%) 26%, rgb(255 255 255 / 62%) 50%, rgb(255 255 255 / 34%) 74%, rgb(255 255 255 / 18%) 90%, rgb(255 255 255 / 0%) 100%)
-    );
-    filter: invert(1);
-    opacity: 0.64;
-    mask-image: var(--canvas-node-footer-separator-mask);
-    -webkit-mask-image: var(--canvas-node-footer-separator-mask);
-    transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center;
+    width: var(--gradient-separator-thickness, 1px);
+    height: var(--canvas-node-footer-icon-size, 34px);
+    transform: translate(-50%, -50%);
 }

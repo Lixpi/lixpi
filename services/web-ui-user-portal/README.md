@@ -30,7 +30,7 @@ The module context provides the current-user store, authenticated token provider
 
 The account view and its styles live in `packages/lixpi/user-portal`. The public service composes only the account module. Additional build-time compositions supply their own explicit module arrays. Modules own and clean up subscriptions or resources created by their hooks and route views.
 
-The portal shell uses the UI-kit logo and shared application theme roles for its page, sidebar and controls. Profile presents the account name, email and membership date without internal user or organization identifiers. At phone widths, navigation moves above the page. The page fills the space beside the sidebar with consistent horizontal padding. Feature modules own their inner content widths and layout.
+The portal shell inherits its body text size and line height from the shared browser foundation. It uses the UI-kit logo and shared application theme roles for its page, sidebar and controls. Profile presents the account name, email and membership date without internal user or organization identifiers. At phone widths, navigation moves above the page. The page fills the space beside the sidebar with consistent horizontal padding. Feature modules own their inner content widths and layout.
 
 Standalone views and dialogs can apply `user-portal-controls` to their root to use the same button and form-control styling outside the shell. Module-specific selectors stay with the module.
 

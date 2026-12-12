@@ -59,6 +59,7 @@
         "./turn-timing": "./src/turn-timing.ts",
         "./harness": "./src/harness.ts",
         "./native-harness": "./src/native-harness.ts",
+        "./native-agent-observations": "./src/native-agent-observations.ts",
         "./graph": "./src/graph.ts",
         "./graph-isolate": "./src/graph-isolate.ts",
         "./input-graph": "./src/input-graph.ts",

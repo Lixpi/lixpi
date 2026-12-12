@@ -193,6 +193,22 @@ const canvasNodeVariant = (page: CanvasNodePage): Variant => ({
             return ownFrame(example)
         }
 
+        if (page.nodeType === 'shape') {
+            const { createShapeNodes } = await import('./workspace/node-fixtures.ts')
+            const example = new FullWorkspaceExample(
+                host,
+                {
+                    nodeType: 'shape',
+                    nodes: createShapeNodes(),
+                },
+            )
+            example.frame.setInstructions(
+                shapeInstructions(),
+            )
+
+            return ownFrame(example)
+        }
+
         return ownFrame(
             new FullWorkspaceExample(
                 host,
@@ -211,6 +227,15 @@ const uploadedDocumentInstructions = (): HTMLElement =>
             <p>An uploaded document is a file someone added to the canvas, such as a brief or a script, so prompts can reference it. It is read-only and shows only a picture of the file's first page. To write text on the canvas, use the editable <strong>Document</strong> node instead.</p>
             <p>From left to right: a PDF, which is kept as is; a Word file, which is converted to PDF first; a Markdown file, drawn as a plain text page; and a PDF whose page image could not be made, which leaves a blank card in the canvas surface color. Word, PowerPoint, OpenDocument and RTF files take the Word path, and plain text takes the Markdown path.</p>
             <p>New uploads get a letter-shaped frame, and the page image is fitted inside it without cropping, so an A4 page shows thin side bars. Resizing does not lock the frame's proportions, and the page stays fitted inside whatever shape the frame takes. While a file is still converting, the canvas shows an upload <strong>Operation status</strong> node in its place.</p>
+        </section>
+    ` as HTMLElement
+
+const shapeInstructions = (): HTMLElement =>
+    html`
+        <section className="canvas-example-instructions">
+            <p>A shape node is a rectangle or an ellipse drawn as a basic node frame. Its stored configuration sets the fill, corner radius, border and shadow. A part that is left out follows the canvas theme, and a part set to none is removed. The optional text is shown as plain text, so markup in it is never drawn.</p>
+            <p>From left to right: a rectangle with the theme appearance; a filled rectangle with a solid border and no shadow; an ellipse with a soft shadow; and an outline with no fill and a dashed border. Select, move or resize them like any other node.</p>
+            <p>Agents create shapes with the canvas create tool and change them later with the configure tool. They first read the node types the canvas supports and the settings each type accepts.</p>
         </section>
     ` as HTMLElement
 
@@ -258,6 +283,22 @@ const nodeVariants = (page: CanvasNodePage): Variant[] => {
         })
 
     return variants
+}
+
+export const mountBasicNodeExample = async (host: HTMLElement): Promise<DocumentationExampleInstance> => {
+    const { BasicNodeExample } = await import('./basic-node-example.ts')
+    const example = new BasicNodeExample(host)
+
+    try {
+        if (!(await example.canvas.ready))
+            throw new Error('Canvas renderer failed to initialize')
+
+        return ownFrame(example)
+    } catch (error) {
+        example.destroy()
+
+        throw error
+    }
 }
 
 export const mountMetadataShellExample = async (host: HTMLElement): Promise<DocumentationExampleInstance> => {

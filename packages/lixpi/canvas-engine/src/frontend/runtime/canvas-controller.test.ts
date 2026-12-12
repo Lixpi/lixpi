@@ -15,6 +15,7 @@ import {
     NodeRegistry,
     type ComponentContext,
 } from './node-registry.ts'
+import { ConnectionManager } from '../connectors/connection-manager.ts'
 import {
     type CanvasIntent,
     type EngineNode,
@@ -679,6 +680,87 @@ describe('CanvasController', () => {
         canvas.setScene(snapshot([first]))
         expect(contexts.get('a')!.contentRoot).not.toBe(previousRoot)
         expect(previousRoot.isConnected).toBe(false)
+    })
+
+    it('projects floating endpoint overrides with stored ports and resets endpoint motion on a scene switch', () => {
+        const targetMarker = vi.fn((_node, _selected, _edge) => 'none' as const)
+        const reset = vi.spyOn(ConnectionManager.prototype, 'resetEndpointMotion')
+        const first = {
+            ...node('a'),
+            ports: [{
+                id: 'out',
+                role: 'output' as const,
+                direction: 'right' as const,
+                anchor: {
+                    x: 100,
+                    y: 40,
+                },
+            }],
+        }
+        const second = {
+            ...node('b', 300),
+            ports: [{
+                id: 'in',
+                role: 'input' as const,
+                direction: 'left' as const,
+                anchor: {
+                    x: 0,
+                    y: 40,
+                },
+            }],
+        }
+        const scene = (sceneKey: string): SceneSnapshot => ({
+            ...snapshot([first, second], sceneKey),
+            edges: [{
+                edgeId: 'a-b',
+                source: {
+                    nodeId: 'a',
+                    portId: 'out',
+                },
+                target: {
+                    nodeId: 'b',
+                    portId: 'in',
+                },
+                path: 'straight',
+                floatingEndpoints: 'side-center',
+                data: null,
+            }],
+        })
+        const {
+            canvas,
+            onError,
+        } = fixture([first, second], {
+            scene: scene('board'),
+            connectors: {
+                settings: {
+                    ...connectorSettings,
+                    floatingEndpoints: { mode: 'off' },
+                },
+                policy: { targetMarker },
+            },
+        })
+
+        expect(targetMarker).toHaveBeenLastCalledWith(
+            expect.objectContaining({ nodeId: 'b' }),
+            false,
+            expect.objectContaining({
+                sourceHandle: 'out',
+                targetHandle: 'in',
+                floatingEndpoints: 'side-center',
+            }),
+        )
+        // Construction adopts the first scene, which is itself a scene switch.
+        reset.mockClear()
+        canvas.setScene(scene('board'))
+        expect(reset).not.toHaveBeenCalled()
+        canvas.setScene(scene('other'))
+        expect(reset).toHaveBeenCalledOnce()
+        expect(targetMarker).toHaveBeenLastCalledWith(
+            expect.anything(),
+            false,
+            expect.objectContaining({ floatingEndpoints: 'side-center' }),
+        )
+        expect(onError).not.toHaveBeenCalled()
     })
 
     it('disposes input, scene and extension scopes when renderer initialization fails', async () => {

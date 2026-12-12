@@ -1,7 +1,7 @@
 import {
     appendSvgPathIcon,
     sanitizeSvgId,
-} from '@lixpi/ui-primitives/svg'
+} from '@lixpi/svg-primitives'
 import {
     createDefaultVideoControlsSettings,
     type VideoControlsSettings,

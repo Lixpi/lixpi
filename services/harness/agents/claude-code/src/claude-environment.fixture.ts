@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import {
+    spawn,
+    spawnSync,
+} from 'node:child_process'
+import { once } from 'node:events'
 import {
     existsSync,
     mkdirSync,
+    readFileSync,
     statSync,
     writeFileSync,
 } from 'node:fs'
@@ -205,6 +210,56 @@ try {
     }
     const leftTranscript = transcript(left.workspace)
     const rightTranscript = transcript(right.workspace)
+    const retained = join(left.workspace, 'workspace.txt')
+    writeFileSync(retained, 'same chat workspace')
+    const spawnDetached = (workload: typeof left) =>
+        spawn(
+            '/bin/sleep',
+            ['60'],
+            {
+                uid: workload.uid,
+                gid: workload.gid,
+                detached: true,
+                stdio: 'ignore',
+            },
+        )
+    const leftProcess = spawnDetached(left)
+    const rightProcess = spawnDetached(right)
+    await Promise.all([once(leftProcess, 'spawn'), once(rightProcess, 'spawn')])
+    const leftExit = once(leftProcess, 'exit')
+    const rightExit = once(rightProcess, 'exit')
+    assert.deepEqual(
+        await exchange({
+            kind: 'quiesce',
+            target: left.id,
+        }),
+        [{
+            ok: true,
+            value: null,
+        }],
+    )
+    assert.deepEqual(await leftExit, [null, 'SIGKILL'])
+    assert.ok(rightProcess.pid && process.kill(rightProcess.pid, 0))
+    assert.equal(
+        readFileSync(retained, 'utf8'),
+        'same chat workspace',
+    )
+    assert.ok(
+        existsSync(leftTranscript),
+    )
+    assert.ok(
+        existsSync(rightTranscript),
+    )
+    assert.deepEqual(
+        await exchange({
+            kind: 'start',
+            target: left.id,
+        }),
+        [{
+            ok: true,
+            value: null,
+        }],
+    )
     await remove(left.id)
     assert.equal(
         existsSync(leftTranscript),
@@ -215,6 +270,7 @@ try {
         true,
     )
     await remove(right.id)
+    assert.deepEqual(await rightExit, [null, 'SIGKILL'])
     assert.equal(
         existsSync(rightTranscript),
         false,
@@ -224,4 +280,4 @@ try {
         await remove(workload.id)
 }
 
-process.stdout.write('Claude account UID, distinct groups and exact transcript cleanup passed.\n')
+process.stdout.write('Claude account isolation, exact group quiescence, transcript retention, and cleanup passed.\n')

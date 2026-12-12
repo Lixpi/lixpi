@@ -9,6 +9,7 @@ import {
 import {
     type CanvasNode,
     type OperationStatusCanvasNode,
+    type ShapeCanvasNode,
 } from '@lixpi/constants'
 import { WorkspaceDomNodes } from './workspace-dom-nodes.ts'
 import { WorkspaceNodeShells } from './workspace-node-shells.ts'
@@ -177,6 +178,72 @@ describe('WorkspaceDomNodes', () => {
         }
 
         branch.destroy()
+        test.shells.destroy()
+    })
+
+    it('draws a shape as a configured basic node frame and restyles it in place', () => {
+        const test = fixture()
+        const shape: ShapeCanvasNode = {
+            nodeId: 'shape',
+            type: 'shape',
+            shape: 'rectangle',
+            style: {
+                fill: '#ffeeaa',
+                radius: 12,
+                border: {
+                    width: 2,
+                    style: 'dashed',
+                    color: '#112233',
+                },
+            },
+            text: '<svg><circle r="4"></circle></svg>',
+            textColor: '#101010',
+            position: {
+                x: 10,
+                y: 20,
+            },
+            dimensions: {
+                width: 240,
+                height: 160,
+            },
+        }
+        const view = test.dom.mount(shape)
+        document.body.appendChild(view.element)
+        const element = view.element
+        const label = element.querySelector<HTMLElement>('.workspace-shape-node-text')!
+
+        expect(test.mount).not.toHaveBeenCalled()
+        expect(element.classList.contains('canvas-basic-node')).toBe(true)
+        expect(element.classList.contains('workspace-shape-node')).toBe(true)
+        expect(element.dataset.shape).toBe('rectangle')
+        expect(element.style.getPropertyValue('--canvas-basic-node-fill')).toBe('#ffeeaa')
+        expect(element.style.getPropertyValue('--canvas-basic-node-radius')).toBe('12px')
+        expect(element.style.getPropertyValue('--canvas-basic-node-border-style')).toBe('dashed')
+        expect(element.style.getPropertyValue('--canvas-basic-node-text-color')).toBe('#101010')
+        // Stored text is shown as text and never parsed as markup.
+        expect(label.textContent).toBe(shape.text)
+        expect(element.querySelector('svg')).toBeNull()
+
+        view.update({
+            ...shape,
+            shape: 'ellipse',
+            style: {
+                fill: null,
+                shadow: null,
+            },
+            text: undefined,
+        })
+
+        expect(view.element).toBe(element)
+        expect(element.dataset.shape).toBe('ellipse')
+        expect(element.style.getPropertyValue('--canvas-basic-node-radius')).toBe('50%')
+        expect(element.style.getPropertyValue('--canvas-basic-node-fill')).toBe('transparent')
+        expect(element.style.getPropertyValue('--canvas-basic-node-shadow')).toBe('none')
+        expect(element.style.getPropertyValue('--canvas-basic-node-border-width')).toBe('')
+        expect(label.hidden).toBe(true)
+
+        view.destroy()
+        expect(element.isConnected).toBe(false)
         test.shells.destroy()
     })
 

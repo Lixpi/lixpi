@@ -23,12 +23,21 @@ export type DocumentationSection = {
 
 export const documentationGroups: readonly DocumentationGroup[] = [
     {
+        id: 'product',
+        title: 'Product',
+    },
+    {
         id: 'user-interface',
         title: 'User Interface',
     },
 ]
 
 export const documentationBlocks: readonly DocumentationBlock[] = [
+    {
+        id: 'product-guides',
+        title: 'Understand Lixpi',
+        group: 'product',
+    },
     {
         id: 'canvas',
         title: 'Canvas',
@@ -42,6 +51,24 @@ export const documentationBlocks: readonly DocumentationBlock[] = [
 ]
 
 export const documentationSections: readonly DocumentationSection[] = [
+    {
+        id: 'svg-primitives',
+        title: 'SVG primitives',
+        block: 'ui',
+        packageName: '@lixpi/svg-primitives',
+    },
+    {
+        id: 'svg-shapes-library',
+        title: 'SVG shapes library',
+        block: 'ui',
+        packageName: '@lixpi/svg-shapes-library',
+    },
+    {
+        id: 'product',
+        title: 'Product documentation',
+        block: 'product-guides',
+        packageName: 'Lixpi',
+    },
     {
         id: 'canvas-engine',
         title: 'Canvas engine',

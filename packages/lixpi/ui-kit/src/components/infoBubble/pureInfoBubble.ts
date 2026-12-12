@@ -46,7 +46,7 @@ const staticPositionGap = 15
 const viewportMargin = 8
 const defaultOffset: Required<InfoBubbleOffset> = {
     x: 0,
-    y: 20,
+    y: 4,
 }
 const oppositeArrowSide: Record<InfoBubbleArrowSide, InfoBubbleArrowSide> = {
     top: 'bottom',
@@ -177,32 +177,6 @@ class InfoBubble implements InfoBubbleInstance {
         }
     }
 
-    private measureArrowDimensions(): {
-        crossOffset: number
-        outerSize: number
-    } {
-        const beforeStyle = window.getComputedStyle(this.bubbleContainer, '::before')
-        const borders = beforeStyle.borderWidth
-            .split(' ').map(border => Number.parseFloat(border)).filter(border => border > 0)
-        const outerSize = Math.max(...borders, 9)
-
-        if (this.arrowCrossOffset !== undefined)
-            return {
-                crossOffset: this.arrowCrossOffset,
-                outerSize,
-            }
-
-        const positionValue = this.arrowSide === 'top'
-            || this.arrowSide === 'bottom'
-            ? beforeStyle.right
-            : beforeStyle.top
-
-        return {
-            crossOffset: Number.parseFloat(positionValue) || 8,
-            outerSize,
-        }
-    }
-
     private measureHiddenBubble(): DOMRect {
         const wasVisible = this.bubbleWrapper.classList.contains('visible')
 
@@ -281,65 +255,48 @@ class InfoBubble implements InfoBubbleInstance {
             : this.arrowSide
     }
 
-    private getArrowTipOffset(
-        effectiveArrowSide: InfoBubbleArrowSide,
-        bubbleRect: DOMRect,
-        crossOffset: number,
-        outerSize: number,
-    ): InfoBubblePosition {
-        const offsets: Record<InfoBubbleArrowSide, InfoBubblePosition> = {
-            top: {
-                x: bubbleRect.width - crossOffset - outerSize,
-                y: 0,
-            },
-            bottom: {
-                x: bubbleRect.width - crossOffset - outerSize,
-                y: bubbleRect.height,
-            },
-            left: {
-                x: 0,
-                y: crossOffset + outerSize,
-            },
-            right: {
-                x: bubbleRect.width,
-                y: crossOffset + outerSize,
-            },
-        }
-
-        return offsets[effectiveArrowSide]
-    }
-
     private applyPosition(): void {
         if (this.disableAutoPositioning)
             return
 
         const anchorRect = this.positioningAnchor.getBoundingClientRect()
         const bubbleRect = this.measureHiddenBubble()
-        const {
-            crossOffset,
-            outerSize,
-        } = this.measureArrowDimensions()
-        const targetCenterX = anchorRect.left + anchorRect.width / 2
-        const targetCenterY = anchorRect.top + anchorRect.height / 2
-        const effectiveArrowSide = this.getEffectiveArrowSide(anchorRect, bubbleRect)
+        const effectiveSide = this.getEffectiveArrowSide(anchorRect, bubbleRect)
+        this.dom.setAttribute('data-arrow-side', effectiveSide)
+        const gap = this.offset.y
+        const positions: Record<InfoBubbleArrowSide, InfoBubblePosition> = {
+            top: {
+                x: anchorRect.left + this.offset.x,
+                y: anchorRect.bottom + gap,
+            },
+            bottom: {
+                x: anchorRect.left + this.offset.x,
+                y: anchorRect.top - bubbleRect.height - gap,
+            },
+            left: {
+                x: anchorRect.right + gap,
+                y: anchorRect.top + this.offset.x,
+            },
+            right: {
+                x: anchorRect.left - bubbleRect.width - gap,
+                y: anchorRect.top + this.offset.x,
+            },
+        }
+        const position = positions[effectiveSide]
 
-        if (effectiveArrowSide !== this.dom.getAttribute('data-arrow-side'))
-            this.dom.setAttribute('data-arrow-side', effectiveArrowSide)
-
-        const finalOffset = this.calculateOffsetForSide(effectiveArrowSide)
-        const arrowTipOffset = this.getArrowTipOffset(
-            effectiveArrowSide,
-            bubbleRect,
-            crossOffset,
-            outerSize,
+        if (
+            this.dom.classList.contains('dropdown-menu-popover')
+            && (effectiveSide === 'top' || effectiveSide === 'bottom')
         )
+            position.x = anchorRect.left + anchorRect.width / 2 - bubbleRect.width + 17 + this.offset.x
+
         const left = Math.max(
-            4,
-            Math.min(targetCenterX - arrowTipOffset.x + finalOffset.x, window.innerWidth - bubbleRect.width - 4),
+            viewportMargin,
+            Math.min(position.x, window.innerWidth - bubbleRect.width - viewportMargin),
         )
         const top = Math.max(
-            4,
-            Math.min(targetCenterY - arrowTipOffset.y + finalOffset.y, window.innerHeight - bubbleRect.height - 4),
+            viewportMargin,
+            Math.min(position.y, window.innerHeight - bubbleRect.height - viewportMargin),
         )
 
         applyStyle(

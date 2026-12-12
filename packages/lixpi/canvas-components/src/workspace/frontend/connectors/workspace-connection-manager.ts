@@ -36,13 +36,18 @@ export const computeSpreadTValues = (
     edges: WorkspaceEdge[],
     nodes: CanvasNode[],
     settings: WorkspaceConnectionManagerConfig['settings'],
+    preserveStoredT = false,
 ) => {
     return computeConnectorSpread(
         edges,
         nodes,
         {
             isCentered: isMidSideAnchorNode,
+            // Diagram shapes read best with connectors at the middle of a
+            // side. Documents and threads keep sliding toward their source.
+            restsOffAxisTargets: node => node.type === 'shape',
             ...settings.autoAlign,
+            preserveStoredT,
         },
     )
 }

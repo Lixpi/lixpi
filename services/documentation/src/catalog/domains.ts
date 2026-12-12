@@ -1,4 +1,5 @@
 import { canvasNodeExamples } from './nodes.ts'
+import { productPages } from '../product/catalog.ts'
 
 export type DocumentationDomain = {
     id: string
@@ -8,6 +9,26 @@ export type DocumentationDomain = {
 }
 
 export const documentationDomains: readonly DocumentationDomain[] = [
+    {
+        id: 'svg-shapes',
+        title: 'Browse shapes',
+        section: 'svg-shapes-library',
+        examples: ['svg-shapes-browser'],
+    },
+    ...productPages.map(
+        page => ({
+            id: page.id,
+            title: page.title,
+            section: 'product',
+            examples: [page.id],
+        }),
+    ),
+    {
+        id: 'gradient-separator',
+        title: 'Gradient separator',
+        section: 'ui-kit',
+        examples: ['ui-kit-gradient-separator'],
+    },
     {
         id: 'connectors',
         title: 'Connectors',
@@ -197,7 +218,7 @@ export const documentationDomains: readonly DocumentationDomain[] = [
     {
         id: 'svg-geometry',
         title: 'SVG geometry',
-        section: 'ui-primitives',
+        section: 'svg-primitives',
         examples: ['primitives-svg-icons', 'primitives-svg-paths'],
     },
     {

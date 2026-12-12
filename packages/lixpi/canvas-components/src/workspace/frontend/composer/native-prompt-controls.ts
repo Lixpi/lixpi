@@ -1,6 +1,6 @@
 import { select } from 'd3-selection'
 import { createDocumentHtml } from '@lixpi/ui-primitives/dom'
-import { appendSvgPathIcon } from '@lixpi/ui-primitives/svg'
+import { appendSvgPathIcon } from '@lixpi/svg-primitives'
 import {
     createSlidingSwitch,
     type SlidingSwitchInstance,

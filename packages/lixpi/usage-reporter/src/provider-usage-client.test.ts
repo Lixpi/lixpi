@@ -156,31 +156,25 @@ describe('provider usage environment policy', () => {
         })
     })
 
-    it.each([undefined, '', 'production', 'staging', 'unknown', 'LOCAL', 'local '])('requires metering outside exact local environment (%s)', environment => {
-        vi.stubEnv('ENVIRONMENT', environment)
+    it.each([undefined, 'false'])('disables usage reporting in a nonlocal environment when not opted in (%s)', enabled => {
+        vi.stubEnv('METRICS_ENABLED', enabled)
 
-        for (const enabled of [undefined, 'false', 'TRUE']) {
-            vi.stubEnv('METRICS_ENABLED', enabled)
-            expect(providerUsageOptionsFromEnv).toThrow('enabled and fail closed')
-        }
-
-        vi.stubEnv('METRICS_ENABLED', 'true')
-        vi.stubEnv('METRICS_FAIL_OPEN', 'true')
-        expect(providerUsageOptionsFromEnv).toThrow('enabled and fail closed')
+        expect(providerUsageOptionsFromEnv().enabled).toBe(false)
     })
 
-    it('preserves explicit local disabled and fail-open settings', () => {
-        vi.stubEnv('ENVIRONMENT', 'local')
-        vi.stubEnv('METRICS_ENABLED', 'false')
-        expect(providerUsageOptionsFromEnv().enabled).toBe(false)
+    it.each(['local', 'production'])('rejects enabled fail-open usage reporting in %s', environment => {
+        vi.stubEnv('ENVIRONMENT', environment)
 
-        vi.stubEnv('METRICS_ENABLED', 'true')
         vi.stubEnv('METRICS_FAIL_OPEN', 'true')
-        expect(providerUsageOptionsFromEnv()).toEqual({
-            enabled: true,
-            requestTimeoutMs: 3000,
-            denyRequestWhenAuthorizationUnavailable: false,
-        })
+        expect(providerUsageOptionsFromEnv).toThrow('requires fail-closed authorization')
+    })
+
+    it.each(['', 'TRUE', 'flase'])('rejects malformed usage reporting flags (%s)', value => {
+        vi.stubEnv('METRICS_ENABLED', value)
+        expect(providerUsageOptionsFromEnv).toThrow('METRICS_ENABLED must be true or false')
+        vi.stubEnv('METRICS_ENABLED', 'true')
+        vi.stubEnv('METRICS_FAIL_OPEN', value)
+        expect(providerUsageOptionsFromEnv).toThrow('METRICS_FAIL_OPEN must be true or false')
     })
 
     it.each(['', '0', '-1', '1.5', 'invalid', 'Infinity', '2147483648'])('rejects an invalid request timeout (%s)', timeout => {
@@ -283,15 +277,22 @@ describe('ProviderUsageClient.authorizeRequest', () => {
         })
     })
 
-    it('can fail open when configured', async () => {
-        const request = vi.fn().mockRejectedValue(new Error('timeout'))
-        const response = await new ProviderUsageClient(
-            stubTransport(request),
+    it('rejects fail-open options when a caller constructs an enabled client directly', () => {
+        expect(() => new ProviderUsageClient(
+            stubTransport(),
             options({ denyRequestWhenAuthorizationUnavailable: false }),
-        ).authorizeRequest(authorizationRequest)
+        )).toThrow('requires fail-closed authorization')
+    })
+
+    it.each([undefined, '', ' ', 1])('denies positive replies that lack a usable authorization ID (%s)', async authorizationId => {
+        const request = vi.fn().mockResolvedValue({
+            authorized: true,
+            authorizationId,
+        })
+        const response = await new ProviderUsageClient(stubTransport(request), options()).authorizeRequest(authorizationRequest)
 
         expect(response).toEqual({
-            authorized: true,
+            authorized: false,
             reason: 'authorization_unavailable',
         })
     })
@@ -309,6 +310,18 @@ describe('durable usage delivery', () => {
         expect(request).not.toHaveBeenCalled()
         await expect(client.recordUsage(usageRecord)).resolves.toEqual({ recorded: true })
         expect(enqueueUsage.mock.invocationCallOrder[1]).toBeLessThan(request.mock.invocationCallOrder[0])
+    })
+
+    it('keeps measured usage queued when the responder is unavailable', async () => {
+        const request = vi.fn().mockRejectedValue(new Error('nats down'))
+        const enqueueUsage = vi.fn().mockResolvedValue(undefined)
+        const client = new ProviderUsageClient(stubTransport(request), options(), {
+            enqueueUsage,
+            enqueueCompletion: vi.fn(),
+        })
+
+        await expect(client.recordUsage(usageRecord)).resolves.toBeUndefined()
+        expect(enqueueUsage).toHaveBeenCalledWith(usageRecord)
     })
 
     it('keeps completion queued when usage has not reached the responder yet', async () => {
@@ -360,13 +373,13 @@ describe('ProviderUsageClient.recordUsage', () => {
         expect('transferId' in response!).toBe(false)
     })
 
-    it('does not discard a provider response when recording fails', async () => {
+    it('surfaces a delivery failure when no outbox recorded the measurement', async () => {
         const request = vi.fn().mockRejectedValue(new Error('nats down'))
         const client = new ProviderUsageClient(
             stubTransport(request),
             options(),
         )
 
-        await expect(client.recordUsage(usageRecord)).resolves.toBeUndefined()
+        await expect(client.recordUsage(usageRecord)).rejects.toThrow('nats down')
     })
 })

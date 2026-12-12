@@ -29,6 +29,7 @@ import { computeWorkspaceDragPlan } from '../../shared/canvas-node/workspace-dra
 import {
     type WorkspaceMediaLayer,
 } from '../media/workspace-media-layer.ts'
+import { WORKSPACE_SHAPE_NODE_MIN_SIZE } from '../nodes/workspace-shape-node.ts'
 
 type BranchMarker = BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode
 type Scope = {
@@ -866,14 +867,21 @@ export class WorkspaceNodeGestures {
             return
         }
 
-        const minWidth = isImageNode ? 50 : 200
+        const isShapeNode = node?.type === 'shape'
+        const minWidth = isShapeNode
+            ? WORKSPACE_SHAPE_NODE_MIN_SIZE
+            : isImageNode
+                ? 50
+                : 200
         const constraints = {
             min: {
                 width: minWidth,
-                height: isImageNode
-                    && aspectRatio
-                    ? minWidth / aspectRatio
-                    : 150,
+                height: isShapeNode
+                    ? WORKSPACE_SHAPE_NODE_MIN_SIZE
+                    : isImageNode
+                        && aspectRatio
+                        ? minWidth / aspectRatio
+                        : 150,
             },
             preserveAspectRatio: Boolean(aspectRatio),
             aspectRatio: aspectRatio ?? undefined,

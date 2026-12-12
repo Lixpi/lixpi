@@ -71,13 +71,49 @@ Custom canvas controls can use `interaction: false` and install their callbacks 
 
 `NodeRegistry` accepts caller-named component registrations with an opaque data type, geometry policy and mount function. A mounted view receives updates, world geometry, selection, visibility and disposal. Optional prefetch belongs to the view. `ComponentContext` describes scoped drawing/media services, scene/view subscriptions, overlay mounting and a node-owned DOM root. Registrations do not receive Pixi objects.
 
-Connector policies can supply centering, alternate geometry, source anchors and marker selection without replacing controller lifetime or mutation handling. Source-anchor callbacks receive opaque edge data and the owning node's DOM root. Input listens on the supplied canvas root, including a separately supplied `overlayRoot` inside that root.
+The shared `getFacingConnectorSides` helper chooses consistent endpoint sides for graph layout and workspace projection. Connector spreading supports all four sides and can preserve stored attachment fractions; arrow geometry follows the selected path direction.
+
+Orthogonal connector gaps fit within the free space outside their ports. When zoom compensation would consume that space, the engine closes the gaps and keeps every arrowhead at the configured size, so nearby nodes stay connected as the viewport zoom changes.
+
+Connector policies can supply centering, alternate geometry, source anchors and marker selection without replacing controller lifetime or mutation handling. `sourceMarker` and `targetMarker` choose the artwork at each end of one connector, so a bidirectional relationship uses one path with two arrowheads. Source-anchor callbacks receive opaque edge data and the owning node's DOM root. Input listens on the supplied canvas root, including a separately supplied `overlayRoot` inside that root.
 
 Use `installConnections` when connection setup follows controller construction. It returns controls for selection, deletion, menu/handle gestures and connector geometry queries. The controller owns graph synchronization and disposal. Supply `onEdgesChange` to translate changes back into an external wire format, including fractional attachment positions; without it, the controller emits connection intents. Failed installation releases its resources and permits a retry. Proximity connections require an explicit policy opt-in.
 
 Connector settings are copied when installed. Use `CanvasController.setConnectionSettings(settings)` or the installed controls' `updateSettings(settings)` to apply a complete new settings snapshot. The update refreshes route geometry, marker and stroke scaling, hit areas and proximity distance without replacing the controller or node views. A changed proximity distance clears a pending candidate so it must be checked against the new distance before it can connect; other active gestures remain intact.
 
+Floating endpoints let a connector leave its stored ports and attach to the node sides that face each other, so a line stays short as nodes move around one another. The feature is off unless a host turns it on. `ConnectionSettings.floatingEndpoints` sets the canvas default, and a scene edge's `floatingEndpoints` overrides it for that edge, including `'off'` to keep one edge on its ports while the rest of the canvas floats. In `'perimeter'` mode each endpoint slides along its side toward the other node, and aligned nodes get a straight connector. In `'side-center'` mode each endpoint attaches to the middle of its side. Endpoints travel around the node outline when the facing side changes and turn gradually as they pass a corner. Turning floating on or off, switching modes or changing an edge's override moves the endpoints between their fixed ports and floating sides instead of jumping. Reduced motion and a zero `transitionDuration` make every move immediate. The stored ports stay the edge's identity, so connection intents and persisted edges do not change. [Floating endpoints](docs/EDGES-AND-CONNECTIONS.md#floating-endpoints) covers side selection, motion and what floating ignores.
+
+```typescript
+const canvas = new CanvasController({
+    ...options,
+    connectors: {
+        settings: {
+            ...connectorSettings,
+            floatingEndpoints: { mode: 'perimeter' },
+        },
+    },
+})
+
+canvas.setScene({
+    ...scene,
+    edges: [
+        // Keeps its stored ports and layout route on a floating canvas.
+        {
+            ...pinnedEdge,
+            floatingEndpoints: 'off',
+        },
+        // Attaches at the center of the facing sides.
+        {
+            ...summaryEdge,
+            floatingEndpoints: 'side-center',
+        },
+    ],
+})
+```
+
 `CanvasScene` coordinates registered views on an existing renderer. It resolves parent-relative positions before passing nodes to geometry measurement, indexes visual bounds for culling, and propagates live parent transforms to descendants. Pass the visible screen size to `setViewport`, and configure `visibilityMargin` and `prefetchBatchSize` for the host's loading policy. Scene switches dispose node scopes; metadata updates preserve their views. Drawing contexts remove subscriptions and mounted overlays with their scope. Destroy the scene before destroying its renderer. `getStatistics()` returns scene node/edge counts, retained mounted views and nodes inside the engine's visibility region. Viewport visibility includes the configured margin. Culling hides presentation and resources; it does not dispose the node view. Read these constant-time counts after a scene or viewport update to inspect large scenes without walking DOM elements.
+
+`CanvasRenderer.exportDrawingLayer()` waits for renderer initialization, renders the retained scene and extracts its current viewport at the configured resolution. It returns the graphics layer only; hosts must await their content and compose any DOM layers separately. It rejects calls after destruction. The workspace package supplies the shared composition used by API-backed canvas inspection.
 
 `getNodeGeometry` returns copies of raw world geometry and the registration's visual, hit, selection, collision and connector footprints. Pass a shared `GeometryOverrides` owner when interaction and presentation need the same coordinates. Call `refreshGeometry` after a batch of scoped changes. Same-scene updates retain externally owned scopes; a scene switch expires their writers. `setLiveBounds` supplies an owned presentation override that resets on snapshot adoption.
 
@@ -111,7 +147,7 @@ Automatic node interaction keeps invisible connection and resize hit targets. Th
 
 A finite `sourceAnchorT` returned by the content policy overrides the vertical position of a left/right named port and aligns an eligible target. Returning null or a nonfinite value preserves the configured port. Top/bottom ports retain their explicit coordinates.
 
-`ConnectionGeometry` stages complete extent-aware graph snapshots and caches resolved port centers. `PortMeasurement` reads fallback DOM ports with explicitly supplied zoom; registered ports bypass DOM measurement. Shared path and coordinate helpers have no browser dependencies. Automatic orthogonal paths use endpoint runs and a perpendicular lane, transposing the same obstacle solver for top/bottom port pairs. Detours absorb newly encountered blockers into a bounded envelope; exhausted local routes report `OrthogonalRoutingError` through the manager's existing error callback without drawing a known crossing or deleting the edge. Scene edges may supply world-space `bendPoints` computed by a shared layout. Explicit routes are checked for orthogonal segments and intermediate node clearance before rounding; endpoint bodies are excluded from obstacle checks. Shared planners can call `getOrthogonalRoutePoints` to reserve the same native route before rounding and request a minimum outward lead for bounded endpoint offsets. `isOrthogonalRouteSimple` rejects self-crossings and retraced legs using the same orthogonal clearance primitive. Automatic routing checks simplicity before accepting a path and tries directed bridges around the endpoint escapes when the first route would double back. Center anchors choose an outward direction toward the opposite endpoint; their fallback escape extends beyond the node body before routing around other nodes. Internal connector callers import path functions and types directly from their defining modules under `src/shared/connectors/`.
+`ConnectionGeometry` stages complete extent-aware graph snapshots and caches resolved port centers. `PortMeasurement` reads fallback DOM ports with explicitly supplied zoom; registered ports bypass DOM measurement. Shared path and coordinate helpers have no browser dependencies. Automatic orthogonal paths use endpoint runs and a perpendicular lane, transposing the same obstacle solver for top/bottom port pairs. Detours absorb newly encountered blockers into a bounded envelope. When the selected anchors have no clear route, the manager reports `OrthogonalRoutingError` and draws a fallback. It first tries removing invalid waypoints while keeping all obstacles. If the endpoint or route is still blocked, the fallback may pass behind nodes. A subsequent geometry change retries clearance. Scene edges may supply world-space `bendPoints` computed by a shared layout. Explicit routes are checked for orthogonal segments and intermediate node clearance before rounding; endpoint bodies are excluded from obstacle checks. Shared planners can call `getOrthogonalRoutePoints` to reserve the same native route before rounding and request a minimum outward lead for bounded endpoint offsets. `isOrthogonalRouteSimple` rejects self-crossings and retraced legs using the same orthogonal clearance primitive. Automatic routing checks simplicity before accepting a path and tries directed bridges around the endpoint escapes when the first route would double back. Center anchors choose an outward direction toward the opposite endpoint; their fallback escape extends beyond the node body before routing around other nodes. Internal connector callers import path functions and types directly from their defining modules under `src/shared/connectors/`.
 
 Each connection manager has its own flow identity and owns connector hover/click listeners, handle gestures and auto-pan work. `onDraftChange` reports the temporary connector's world endpoints and line style while a connection is dragged or reconnected, then reports `null` when it closes. `cancelTransientConnection()` ends a gesture without treating it as an empty-space reconnect drop. Escape, blur, source-node removal and disposal cancel the same way. An actual reconnect drop in empty space removes its edge. Late auto-pan completion cannot resume a cancelled gesture.
 

@@ -1,6 +1,6 @@
 services:
     lixpi-agent-runner:
-        profiles: ["agent-runner"]
+        profiles: ["main", "agent-runner"]
         image: lixpi/agent-runner:local
         build:
             context: ../../../..

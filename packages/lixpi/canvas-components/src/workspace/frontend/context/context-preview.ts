@@ -40,6 +40,7 @@ export type ContextPreviewEnvironment = {
     getThreads: () => ContextPreviewThreadSource[]
     getAsset?: (assetId: string) => Asset | undefined
     document: Document
+    staticMedia?: boolean
     tooltipHideDelayMs: number
     getArtifactIcon: (artifactTypeId: string) => string
     extractDocumentText: (content: string | object) => string
@@ -293,6 +294,24 @@ class ContextPreviewVisual {
         environment: ContextPreviewEnvironment,
         size: 'mini' | 'large',
     ): HTMLElement {
+        if (environment.staticMedia) {
+            const preview = this.html`
+                <div className=${`context-preview-video context-preview-video-${size}`}>
+                    <img
+                        src=${environment.initialRenditionUrl(node.assetId, 'poster')}
+                        alt=""
+                        aria-label=${label}
+                    />
+                    <span
+                        className="context-preview-video-glyph"
+                        innerHTML=${videoPlayGlyphIcon}
+                    ></span>
+                </div>
+            ` as HTMLElement
+
+            return preview
+        }
+
         if (size === 'large') {
             const previewEl = this.html`
                 <div className="context-preview-video context-preview-video-large">

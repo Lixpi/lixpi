@@ -3,6 +3,16 @@
 // scrollbars hidden from the first paint.
 @use "@lixpi/ui-primitives/styles/scrollbars";
 
+:root {
+    --web-client-font-body: 15px;
+    --web-client-font-small: 14px;
+    --web-client-font-heading: 18.75px;
+    --web-client-font-section: 25.5px;
+    --web-client-font-metric: 26px;
+    --web-client-font-title: clamp(1.7rem, 2.6vw, 2.2rem);
+    --web-client-line-height-body: 1.65;
+}
+
 html,
 body,
 #app {
@@ -11,6 +21,11 @@ body,
     margin: 0;
     min-height: 100%;
     width: 100%;
+}
+
+body {
+    font-size: var(--web-client-font-body);
+    line-height: var(--web-client-line-height-body);
 }
 
 *,

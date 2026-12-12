@@ -65,6 +65,7 @@ export type CapabilityAgentTool = {
     intent: 'inspect' | 'plan' | 'execute'
     operationFamilies: string[]
     retainResults?: boolean
+    modelOutput?: 'image'
     permission?: 'operation' | 'private-state'
     available?: (input: Readonly<Record<string, unknown>>) => Promise<boolean>
     execute: (

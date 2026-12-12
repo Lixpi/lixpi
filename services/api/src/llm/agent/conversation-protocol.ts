@@ -3,6 +3,7 @@ import {
     createConversationSettings,
     isAgentFileGrantSelectionList,
     isAgentModelComplexity,
+    isConversationNativeAgentObservationId,
     type ConversationEvent,
     type ConversationRun,
     type ConversationCreateRequest,
@@ -16,6 +17,7 @@ import {
     type ConversationSessionCommandKind,
     type ConversationSessionCommandRequest,
     type ConversationSessionReadRequest,
+    type ConversationActivityReadRequest,
     type ConversationSettings,
     type ConversationSettingsRequest,
     type ConversationStopRequest,
@@ -23,6 +25,7 @@ import {
 } from '@lixpi/constants'
 import { DOCUMENT_TYPE } from '@lixpi/prosemirror'
 import { apiDocumentKinds } from '../../prosemirror/document-kinds.ts'
+import { parseAccountModelProfileId } from '../../services/account-model-profile-validation.ts'
 
 export type ConversationRequests = {
     create: ConversationCreateRequest
@@ -37,7 +40,7 @@ export type ConversationRequests = {
     session: ConversationSessionCommandRequest
     participants: ConversationSessionReadRequest
     sessionStatus: ConversationSessionReadRequest
-    activity: ConversationSessionReadRequest
+    activity: ConversationActivityReadRequest
     reports: ConversationSessionReadRequest
 }
 
@@ -55,8 +58,9 @@ const sessionCommandFields: Record<ConversationSessionCommandKind, string[]> = {
     'claim-task': ['taskId'],
     'request-tier-review': ['taskId', 'evaluatorId?', 'reason'],
     'resolve-tier-review': ['taskId', 'reviewCommandId', 'tierBand', 'reason'],
-    'select-model-configuration': ['profileId?'],
-    promote: ['participantId', 'expectedLeadRevision'],
+    'select-model-configuration': ['profileId?', 'saveAsWorkspaceDefault?', 'onlyBeforeFirstMessage?'],
+    promote: ['participantId', 'expectedLeadRevision', 'saveAsWorkspaceDefault?'],
+    'make-connected-lead': ['harness', 'expectedLeadRevision'],
     steer: ['participantId', 'taskId?', 'instruction'],
     'request-child': ['parentParticipantId', 'childParticipantId', 'harness', 'displayName', 'runnerId?', 'profileId?', 'taskId?', 'fileGrants?', 'expectedAuthMode?', 'tierBand?'],
     delegate: ['delegatorParticipantId', 'assigneeParticipantId', 'taskId', 'parentTaskId?', 'instruction', 'tierBand?', 'classificationReason?', 'evaluatorId?', 'requiredReportTaskIds?', 'originalQuestion?', 'independent?'],
@@ -80,7 +84,7 @@ const SESSION_TEXT_LIMIT = 16_000
 const PARTICIPANT_NAME_LIMIT = 80
 
 const commandFields: Record<keyof ConversationRequests, string[]> = {
-    create: ['clientConversationId', 'settings'],
+    create: ['clientConversationId', 'inheritFromConversationAssetId', 'modelProfileId', 'settings'],
     list: ['cursor', 'limit'],
     get: ['conversationAssetId', 'clientMessageId', 'includeChildTraces', 'childTraceCursor'],
     messages: ['conversationAssetId', 'cursor', 'limit'],
@@ -92,7 +96,7 @@ const commandFields: Record<keyof ConversationRequests, string[]> = {
     session: ['conversationAssetId', 'commandId', 'sessionGeneration', 'command'],
     participants: ['conversationAssetId', 'cursor', 'limit'],
     sessionStatus: ['conversationAssetId', 'cursor', 'limit'],
-    activity: ['conversationAssetId', 'cursor', 'limit'],
+    activity: ['conversationAssetId', 'cursor', 'limit', 'view', 'sessionGeneration', 'observationId'],
     reports: ['conversationAssetId', 'cursor', 'limit'],
 }
 
@@ -286,6 +290,12 @@ export class ConversationProtocol {
         if (kind === 'create') {
             assertConversationId(data.clientConversationId)
 
+            if (data.inheritFromConversationAssetId !== undefined)
+                assertConversationId(data.inheritFromConversationAssetId)
+
+            if (data.modelProfileId !== undefined)
+                parseAccountModelProfileId(data.modelProfileId)
+
             if (data.settings !== undefined)
                 validateConversationSettings(data.settings)
         }
@@ -309,6 +319,27 @@ export class ConversationProtocol {
             && (typeof data.cursor !== 'string' || !/^[A-Za-z0-9_-]{1,2048}$/u.test(data.cursor))
         )
             throw new Error('INVALID_CONVERSATION_CURSOR')
+
+        if (kind === 'activity') {
+            if (data.view === undefined) {
+                if (
+                    data.sessionGeneration !== undefined
+                    || data.observationId !== undefined
+                )
+                    throw new Error('INVALID_CONVERSATION_COMMAND')
+            } else {
+                if (
+                    data.view !== 'native-agents'
+                    && data.view !== 'native-agent-activity'
+                )
+                    throw new Error('INVALID_CONVERSATION_COMMAND')
+
+                integer(data.sessionGeneration, 1)
+
+                if (data.view === 'native-agent-activity' ? !isConversationNativeAgentObservationId(data.observationId) : data.observationId !== undefined)
+                    throw new Error('INVALID_CONVERSATION_COMMAND')
+            }
+        }
 
         if (kind === 'get') {
             if (data.clientMessageId !== undefined)
@@ -461,6 +492,13 @@ export class ConversationProtocol {
             throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
 
         if (
+            command.kind === 'select-model-configuration'
+            && command.onlyBeforeFirstMessage !== undefined
+            && command.saveAsWorkspaceDefault !== undefined
+        )
+            throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
+
+        if (
             command.kind === 'request-child'
             && command.fileGrants !== undefined
             && (!isAgentFileGrantSelectionList(command.fileGrants) || (command.fileGrants.length > 0 && command.runnerId === undefined))
@@ -488,7 +526,7 @@ export class ConversationProtocol {
                 integer(value)
             else if (
                 name === 'harness'
-                && !participantHarnesses.includes(value as string)
+                && !(command.kind === 'make-connected-lead' ? ['claude-code', 'codex'] : participantHarnesses).includes(value as string)
             )
                 throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
             else if (name === 'tierBand') {
@@ -504,6 +542,12 @@ export class ConversationProtocol {
                     throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
             } else if (name === 'independent') {
                 if (typeof value !== 'boolean')
+                    throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
+            } else if (
+                name === 'saveAsWorkspaceDefault'
+                || name === 'onlyBeforeFirstMessage'
+            ) {
+                if (value !== true)
                     throw new Error('INVALID_CONVERSATION_SESSION_COMMAND')
             } else if (name === 'requiredReportTaskIds') {
                 if (

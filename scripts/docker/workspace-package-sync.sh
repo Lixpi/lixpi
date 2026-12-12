@@ -39,7 +39,7 @@ host_mount_present() {
 # the container) and copying it from the host mount only produces churn.
 sync_workspace() {
     mkdir -p "$2"
-    rsync -rlptD --delete --exclude 'node_modules/' --exclude '.DS_Store' "$1/" "$2/"
+    rsync -rlptD --delete --exclude 'node_modules/' --exclude '.DS_Store' --exclude '/svg-shapes-library/library/' "$1/" "$2/"
 }
 
 sync_once() {

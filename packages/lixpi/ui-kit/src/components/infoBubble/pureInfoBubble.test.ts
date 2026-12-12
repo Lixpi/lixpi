@@ -113,6 +113,42 @@ describe('createInfoBubble', () => {
         infoBubbleStateManager.closeAll()
     })
 
+    it('aligns with the anchor edge and flips above when needed', () => {
+        const {
+            anchor,
+            infoBubble,
+        } = createBubble('aligned')
+        anchor.getBoundingClientRect = vi.fn(() => createRect({
+            left: 300,
+            right: 380,
+            top: 100,
+            bottom: 124,
+        }))
+        infoBubble.open()
+        expect(infoBubble.dom.style.left).toBe('300px')
+        expect(infoBubble.dom.style.top).toBe('128px')
+        infoBubble.close()
+        anchor.getBoundingClientRect = vi.fn(() => createRect({
+            left: 300,
+            right: 380,
+            top: window.innerHeight - 30,
+            bottom: window.innerHeight - 6,
+        }))
+        infoBubble.open()
+        expect(infoBubble.dom.style.left).toBe('300px')
+        expect(infoBubble.dom.style.top).toBe(`${window.innerHeight - 134}px`)
+        infoBubble.destroy()
+    })
+
+    it('retains trailing alignment for dropdown menus', () => {
+        const { anchor, infoBubble } = createBubble('dropdown-alignment')
+        infoBubble.dom.classList.add('dropdown-menu-popover')
+        anchor.getBoundingClientRect = vi.fn(() => createRect({ left: 300, right: 380, top: 100, bottom: 124 }))
+        infoBubble.open()
+        expect(infoBubble.dom.style.left).toBe('197px')
+        infoBubble.destroy()
+    })
+
     it('renders with default structure and state', () => {
         const { infoBubble } = createBubble()
 

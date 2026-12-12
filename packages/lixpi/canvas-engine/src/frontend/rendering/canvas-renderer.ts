@@ -1,4 +1,7 @@
-import { Application } from 'pixi.js'
+import {
+    Application,
+    Rectangle,
+} from 'pixi.js'
 import {
     type CanvasEngineRect,
     type CanvasEngineSize,
@@ -361,6 +364,31 @@ export class CanvasRenderer {
 
     renderNow(): void {
         this.render()
+    }
+
+    // Renders the GPU layers at their current viewport without exposing Pixi.
+    // DOM content and native playback are composed separately by the caller.
+    async exportDrawingLayer(): Promise<HTMLCanvasElement> {
+        if (
+            !(await this.ready)
+            || this.destroyed
+        )
+            throw new Error('CANVAS_RENDERER_UNAVAILABLE')
+
+        this.render()
+        const canvas = this.app.renderer.extract.canvas({
+            target: this.app.stage,
+            frame: new Rectangle(
+                0,
+                0,
+                this.size.width,
+                this.size.height,
+            ),
+            resolution: this.options.resolution ?? Math.min(window.devicePixelRatio || 1, 2),
+            clearColor: '#00000000',
+        })
+
+        return canvas as HTMLCanvasElement
     }
 
     private retire = (dispose: Dispose): void => {

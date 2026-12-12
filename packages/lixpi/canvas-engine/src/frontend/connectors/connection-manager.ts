@@ -15,18 +15,39 @@ import {
     getPointAtPathLength,
     isPointNearPath,
     type PathPoint,
-} from '@lixpi/ui-primitives/svg'
+} from '@lixpi/svg-primitives'
 import {
     getAdaptiveBoundedZoomScalingOptions,
     getEdgeScaledSizes,
+    type CanvasGeometryNode,
 } from '../../shared/index.ts'
 import {
     computeConnectorDatum,
     computeConnectorEndpoints,
+    computeObstructedConnectorDatum,
+    registeredConnectorAnchor,
     type ConnectorDatumStyle,
 } from './connector-datum.ts'
 import { OrthogonalRoutingError } from '../../shared/connectors/paths/index.ts'
-import { computeConnectorSpread } from './connector-spread.ts'
+import {
+    computeConnectorSpread,
+    type SpreadEdge,
+    type SpreadResult,
+} from './connector-spread.ts'
+import {
+    FloatingEndpointMotion,
+    type FloatingConnectorFrameAnchor,
+} from './floating-endpoint-motion.ts'
+import {
+    isSameEdgeScale,
+    isSameRoutingGeometry,
+    projectEdgePlacement,
+} from './floating-transition.ts'
+import {
+    planFloatingConnectorEdges,
+    resolveConnectorFloatingEndpointSettings,
+    type FloatingConnectorEdgePlan,
+} from './floating-edge-plan.ts'
 import { HandleConnectionGesture } from './handle-connection-gesture.ts'
 import {
     type ConnectorRenderDatum,
@@ -36,6 +57,7 @@ import {
     type EdgeAnchor,
     type NodeConfig,
     type AnchorPosition,
+    type MarkerType,
 } from '../../shared/connectors/path-types.ts'
 import {
     type ConnectionNode,
@@ -61,6 +83,23 @@ type HandleMeta = {
     edgeUpdaterType?: PortRole
     reconnectingEdgeId?: string
 }
+
+type CachedEdgeConfig = {
+    // Floating and transitioning edges store the geometry their endpoint
+    // motion replaces anchors in.
+    edgeConfig: EdgeConfig
+    isSelected: boolean
+    // These edges draw the endpoint motion's current anchors for this key.
+    motionKey?: string
+    // Drawn once the motion arrives, such as the fixed port geometry of an
+    // edge returning from floating. Defaults to `edgeConfig`.
+    settledEdgeConfig?: EdgeConfig
+}
+
+type EdgeScale = Pick<ConnectorDatumStyle, 'markerOffset' | 'worldMarkerSize'>
+
+const PROXIMITY_SPREAD_ID = '__canvas-proximity-temp'
+const PROXIMITY_EDGE_ID = '__canvas-proximity-edge'
 
 const generateEdgeId = (): string => {
     const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
@@ -147,11 +186,16 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
 
     // Cache for fast synchronous drawing backend datum recomputation on zoom change.
     // Avoids the full connectionManager.render() cost when only markerOffset changes.
-    private cachedEdgeConfigs: Array<{
-        edgeConfig: EdgeConfig
-        isSelected: boolean
-    }> | null = null
+    private cachedEdgeConfigs: CachedEdgeConfig[] | null = null
+    private cachedEdgeScale: EdgeScale | null = null
     private cachedWorldNodeMap: Map<string, NodeConfig> | null = null
+    // Floating endpoint animation and side memory live in their own owner.
+    private readonly endpointMotion: FloatingEndpointMotion
+    // Edges whose last drawing showed an endpoint between two anchors.
+    private movingEdgeIds = new Set<string>()
+    // Whether the cached drawing belongs to the current scene, so an edge
+    // that starts floating can move from where it was drawn.
+    private drawingIsMotionOrigin = false
     private cachedConnectorData: ConnectorRenderDatum[] = []
     private cachedFlattenedEdgePaths = new Map<string, {
         svgPath: string
@@ -222,6 +266,15 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         this.view = view
 
         this.measurement = new PortMeasurement(this.config.paneEl, this.flowId)
+        const reducedMotion = view.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
+        this.endpointMotion = new FloatingEndpointMotion({
+            now: () => view.performance.now(),
+            requestFrame: callback => view.requestAnimationFrame(callback),
+            cancelFrame: id => view.cancelAnimationFrame(id),
+            prefersReducedMotion: () => reducedMotion?.matches ?? false,
+            onFrame: () => this.renderEndpointMotionFrame(),
+            onError: error => this.config.onError(error),
+        })
     }
 
     private portAnchor(
@@ -276,15 +329,11 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             )
             : port.anchor.y
 
-        return {
-            nodeId,
-            position: port.direction,
-            t: 0,
-            offset: {
-                x: port.anchor.x - (port.direction === 'right' ? node.dimensions.width : 0),
-                y: y - (port.direction === 'bottom' ? node.dimensions.height : 0),
-            },
-        }
+        return registeredConnectorAnchor(
+            node,
+            port,
+            y,
+        )
     }
 
     private editable(): boolean {
@@ -362,12 +411,30 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             return
 
         this.edges = edges
+        this.endpointMotion.retain(
+            new Set([
+                ...edges.map(edge => edge.edgeId),
+                PROXIMITY_SPREAD_ID,
+            ]),
+        )
 
         if (
             this.selectedEdgeId
             && !edges.some(e => e.edgeId === this.selectedEdgeId)
         )
             this.selectEdge(null)
+    }
+
+    // Forgets floating endpoint positions and side memory. A host calls this
+    // when it replaces the scene, so edges that reuse an ID are placed directly
+    // instead of animating from the previous scene.
+    public resetEndpointMotion(): void {
+        if (this.destroyed)
+            return
+
+        this.endpointMotion.clear()
+        this.movingEdgeIds.clear()
+        this.drawingIsMotionOrigin = false
     }
 
     public cancelTransientConnection(): void {
@@ -1000,6 +1067,8 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         this.selectEdge(null)
     }
 
+    // An edge without a clear route is reported and still drawn, because a
+    // connection that is saved but invisible looks like lost work.
     private createConnectorDatum(
         edgeConfig: EdgeConfig,
         worldNodeMap: Map<string, NodeConfig>,
@@ -1019,7 +1088,314 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 new OrthogonalRoutingError(edgeConfig.id),
             )
 
+            return this.destroyed ? null : computeObstructedConnectorDatum(
+                edgeConfig,
+                worldNodeMap,
+                style,
+            )
+        }
+    }
+
+    private datumStyle(
+        entry: CachedEdgeConfig,
+        scale: EdgeScale,
+    ): ConnectorDatumStyle {
+        return {
+            selected: entry.isSelected,
+            color: this.remoteSelectedEdges.has(entry.edgeConfig.id) ? this.cachedFocusColor : this.cachedDefaultColor,
+            selectedColor: this.cachedFocusColor,
+            strokeWidth: this.config.settings.scaling.strokeWidth,
+            markerSize: this.config.settings.scaling.markerSize,
+            markerOffset: scale.markerOffset,
+            worldMarkerSize: scale.worldMarkerSize,
+            markerBodyLengthFraction: this.config.markerBodyLengthFraction,
+        }
+    }
+
+    // Replaces an edge's anchors with the anchors its endpoint motion shows
+    // now. Settled edges draw their settled geometry.
+    private displayedEdgeConfig(
+        entry: CachedEdgeConfig,
+        worldNodeMap: Map<string, NodeConfig>,
+    ): {
+        edgeConfig: EdgeConfig
+        moving: boolean
+    } {
+        const {
+            edgeConfig,
+            motionKey,
+        } = entry
+        const source = worldNodeMap.get(edgeConfig.source.nodeId)
+        const target = worldNodeMap.get(edgeConfig.target.nodeId)
+        const frame = motionKey
+            && source
+            && target
+            ? this.endpointMotion.frame(
+                motionKey,
+                {
+                    source,
+                    target,
+                },
+            )
+            : null
+
+        if (!frame?.moving)
+            return {
+                edgeConfig: entry.settledEdgeConfig ?? edgeConfig,
+                moving: false,
+            }
+
+        const anchor = (
+            base: EdgeAnchor,
+            shown: FloatingConnectorFrameAnchor,
+        ): EdgeAnchor => ({
+            nodeId: base.nodeId,
+            position: shown.side,
+            t: shown.t,
+            ...(shown.normal ? { normal: shown.normal } : {}),
+        })
+
+        return {
+            edgeConfig: {
+                ...edgeConfig,
+                source: anchor(edgeConfig.source, frame.source),
+                target: anchor(edgeConfig.target, frame.target),
+            },
+            moving: true,
+        }
+    }
+
+    // Draws a cached edge at its current motion frame. An in-between pose
+    // that cannot be routed keeps the previous drawing only while every node
+    // and the marker scale are unchanged, because that route was validated
+    // against the same obstacles and still meets the same outlines. Otherwise
+    // the motion ends at its planned anchors, which are routed and validated
+    // like any settled edge, so no drawing can cross a node or detach from it.
+    private drawCachedEdge(
+        entry: CachedEdgeConfig,
+        worldNodeMap: Map<string, NodeConfig>,
+        scale: EdgeScale,
+        movingEdgeIds: Set<string>,
+        canHoldPreviousDrawing: () => boolean,
+    ): ConnectorRenderDatum | null {
+        const displayed = this.displayedEdgeConfig(entry, worldNodeMap)
+        const style = this.datumStyle(entry, scale)
+
+        if (!displayed.moving)
+            return this.createConnectorDatum(
+                displayed.edgeConfig,
+                worldNodeMap,
+                style,
+            )
+
+        const id = entry.edgeConfig.id
+
+        try {
+            const datum = computeConnectorDatum(
+                displayed.edgeConfig,
+                worldNodeMap,
+                style,
+            )
+            movingEdgeIds.add(id)
+
+            return datum
+        } catch (error) {
+            if (!(error instanceof OrthogonalRoutingError))
+                throw error
+        }
+
+        const held = canHoldPreviousDrawing()
+            ? this.cachedConnectorData.find(datum => datum.id === id)
+            : undefined
+
+        if (held) {
+            movingEdgeIds.add(id)
+
+            return {
+                ...held,
+                strokeColor: style.selected ? style.selectedColor : style.color,
+            }
+        }
+
+        this.endpointMotion.settle(entry.motionKey!)
+
+        return this.createConnectorDatum(
+            entry.settledEdgeConfig ?? entry.edgeConfig,
+            worldNodeMap,
+            style,
+        )
+    }
+
+    private targetMarkerFor(
+        edge: ConnectionEdge,
+        node: Node | undefined,
+        isSelected: boolean,
+    ): MarkerType {
+        return this.config.targetMarker?.(
+            node,
+            isSelected,
+            edge,
+        ) ?? (isSelected ? 'arrowhead-selected' : 'arrowhead')
+    }
+
+    // Floating edges can draw from a policy surface that is not a scene node.
+    // Spread receives that surface's geometry and applies its owner's
+    // centering policy to it.
+    private computeFloatingSpread(
+        spreadEdges: readonly SpreadEdge[],
+        edges: readonly ConnectionEdge[],
+        plans: ReadonlyMap<string, FloatingConnectorEdgePlan>,
+        nodeById: Map<string, Node>,
+    ): Map<string, SpreadResult> {
+        const nodes: CanvasGeometryNode[] = [...this.nodes]
+        const surfaceOwners = new Map<string, Node | undefined>()
+
+        for (const edge of edges) {
+            const plan = plans.get(edge.edgeId)
+
+            if (
+                !plan
+                || nodeById.has(plan.sourceNodeId)
+                || surfaceOwners.has(plan.sourceNodeId)
+            )
+                continue
+
+            const surface = plan.bounds.source
+            surfaceOwners.set(
+                plan.sourceNodeId,
+                nodeById.get(edge.sourceNodeId),
+            )
+            nodes.push({
+                nodeId: plan.sourceNodeId,
+                position: {
+                    x: surface.x,
+                    y: surface.y,
+                },
+                dimensions: {
+                    width: surface.width,
+                    height: surface.height,
+                },
+            })
+        }
+
+        return computeConnectorSpread(
+            spreadEdges,
+            nodes,
+            {
+                isCentered: node => this.config.isCentered(
+                    node
+                        && surfaceOwners.has(node.nodeId)
+                        ? surfaceOwners.get(node.nodeId)
+                        : node as Node | undefined,
+                ),
+                ...this.config.settings.autoAlign,
+                floating: new Map(
+                    Array.from(plans, ([edgeId, plan]) => [edgeId, plan.mode]),
+                ),
+            },
+        )
+    }
+
+    // Builds the planned geometry of a floating edge and moves its endpoint
+    // motion toward it. Floating geometry ignores port anchors, content
+    // anchors and stored bend points; routing starts from the floating sides.
+    private floatingEdgeConfig(
+        id: string,
+        motionKey: string,
+        plan: FloatingConnectorEdgePlan,
+        targetNodeId: string,
+        spread: SpreadResult | undefined,
+        transitionDuration: number,
+        presentation: Pick<EdgeConfig, 'pathType' | 'marker' | 'markerStart' | 'lineStyle'>,
+    ): EdgeConfig {
+        const source = {
+            side: plan.sides.source,
+            t: spread?.sourceT ?? 0.5,
+        }
+        const target = {
+            side: plan.sides.target,
+            t: spread?.targetT ?? 0.5,
+        }
+        this.endpointMotion.retarget(
+            motionKey,
+            {
+                source,
+                target,
+            },
+            plan.sides,
+            plan.bounds,
+            transitionDuration,
+        )
+
+        return {
+            id,
+            source: {
+                nodeId: plan.sourceNodeId,
+                position: source.side,
+                t: source.t,
+            },
+            target: {
+                nodeId: targetNodeId,
+                position: target.side,
+                t: target.t,
+            },
+            laneIndex: spread?.laneIndex ?? 0,
+            laneCount: spread?.laneCount ?? 1,
+            ...presentation,
+        }
+    }
+
+    // An edge that stops floating moves its endpoints back to its fixed
+    // ports. While they move, it draws from the ports' sides without port
+    // offsets or bend points; the returned config is null once they arrive,
+    // and the edge then draws its fixed geometry and forgets its motion.
+    private returningEdgeConfig(
+        edgeConfig: EdgeConfig,
+        worldNodeMap: Map<string, NodeConfig>,
+        transitionDuration: number,
+    ): EdgeConfig | null {
+        const id = edgeConfig.id
+        const source = worldNodeMap.get(edgeConfig.source.nodeId)
+        const target = worldNodeMap.get(edgeConfig.target.nodeId)
+        const placement = projectEdgePlacement(edgeConfig, worldNodeMap)
+
+        if (
+            !placement
+            || !source
+            || !target
+        )
             return null
+
+        this.endpointMotion.retarget(
+            id,
+            placement,
+            {
+                source: placement.source.side,
+                target: placement.target.side,
+            },
+            {
+                source,
+                target,
+            },
+            transitionDuration,
+        )
+
+        if (!this.endpointMotion.isMoving(id))
+            return null
+
+        return {
+            ...edgeConfig,
+            source: {
+                nodeId: edgeConfig.source.nodeId,
+                position: placement.source.side,
+                t: placement.source.t,
+            },
+            target: {
+                nodeId: edgeConfig.target.nodeId,
+                position: placement.target.side,
+                t: placement.target.t,
+            },
+            bendPoints: undefined,
         }
     }
 
@@ -1036,6 +1412,8 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             this.cachedWorldNodeMap = null
             this.cachedConnectorData = []
             this.cachedFlattenedEdgePaths.clear()
+            this.endpointMotion.clear()
+            this.movingEdgeIds.clear()
             this.config.onConnectorGeometry?.([])
             this.config.onDraftChange?.(null)
 
@@ -1094,49 +1472,78 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         const scaledMarkerOffset = edgeScaledSizes.markerOffset
         const scaledClickAreaWidth = edgeScaledSizes.clickAreaWidth
         const scaledMarkerSizeWorld = edgeScaledSizes.markerSize
-        const drawingStrokeWidth = connectorScaling.strokeWidth
-        const drawingMarkerSize = connectorScaling.markerSize
+        const edgeScale: EdgeScale = {
+            markerOffset: scaledMarkerOffset,
+            worldMarkerSize: scaledMarkerSizeWorld,
+        }
         this.currentEdgeClickAreaWidth = scaledClickAreaWidth
 
         // Read CSS connector colors for drawing backend rendering (set as CSS custom props on paneEl)
         const paneStyle = this.view.getComputedStyle(this.config.paneEl)
-        const drawingDefaultColor = paneStyle.getPropertyValue('--connector-line-default-color').trim() || '#000000'
-        const drawingFocusColor = paneStyle.getPropertyValue('--connector-line-focus-color').trim() || '#000000'
-        this.cachedDefaultColor = drawingDefaultColor
-        this.cachedFocusColor = drawingFocusColor
+        this.cachedDefaultColor = paneStyle.getPropertyValue('--connector-line-default-color').trim() || '#000000'
+        this.cachedFocusColor = paneStyle.getPropertyValue('--connector-line-focus-color').trim() || '#000000'
         const connectorData: ConnectorRenderDatum[] = []
-        const drawingEdgeConfigsForCache: Array<{
-            edgeConfig: EdgeConfig
-            isSelected: boolean
-        }> = []
+        const drawingEdgeConfigsForCache: CachedEdgeConfig[] = []
+        const movingEdgeIds = new Set<string>()
+        // Floating motion keys drawn by this render; every other key is forgotten.
+        const floatingKeys = new Set<string>()
+        const floatingSettings = resolveConnectorFloatingEndpointSettings(this.config.settings.floatingEndpoints)
+        const previousWorldNodeMap = this.cachedWorldNodeMap
+        const previousEdgeScale = this.cachedEdgeScale
+        let previousDrawingHoldable: boolean | null = null
+        // Compared only when an in-between pose fails to route.
+        const canHoldPreviousDrawing = (): boolean => {
+            previousDrawingHoldable ??= Boolean(
+                previousWorldNodeMap
+                && previousEdgeScale
+                && isSameEdgeScale(edgeScale, previousEdgeScale)
+                && isSameRoutingGeometry(worldNodeMap, previousWorldNodeMap),
+            )
+
+            return previousDrawingHoldable
+        }
         const addConnectorDatum = (
             edgeConfig: EdgeConfig,
             isSelected: boolean,
+            motionKey?: string,
+            settledEdgeConfig?: EdgeConfig,
         ): void => {
             if (!this.config.onConnectorGeometry)
                 return
 
-            drawingEdgeConfigsForCache.push({
+            const entry: CachedEdgeConfig = {
                 edgeConfig,
                 isSelected,
-            })
-            const drawingDatum = this.createConnectorDatum(
-                edgeConfig,
+                motionKey,
+                ...(settledEdgeConfig ? { settledEdgeConfig } : {}),
+            }
+            drawingEdgeConfigsForCache.push(entry)
+            const drawingDatum = this.drawCachedEdge(
+                entry,
                 worldNodeMap,
-                {
-                    selected: isSelected,
-                    color: this.remoteSelectedEdges.has(edgeConfig.id) ? drawingFocusColor : drawingDefaultColor,
-                    selectedColor: drawingFocusColor,
-                    strokeWidth: drawingStrokeWidth,
-                    markerSize: drawingMarkerSize,
-                    markerOffset: scaledMarkerOffset,
-                    worldMarkerSize: scaledMarkerSizeWorld,
-                    markerBodyLengthFraction: this.config.markerBodyLengthFraction,
-                },
+                edgeScale,
+                movingEdgeIds,
+                canHoldPreviousDrawing,
             )
 
             if (drawingDatum)
                 connectorData.push(drawingDatum)
+        }
+        // Fixed edges of the previous drawing, read when an edge starts
+        // floating so it moves from where its ports were drawn.
+        let previousFixedDrawing: Map<string, EdgeConfig> | null = null
+        const previousFixedEdge = (edgeId: string): EdgeConfig | undefined => {
+            if (
+                !this.drawingIsMotionOrigin
+                || !this.cachedEdgeConfigs
+            )
+                return undefined
+
+            previousFixedDrawing ??= new Map(
+                this.cachedEdgeConfigs.filter(entry => !entry.motionKey).map(entry => [entry.edgeConfig.id, entry.edgeConfig]),
+            )
+
+            return previousFixedDrawing.get(edgeId)
         }
 
         // Compute spread-out t values for edges sharing the same node+side
@@ -1150,7 +1557,7 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             && !this.connectionInProgress
         ) {
             const ghostEdgeData: ConnectionEdge = {
-                edgeId: '__canvas-proximity-temp', // Use consistent ID
+                edgeId: PROXIMITY_SPREAD_ID, // Use consistent ID
                 sourceNodeId: this.proximityCandidate.sourceNodeId,
                 sourceHandle: this.proximityCandidate.sourceHandle,
                 targetNodeId: this.proximityCandidate.targetNodeId,
@@ -1161,28 +1568,63 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             effectiveEdges.push(ghostEdgeData)
         }
 
-        const spreadEdges = effectiveEdges.map(
-            edge => ({
-                ...edge,
-                sourceHandle: nodeById.get(edge.sourceNodeId)?.ports?.find(port => port.id === edge.sourceHandle)?.direction ?? edge.sourceHandle,
-                targetHandle: nodeById.get(edge.targetNodeId)?.ports?.find(port => port.id === edge.targetHandle)?.direction ?? edge.targetHandle,
-            }),
-        )
-        const spreadTValues = computeConnectorSpread(
-            spreadEdges,
-            this.nodes,
+        // Floating edges replace their port sides with the sides that face the
+        // other node. The proximity ghost inherits the canvas mode, so it shows
+        // the connector a commit would create.
+        const floatingPlans = planFloatingConnectorEdges(
+            effectiveEdges,
             {
-                isCentered: this.config.isCentered,
-                ...this.config.settings.autoAlign,
+                settings: floatingSettings,
+                renderedSourceNodeId: edge => this.getRenderedEdgeSourceNodeId(
+                    edge,
+                    nodeById,
+                    worldNodeMap,
+                ),
+                bounds: nodeId => worldNodeMap.get(nodeId),
+                previousSides: edgeId => this.endpointMotion.sides(edgeId),
             },
         )
+        const spreadEdges = effectiveEdges.map(edge => {
+            const plan = floatingPlans.get(edge.edgeId)
 
-        // Update proximity candidate T-values with computed ones so commit uses them too
+            return plan
+                ? {
+                    ...edge,
+                    sourceNodeId: plan.sourceNodeId,
+                    sourceHandle: plan.sides.source,
+                    targetHandle: plan.sides.target,
+                }
+                : {
+                    ...edge,
+                    sourceHandle: nodeById.get(edge.sourceNodeId)?.ports?.find(port => port.id === edge.sourceHandle)?.direction ?? edge.sourceHandle,
+                    targetHandle: nodeById.get(edge.targetNodeId)?.ports?.find(port => port.id === edge.targetHandle)?.direction ?? edge.targetHandle,
+                }
+        })
+        const spreadTValues = floatingPlans.size
+            ? this.computeFloatingSpread(
+                spreadEdges,
+                effectiveEdges,
+                floatingPlans,
+                nodeById,
+            )
+            : computeConnectorSpread(
+                spreadEdges,
+                this.nodes,
+                {
+                    isCentered: this.config.isCentered,
+                    ...this.config.settings.autoAlign,
+                },
+            )
+
+        // Update proximity candidate T-values with computed ones so commit uses them too.
+        // A floating ghost's values belong to its floating sides, not the stored
+        // ports, so the committed edge keeps centered port anchors.
         if (
             this.proximityCandidate
             && !this.connectionInProgress
+            && !floatingPlans.has(PROXIMITY_SPREAD_ID)
         ) {
-            const computed = spreadTValues.get('__canvas-proximity-temp')
+            const computed = spreadTValues.get(PROXIMITY_SPREAD_ID)
 
             if (computed) {
                 this.proximityCandidate.sourceT = computed.sourceT
@@ -1209,6 +1651,62 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 ? 'left'
                 : storedTarget
             const isSelected = e.edgeId === this.selectedEdgeId
+            const floatingPlan = floatingPlans.get(e.edgeId)
+
+            if (floatingPlan) {
+                // An edge that starts floating moves from its drawn ports.
+                const origin = this.endpointMotion.has(e.edgeId)
+                    ? undefined
+                    : previousFixedEdge(e.edgeId)
+                const originPlacement = origin
+                    && origin.source.nodeId === floatingPlan.sourceNodeId
+                    && origin.target.nodeId === e.targetNodeId
+                    && previousWorldNodeMap
+                    ? projectEdgePlacement(origin, previousWorldNodeMap)
+                    : null
+
+                if (originPlacement)
+                    this.endpointMotion.place(
+                        e.edgeId,
+                        originPlacement,
+                        {
+                            source: originPlacement.source.side,
+                            target: originPlacement.target.side,
+                        },
+                    )
+
+                addConnectorDatum(
+                    this.floatingEdgeConfig(
+                        e.edgeId,
+                        e.edgeId,
+                        floatingPlan,
+                        e.targetNodeId,
+                        spreadTValues.get(e.edgeId),
+                        floatingSettings.transitionDuration,
+                        {
+                            pathType: e.pathType ?? this.config.settings.lineCurve,
+                            marker: this.targetMarkerFor(
+                                e,
+                                edgeTargetNode,
+                                isSelected,
+                            ),
+                            markerStart: this.config.sourceMarker?.(
+                                nodeById.get(e.sourceNodeId),
+                                isSelected,
+                                e,
+                            ),
+                        },
+                    ),
+                    isSelected,
+                    e.edgeId,
+                )
+                floatingKeys.add(e.edgeId)
+
+                if (this.destroyed)
+                    return
+
+                continue
+            }
 
             // Use spread t values to prevent convergence, fall back to stored values
             const tValues = spreadTValues.get(e.edgeId)
@@ -1265,11 +1763,11 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 }
             }
 
-            const targetMarker = this.config.targetMarker?.(
+            const targetMarker = this.targetMarkerFor(
+                e,
                 edgeTargetNode,
                 isSelected,
-                e,
-            ) ?? (isSelected ? 'arrowhead-selected' : 'arrowhead')
+            )
             const renderedSourceNodeId = this.getRenderedEdgeSourceNodeId(
                 e,
                 nodeById,
@@ -1298,11 +1796,32 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 pathType: e.pathType ?? this.config.settings.lineCurve,
                 bendPoints: e.bendPoints,
                 marker: targetMarker,
+                markerStart: this.config.sourceMarker?.(
+                    nodeById.get(e.sourceNodeId),
+                    isSelected,
+                    e,
+                ),
                 laneIndex: tValues?.laneIndex ?? 0,
                 laneCount: tValues?.laneCount ?? 1,
             }
+            const returning = this.endpointMotion.has(e.edgeId)
+                ? this.returningEdgeConfig(
+                    edgeConfig,
+                    worldNodeMap,
+                    floatingSettings.transitionDuration,
+                )
+                : null
 
-            addConnectorDatum(edgeConfig, isSelected)
+            if (returning) {
+                addConnectorDatum(
+                    returning,
+                    isSelected,
+                    e.edgeId,
+                    edgeConfig,
+                )
+                floatingKeys.add(e.edgeId)
+            } else
+                addConnectorDatum(edgeConfig, isSelected)
 
             if (this.destroyed)
                 return
@@ -1462,38 +1981,64 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
             && !this.connectionInProgress
         ) {
             // Retrieve computed values or fall back to candidate/default
-            const computed = spreadTValues.get('__canvas-proximity-temp')
+            const computed = spreadTValues.get(PROXIMITY_SPREAD_ID)
             const sourceT = computed?.sourceT ?? this.proximityCandidate.sourceT
             const targetT = computed?.targetT ?? this.proximityCandidate.targetT
-
-            const ghostEdge: EdgeConfig = {
-                id: '__canvas-proximity-edge',
-                source: this.buildEdgeAnchor(
-                    this.proximityCandidate.sourceNodeId,
-                    this.proximityCandidate.sourceHandle,
-                    sourceT,
-                    nodeById,
-                ),
-                target: this.buildEdgeAnchor(
-                    this.proximityCandidate.targetNodeId,
-                    this.proximityCandidate.targetHandle,
-                    targetT,
-                    nodeById,
-                ),
+            const ghostPlan = floatingPlans.get(PROXIMITY_SPREAD_ID)
+            const ghostPresentation = {
                 pathType: this.config.settings.lineCurve,
                 marker: 'arrowhead',
                 lineStyle: 'dashed',
-            }
-            addConnectorDatum(ghostEdge, false)
+            } as const
+
+            const ghostEdge: EdgeConfig = ghostPlan
+                ? this.floatingEdgeConfig(
+                    PROXIMITY_EDGE_ID,
+                    PROXIMITY_SPREAD_ID,
+                    ghostPlan,
+                    this.proximityCandidate.targetNodeId,
+                    computed,
+                    floatingSettings.transitionDuration,
+                    ghostPresentation,
+                )
+                : {
+                    id: PROXIMITY_EDGE_ID,
+                    source: this.buildEdgeAnchor(
+                        this.proximityCandidate.sourceNodeId,
+                        this.proximityCandidate.sourceHandle,
+                        sourceT,
+                        nodeById,
+                    ),
+                    target: this.buildEdgeAnchor(
+                        this.proximityCandidate.targetNodeId,
+                        this.proximityCandidate.targetHandle,
+                        targetT,
+                        nodeById,
+                    ),
+                    ...ghostPresentation,
+                }
+
+            if (ghostPlan)
+                floatingKeys.add(PROXIMITY_SPREAD_ID)
+
+            addConnectorDatum(
+                ghostEdge,
+                false,
+                ghostPlan ? PROXIMITY_SPREAD_ID : undefined,
+            )
 
             if (this.destroyed)
                 return
         }
 
+        this.endpointMotion.retain(floatingKeys)
+        this.movingEdgeIds = movingEdgeIds
         this.config.onConnectorGeometry?.(connectorData)
         this.config.onDraftChange?.(draft)
         this.cachedEdgeConfigs = drawingEdgeConfigsForCache
+        this.cachedEdgeScale = edgeScale
         this.cachedWorldNodeMap = worldNodeMap
+        this.drawingIsMotionOrigin = true
         this.cachedConnectorData = connectorData
         this.cachedFlattenedEdgePaths.clear()
 
@@ -1533,29 +2078,26 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 clickAreaWidth: connectorScaling.clickAreaWidth,
                 markerSize: connectorScaling.markerSize,
             }
-        const scaledMarkerOffset = edgeScaledSizes.markerOffset
         this.currentEdgeClickAreaWidth = edgeScaledSizes.clickAreaWidth
-        const scaledMarkerSizeWorld = edgeScaledSizes.markerSize
-
+        const edgeScale: EdgeScale = {
+            markerOffset: edgeScaledSizes.markerOffset,
+            worldMarkerSize: edgeScaledSizes.markerSize,
+        }
+        // A held drawing keeps its marker gaps, so it is reused only when the
+        // zoom leaves them unchanged.
+        const previousScale = this.cachedEdgeScale
+        const holdable = previousScale ? isSameEdgeScale(edgeScale, previousScale) : false
+        this.cachedEdgeScale = edgeScale
         const connectorData: ConnectorRenderDatum[] = []
+        const movingEdgeIds = new Set<string>()
 
-        for (const {
-            edgeConfig,
-            isSelected,
-        } of this.cachedEdgeConfigs) {
-            const drawingDatum = this.createConnectorDatum(
-                edgeConfig,
+        for (const entry of this.cachedEdgeConfigs) {
+            const drawingDatum = this.drawCachedEdge(
+                entry,
                 this.cachedWorldNodeMap,
-                {
-                    selected: isSelected,
-                    color: this.remoteSelectedEdges.has(edgeConfig.id) ? this.cachedFocusColor : this.cachedDefaultColor,
-                    selectedColor: this.cachedFocusColor,
-                    strokeWidth: connectorScaling.strokeWidth,
-                    markerSize: connectorScaling.markerSize,
-                    markerOffset: scaledMarkerOffset,
-                    worldMarkerSize: scaledMarkerSizeWorld,
-                    markerBodyLengthFraction: this.config.markerBodyLengthFraction,
-                },
+                edgeScale,
+                movingEdgeIds,
+                () => holdable,
             )
 
             if (this.destroyed)
@@ -1565,11 +2107,74 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
                 connectorData.push(drawingDatum)
         }
 
+        this.movingEdgeIds = movingEdgeIds
         this.cachedConnectorData = connectorData
         this.cachedFlattenedEdgePaths.clear()
         this.config.onConnectorGeometry(connectorData)
 
         return true
+    }
+
+    // Draws the next animation frame of floating endpoints from the cached
+    // geometry. Only edges that are moving, or were moving in the previous
+    // drawing, are routed again; hit testing and menus read the same data.
+    private renderEndpointMotionFrame(): void {
+        if (
+            this.destroyed
+            || !this.cachedEdgeConfigs
+            || !this.cachedWorldNodeMap
+            || !this.cachedEdgeScale
+            || !this.config.onConnectorGeometry
+        )
+            return
+
+        const previous = new Map(
+            this.cachedConnectorData.map(datum => [datum.id, datum]),
+        )
+        const connectorData: ConnectorRenderDatum[] = []
+        const movingEdgeIds = new Set<string>()
+        let changed = false
+
+        for (const entry of this.cachedEdgeConfigs) {
+            const id = entry.edgeConfig.id
+
+            if (
+                !entry.motionKey
+                || (!this.movingEdgeIds.has(id) && !this.endpointMotion.isMoving(entry.motionKey))
+            ) {
+                const held = previous.get(id)
+
+                if (held)
+                    connectorData.push(held)
+
+                continue
+            }
+
+            changed = true
+            // Frames reuse the drawn nodes and scale, so the previous drawing
+            // was validated against the same geometry.
+            const drawingDatum = this.drawCachedEdge(
+                entry,
+                this.cachedWorldNodeMap,
+                this.cachedEdgeScale,
+                movingEdgeIds,
+                () => true,
+            )
+
+            if (this.destroyed)
+                return
+
+            if (drawingDatum)
+                connectorData.push(drawingDatum)
+        }
+
+        this.movingEdgeIds = movingEdgeIds
+
+        if (!changed)
+            return
+
+        this.cachedConnectorData = connectorData
+        this.config.onConnectorGeometry(connectorData)
     }
 
     private paneClickHandler: ((e: MouseEvent) => void) | null = null
@@ -1836,9 +2441,13 @@ export class ConnectionManager<Node extends ConnectionNode = ConnectionNode> {
         }
 
         this.geometry.clear()
+        this.endpointMotion.destroy()
+        this.movingEdgeIds.clear()
+        this.drawingIsMotionOrigin = false
         this.nodes = []
         this.edges = []
         this.cachedEdgeConfigs = null
+        this.cachedEdgeScale = null
         this.cachedWorldNodeMap = null
         this.cachedConnectorData = []
         this.cachedFlattenedEdgePaths.clear()

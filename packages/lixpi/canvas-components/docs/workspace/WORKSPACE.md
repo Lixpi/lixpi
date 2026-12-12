@@ -5,7 +5,7 @@ description: Product canvas behavior, host ports, generated-output presentation 
 
 # Lixpi workspace canvas
 
-This package renders Lixpi's workspace: Asset-backed documents, images, video, audio, document posters, registered Capability Artifacts and API-declared branch markers. The bottom-center composer submits prompts; the right panel hosts libraries and generated-output details. Conversations are Asset documents, not a required canvas node type.
+This package renders Lixpi's workspace: Asset-backed documents, images, video, audio, document posters, registered Capability Artifacts, API-declared branch markers and configurable shapes. The bottom-center composer submits prompts; the right panel hosts libraries and generated-output details. Conversations are Asset documents, not a required canvas node type.
 
 The [package reference](README.md) describes individual owners and public entrypoints. [Canvas Engine](../../../canvas-engine/README.md) owns rendering, input, geometry and connectors. [Canvas Components](../../README.md) owns reusable media surfaces and effects. UI-kit retains general panels, menus, tooltips, playback controls, footers and icons; UI Primitives retains DOM, SVG and gradient utilities.
 
@@ -32,6 +32,9 @@ Concrete Capability schemas, tools and Artifact bodies remain in Capability Syst
 | Capability Artifact | Module-registered body/editor, full-content height measurement and shared generated-output review/history |
 | Operation status | Upload/conversion or generation problem presentation with admitted retry/edit/dismiss actions |
 | Branch marker | Submitted prompt atoms, reasoning/request progress, API lineage identity and stop/review actions |
+| Shape | Rectangle or ellipse with stored fill, radius, border, shadow and plain-text label; no Asset, free resize down to a small minimum |
+
+Every node above is drawn in a `CanvasBasicNode` frame. Each type's stylesheet supplies its theme appearance, and a shape's stored configuration overrides it on that node.
 
 Plain clicking non-editor content selects a node; modifier-click toggles membership. Empty-space interaction clears selection or starts marquee selection. Editor content retains text selection. Corner hover reveals only the relevant resize control. Selection remains runtime state.
 
@@ -79,6 +82,8 @@ Insertion uses the visible world area. Reference-root placement considers explic
 
 Lixpi starts connections through node-menu actions and does not enable proximity connection. Engine named-port handles remain available to other consumers. Product policies align media anchors with the visible media/circle bounds and branch edges with the appropriate model circle. Message-level source anchors retain their supplied turn identity.
 
+A connection stored with only its two node IDs, such as one an agent creates, gets safe defaults from the workspace rather than from whoever created it. Its ends attach to the sides that face each other, unspecified attachment fractions spread along those sides without crossing, and the obstacle-aware `orthogonal` path routes it around other nodes. A connector into a shape attaches at the middle of the side unless attaching elsewhere draws a straight line, and connectors that share a side divide it in order. Documents and threads keep sliding the attachment toward their source. Every arrowhead has the size from the connector settings, and neither a stored edge nor an agent can change it. Moving or resizing a node re-evaluates those choices. Stored handles, fractions and path types stay fixed, and a changed `lineCurve` setting reaches every edge without a stored path. When local detours cannot clear the surrounding nodes, the engine reports `OrthogonalRoutingError` and omits that drawing while the edge stays in the workspace.
+
 Edges describe relationships and lineage, not implicit AI context. Selected edges can be deleted or reconnected; accepted changes enter the workspace write session immediately. [Engine connectors](../../../canvas-engine/docs/EDGES-AND-CONNECTIONS.md) covers routing and coordinate scaling.
 
 ## Details, libraries and context
@@ -99,7 +104,7 @@ The composer snapshots only explicit chips and inline prompt-reference atoms. Ed
 
 `WorkspaceAssetProjection` loads Assets reachable from canvas nodes, generated conversation metadata, markers and active conversation, then follows lineage source IDs. It prioritizes conversations and batches document snapshots; opening a workspace does not enumerate entire catalogs.
 
-`WorkspaceAssetSynchronization` refreshes already-loaded Assets through instance subscriptions and periodic reconciliation. It also watches the canvas the host supplies, so a placement that references an uncached Asset, such as a document a collaborator or agent just created, loads and hydrates that Asset immediately. The Asset event for a new placement can arrive before or after the canvas change. An event about an Asset the canvas does not reference is ignored, so organization-wide events never load unrelated Assets, and every load goes through the workspace-scoped Asset read the server authorizes. While a full workspace load is running the host reports no canvas, and the check runs again when that load settles. A rejected load is not retried on each canvas change; it waits for an Asset event, a reconnect or the periodic reload. Older fetches cannot resurrect deleted Assets or overwrite a newer refresh. Hydration mounts newly available editors in place without destroying unrelated nodes.
+`WorkspaceAssetSynchronization` refreshes already-loaded Assets through instance subscriptions and periodic reconciliation. It also watches the canvas the host supplies, so a placement that references an uncached Asset, such as a document a collaborator or agent just created, loads and hydrates that Asset immediately. The Asset event for a new placement can arrive before or after the canvas change. An event about an Asset the canvas does not reference is ignored, so organization-wide events never load unrelated Assets, and every load goes through the workspace-scoped Asset read the server authorizes. While a full workspace load is running the host reports no canvas, and the check runs again when that load settles. A rejected load is not retried on each canvas change; it waits for an Asset event, a reconnect or the periodic reload. Older fetches cannot resurrect deleted Assets or overwrite a newer refresh. Hydration mounts newly available editors in place without destroying unrelated nodes. While such a node waits for its content, it shows a spinner inside itself; only nodes present when the workspace is first presented share the pane-wide loading layer.
 
 Editor factories supply the shared ProseMirror authority driver. Each placement owns its editor scope and lease callbacks. Detached conversation editors own streaming projection and queued submission; connect transport before activation because activation can submit synchronously. Scene replacement closes admission before releasing callbacks and pending activation.
 

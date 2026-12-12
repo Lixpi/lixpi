@@ -81,6 +81,22 @@ export type WorkspaceBranchMarkerPresentationPorts = {
     ) => void
 }
 
+export const getWorkspaceBranchMarkerLabel = (
+    node: BranchMarkerNode,
+    isPreflight: boolean,
+): string => {
+    if (isPreflight)
+        return 'Preparing branch'
+
+    if (node.type === 'branchOrigin')
+        return 'Start branch'
+
+    if (node.type === 'branchFork')
+        return 'Fork branch'
+
+    return 'Continue branch'
+}
+
 export class WorkspaceBranchMarkerPresentation {
     private readonly actions = new Map<string, BranchMarkerActions>()
     private readonly contents = new Map<string, Lifetime>()
@@ -188,7 +204,7 @@ export class WorkspaceBranchMarkerPresentation {
             : undefined
         const content = new BranchMarkerContent({
             document: this.ports.document,
-            label: this.getTypeLabel(node),
+            label: getWorkspaceBranchMarkerLabel(node, this.ports.getUiPhase(node) === 'preflight'),
             headerHeight: node.dimensions.height,
             promptParts: this.ports.getPromptParts(node, preview),
             renderReference: createCanvasPromptReferenceRenderer({
@@ -289,19 +305,6 @@ export class WorkspaceBranchMarkerPresentation {
             },
         )
         this.ports.openDetails(node.nodeId)
-    }
-
-    private getTypeLabel(node: BranchMarkerNode): string {
-        if (this.ports.getUiPhase(node) === 'preflight')
-            return 'Preparing branch'
-
-        if (node.type === 'branchOrigin')
-            return 'Start branch'
-
-        if (node.type === 'branchFork')
-            return 'Fork branch'
-
-        return 'Continue branch'
     }
 
     private isMarker(node: CanvasNode): node is BranchMarkerNode {

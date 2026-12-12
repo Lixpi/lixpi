@@ -183,7 +183,10 @@ describe('workspace collaboration camera', () => {
         draft.value = 'Unsent draft'
         main.append(draft)
         const destroyGraph = vi.fn()
-        const mount = vi.fn(async () => ({ destroy: destroyGraph }))
+        const mount = vi.fn(async () => ({
+            updateConversation: vi.fn(),
+            destroy: destroyGraph,
+        }))
         const pages = new WorkspaceCanvasPages(main, mount)
         pages.setWorkspace('workspace')
         document.body.append(pages.element)

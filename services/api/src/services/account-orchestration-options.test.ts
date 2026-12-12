@@ -17,10 +17,14 @@ import {
     getAgentRunnerCustomerId,
     readAccountConversationLocalModels,
     readAccountOrchestrationOptions,
+    readAccountWorkspaceAgentInventory,
+    readConnectedLeadChoices,
     validateAccountOrchestrationUpdate,
 } from './account-orchestration-options.ts'
 import { AccountRequestContext } from './account-request-context.ts'
 import { parseAccountPreferences } from './account-preferences.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
+import User from '../models/user.ts'
 
 const scope: AgentOrchestrationParticipantScope = {
     kind: 'participant',
@@ -107,7 +111,10 @@ describe('Agent orchestration preferences', () => {
         })
         const assertActive = vi.fn()
         const current = vi.spyOn(AccountRequestContext, 'current').mockReturnValue({
-            account: { identityKey },
+            account: {
+                identityKey,
+                subject: 'user',
+            },
             assertActive,
         } as never)
 
@@ -118,6 +125,100 @@ describe('Agent orchestration preferences', () => {
         current.mockReturnValue(undefined)
         await expect(readAccountConversationLocalModels()).resolves.toEqual([])
         expect(listLocalModels).toHaveBeenCalledOnce()
+    })
+
+    it('uses the verified standalone account for runner inventory and does not resolve another user’s profiles', async () => {
+        const { listProfiles } = ports()
+        const inventory = vi.fn(async () => [])
+        configureAccountOrchestrationOptions({
+            listProfiles,
+            listTiers: async () => [],
+            authorizeParticipant: async () => false,
+            readWorkspaceAgentInventory: inventory,
+        })
+
+        await RunnerAccountIdentity.run({
+            subject: 'user',
+            identityKey,
+        }, async () => {
+            await expect(readAccountOrchestrationOptions('user')).resolves.toMatchObject({ profiles: [profile] })
+            await readAccountWorkspaceAgentInventory()
+            await expect(readAccountOrchestrationOptions('another-user')).resolves.toMatchObject({ profiles: [] })
+        })
+
+        expect(listProfiles).toHaveBeenCalledExactlyOnceWith(getAgentRunnerCustomerId(identityKey))
+        expect(inventory).toHaveBeenCalledExactlyOnceWith(identityKey)
+    })
+
+    it('offers the connected account profile on its own runner under the configured sign-in policy', async () => {
+        const live = {
+            ...profile,
+            harness: 'codex' as const,
+            owner: 'customer' as const,
+            authModes: ['customer-sign-in' as const, 'customer-api-key' as const],
+            codexSettingsSignIn: true as const,
+        }
+        const inventory = vi.fn(async () => [{
+            harness: 'codex' as const,
+            connection: 'connected' as 'connected' | 'disconnected',
+            runnerAvailability: 'busy' as const,
+        }])
+        configureAccountOrchestrationOptions({
+            listProfiles: async () => [profile],
+            listLiveProfiles: async () => [
+                {
+                    ...live,
+                    runnerId: 'different-runner',
+                },
+                {
+                    ...live,
+                    profileId: 'different-account',
+                    codexSettingsSignIn: undefined,
+                },
+                live,
+            ],
+            listTiers: async () => [],
+            authorizeParticipant: async () => false,
+            workspaceAgentRunnerId: profile.runnerId,
+            readWorkspaceAgentInventory: inventory,
+        })
+        vi.spyOn(AccountRequestContext, 'current').mockReturnValue({
+            account: {
+                identityKey,
+                subject: 'user',
+            },
+            assertActive: vi.fn(),
+        } as never)
+        const user = vi.spyOn(User, 'get').mockResolvedValue({
+            preferences: {
+                orchestration: {
+                    defaults: { authMode: 'customer-sign-in' },
+                    overrides: [],
+                },
+            },
+        } as never)
+
+        await expect(readConnectedLeadChoices(scope, 'user', 'codex')).resolves.toEqual([{
+            ...profile,
+            harness: 'codex',
+            authMode: 'customer-sign-in',
+        }])
+
+        user.mockResolvedValue({
+            preferences: {
+                orchestration: {
+                    defaults,
+                    overrides: [],
+                },
+            },
+        } as never)
+        await expect(readConnectedLeadChoices(scope, 'user', 'codex')).resolves.toEqual([])
+        inventory.mockResolvedValue([{
+            harness: 'codex',
+            connection: 'disconnected',
+            runnerAvailability: 'busy',
+        }])
+        await expect(readConnectedLeadChoices(scope, 'user', 'codex')).resolves.toEqual([])
     })
 
     it('resolves account, profile and exact participant generation in order', () => {
@@ -183,7 +284,10 @@ describe('Agent orchestration preferences', () => {
             listProfiles,
             authorizeParticipant,
         } = ports()
-        vi.spyOn(AccountRequestContext, 'current').mockReturnValue({ account: { identityKey } } as never)
+        vi.spyOn(AccountRequestContext, 'current').mockReturnValue({ account: {
+            identityKey,
+            subject: 'user',
+        } } as never)
 
         expect(await readAccountOrchestrationOptions()).toEqual({
             enrollmentAvailable: true,

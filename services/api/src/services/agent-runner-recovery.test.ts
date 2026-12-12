@@ -21,6 +21,7 @@ import { AgentRunnerLeaseMonitor } from './agent-runner-lease-monitor.ts'
 import { AgentRunnerTakeover } from './agent-runner-takeover.ts'
 import { type AgentRunnerDirectory } from './agent-runner-directory.ts'
 import { getAgentRunnerCustomerId } from './account-orchestration-options.ts'
+import { RunnerAccountIdentity } from './runner-account-identity.ts'
 import { createConversationExecutionFixture } from '../llm/agent/conversation-test-support.ts'
 import { ConversationSessionService } from '../llm/agent/conversation-session.ts'
 import { ConversationSessionMaintenance } from '../llm/agent/conversation-session-maintenance.ts'
@@ -141,8 +142,17 @@ const fixtures = async () => {
     }
 }
 
-beforeEach(() => vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false'))
-afterEach(() => vi.unstubAllEnvs())
+beforeEach(() => {
+    vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'false')
+    vi.spyOn(RunnerAccountIdentity, 'forStoredSubject').mockImplementation(async subject => ({
+        subject,
+        identityKey: account(subject).identityKey,
+    }))
+})
+afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+})
 
 describe('runner recovery composition', () => {
     it.each([
@@ -475,7 +485,8 @@ describe('runner recovery composition', () => {
         expect(await repository.read(partition, dispatchKey)).toEqual(job)
     })
 
-    it('requires owner account admission in a shared session even if the lost editor has admission', async () => {
+    it('requires the hosted owner’s admission in a shared session even if the lost editor has admission', async () => {
+        vi.stubEnv('ACCOUNT_ADMISSION_ENABLED', 'true')
         const fixture = await fixtures()
         const inventory = vi.fn()
         const command = vi.fn()

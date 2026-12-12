@@ -39,7 +39,7 @@ The shared configuration runner writes the ignored repository metadata file `env
 
 ### 2. Review the generated environment
 
-The generated local environment sets `METRICS_ENABLED=false`. Enable it only when the deployed stack includes a responder for `metrics.provider.request.authorize`; otherwise the API rejects generation before it calls a model.
+The generated environment defaults to `METRICS_ENABLED=false` and `ACCOUNT_ADMISSION_ENABLED=false`. These independently control provider usage reporting and the optional account-admission integration. Standalone deployments do not need either private service. `VITE_ACCOUNT_ONBOARDING_ENABLED` separately enables the browser's account-onboarding check and also defaults to `false`. Enable an integration only when its matching services and configuration are ready; an unavailable enabled integration is not silently disabled. See [Authentication](AUTHENTICATION.md) and [Usage Reporting](../../packages/lixpi/usage-reporter/README.md).
 
 ### 3. Initialize infrastructure
 
@@ -117,6 +117,21 @@ The portal is served at `http://localhost:3002`. `VITE_USER_PORTAL_URL` is requi
 Some dependencies are baked into a service's image at build time (for example, the `ffmpeg` binary in the `api` image used for video poster extraction) rather than bind-mounted. After changing a service's `Dockerfile` or its system/package dependencies, rebuild that container by running `./run.sh`, switching **Containers** to **Rebuild** and selecting only it — a plain `up` will keep running the stale image.
 {% /callout %}
 
+### Canvas renderer
+
+To enable Workspace Canvas image capture locally, run `./run.sh`, choose **Start services**, and select **Canvas Renderer** alongside the API and the other services you need. Choose **Rebuild** when the renderer code or its dependencies change. The base selection leaves this service disabled. When the worker is absent, capture requests return `CANVAS_RENDER_UNAVAILABLE` and the rest of the API stays available.
+
+The worker receives a frozen Canvas revision and the authorized resources needed to draw it over a Unix socket shared with the API. It runs without a network, opens a fresh Chromium context for each admitted request, and returns the PNG from the shared Canvas renderer. A dropped API request closes its render context. Production needs an API-side worker and a task-local socket volume mounted into both containers.
+
+Each admitted request logs its HTTP outcome, dimensions, byte counts, and elapsed times for browser context setup and PNG export when those stages are reached.
+
+Run the socket tests with a fake render driver:
+
+```bash
+docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T lixpi-typescript-test-runner canvas-renderer
+```
+
+
 ## Profiling the Web UI
 
 The Vite dev server enables profiling only when `VITE_CLIENT_PERFORMANCE_DEBUG = true`. With the flag off, Vite removes the reporter import and timing calls from the app modules it serves. Production builds always remove them.
@@ -167,7 +182,7 @@ For the full AWS deployment story (Pulumi, ECS/Fargate, CloudFront, the NATS clu
 
 ## Local authentication
 
-LocalAuth0 provides zero-config Auth0 mocking for offline development — it generates RS256 keypairs, issues JWTs matching production Auth0's OAuth flows, and persists state in a Docker volume. No Auth0 account or internet connection is required.
+LocalAuth0 provides Auth0 mocking for offline development. It generates RS256 keypairs and issues JWTs through OAuth flows. Its signing keys and configuration changes stay in memory and reset on restart; application records live in DynamoDB Local. No Auth0 account or internet connection is required.
 
 - **Configuration:** `MOCK_AUTH0` in your `.env.<stage-name>` file is the only switch. Set it to `true` to sign in with LocalAuth0 (the default in the local environment) or `false` to use the Auth0 tenant in `AUTH0_DOMAIN`, then restart the stack. The API, both browser apps and NATS all follow it, and a local signed NATS registration already covers both providers, so switching never needs the wizard.
 - **Default user:** `test@local.dev` / `local|test-user-001`.
@@ -175,7 +190,7 @@ LocalAuth0 provides zero-config Auth0 mocking for offline development — it gen
 
 See [`services/localauth0/README.md`](../../services/localauth0/README.md) for endpoints, default claims, and troubleshooting, and [Authentication](AUTHENTICATION.md) for how it fits the dual-auth model.
 
-LocalAuth0 provider calls use the enabled usage-reporting integration and the paired responder's local policy. The responder records actual usage and available cost estimates without requiring funds or checking balances. Its local startup workflow projects the selected main environment's authentication settings into a small nonsecret policy file and validates the existing fixture account. Keep `METRICS_ENABLED=true`; disabling reporting discards measurements. The [authorization guide](../../packages/lixpi/usage-reporter/documentation/REQUEST-AUTHORIZATION.md) describes the local boundary and production rejection rules.
+Provider usage reporting is disabled by default, so LocalAuth0 provider calls do not need a usage responder. Set `METRICS_ENABLED=true` only for a deployment with a configured responder. When enabled, the responder authorizes each provider request and records usage; if authorization is unavailable, the request is denied before the provider call. Usage and completion records are retained for retry if delivery fails. `METRICS_FAIL_OPEN=true` is rejected when reporting is enabled. See the [authorization guide](../../packages/lixpi/usage-reporter/documentation/REQUEST-AUTHORIZATION.md) for the local responder policy and receipt recovery.
 
 For tests of hosted account provisioning and normal account authorization, use the [hosted account configuration commands](../../dev-tools/config-utils/README.md). The account service's `documentation/platform/DEVELOPMENT.md`, under **Automated sign-in inbox**, documents SES test addresses and the Docker helper that reads Auth0 codes from S3. Use that flow before requesting manual code entry; reuse an existing test recipient when its organization and credit are required.
 

@@ -26,9 +26,17 @@ Denied, cancelled or malformed callbacks stop protected startup and leave the si
 | Native NATS tool | NKey signature over the broker nonce | Registered public user NKey |
 | Embedded dispatcher | Restricted bootstrap password | Broker configuration, in-process connection only |
 
+`ACCOUNT_ADMISSION_ENABLED` independently controls the optional account-admission integration and defaults to `false`. When enabled, its signed broker registration, admission service, control stream, provisioning and identity-provider configuration must be deployed together. A failure in the enabled integration does not disable its enforcement. Provider usage reporting is configured separately with `METRICS_ENABLED`; see [Usage Reporting](../../packages/lixpi/usage-reporter/README.md).
+
 The Go verifier handles connection credentials. `@lixpi/auth-service` supplies service token creation and the API's browser verifier. Native NEX, backup, and operator clients use the raw challenge path. The broker's native NKey entries enable nonce advertisement; the embedded worker makes the final application admission decision.
 
 Service verification does not require Auth0 or JWKS. Browser verification uses cached provider keys where available and denies admission if the needed key cannot be obtained.
+
+## Standalone accounts
+
+With account admission disabled, the first verified real-auth human access token creates a user, personal organization and owner membership in one transaction. The account is bound to the verified issuer and subject; browser-supplied profile data and private account lookups are not used. Verified profile claims are used when available, and email is optional. Later sign-ins reopen the account only when its organization and membership are coherent.
+
+Existing unbound legacy records and conflicting or partial records are preserved and return `ACCOUNT_SETUP_CONFLICT`. An operator must migrate or repair them explicitly. LocalAuth0 uses its separate fixed local fixture. When account admission is enabled, requests use the hosted admission path instead. A signed browser registration that requires admission while the API setting is disabled prevents startup until the registration and API settings agree.
 
 ## Connection flow
 
@@ -89,6 +97,6 @@ Input credentials and broker request time claims are validated at admission. Bro
 
 ## LocalAuth0
 
-LocalAuth0 issues real RS256 JWTs and exposes JWKS, exercising the production verifier path without an Auth0 account. Its keys, user record, custom claims, and permissions persist in the `localauth0-data` volume. The default test user is `test@local.dev` (`local|test-user-001`). Mock authentication is restricted to `ENVIRONMENT=local`.
+LocalAuth0 issues real RS256 JWTs and exposes JWKS, exercising the production verifier path without an Auth0 account. Its signing keys and configuration changes are held in memory and reset on restart; the fixture user and organization records live in DynamoDB Local. The default test user is `test@local.dev` (`local|test-user-001`). Mock authentication is restricted to `ENVIRONMENT=local`.
 
 See the [LocalAuth0 guide](../../services/localauth0/README.md), [broker operations](../../infrastructure/pulumi/src/resources/NATS-cluster/README.md), and [Go verification guide](../code-quality/testing/GO.md).

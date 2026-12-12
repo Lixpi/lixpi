@@ -433,22 +433,6 @@ export class WorkspaceConversationSessionPanel {
                 if (
                     active
                     && available
-                    && !isLead
-                )
-                    buttons.push(
-                        this.button(
-                            'Make lead',
-                            () => void this.session.send({
-                                kind: 'promote',
-                                participantId,
-                                expectedLeadRevision: status.leadRevision,
-                            }),
-                        ),
-                    )
-
-                if (
-                    active
-                    && available
                     && working
                     && participant.supportedOperations?.includes('steer')
                 )

@@ -7,11 +7,15 @@ import {
 } from 'vitest'
 import {
     createConversationSettings,
+    type AgentHarnessInventoryEntry,
     type ConversationEvent,
     type ConversationEventPayloads,
+    type ConversationNativeAgentActivityPage,
+    type ConversationNativeAgentSummary,
     type ConversationParticipant,
     type ConversationRun,
     type ConversationSessionStatus,
+    type WorkspaceAgentConfigurationState,
 } from '@lixpi/constants'
 import {
     type CanvasOptions,
@@ -25,6 +29,7 @@ import {
     type WorkspaceAgentMonitorSession,
     type WorkspaceAgentMonitorState,
 } from './workspace-agent-monitor.ts'
+import { WorkspaceNativeAgentActivity } from './workspace-native-agent-activity.ts'
 
 const workspaceId = 'workspace'
 const conversationAssetId = 'parent'
@@ -111,6 +116,22 @@ const monitorState = (...sessions: WorkspaceAgentMonitorSession[]): WorkspaceAge
     loading: false,
 })
 
+const observation = (overrides: Partial<ConversationNativeAgentSummary> = {}): ConversationNativeAgentSummary => ({
+    origin: 'harness-native',
+    observationId: 'native-child',
+    sessionGeneration: 1,
+    parentParticipantId: 'helper',
+    parentAttemptId: 'review-attempt',
+    harness: 'codex',
+    parentage: 'root',
+    state: 'running',
+    coverage: 'partial',
+    label: 'Observed reviewer',
+    revision: 4,
+    updatedAt: 4,
+    ...overrides,
+})
+
 const run = (state: ConversationRun['state'], id = 'run'): ConversationRun => ({
     runId: id,
     turnId: `${id}-turn`,
@@ -135,7 +156,400 @@ const run = (state: ConversationRun['state'], id = 'run'): ConversationRun => ({
 const defaultGraph = (source: WorkspaceAgentMonitorState) =>
     visibleWorkspaceAgentsGraph(projectWorkspaceAgentsGraph(source), new Set(), new Set())
 
+const workspaceConfiguration = (): WorkspaceAgentConfigurationState => ({
+    protocolVersion: 1,
+    workspaceId,
+    revision: 1,
+    applied: {
+        settings: {
+            lead: { harnessId: 'lixpi' },
+            nativeSubagents: {
+                codex: false,
+                'claude-code': false,
+            },
+            modelRouting: { kind: 'account-default' },
+        },
+        appliedAt: '2026-12-06T00:00:00.000Z',
+    },
+    canEdit: true,
+    leadOptions: [{
+        lead: { harnessId: 'lixpi' },
+        label: 'Lixpi',
+        available: true,
+    }, {
+        lead: {
+            harnessId: 'codex',
+            profileId: 'codex',
+            runnerId: 'runner',
+        },
+        label: 'Codex',
+        available: true,
+    }],
+    nativeSubagentStatus: {
+        codex: {
+            control: 'unknown',
+            observation: 'unknown',
+        },
+        'claude-code': {
+            control: 'unsupported',
+            observation: 'unknown',
+        },
+    },
+    effectiveModelProfile: {
+        id: 'default',
+        name: 'Lixpi default',
+    },
+    accountDefaultModelProfileId: 'default',
+    accountDefaultModelProfileBelongsToViewer: true,
+    effectiveModelProfileBelongsToViewer: true,
+    modelProfileOptions: [{
+        id: 'default',
+        name: 'Lixpi default',
+    }],
+})
+
+const overview = (
+    configuration?: WorkspaceAgentConfigurationState,
+    readInventory?: () => Promise<AgentHarnessInventoryEntry[]>,
+) => {
+    const setScene = vi.fn<(scene: SceneSnapshot) => void>()
+    const changeLead = vi.fn()
+    const changeModelRouting = vi.fn()
+    const changeNativeSubagents = vi.fn()
+    const disposeCards: Array<() => void> = []
+    const createCanvas = vi.fn((_options: CanvasOptions) => ({
+        ready: Promise.resolve(true),
+        setScene,
+        setConnectionSettings: vi.fn(),
+        destroy: () => disposeCards.forEach(dispose => dispose()),
+    }))
+    const view = new WorkspaceAgentsCanvas(document, {
+        createCanvas,
+        overview: true,
+        workspaceId,
+        readInventory,
+        changeLead,
+        changeModelRouting,
+        changeNativeSubagents,
+    })
+    view.updateConfiguration(configuration)
+    const options = createCanvas.mock.calls[0]![0]
+    const scene = () => setScene.mock.lastCall?.[0] ?? options.scene
+    const card = (nodeId: string) => {
+        const node = scene().nodes.find(item => item.nodeId === nodeId)!
+        const container = document.createElement('div')
+        const mounted = options.registry.get(node.type)!.mount(node, { contentRoot: container } as ComponentContext)
+        document.body.append(container)
+        disposeCards.push(() => {
+            mounted.destroy()
+            container.remove()
+        })
+
+        return {
+            container,
+            button: container.querySelector<HTMLButtonElement>('button.button')!,
+        }
+    }
+
+    return {
+        view,
+        scene,
+        card,
+        changeLead,
+        changeModelRouting,
+        changeNativeSubagents,
+    }
+}
+
+const menuOptions = (trigger: HTMLButtonElement): HTMLElement[] => {
+    trigger.click()
+
+    return Array.from(document.getElementById(trigger.getAttribute('aria-controls')!)!.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+}
+
+describe('system Agents overview', () => {
+    it('moves the lead and edges after confirmed workspace settings arrive', () => {
+        const configuration = workspaceConfiguration()
+        const test = overview(configuration)
+        const frames: FrameRequestCallback[] = []
+        const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback))
+        const reducedMotion = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+
+        try {
+            const original = test.scene()
+            const codex = test.card('codex')
+            expect(test.card('lixpi').container.querySelector('.workspace-agents-node-lead')).not.toBeNull()
+            expect(codex.button.textContent).toBe('Make lead')
+            codex.button.click()
+            const target = configuration.leadOptions[1]!.lead
+            expect(test.changeLead).toHaveBeenCalledExactlyOnceWith(target)
+            expect(test.scene().nodes[0]?.nodeId).toBe('lixpi')
+            expect(frames).toHaveLength(0)
+            test.view.updateConfiguration(configuration, true, 'Applying workspace agent settings.')
+            expect(test.scene().nodes[0]?.nodeId).toBe('lixpi')
+            expect(frames).toHaveLength(0)
+            configuration.applied.settings.lead = target
+            test.view.updateConfiguration(configuration)
+            frames.shift()!(100)
+            expect(test.scene().edges.every(edge => edge.source.nodeId === 'codex')).toBe(true)
+            const previousX = original.nodes.find(node => node.nodeId === 'codex')!.position.x
+            expect(test.scene().nodes[0]?.position.x).toBe(previousX)
+            frames.shift()!(230)
+            expect(test.scene().nodes[0]?.position.x).toBeLessThan(previousX)
+            expect(test.scene().nodes[0]?.position.x).toBeGreaterThan(0)
+            frames.shift()!(400)
+            expect(test.scene().nodes[0]).toMatchObject({
+                nodeId: 'codex',
+                position: { x: 0 },
+                data: { lead: true },
+            })
+        } finally {
+            test.view.destroy()
+            requestFrame.mockRestore()
+            reducedMotion.mockRestore()
+        }
+    })
+
+    it('honors reduced motion for a workspace lead that is not in the viewer’s options', () => {
+        const configuration = workspaceConfiguration()
+        const test = overview(configuration)
+        const reducedMotion = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList)
+        const requestFrame = vi.spyOn(window, 'requestAnimationFrame')
+
+        try {
+            configuration.applied.settings.lead = {
+                harnessId: 'claude-code',
+                profileId: 'unlisted',
+            }
+            test.view.updateConfiguration(configuration)
+            expect(requestFrame).not.toHaveBeenCalled()
+            expect(test.scene().nodes[0]).toMatchObject({
+                nodeId: 'claude-code',
+                data: { lead: true },
+            })
+        } finally {
+            test.view.destroy()
+            requestFrame.mockRestore()
+            reducedMotion.mockRestore()
+        }
+    })
+
+    it('draws system links before inventory or workspace settings resolve', async () => {
+        const inventory = Promise.withResolvers<AgentHarnessInventoryEntry[]>()
+        const test = overview(undefined, () => inventory.promise)
+
+        try {
+            const pending = test.view.refreshInventory()
+            expect(test.scene().edges).toHaveLength(2)
+            expect(test.scene().nodes.map(node => node.nodeId)).toEqual(['lixpi', 'claude-code', 'codex'])
+            inventory.resolve([{
+                harness: 'codex',
+                connection: 'connected',
+                runnerAvailability: 'available',
+            }])
+            await pending
+            expect(test.card('codex').container.textContent).toContain('Connected')
+            expect(test.card('codex').button.disabled).toBe(true)
+            expect(test.scene().edges).toHaveLength(2)
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it('offers available profiles for the same harness through the shared Make lead control', () => {
+        const configuration = workspaceConfiguration()
+        const alternate = {
+            harnessId: 'codex' as const,
+            profileId: 'alternate',
+            runnerId: 'other-runner',
+        }
+        configuration.leadOptions.push({
+            lead: alternate,
+            available: true,
+            label: 'Codex',
+        })
+        const test = overview(configuration)
+
+        try {
+            const control = test.card('codex').button
+            expect(control.textContent).toBe('Make lead')
+            const options = menuOptions(control)
+            expect(options).toHaveLength(2)
+            options[1]!.click()
+            expect(test.changeLead).toHaveBeenCalledExactlyOnceWith(alternate)
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it('shows one effective routing policy with the same shared button treatment as Make lead', () => {
+        const test = overview(workspaceConfiguration())
+
+        try {
+            const lead = test.card('lixpi')
+            const policy = lead.container.querySelector<HTMLButtonElement>('.workspace-agents-profile-actions button')!
+            const makeLead = test.card('codex').button
+            expect(lead.container.textContent).toContain('Model routing policy')
+            expect(policy.textContent).toBe('Lixpi default')
+            expect(policy.className).toBe(makeLead.className)
+            expect(policy.getAttribute('aria-description')).toContain('Applies to every chat in this workspace.')
+            expect(policy.hasAttribute('aria-haspopup')).toBe(false)
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it('displays each effective routing choice once and sends a workspace policy choice', () => {
+        const configuration = workspaceConfiguration()
+        configuration.modelProfileOptions.push({
+            id: 'research',
+            name: 'Research',
+        })
+        const test = overview(configuration)
+
+        try {
+            const policy = test.card('lixpi').container.querySelector<HTMLButtonElement>('.workspace-agents-profile-actions button')!
+            const options = menuOptions(policy)
+            expect(options.map(option => option.textContent)).toEqual(['Research'])
+            options[0]!.click()
+            expect(test.changeModelRouting).toHaveBeenCalledExactlyOnceWith({
+                kind: 'saved-profile',
+                profileId: 'research',
+            })
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it('exposes the account-default reset for a workspace pinned to its single available policy', () => {
+        const configuration = workspaceConfiguration()
+        configuration.applied.settings.modelRouting = {
+            kind: 'saved-profile',
+            profileId: 'default',
+        }
+        const test = overview(configuration)
+
+        try {
+            const reset = test.card('lixpi').container.querySelector<HTMLButtonElement>('[aria-label="Follow account default"]')!
+            reset.click()
+            expect(test.changeModelRouting).toHaveBeenCalledExactlyOnceWith({ kind: 'account-default' })
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it.each(['account-default', 'saved-profile'] as const)('keeps the viewer’s same-ID policy available when %s comes from another account', kind => {
+        const configuration = workspaceConfiguration()
+        configuration.applied.settings.modelRouting = kind === 'saved-profile' ? {
+            kind,
+            profileId: 'default',
+        } : { kind }
+        configuration.accountDefaultModelProfileBelongsToViewer = false
+        configuration.effectiveModelProfileBelongsToViewer = false
+        const test = overview(configuration)
+
+        try {
+            const policy = test.card('lixpi').container.querySelector<HTMLButtonElement>('.workspace-agents-profile-actions button')!
+            expect(policy.textContent).toBe('Lixpi default')
+            expect(policy.getAttribute('aria-description')).toContain(kind === 'saved-profile' ? 'another account' : 'workspace owner')
+            const options = menuOptions(policy)
+            expect(options[0]!.textContent).toBe('Lixpi default · Your saved policy')
+            options[0]!.click()
+            expect(test.changeModelRouting).toHaveBeenCalledExactlyOnceWith({
+                kind: 'saved-profile',
+                profileId: 'default',
+            })
+        } finally {
+            test.view.destroy()
+        }
+    })
+
+    it('allows each supported or unknown native permission separately and exposes the running mode', () => {
+        const configuration = workspaceConfiguration()
+        const test = overview(configuration)
+
+        try {
+            const codex = test.card('codex').container.querySelector<HTMLButtonElement>('[aria-label="Codex native subagents"]')!
+            const claude = test.card('claude-code').container.querySelector<HTMLButtonElement>('[aria-label="Claude Code native subagents"]')!
+            expect(codex.getAttribute('aria-pressed')).toBe('false')
+            expect(codex.getAttribute('aria-description')).toContain('running mode is unverified')
+            expect(claude.disabled).toBe(true)
+            codex.click()
+            expect(test.changeNativeSubagents).toHaveBeenCalledExactlyOnceWith('codex', true)
+            expect(codex.getAttribute('aria-pressed')).toBe('false')
+        } finally {
+            test.view.destroy()
+        }
+    })
+})
+
 describe(projectWorkspaceAgentsGraph, () => {
+    it('keeps the scoped observed tree and prefers the durable state on duplicate replay', () => {
+        const source = session()
+        source.nativeAgents = [
+            observation({ state: 'unknown' }),
+            observation({
+                observationId: 'nested',
+                parentage: 'linked',
+                parentObservationId: 'native-child',
+                label: 'Nested worker',
+                state: 'completed',
+                coverage: 'reported',
+            }),
+            observation({
+                observationId: 'unlinked',
+                parentage: 'linked',
+                parentObservationId: 'not-present',
+            }),
+        ]
+        source.events = [
+            event('session.attempt.changed', {
+                taskId: 'review-task',
+                attemptId: 'review-attempt',
+                participantId: 'helper',
+                state: 'completed',
+            }, 3),
+            event('native.child.changed', observation(), 4),
+            event('native.child.changed', observation(), 4),
+            event('native.child.changed', observation({
+                sessionGeneration: 2,
+                observationId: 'another-generation',
+            }), 5),
+        ]
+        const graph = projectWorkspaceAgentsGraph(monitorState(source))
+        const observations = graph.nodes.filter(node => node.kind === 'native-agent')
+        expect(observations).toHaveLength(3)
+        const parent = observations.find(node => node.nativeObservation?.observationId === 'native-child')!
+        const nested = observations.find(node => node.nativeObservation?.observationId === 'nested')!
+        const unlinked = observations.find(node => node.nativeObservation?.observationId === 'unlinked')!
+        const attempt = graph.nodes.find(node => node.kind === 'attempt')!
+        expect(parent).toMatchObject({
+            state: 'unknown',
+            detail: 'Partial visibility',
+        })
+        expect(graph.edges).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                from: attempt.id,
+                to: parent.id,
+                label: 'Observed native child',
+            }),
+            expect.objectContaining({
+                from: parent.id,
+                to: nested.id,
+                label: 'Observed native child',
+            }),
+            expect.objectContaining({
+                from: attempt.id,
+                to: unlinked.id,
+                label: 'Observed under harness',
+            }),
+        ]))
+        expect(defaultGraph(monitorState(source)).nodes).not.toContainEqual(parent)
+        const expanded = new Set(graph.nodes.map(node => node.id))
+        const visible = visibleWorkspaceAgentsGraph(graph, expanded, expanded)
+        expect(visible.nodes.filter(node => node.kind === 'native-agent')).toHaveLength(3)
+    })
+
     it('projects streaming text and a committed Asset output without requiring a completed transcript', () => {
         const source = session()
         source.events = [
@@ -525,6 +939,167 @@ describe(projectWorkspaceAgentsGraph, () => {
 })
 
 describe(WorkspaceAgentsCanvas, () => {
+    it.each([
+        'CONVERSATION_WORKSPACE_ACCESS_DENIED',
+        'CONVERSATION_NOT_FOUND',
+        'CONVERSATION_NATIVE_AGENT_NOT_FOUND',
+        'STALE_CONVERSATION_SESSION',
+    ])('discards an open native activity panel after a refresh returns %s', async code => {
+        class ActivityRejection extends Error {
+            constructor(readonly code: string) {
+                super('This observed activity is unavailable.')
+            }
+        }
+
+        const container = document.createElement('div')
+        document.body.append(container)
+        const nativeObservation = {
+            workspaceId,
+            conversationAssetId,
+            sessionGeneration: 1,
+            observationId: 'native-child',
+        }
+        const read = vi.fn().mockResolvedValueOnce({
+            view: 'native-agent-activity',
+            observationId: nativeObservation.observationId,
+            sessionGeneration: nativeObservation.sessionGeneration,
+            items: [{
+                kind: 'message',
+                role: 'assistant',
+                text: 'Private observed result',
+                observationId: nativeObservation.observationId,
+                activityId: 'result',
+                parentAttemptId: 'attempt',
+                createdAt: 1,
+            }],
+        }).mockRejectedValueOnce(new Error(`Request timed out after logging ${code}`))
+            .mockRejectedValueOnce(new ActivityRejection(code))
+        const activity = new WorkspaceNativeAgentActivity(container, read)
+
+        try {
+            activity.open({
+                id: 'native-child',
+                kind: 'native-agent',
+                label: 'Observed reviewer',
+                nativeObservation,
+            })
+            await vi.waitFor(() => expect(container.textContent).toContain('Private observed result'))
+            const list = container.querySelector('.workspace-native-activity-list')!
+            const refresh = container.querySelector<HTMLButtonElement>('.application-panel-footer button')!
+            refresh.click()
+            await vi.waitFor(() => expect(container.textContent).toContain('Could not load observed activity.'))
+            expect(container.textContent).toContain('Private observed result')
+            refresh.click()
+            await vi.waitFor(() => expect(container.querySelector('[aria-label="Native subagent activity"]')).toBeNull())
+            expect(list.textContent).toBe('')
+        } finally {
+            activity.close()
+            container.remove()
+        }
+    })
+
+    it('opens only read-only native activity, pages it, and drops stale detail after access is removed', async () => {
+        const setScene = vi.fn<(scene: SceneSnapshot) => void>()
+        const createCanvas = vi.fn((_options: CanvasOptions) => ({
+            ready: Promise.resolve(true),
+            setScene,
+            setConnectionSettings: vi.fn(),
+            destroy: vi.fn(),
+        }))
+        let resolvePage!: (page: ConversationNativeAgentActivityPage) => void
+        const pending = new Promise<ConversationNativeAgentActivityPage>(resolve => void (resolvePage = resolve))
+        const firstPage = {
+            view: 'native-agent-activity' as const,
+            observationId: 'native-child',
+            sessionGeneration: 1,
+            items: [{
+                kind: 'message' as const,
+                role: 'delegated-instruction' as const,
+                text: 'Review <strong>this text</strong>.',
+                observationId: 'native-child',
+                activityId: 'instruction',
+                parentAttemptId: 'review-attempt',
+                createdAt: 4,
+            }],
+            cursor: 'opaque-next',
+        }
+        const result = {
+            ...firstPage.items[0]!,
+            role: 'assistant' as const,
+            activityId: 'response',
+            text: 'Recorded result',
+            historical: true as const,
+        }
+        const readNativeActivity = vi.fn()
+            .mockResolvedValueOnce(firstPage)
+            .mockResolvedValueOnce({
+                ...firstPage,
+                cursor: undefined,
+                items: [result],
+            })
+            .mockResolvedValueOnce({
+                ...firstPage,
+                cursor: undefined,
+                items: [{
+                    ...result,
+                    text: 'Latest result',
+                }],
+            })
+            .mockReturnValueOnce(pending)
+        const view = new WorkspaceAgentsCanvas(document, {
+            createCanvas,
+            readNativeActivity,
+            expandWorkflow: true,
+        })
+        document.body.append(view.element)
+        const source = session()
+        source.nativeAgents = [observation()]
+
+        try {
+            view.update(monitorState(source))
+            const options = createCanvas.mock.calls[0]![0]
+            const child = options.scene.nodes.find(node => (node.data as { kind: string }).kind === 'native-agent')!
+            const contentRoot = document.createElement('div')
+            const card = options.registry.get(child.type)!.mount(child, { contentRoot } as ComponentContext)
+            expect(contentRoot.textContent).toContain('Partial visibility')
+            expect(contentRoot.querySelector('button, select')).toBeNull()
+            expect(readNativeActivity).not.toHaveBeenCalled()
+            options.onNodeClick?.(child.nodeId)
+            await vi.waitFor(() => expect(view.element.textContent).toContain('Review <strong>this text</strong>.'))
+            expect(readNativeActivity).toHaveBeenCalledExactlyOnceWith({
+                protocolVersion: 1,
+                view: 'native-agent-activity',
+                workspaceId,
+                conversationAssetId,
+                sessionGeneration: 1,
+                observationId: 'native-child',
+                cursor: undefined,
+                limit: 30,
+            })
+            expect(view.element.querySelector('.workspace-native-activity-text strong')).toBeNull()
+            const action = (label: string) => Array.from(view.element.querySelectorAll<HTMLButtonElement>('.application-panel-footer button'))
+                .find(button => button.textContent === label)!
+            action('Load more').click()
+            expect(readNativeActivity).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'opaque-next' }))
+            await vi.waitFor(() => expect(view.element.textContent).toContain('Recorded result'))
+            expect(view.element.textContent).toContain('Recovered activity')
+            expect(action('Load more').hidden).toBe(true)
+            action('Refresh').click()
+            expect(readNativeActivity).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: undefined }))
+            await vi.waitFor(() => expect(view.element.textContent).toContain('Latest result'))
+            expect(view.element.textContent).not.toContain('Recorded result')
+            action('Refresh').click()
+            view.update(monitorState())
+            expect(view.element.querySelector('[aria-label="Native subagent activity"]')).toBeNull()
+            resolvePage(firstPage)
+            await pending
+            expect(view.element.textContent).not.toContain('Review <strong>this text</strong>.')
+            card.destroy()
+        } finally {
+            view.destroy()
+        }
+    })
+
     it('starts with available agents, expands only clicked work, and keeps the same canvas and local positions during updates', () => {
         const setScene = vi.fn<(scene: SceneSnapshot) => void>()
         const destroy = vi.fn()

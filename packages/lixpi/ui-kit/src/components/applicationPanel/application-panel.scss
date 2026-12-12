@@ -1,3 +1,4 @@
+@use "@lixpi/ui-kit/styles/gradient-separator-mixins" as gradientSeparator;
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 
@@ -161,7 +162,7 @@
     bottom: #{themeScope.token("components-navigation-header-overlay-base-bottom", themePalette.$roles)};
     height: #{themeScope.token("components-navigation-header-overlay-base-height", themePalette.$roles)};
     border-radius: #{themeScope.token("components-navigation-header-overlay-base-border-radius", themePalette.$roles)};
-    background: var(--application-panel-separator-gradient);
+    @include gradientSeparator.paint;
     pointer-events: none;
 }
 
@@ -195,5 +196,5 @@
     height: #{themeScope.token("components-navigation-footer-separator-base-height", themePalette.$roles)};
     margin: #{themeScope.token("components-navigation-footer-separator-base-margin", themePalette.$roles)};
     border-radius: #{themeScope.token("components-navigation-footer-separator-base-border-radius", themePalette.$roles)};
-    background: var(--application-panel-separator-gradient);
+    @include gradientSeparator.paint;
 }

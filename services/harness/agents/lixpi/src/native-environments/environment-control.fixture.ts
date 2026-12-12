@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { statSync } from 'node:fs'
+import {
+    readFileSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
 import { request } from 'node:http'
 import { createConnection } from 'node:net'
 import { hostname } from 'node:os'
@@ -159,6 +164,33 @@ try {
     await once(detached, 'spawn')
     const detachedExit = once(detached, 'exit')
 
+    const retained = join(first.workspace, 'preserved-workspace.txt')
+    writeFileSync(retained, 'same scratch workspace')
+    await command('quiesce', first)
+    assert.deepEqual(await detachedExit, [null, 'SIGKILL'])
+    const quiesced = await inspect(first)
+    assert.equal(quiesced?.id, first.id)
+    assert.equal(quiesced?.workspace, first.workspace)
+    assert.equal(quiesced?.state, 'created')
+    assert.equal(
+        readFileSync(retained, 'utf8'),
+        'same scratch workspace',
+    )
+    await assert.rejects(
+        connectionStatus(left.port, left.token),
+    )
+    assert.equal(await connectionStatus(right.port, right.token), 101)
+
+    await command('start', first)
+    const restarted = await inspect(first)
+    assert.ok(restarted?.port && restarted.token)
+    assert.notEqual(restarted.token, left.token)
+    assert.equal(await connectionStatus(restarted.port, restarted.token), 101)
+    assert.equal(
+        readFileSync(retained, 'utf8'),
+        'same scratch workspace',
+    )
+
     await send({
         kind: 'renew',
         target: first.id,
@@ -174,7 +206,6 @@ try {
         await delay(50)
 
     assert.equal(await inspect(first), null)
-    assert.deepEqual(await detachedExit, [null, 'SIGKILL'])
     await assert.rejects(
         connectionStatus(left.port, left.token),
     )
@@ -191,4 +222,4 @@ try {
 }
 
 assert.deepEqual(await send({ kind: 'list' }), [])
-process.stdout.write('Native environment capacity, loopback credentials, lease expiry and exact cleanup passed.\n')
+process.stdout.write('Native environment isolation, scoped quiescence, workspace retention, and lease cleanup passed.\n')

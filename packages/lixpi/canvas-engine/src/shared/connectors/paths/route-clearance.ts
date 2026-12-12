@@ -1,3 +1,7 @@
+import {
+    type AnchorPosition,
+} from '../path-types.ts'
+
 // Simple node bounds type for path obstacle avoidance
 export type NodeBounds = {
     id: string
@@ -10,6 +14,52 @@ export type NodeBounds = {
 export type OrthogonalPoint = {
     x: number
     y: number
+}
+
+// The nearest node straight ahead of a point that leaves in a side's outward
+// direction, and the free distance to it. A margin widens each node across
+// that direction. A center position has no outward direction.
+export const nearestNodeAhead = (
+    point: OrthogonalPoint,
+    position: AnchorPosition,
+    nodes: readonly NodeBounds[],
+    margin: number = 0,
+): {
+    nodeId: string
+    distance: number
+} | null => {
+    const horizontal = position === 'left' || position === 'right'
+    let nearest: {
+        nodeId: string
+        distance: number
+    } | null = null
+
+    if (position === 'center')
+        return null
+
+    for (const node of nodes) {
+        const ahead = horizontal
+            ? point.y >= node.y - margin && point.y <= node.y + node.height + margin
+            : point.x >= node.x - margin && point.x <= node.x + node.width + margin
+        const distance = {
+            left: point.x - node.x - node.width,
+            right: node.x - point.x,
+            top: point.y - node.y - node.height,
+            bottom: node.y - point.y,
+        }[position]
+
+        if (
+            ahead
+            && distance > 0
+            && distance < (nearest?.distance ?? Infinity)
+        )
+            nearest = {
+                nodeId: node.id,
+                distance,
+            }
+    }
+
+    return nearest
 }
 
 export const orthogonalRouteBlockers = (
