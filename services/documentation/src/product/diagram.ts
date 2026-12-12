@@ -22,6 +22,7 @@ import { html } from '@lixpi/ui-primitives/dom'
 import { getExampleTheme } from '../examples/example-theme.ts'
 import { arrangeProductDiagramScene } from './scene.ts'
 import {
+    serviceDescription,
     type ProductDiagram,
     type ProductDiagramNode,
 } from './document.ts'
@@ -94,7 +95,8 @@ export class ProductDiagramView {
                         getContent: ({ data }) => ({
                             title: data.title,
                             subtitle: data.service?.provider,
-                            description: data.summary,
+                            description: serviceDescription(data.summary),
+                            detail: data.detail,
                             metadata: data.service?.metadata,
                             icon: data.shapeId
                                 ? {

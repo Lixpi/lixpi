@@ -31,14 +31,14 @@ export class ServiceNodeExample {
     private revision = 0
     private radius = 12
     private border = true
-    private showMetadata = true
+    private showMetadata = false
     private appearance: ServiceCardAppearance = {}
 
     constructor(host: HTMLElement) {
         try {
             this.frame = new ExampleFrame(
                 host,
-                'Service artwork, identity and metadata share one node footprint. Drag or resize either node; its connector stays at the visible frame. The controls update content and appearance through the shared registration.',
+                'Drag or resize either service. The connector follows the visible frame. You can adjust the type and artwork or show additional metadata beneath the explanation.',
             )
             this.lifetime.own(() => this.frame.destroy())
             const runtime = window as Window & { LIXPI_SHAPES_BASE_URL?: string }
@@ -51,7 +51,7 @@ export class ServiceNodeExample {
                 {
                     title: 'Application API',
                     subtitle: 'AWS · ECS / Fargate',
-                    description: 'Authorizes operations and persists work.',
+                    description: ['The API checks access ', { strong: 'for each operation' }, ' before saving changes.'],
                     icon: { url: new URL('assets/cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64.svg', endpoint).href },
                     metadata: [{
                         label: 'Placement',
@@ -64,7 +64,7 @@ export class ServiceNodeExample {
                 {
                     title: 'DynamoDB',
                     subtitle: 'AWS · DynamoDB',
-                    description: 'Application records and model catalogue.',
+                    description: ['DynamoDB keeps application records and the model catalog in ', { strong: 'separate tables' }, '.'],
                     icon: { url: new URL('assets/cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64.svg', endpoint).href },
                     metadata: [{
                         label: 'Data',

@@ -1,4 +1,5 @@
 import {
+    Lexer,
     Marked,
     type Token,
 } from 'marked'
@@ -15,7 +16,7 @@ export type ProductDiagramNode = {
     icon?: 'lixpi' | 'code'
     service?: {
         provider: string
-        metadata: {
+        metadata?: {
             label: string
             value: string
         }[]
@@ -69,6 +70,17 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
+// Keep the canvas package independent of Markdown. Only strong text gets
+// special presentation. Other syntax stays literal, including inline HTML.
+export const serviceDescription = (summary: string) => Lexer.lexInline(summary).map(
+    token => (token.type === 'strong' ? { strong: token.text } : token.raw),
+)
+
+const validService = (value: unknown): boolean => record(value)
+    && text(value.provider)
+    && (value.metadata === undefined || (Array.isArray(value.metadata)
+        && value.metadata.every(fact => record(fact) && text(fact.label) && text(fact.value))))
+
 const point = (value: unknown): value is Record<string, unknown> & {
     x: number
     y: number
@@ -108,8 +120,7 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
             || (node.icon !== undefined && !['lixpi', 'code'].includes(
                 String(node.icon),
             ))
-            || (node.service !== undefined && (!record(node.service) || !text(node.service.provider) || !Array.isArray(node.service.metadata) || !node.service.metadata
-                .every(fact => record(fact) && text(fact.label) && text(fact.value))))
+            || (node.service !== undefined && !validService(node.service))
             || (node.position !== undefined && !point(node.position))
             || (node.dimensions !== undefined && !size(node.dimensions))
         )

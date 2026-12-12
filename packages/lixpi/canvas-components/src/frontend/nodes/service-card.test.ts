@@ -3,6 +3,34 @@ import { describe, expect, it } from 'vitest'
 import { ServiceCard } from './service-card.ts'
 
 describe('ServiceCard', () => {
+    it('emphasizes text within a sentence and clears it when the description changes', () => {
+        const title = 'NATS cluster'
+        const detail = 'The broker verifies each connection.'
+        const card = new ServiceCard({
+            document,
+            data: {
+                title,
+                detail,
+                description: ['An ', { strong: 'embedded verifier' }, ' admits clients. Store ', { strong: '<data>' }, ' on EBS.'],
+            },
+        })
+        const description = card.element.querySelector('.ui-service-card-description')!
+        expect(description.textContent).toBe('An embedded verifier admits clients. Store <data> on EBS.')
+        expect(Array.from(description.querySelectorAll('strong'), run => run.textContent)).toEqual(['embedded verifier', '<data>'])
+        expect(description.querySelector('data')).toBeNull()
+        expect(card.element.querySelector('dl')?.hidden).toBe(true)
+        expect(card.element.getAttribute('aria-description')).toBe(detail)
+
+        card.update({
+            title,
+            description: 'Routes messages.',
+        })
+        expect(card.element.querySelector('.ui-service-card-description')?.textContent).toBe('Routes messages.')
+        expect(card.element.querySelector('strong')).toBeNull()
+        expect(card.element.hasAttribute('aria-description')).toBe(false)
+        card.destroy()
+    })
+
     it('keeps the description and facts together and hides only missing content on update', () => {
         const title = 'NATS cluster'
         const description = 'Routes scoped traffic and retains work.'

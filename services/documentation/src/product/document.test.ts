@@ -6,6 +6,7 @@ import {
 import {
     parseProductDiagram,
     renderProductDocument,
+    serviceDescription,
 } from './document.ts'
 import { productPages } from './catalog.ts'
 import { arrangeProductDiagramScene } from './scene.ts'
@@ -48,6 +49,23 @@ const diagram = {
 // =============================================================================
 
 describe('Product Markdown', () => {
+    it('allows service explanations with inline emphasis and no metadata rows', () => {
+        const summary = 'An **embedded verifier** admits clients. **JetStream** stores the data.'
+        const definition = parseProductDiagram(JSON.stringify({
+            ...diagram,
+            nodes: [{
+                ...diagram.nodes[0],
+                summary,
+                service: { provider: 'NATS' },
+            }, diagram.nodes[1]],
+        }))
+        expect(serviceDescription(definition.nodes[0].summary)).toEqual([
+            'An ', { strong: 'embedded verifier' }, ' admits clients. ', { strong: 'JetStream' }, ' stores the data.',
+        ])
+        const literal = '<b>text</b> and [a link](https://example.com)'
+        expect(serviceDescription(literal).join('')).toBe(literal)
+    })
+
     it('renders ordinary Markdown around an embedded native canvas', () => {
         const result = renderProductDocument(`# Guide\n\nA **shared** record.\n\n\`\`\`lixpi-canvas\n${JSON.stringify(diagram)}\n\`\`\`\n\n## Read the result\n\n- Inspect\n- Continue`)
         expect(result.document.content?.[1].content).toContainEqual({

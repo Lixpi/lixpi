@@ -35,13 +35,15 @@ const registration = createServiceNodeRegistration<ServiceCardData>({
 const dimensions = { ...serviceNodeDimensions }
 ```
 
-`ServiceCardData` requires a `title`. Its optional fields are `subtitle`, `description`, `icon` and `metadata`. The description and metadata share one body beneath the header. Each `value` starts just after the widest `label` so the entries line up. Omitting either the description or the metadata leaves the available space for the other.
+`ServiceCardData` requires a `title`. Supply an optional `subtitle` and `icon` for the header. Use a short `description` to explain how the service works. Pass a plain string or an array such as `['An ', { strong: 'embedded verifier' }, ' admits clients.']`. The card renders each part as text and gives the marked words semantic emphasis. Include spaces around emphasized terms where needed.
+
+Use `detail` for additional context in the article’s accessible description. If a service has extra labeled facts, pass them in `metadata`. These pairs wrap within the same body as the description. Both fields are optional.
 
 An icon accepts `{ url, label? }` for a lazy image or `{ svg, label? }` for trusted monochrome artwork. The caller resolves shape URLs. Omitting the icon leaves the artwork out.
 
-`serviceNodeDimensions` gives a 320 by 168 frame for a two-line description and two metadata rows at the default text sizes. Use a height of 148 for one-line descriptions. Allow more space for longer text, extra rows or larger artwork. The minimum resize bounds are 260 by 148. Set `movable: false` and `resizable: false` to lock the node in a diagram.
+`serviceNodeDimensions` gives a 320 by 168 frame. With a one-line title, one-line subtitle and default artwork, allow up to four lines of body text or three lines at a height of 148. Allow more space for additional facts, wrapping titles or larger artwork. The minimum resize bounds are 260 by 148. Set `movable: false` and `resizable: false` to lock the node in a diagram.
 
-`getAppearance` controls the frame's fill, border, radius, shadow and text color. `getContentAppearance` controls artwork size, typography, text and icon colors, `background`, `headerBackground`, `metadataBackground` and `dividerColor`. Defaults use the canvas theme, 40px artwork and the shared web client's heading, body and small text sizes. The `--service-card-*` properties also support scoped styling.
+`getAppearance` controls the frame's fill, border, radius, shadow and text color. `getContentAppearance` controls artwork size, typography, text and icon colors, `background`, `headerBackground`, `metadataBackground` and the header separator’s `dividerColor`. Defaults use the canvas theme, 40px artwork and the shared web client's heading, body and small text sizes. The `--service-card-*` properties also support scoped styling.
 
 The registration updates the content and appearance together and releases the card on disposal. For a standalone view, import `ServiceCard` from the same entry point and construct it with `{ document, data, appearance? }`. Mount its `element` and call `update(data)`, `setAppearance(appearance)` and `destroy()` as the view changes. Omitted appearance fields revert to the defaults.
 
