@@ -37,7 +37,23 @@ Documentation starts the `lixpi-svg-shapes` dependency and proxies `/shape-libra
 
 ## Product pages
 
-[System architecture](../src/product/content/system-architecture.md) explains Lixpi as an ML companion through the service network, NATS admission, Asset and Blob references, human and server document transactions, durable conversation execution, built-in and native harnesses, delegation, Capability contracts and infrastructure scaling. Its diagrams distinguish physical communication, commit sequences and ownership. The rendered page is available at `/product/system-architecture`. The inspector closes on product pages to give prose and diagrams room; its toggle still exposes the shared theme controls. Component examples reopen the inspector.
+The Product section opens [System architecture](../src/product/content/system-architecture.md) at `/product/system-architecture`. The overview follows work through the service network and shows how workspaces retain Assets. Its three subpages explain the boundaries between services.
+
+- [Authentication and permissions](../src/product/content/authentication-and-permissions.md) follows a connection through broker admission and an API request through resource checks. Check the [authentication guide](../../../documentation/platform/AUTHENTICATION.md), [broker verifier](../../nats/internal/auth/verifier.go), [request middleware](../../api/src/NATS/middleware/nats-auth-middleware.ts) and [workspace grants](../../api/src/services/workspace-navigation/access.ts) when revising it.
+- [Distributed architecture](../src/product/content/distributed-architecture.md) covers horizontal scaling, operating costs and recovery. The [subject registry](../../../packages/lixpi/nats-subject-registry/src/subjects/asset.ts), [conversation dispatcher](../../api/src/llm/agent/conversation-dispatcher.ts), [runner scaling policy](../../../infrastructure/pulumi/src/resources/hosted-agent-runner.ts) and [broker deployment](../../../infrastructure/pulumi/src/resources/NATS-cluster/README.md) define the behavior behind the examples.
+- [Certificate management](../src/product/content/certificate-management.md) explains local trust, public renewal and broker rotation. Follow the [initialization action](../../../dev-tools/dev-console/actions/init-infrastructure.sh), [Caddy operations guide](../../caddy/documentation/OPERATIONS.md), [maintenance job](../../caddy/internal/maintenance/manager.go), [Lambda deployment](../../../infrastructure/pulumi/src/resources/certificate-manager/lambda-certificate-manager.ts), [delivery adapter](../../../infrastructure/pulumi/src/resources/NATS-cluster/deployment-adapter/adapter.ts) and [broker certificate checks](../../nats/internal/maintenance/certificates.go).
+
+The other product guides follow the work across the system.
+
+- [ProseMirror transactions](../src/product/content/prosemirror-transactions.md) follows a change from a browser or headless API through publication, replay and snapshot storage.
+- [Agent orchestration](../src/product/content/agent-orchestration.md) explains how agents share a session, receive assignments and return results.
+  - [Harness](../src/product/content/agent-harnesses.md) explains runner placement, built-in graph execution and the native adapter contract.
+  - [Swarms](../src/product/content/agent-swarms.md) follows mixed teams through delegation, parallel work, synthesis, correction and lead handoff.
+- [Capabilities](../src/product/content/capabilities.md) explains how modules provide Tools, Skills, domain experts and Artifacts.
+
+`src/product/catalog.ts` sets the reading order. Add a guide's slug to a parent's `children` list to nest it in the sidebar. Each page keeps its own `/product/<slug>` address. Selecting a parent opens its article and reveals its children. The chevron toggles the branch without navigating. A direct link to a child expands its parent.
+
+The inspector closes on product pages to give prose and diagrams room. Its toggle still exposes the shared theme controls. Component examples reopen the inspector.
 
 Product prose, diagram labels, component explanations and graph relationships live together in `src/product/content/*.md`. The catalogue discovers these files automatically. Add a file named with a lowercase, hyphenated slug and a single `# Page title`; it appears in Product navigation at `/product/<slug>`. Ordinary Markdown supplies headings, paragraphs, lists, links, tables and code. Pages use the available content width without a separate heading toolbar or collapsed sections. Relative links to sibling `.md` pages become product routes. Keep implementation claims tied to current source, and distinguish proposed research behavior from verified implementation.
 
@@ -67,6 +83,8 @@ Nodes with `service` data use the [shared service node](../../../packages/lixpi/
 Service nodes inherit the application's heading, body and small font sizes. With a single line each for the title and provider, a 320 by 168 frame fits four lines of explanation. Use a height of 148 for up to three lines. Set `dimensions` to fit the longest content in the row, including any extra metadata. Keep architecture diagrams within 1200 world pixels for readability at normal desktop widths. The canvas follows the layout bounds.
 
 Marked tokenizes the Markdown source into schema-validated ProseMirror JSON. `schema.ts` registers the Product document kind using the shared editor's text nodes and marks, with headings, lists, tables and atomic embedded content. Raw HTML and image syntax remain literal text, and links accept HTTP(S), product-page and local-anchor destinations. No Markdown HTML is inserted into the page.
+
+The shared `codeBlockFeature` renders fenced and indented code blocks in read-only CodeMirror, with the same theme, syntax highlighting and line numbers as Web UI. Inline code stays in the surrounding text. The compiler reserves `lixpi-canvas` fences for interactive diagrams.
 
 Wide tables scroll horizontally within the article. Their vertical overscroll behavior allows wheel input to continue scrolling the page, including when the table has no vertical overflow.
 

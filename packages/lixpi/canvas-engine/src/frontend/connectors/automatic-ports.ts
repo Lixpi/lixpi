@@ -50,6 +50,50 @@ const MINIMUM_LEAD = 16
 const CORNER_MARGIN = 0.15
 const EPSILON = 0.000001
 
+const centerOffset = (
+    from: NodeConfig,
+    to: NodeConfig,
+): OrthogonalPoint => ({
+    x: to.x + to.width / 2 - from.x - from.width / 2,
+    y: to.y + to.height / 2 - from.y - from.height / 2,
+})
+
+// Look at both branches before reserving either port. A small shift for
+// arrowhead clearance can otherwise send the first branch to the shared face.
+const mirroredSide = (
+    hub: NodeConfig,
+    peer: NodeConfig,
+    neighbors: readonly NodeConfig[],
+): CanvasPort['direction'] | undefined => {
+    const {
+        x,
+        y,
+    } = centerOffset(hub, peer)
+
+    if (
+        Math.abs(x) <= EPSILON
+        || Math.abs(y) <= EPSILON
+    )
+        return
+
+    let vertical = false
+    let horizontal = false
+
+    for (const neighbor of neighbors) {
+        const other = centerOffset(hub, neighbor)
+        vertical ||= Math.abs(x - other.x) <= EPSILON && Math.abs(y + other.y) <= EPSILON
+        horizontal ||= Math.abs(y - other.y) <= EPSILON && Math.abs(x + other.x) <= EPSILON
+    }
+
+    if (vertical === horizontal)
+        return
+
+    if (vertical)
+        return y < 0 ? 'top' : 'bottom'
+
+    return x < 0 ? 'left' : 'right'
+}
+
 const distance = (
     first: OrthogonalPoint,
     second: OrthogonalPoint,
@@ -121,6 +165,7 @@ const routeRank = (
     route: Route,
     placed: readonly Segment[],
     crowding: number,
+    unmatchedSides: number,
     displacement: number,
 ): Rank => {
     let overlap = 0
@@ -157,6 +202,7 @@ const routeRank = (
         overlap,
         crossings,
         route.path.length,
+        route.path.length === 2 ? unmatchedSides : 0,
         length,
         displacement,
     ]
@@ -397,14 +443,40 @@ export const planOrthogonalPorts = <NodeData, EdgeData>(
         && edge.source.nodeId !== edge.target.nodeId
         && (!edge.floatingEndpoints || edge.floatingEndpoints === 'off')
 
-    for (const edge of scene.edges) {
-        if (canPlan(edge))
-            continue
+    const outgoing = new Map<NodeConfig, NodeConfig[]>()
+    const incoming = new Map<NodeConfig, NodeConfig[]>()
+    const addNeighbor = (
+        groups: Map<NodeConfig, NodeConfig[]>,
+        hub: NodeConfig,
+        peer: NodeConfig,
+    ): void => {
+        const neighbors = groups.get(hub) ?? []
+        neighbors.push(peer)
+        groups.set(hub, neighbors)
+    }
 
+    for (const edge of scene.edges) {
         const pair = endpoints(edge)
 
         if (!pair)
             continue
+
+        if (canPlan(edge)) {
+            const source = bounds.get(pair.source.nodeId)!
+            const target = bounds.get(pair.target.nodeId)!
+            addNeighbor(
+                outgoing,
+                source,
+                target,
+            )
+            addNeighbor(
+                incoming,
+                target,
+                source,
+            )
+
+            continue
+        }
 
         remember(pair.source, pair.sourcePort)
         remember(pair.target, pair.targetPort)
@@ -439,8 +511,12 @@ export const planOrthogonalPorts = <NodeData, EdgeData>(
         )
             return false
 
-        return Math.abs(source.x + source.width / 2 - target.x - target.width / 2) <= EPSILON
-            || Math.abs(source.y + source.height / 2 - target.y - target.height / 2) <= EPSILON
+        const {
+            x,
+            y,
+        } = centerOffset(source, target)
+
+        return Math.abs(x) <= EPSILON || Math.abs(y) <= EPSILON
     }
     const planEdge = (edge: EngineEdge<EdgeData>): EngineEdge<EdgeData> => {
         const pair = endpoints(edge)
@@ -457,6 +533,16 @@ export const planOrthogonalPorts = <NodeData, EdgeData>(
         } = pair
         const sourceBounds = bounds.get(source.nodeId)!
         const targetBounds = bounds.get(target.nodeId)!
+        const sourceBranch = mirroredSide(
+            sourceBounds,
+            targetBounds,
+            outgoing.get(sourceBounds)!,
+        )
+        const targetBranch = mirroredSide(
+            targetBounds,
+            sourceBounds,
+            incoming.get(targetBounds)!,
+        )
         const facing = getFacingConnectorSides(sourceBounds, targetBounds)
         const sourceSides = source.ports.filter(port => port.id === port.direction && port.role !== 'input')
         const targetSides = target.ports.filter(port => port.id === port.direction && port.role !== 'output')
@@ -517,10 +603,13 @@ export const planOrthogonalPorts = <NodeData, EdgeData>(
                 return
 
             const crowding = Math.max(0, spacing - clearance(source, sourcePort)) + Math.max(0, spacing - clearance(target, targetPort))
+            const unmatchedSides = Number(sourceBranch !== undefined && sourcePort.direction !== sourceBranch)
+                + Number(targetBranch !== undefined && targetPort.direction !== targetBranch)
             const rank = routeRank(
                 route,
                 placed,
                 crowding,
+                unmatchedSides,
                 displacement,
             )
 

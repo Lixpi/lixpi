@@ -5,6 +5,7 @@ import { Plugin } from 'prosemirror-state'
 import {
     type NodeView,
 } from 'prosemirror-view'
+import { codeBlockFeature } from '@lixpi/prosemirror/frontend/code-block'
 import {
     documentEditableFeature,
     mountDocumentEditor,
@@ -74,6 +75,7 @@ class ProductEmbedNodeView implements NodeView {
 const definition: DocumentViewDefinition<ProductViewContext> = {
     kindId: PRODUCT_DOCUMENT_KIND,
     features: [
+        codeBlockFeature,
         documentEditableFeature,
         {
             id: 'product-read-only-content',

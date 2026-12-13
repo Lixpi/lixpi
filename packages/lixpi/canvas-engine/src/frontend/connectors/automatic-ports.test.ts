@@ -127,6 +127,69 @@ describe('planOrthogonalPorts', () => {
         expect(planOrthogonalPorts(before, style)).toEqual(planned)
     })
 
+    it('mirrors the branches of a split and join even when the arrowhead needs extra clearance', () => {
+        const nodes = [
+            makeNode('start', 0, 138, 320, 168),
+            makeNode('upper', 440, 0, 320, 168),
+            makeNode('lower', 440, 276, 320, 168),
+            makeNode('end', 880, 138, 320, 168),
+        ]
+        const edges = [
+            makeEdge('start', 'upper'),
+            makeEdge('start', 'lower'),
+            makeEdge('upper', 'end'),
+            makeEdge('lower', 'end'),
+        ]
+
+        for (const order of [edges, [...edges].reverse()]) {
+            const planned = planOrthogonalPorts({
+                sceneKey: 'split-and-join',
+                revision: '1',
+                nodes,
+                edges: order,
+            }, {
+                markerOffset: {
+                    source: 25,
+                    target: 25,
+                },
+                worldMarkerSize: 23,
+                markerBodyLengthFraction: 0.7,
+            }, () => false)
+            const directions = Object.fromEntries(planned.edges.map(edge => [
+                edge.edgeId,
+                [getPort(planned, edge.source).direction, getPort(planned, edge.target).direction],
+            ]))
+
+            expect(directions).toEqual({
+                'start-upper': ['top', 'left'],
+                'start-lower': ['bottom', 'left'],
+                'upper-end': ['right', 'top'],
+                'lower-end': ['right', 'bottom'],
+            })
+        }
+    })
+
+    it('uses the clear one-turn path when a node blocks a mirrored branch', () => {
+        const scene = {
+            sceneKey: 'blocked-branch',
+            revision: '1',
+            nodes: [
+                makeNode('left', 0, 0),
+                makeNode('right', 400, 0),
+                makeNode('join', 200, 300),
+                makeNode('blocker', 0, 150),
+            ],
+            edges: [makeEdge('left', 'join'), makeEdge('right', 'join')],
+        }
+        const planned = planOrthogonalPorts(scene, style)
+        const [left, right] = planned.edges
+
+        expect(getPort(planned, left.target).direction).toBe('top')
+        expect(getPort(planned, right.target).direction).toBe('right')
+        expect(getRoute(planned, left)).toHaveLength(3)
+        expect(getRoute(planned, right)).toHaveLength(3)
+    })
+
     it('uses separate bottom ports for one-turn routes around neighboring nodes', () => {
         const before = {
             sceneKey: 'admission',

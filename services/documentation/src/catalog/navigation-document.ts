@@ -51,18 +51,30 @@ const item = (
     ],
 })
 
-// Collapsible entries: every package section, and the Nodes domain whose
-// children are individual node pages.
-export const sectionEntryId = (sectionId: string): string => `section:${sectionId}`
-export const nodesEntryId = 'domain:nodes'
-export const collapsibleEntryIds: readonly string[] = [...documentationSections.map(section => sectionEntryId(section.id)), nodesEntryId]
+const sectionEntryId = (sectionId: string): string => `section:${sectionId}`
+const domainEntryId = (domainId: string): string => `domain:${domainId}`
+const parentDomains = new Set([
+    'nodes',
+    ...documentationDomains.flatMap(domain => domain.parentId ? [domain.parentId] : []),
+])
+export const collapsibleEntryIds: readonly string[] = [
+    ...documentationSections.map(section => sectionEntryId(section.id)),
+    ...Array.from(parentDomains, domainEntryId),
+]
+
+// Direct links must reveal the selected page even when the sidebar starts collapsed.
+export const navigationEntriesToExpand = (domain: DocumentationDomain): string[] => [
+    sectionEntryId(domain.section),
+    ...(domain.parentId ? [domainEntryId(domain.parentId)] : []),
+    ...(parentDomains.has(domain.id) ? [domainEntryId(domain.id)] : []),
+]
 
 const domainItem = (domain: DocumentationDomain): NestedListDocumentJson => item(
-    `domain:${domain.id}`,
+    domainEntryId(domain.id),
     domain.title,
     domain.id === 'nodes'
         ? canvasNodeExamples.map(example => item(`example:${example.id}`, example.title))
-        : [],
+        : documentationDomains.filter(child => child.parentId === domain.id).map(domainItem),
 )
 
 const heading = (
@@ -93,7 +105,7 @@ const blockContent = (block: DocumentationBlock): NestedListDocumentJson[] => [
             section => item(
                 sectionEntryId(section.id),
                 section.title,
-                documentationDomains.filter(domain => domain.section === section.id).map(domainItem),
+                documentationDomains.filter(domain => domain.section === section.id && !domain.parentId).map(domainItem),
             ),
         ),
     },

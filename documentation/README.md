@@ -14,7 +14,10 @@ These docs are maintained as Markdown and read directly in GitHub or an editor. 
 | Page | What it covers |
 |------|----------------|
 | [Product Overview](PRODUCT-OVERVIEW.md) | The product thesis: canvas primitives, artifact piping, character consistency, the image/video pipelines, multi-model support |
-| [ML companion system architecture](../services/documentation/src/product/content/system-architecture.md) | Current product purpose, workspace records, service boundaries and Capability composition; rendered with interactive native canvases in the documentation service's Product section |
+| [System architecture in the product guide](../services/documentation/src/product/content/system-architecture.md) | Interactive service and storage maps, with guides to [authentication and permissions](../services/documentation/src/product/content/authentication-and-permissions.md), [distributed architecture and scaling](../services/documentation/src/product/content/distributed-architecture.md) and [certificate management](../services/documentation/src/product/content/certificate-management.md) |
+| [ProseMirror transactions](../services/documentation/src/product/content/prosemirror-transactions.md) | Headless edits, distributed updates, JetStream replay, Object Store snapshots and DynamoDB references |
+| [Agent orchestration](../services/documentation/src/product/content/agent-orchestration.md) | How sessions coordinate work across agents. [Harness](../services/documentation/src/product/content/agent-harnesses.md) covers execution and isolation. [Swarms](../services/documentation/src/product/content/agent-swarms.md) covers delegation, dependencies, reports and handoff. |
+| [Capabilities](../services/documentation/src/product/content/capabilities.md) | How Tools, Skills, domain experts and Artifacts work together under the caller's permissions |
 | [System Architecture](platform/SYSTEM-ARCHITECTURE.md) | Services, the NATS backbone, Capability ownership boundaries, subject naming, key design decisions, horizontal scaling |
 | [SVG shapes library](../packages/lixpi/svg-shapes-library/docs/LIBRARY.md) | Runtime shape lookup, hierarchical collections, source imports and independent asset delivery |
 | [Development](platform/DEVELOPMENT.md) | Local dev quick start: env wizard, infrastructure init, running services |
