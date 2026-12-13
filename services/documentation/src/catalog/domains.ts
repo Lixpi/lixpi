@@ -3,6 +3,7 @@ import { productPages } from '../product/catalog.ts'
 
 export type DocumentationDomain = {
     id: string
+    parentId?: string
     title: string
     section: string
     examples: readonly string[]
@@ -18,6 +19,7 @@ export const documentationDomains: readonly DocumentationDomain[] = [
     ...productPages.map(
         page => ({
             id: page.id,
+            parentId: page.parentId,
             title: page.title,
             section: 'product',
             examples: [page.id],

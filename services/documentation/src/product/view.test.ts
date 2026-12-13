@@ -31,6 +31,35 @@ describe('Read-only Product document', () => {
         }
     })
 
+    it('renders fenced and indented blocks in read-only CodeMirror and leaves inline code in the paragraph', () => {
+        const host = document.createElement('article')
+        document.body.append(host)
+        const compiled = renderProductDocument('Use `state.tr`.\n\n```typescript\nconst change = state.tr\n    .insertText("Hello")\n```\n\n    change.steps')
+        const editor = mountProductDocument(host, compiled.document, {})
+
+        try {
+            expect(host.querySelector('p code')?.textContent).toBe('state.tr')
+            const blocks = host.querySelectorAll('.cm-editor .cm-content')
+            expect(blocks).toHaveLength(2)
+
+            for (const block of blocks)
+                expect(block.getAttribute('contenteditable')).toBe('false')
+
+            expect(Array.from(blocks[0].querySelectorAll('.cm-line'), line => line.textContent)).toEqual([
+                'const change = state.tr',
+                '    .insertText("Hello")',
+            ])
+            expect(blocks[1].textContent).toBe('change.steps')
+
+            editor.replaceDocument(renderProductDocument('Only `inline` code.').document)
+            expect(host.querySelector('.cm-editor')).toBeNull()
+            expect(host.querySelector('p code')?.textContent).toBe('inline')
+        } finally {
+            editor.destroy()
+            host.remove()
+        }
+    })
+
     it('keeps interactive embed DOM outside document mutation and destroys it on replacement and teardown', () => {
         const host = document.createElement('article')
         document.body.append(host)
