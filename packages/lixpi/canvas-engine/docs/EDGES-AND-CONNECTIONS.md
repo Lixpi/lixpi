@@ -66,7 +66,11 @@ Local detours are not a general maze solver. If neither candidate can clear the 
 
 Call `planOrthogonalPorts(scene, style, hasSourceMarker)` after arranging nodes with standard side ports. Pass the same `markerOffset`, `worldMarkerSize` and `markerBodyLengthFraction` as the renderer. The optional callback specifies which edges have a source arrow. The planner assumes a target arrow on every edge and defaults to arrows on both ends.
 
-The planner gives aligned nodes first choice of ports. It evaluates candidate sides with the native orthogonal router and checks the whole run from one node boundary to the other. It protects the straight space behind each arrowhead, separates shared attachment points and avoids overlapping or crossing runs before comparing turns and distance. The returned scene retains edge order and adds ports where a side needs another attachment. Explicit waypoints, floating edges and other path types keep their original endpoints.
+The planner gives aligned nodes first choice of ports. It evaluates candidate sides with the native orthogonal router and checks the whole run from one node boundary to the other. It protects the straight space behind each arrowhead, separates shared attachment points and avoids overlapping or crossing runs before comparing turns and distance.
+
+When two incoming or two outgoing neighbors mirror each other across the shared node's centerline, the planner favors opposite ports on that node. For example, two senders stacked equally above and below a receiver's horizontal centerline can enter its top and bottom ports. This preference breaks ties between one-turn routes before the planner compares distance. A blocked route or one that needs an extra bend loses that preference.
+
+The returned scene retains edge order and adds ports where a side needs another attachment. Explicit waypoints, floating edges and other path types keep their original endpoints.
 
 ## Connector labels
 

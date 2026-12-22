@@ -11,16 +11,16 @@ Commands below run inside Docker. The production image contains the Go executabl
 
 ## Startup and local operation
 
-Local Compose starts a one-shot Caddy job before the broker services. A broker cannot open its WebSocket TLS listener without a certificate, so the job populates the shared source volume even on a first start. Each broker reads that volume, validates the pair and installs its own copy. Its JetStream data lives on a separate per-broker volume.
+Run **Initialize infrastructure** in `./run.sh` before the first local start. It runs the [Caddy certificate utility](../../caddy/documentation/OPERATIONS.md#local-certificates-and-trust) to populate the shared `caddy-certs` volume. The application stack expects those files to exist at startup. Each broker must validate and install a serving pair before it can open its WebSocket listener. JetStream data lives on a separate volume per broker.
 
 Build and start the broker services from the repository root after the [environment setup](../../../documentation/platform/DEVELOPMENT.md):
 
 ```bash
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main up -d --build lixpi-nats lixpi-nats-2 lixpi-nats-3
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats /usr/local/bin/lixpi-nats health ready
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main up -d --build lixpi-nats-1 lixpi-nats-2 lixpi-nats-3
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats-1 /usr/local/bin/lixpi-nats health ready
 ```
 
-This command starts the configured application cluster and its certificate dependency. For development tests, use the synthetic isolated setup in [Go Testing and Tooling](../../../documentation/code-quality/testing/GO.md), which has its own credentials and volumes. API and NEX wait for broker admission readiness. NATS can start without the API, DynamoDB or a successful JWKS fetch, so those dependencies do not form a startup cycle.
+For development tests, use the synthetic isolated setup in [Go Testing and Tooling](../../../documentation/code-quality/testing/GO.md), which has its own credentials and volumes. API and NEX wait for broker admission readiness. NATS can start without the API, DynamoDB or a successful JWKS fetch, so those dependencies do not form a startup cycle.
 
 ## Applying registration changes
 
@@ -52,8 +52,8 @@ Installed TLS files have their own lifecycle. The broker requires a readable, va
 The bundled health command reads its password from the container environment and probes loopback port 3020:
 
 ```bash
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats /usr/local/bin/lixpi-nats health broker
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats /usr/local/bin/lixpi-nats health ready
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats-1 /usr/local/bin/lixpi-nats health broker
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats-1 /usr/local/bin/lixpi-nats health ready
 ```
 
 Use `/broker` to check whether the message broker can run, and `/ready` to check whether new connections have a working authentication path with available capacity. Existing clients can still exchange messages when `/ready` fails because the verifier is saturated. Restarting the broker solely for that condition would interrupt those clients and remove more capacity.
@@ -113,8 +113,8 @@ The data directory contains JetStream state, `server-name`, `placement-zone` and
 Before removing a host, the scaling controller must stop new eligible placements onto it and move its stream/consumer replicas elsewhere. The local `fence` command handles only the placement part, through a mode-0600 Unix socket:
 
 ```bash
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats /usr/local/bin/lixpi-nats fence enable
-docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats /usr/local/bin/lixpi-nats fence disable
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats-1 /usr/local/bin/lixpi-nats fence enable
+docker compose --env-file .env.<stage> -f infrastructure/docker/docker-compose.yml --profile main exec -T lixpi-nats-1 /usr/local/bin/lixpi-nats fence disable
 ```
 
 `enable` records the fence and removes the normal placement tags. `disable` restores them. If the change fails, the command attempts to preserve the prior state. A successful fence does not move existing data or prove that the disk is safe to discard. Unlike certificate refresh, it reloads server options and can cause authenticated clients to reconnect.

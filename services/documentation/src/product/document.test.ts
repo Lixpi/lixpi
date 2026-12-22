@@ -103,10 +103,10 @@ describe('Product Markdown', () => {
     })
 
     it('routes sibling Markdown links and retains section anchors', () => {
-        const result = renderProductDocument('[Architecture](./system-architecture.md#the-shared-work-record)')
+        const result = renderProductDocument('[Architecture](./system-architecture.md#the-service-network)')
         expect(result.document.content?.[0].content?.[0].marks).toEqual([{
             type: 'link',
-            attrs: { href: '/product/system-architecture#the-shared-work-record' },
+            attrs: { href: '/product/system-architecture#the-service-network' },
         }])
     })
 
@@ -218,9 +218,64 @@ describe('Product Markdown', () => {
 // =============================================================================
 
 describe('Product content', () => {
-    it('has an architecture page and unique stable routes', () => {
-        expect(productPages.some(page => page.slug === 'system-architecture')).toBe(true)
+    it('opens with system architecture and exposes each domain on its own route', () => {
+        expect(productPages[0].slug).toBe('system-architecture')
+        expect(productPages.map(page => page.slug)).toEqual(expect.arrayContaining([
+            'prosemirror-transactions',
+            'agent-orchestration',
+            'agent-harnesses',
+            'agent-swarms',
+            'capabilities',
+        ]))
         expect(new Set(productPages.map(page => page.id)).size).toBe(productPages.length)
+    })
+
+    it('routes the two agent reports into opposite sides of the inbox', () => {
+        const page = productPages.find(item => item.slug === 'agent-orchestration')!
+        const { diagrams } = renderProductDocument(page.markdown)
+        const investigation = diagrams.find(item => item.nodes.some(node => node.id === 'reports'))!
+        const { scene } = arrangeProductDiagramScene(investigation, page.id)
+        const reports = scene.edges.filter(edge => edge.target.nodeId === 'reports')
+
+        expect(Object.fromEntries(reports.map(edge => [
+            edge.source.nodeId,
+            edge.target.portId,
+        ]))).toEqual({
+            lixpi: 'top',
+            codex: 'bottom',
+        })
+    })
+
+    it('resolves links to product pages and headings in the rendered documents', () => {
+        const destinations = new Set<string>()
+        const links = new Map<string, string>()
+
+        for (const page of productPages) {
+            const path = `/product/${page.slug}`
+            destinations.add(path)
+            const { document } = renderProductDocument(page.markdown)
+            const parsed = productDocumentRegistry.parse(PRODUCT_DOCUMENT_KIND, document)
+            parsed.descendants(node => {
+                if (node.type.name === 'heading')
+                    destinations.add(`${path}#${node.attrs.id}`)
+
+                for (const mark of node.marks) {
+                    if (mark.type.name !== 'link')
+                        continue
+
+                    const href: string = mark.attrs.href
+
+                    if (
+                        href.startsWith('/product/')
+                        || href.startsWith('#')
+                    )
+                        links.set(href.startsWith('#') ? `${path}${href}` : href, path)
+                }
+            })
+        }
+
+        for (const [href, source] of links)
+            expect(destinations.has(href), `${source} links to missing destination ${href}`).toBe(true)
     })
 
     for (const page of productPages) {

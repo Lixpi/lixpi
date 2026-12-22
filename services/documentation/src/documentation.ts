@@ -49,8 +49,7 @@ import { canvasNodeExamples } from './catalog/nodes.ts'
 import {
     buildDocumentationNavigationDocument,
     collapsibleEntryIds,
-    nodesEntryId,
-    sectionEntryId,
+    navigationEntriesToExpand,
 } from './catalog/navigation-document.ts'
 
 type MountedExample = Awaited<ReturnType<typeof mountDocumentationExample>>
@@ -423,12 +422,8 @@ export class Documentation {
             return
         }
 
-        this.expandedEntries.add(
-            sectionEntryId(domain.section),
-        )
-
-        if (domain.id === 'nodes')
-            this.expandedEntries.add(nodesEntryId)
+        for (const entryId of navigationEntriesToExpand(domain))
+            this.expandedEntries.add(entryId)
 
         if (this.activeExample?.id === example.id) {
             this.renderNavigation()
