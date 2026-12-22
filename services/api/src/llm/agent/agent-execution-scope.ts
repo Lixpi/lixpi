@@ -5,7 +5,10 @@ import {
 } from '@lixpi/constants'
 import {
     type CapabilityActionAuthorizationContext,
+    type CompositionPolicyPort,
+    type CompositionProposal,
 } from '@lixpi/capability-system/backend'
+import { conversationMessageText } from './conversation-protocol.ts'
 import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
@@ -67,6 +70,14 @@ export const assertLegacyMutationTargets = (
 
 export type AgentExecution = {
     owner: ConversationOwner
+    approvals?: import('./conversation-approvals.ts').ConversationApprovals
+    compositionIntent?: string
+    reviewComposition?: CompositionPolicyPort['review']
+    confirmComposition?: (proposal: CompositionProposal) => Promise<{
+        proposalId: string
+        decision: 'approve' | 'deny'
+        expiresAt: number
+    } | undefined>
     turn: ConversationTurn
     permissions: AgentExecutionPermissions
     responseMessageId: string
@@ -78,6 +89,15 @@ export type AgentExecution = {
     assertContextCurrent?: () => Promise<void>
     delegationAdmissionFences?: () => Promise<TransactOperation[]>
 }
+
+export const trustedCompositionIntent = (turn: ConversationTurn): string => turn.fragment?.type !== 'aiUserMessage'
+    || turn.delegation
+    || turn.sessionTask
+    || turn.sessionReportPickup
+    || turn.sessionPeerMessage
+    || turn.sessionDeliveryFailure
+    ? ''
+    : conversationMessageText(turn.fragment)
 
 export class AgentReadTargetNotInContext extends Error {
     constructor() {

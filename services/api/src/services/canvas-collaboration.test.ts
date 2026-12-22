@@ -17,6 +17,9 @@ import {
     type CanvasState,
 } from '@lixpi/constants'
 import {
+    type CompositionManifest,
+} from '@lixpi/svg-shapes-library/compositions'
+import {
     canvasCollaboration,
     type CanvasAgentSession,
 } from './canvas-collaboration.ts'
@@ -77,6 +80,113 @@ beforeEach(() => {
 })
 
 describe('Canvas collaboration requests', () => {
+
+    it('validates and fences composition references on ordinary human full-state saves', async () => {
+        const workspaceId = 'human-composition'
+        const initial: CanvasState = {
+            viewport: {
+                x: 0,
+                y: 0,
+                zoom: 1,
+            },
+            nodes: [],
+            edges: [],
+        }
+        const manifest: CompositionManifest = {
+            schemaVersion: 1,
+            pin: {
+                entryId: 'fixture/human',
+                revision: 1,
+            },
+            name: 'Human fixture',
+            description: 'Composition fixture',
+            requires: {
+                primitives: ['text'],
+                capabilities: [],
+            },
+            configuration: {},
+            ports: [],
+            dependencies: [],
+            layout: {
+                type: 'text',
+                role: 'title',
+                value: 'Fixture',
+            },
+            examples: [],
+        }
+        const next: CanvasState = {
+            ...initial,
+            nodes: [{
+                nodeId: 'composition',
+                type: 'composition',
+                composition: {
+                    pin: manifest.pin,
+                    configuration: {},
+                },
+                position: {
+                    x: 0,
+                    y: 0,
+                },
+                dimensions: {
+                    width: 200,
+                    height: 100,
+                },
+            }],
+        }
+        let authorized = false
+        const referenceFence: TransactOperation = {
+            type: 'check',
+            tableName: 'compositions',
+            key: { pk: 'fixture' },
+            conditionExpression: 'attribute_exists(pk)',
+        }
+        const references = vi.fn(async () => [referenceFence])
+        canvasCollaboration.setCompositionAccess(async () => ({
+            list: async () => [],
+            resolve: async () => {
+                if (!authorized)
+                    throw new Error('COMPOSITION_UNAVAILABLE')
+
+                return manifest
+            },
+        }), references)
+        mocks.updateCanvasState.mockImplementation(async ({
+            canvasState,
+            prepareCanvasWrite,
+        }) => {
+            await mocks.write({ operations: await prepareCanvasWrite(initial, canvasState) })
+
+            return {
+                success: true,
+                workspaceId,
+                updatedAt: 18,
+                canvasStateUpdatedAt: 18,
+            }
+        })
+        const save = () => canvasCollaboration.saveHumanCanvas({
+            workspaceId,
+            userId: 'human',
+            canvasState: next,
+            expectedCanvasStateUpdatedAt: 17,
+        })
+
+        await expect(save()).rejects.toThrow('COMPOSITION_UNAVAILABLE')
+        expect(references).not.toHaveBeenCalled()
+        authorized = true
+        await expect(save()).resolves.toMatchObject({
+            success: true,
+            canvasStateUpdatedAt: 18,
+        })
+        expect(references).toHaveBeenCalledWith(expect.objectContaining({
+            workspaceId,
+            userId: 'human',
+        }), [{
+            id: `${workspaceId}:composition`,
+            previous: undefined,
+            next: manifest.pin,
+        }])
+        expect(mocks.write).toHaveBeenCalledWith({ operations: expect.arrayContaining([referenceFence]) })
+    })
 
     it('shares the main camera by account, drops stale input, and restores it after rejoin', async () => {
         const workspaceId = 'shared-main-camera'
@@ -611,7 +721,7 @@ describe('Canvas collaboration requests', () => {
             prepareCanvasWrite,
         }) => {
             expect(expectedCanvasStateUpdatedAt).toBe(revision)
-            await mocks.write({ operations: prepareCanvasWrite(state, canvasState) })
+            await mocks.write({ operations: await prepareCanvasWrite(state, canvasState) })
             state = canvasState
             revision++
 

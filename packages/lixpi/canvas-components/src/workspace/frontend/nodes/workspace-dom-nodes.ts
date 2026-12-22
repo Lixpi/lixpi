@@ -14,10 +14,23 @@ import {
     type WorkspaceDomNodeView,
 } from './workspace-node-registry.ts'
 import { WorkspaceShapeNode } from './workspace-shape-node.ts'
+import {
+    WorkspaceCompositionNode,
+    type WorkspaceCompositionRuntimePort,
+} from './workspace-composition-node.ts'
+import {
+    type CompositionManifest,
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
 
 type BranchMarker = BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode
 export type WorkspaceDomNodesOptions = {
     shells: WorkspaceNodeShells
+    resolveComposition?: (
+        pin: CompositionPin,
+        signal?: AbortSignal,
+    ) => Promise<CompositionManifest>
+    compositionRuntime?: WorkspaceCompositionRuntimePort
     document: (node: DocumentCanvasNode) => HTMLElement
     capability: (node: CapabilityArtifactCanvasNode) => HTMLElement
     operation: (node: OperationStatusCanvasNode) => HTMLElement
@@ -42,6 +55,7 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
     element: HTMLElement
     private destroyed = false
     private shape: WorkspaceShapeNode | null = null
+    private composition: WorkspaceCompositionNode | null = null
 
     constructor(
         private node: CanvasNode,
@@ -79,6 +93,17 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             return this.shape.element
         }
 
+        if (node.type === 'composition') {
+            this.composition = new WorkspaceCompositionNode(
+                node,
+                this.options.shells,
+                this.options.resolveComposition,
+                this.options.compositionRuntime,
+            )
+
+            return this.composition.element
+        }
+
         return this.options.shells.createMedia(node)
     }
 
@@ -100,6 +125,11 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             && this.shape
         )
             this.shape.update(node)
+        else if (
+            node.type === 'composition'
+            && this.composition
+        )
+            this.composition.update(node)
         else if (this.needsReplacement(previous, node))
             this.element = this.options.shells.replace(node.nodeId, () => this.create(node))
         else if ('assetId' in node)
@@ -140,6 +170,7 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             return
 
         this.destroyed = true
+        this.composition?.destroy()
         this.options.shells.remove(this.node.nodeId)
     }
 }

@@ -20,6 +20,9 @@ export default createWebClientViteConfig({
             port: 3003,
             allowedHosts: ['lixpi-documentation'],
             proxy: {
+                '/api/public/compositions': {
+                    target: 'http://lixpi-api:3000',
+                },
                 '/shape-library': {
                     target: 'http://lixpi-svg-shapes:3004',
                     rewrite: path => path.replace(/^\/shape-library/, ''),

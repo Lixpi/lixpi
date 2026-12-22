@@ -5,17 +5,29 @@ import {
 } from '@lixpi/canvas-engine/frontend/runtime'
 import {
     applyNodeGeometry,
-    createCanvasSidePorts,
     type CanvasIntent,
     type EngineNode,
     type SceneSnapshot,
 } from '@lixpi/canvas-engine/shared'
 import {
-    createServiceNodeRegistration,
-    serviceNodeDimensions,
-    type ServiceCardData,
-    type ServiceCardAppearance,
+    createCompositionNodeRegistration,
+    layoutServiceNodes,
 } from '@lixpi/canvas-components/nodes/service'
+import {
+    compositionPinKey,
+    type CompositionAppearance,
+    type CompositionArtworkValue,
+    type CompositionFact,
+    type CompositionTextValue,
+} from '@lixpi/svg-shapes-library/compositions'
+import {
+    type CompositionGraph,
+} from '@lixpi/svg-shapes-library/composition-graph'
+import {
+    documentationShapeClient,
+    documentationCompositionHost,
+    serviceCardPin,
+} from '../shapes/compositions.ts'
 import { canvasThemeConnectorSettings } from '@lixpi/canvas-components/theme'
 import {
     createArrowRightMarker,
@@ -23,16 +35,26 @@ import {
 } from '@lixpi/ui-kit/svg'
 import { ExampleFrame } from './example-frame.ts'
 
+type ServiceCardData = {
+    title: string
+    subtitle?: string
+    description?: CompositionTextValue
+    icon?: CompositionArtworkValue
+    metadata?: CompositionFact[]
+}
+
 export class ServiceNodeExample {
     private readonly lifetime = new Lifetime()
     readonly frame: ExampleFrame
     readonly canvas: CanvasController
     private nodes: EngineNode<ServiceCardData>[]
     private revision = 0
+    private heights: ReadonlyMap<string, number> = new Map()
+    private readonly resizedHeights = new Map<string, number>()
     private radius = 12
     private border = true
     private showMetadata = false
-    private appearance: ServiceCardAppearance = {}
+    private appearance: CompositionAppearance = {}
 
     constructor(host: HTMLElement) {
         try {
@@ -41,11 +63,11 @@ export class ServiceNodeExample {
                 'Drag or resize either service. The connector follows the visible frame. You can adjust the type and artwork or show additional metadata beneath the explanation.',
             )
             this.lifetime.own(() => this.frame.destroy())
-            const runtime = window as Window & { LIXPI_SHAPES_BASE_URL?: string }
-            const endpoint = new URL(runtime.LIXPI_SHAPES_BASE_URL ?? '/shape-library/', window.location.href)
-
-            if (!endpoint.pathname.endsWith('/'))
-                endpoint.pathname += '/'
+            const client = documentationShapeClient()
+            const endpoint = client.baseUrl
+            const request = new AbortController()
+            this.lifetime.own(() => request.abort())
+            let graph: CompositionGraph | undefined
 
             const data: ServiceCardData[] = [
                 {
@@ -75,28 +97,47 @@ export class ServiceNodeExample {
                     }],
                 },
             ]
+            const frames = layoutServiceNodes(
+                data.map(
+                    (_, column) => ({
+                        id: `service-${column}`,
+                        grid: {
+                            column,
+                            row: 0,
+                        },
+                    }),
+                ),
+            )
             this.nodes = data.map(
                 (content, index) => ({
                     nodeId: `service-${index}`,
                     type: 'service-node',
                     data: content,
-                    position: {
-                        x: 80 + index * 440,
-                        y: 100,
-                    },
-                    dimensions: { ...serviceNodeDimensions },
-                    ports: createCanvasSidePorts(serviceNodeDimensions),
+                    ...frames.get(`service-${index}`)!,
                 }),
             )
             this.canvas = new CanvasController({
                 root: this.frame.stage,
                 registry: new NodeRegistry().register(
-                    createServiceNodeRegistration<ServiceCardData>({
+                    createCompositionNodeRegistration<ServiceCardData>({
+                        type: 'service-node',
+                        host: documentationCompositionHost(client, () => graph),
+                        onHeightsChange: heights => {
+                            this.heights = heights
+                            this.refresh()
+                        },
                         getContent: node => ({
-                            ...node.data,
-                            metadata: this.showMetadata ? node.data.metadata : [],
+                            manifest: graph?.manifests.get(
+                                compositionPinKey(serviceCardPin),
+                            ),
+                            configuration: Object.fromEntries(
+                                Object.entries({
+                                    ...node.data,
+                                    metadata: this.showMetadata ? node.data.metadata : [],
+                                    appearance: this.appearance,
+                                }).filter(([, value]) => value !== undefined),
+                            ),
                         }),
-                        getContentAppearance: () => this.appearance,
                         getAppearance: () => ({
                             radius: this.radius,
                             ...(!this.border ? { border: null } : {}),
@@ -120,6 +161,17 @@ export class ServiceNodeExample {
                 onError: this.frame.error,
             })
             this.lifetime.own(() => this.canvas.destroy())
+            void (async () => {
+                try {
+                    graph = await client.resolveComposition(serviceCardPin, request.signal)
+
+                    if (!request.signal.aborted)
+                        this.refresh()
+                } catch (error) {
+                    if (!request.signal.aborted)
+                        this.frame.error(error)
+                }
+            })()
             this.frame.attachCanvas(this.canvas)
             this.frame.onThemeChange(
                 theme => this.canvas.setConnectionSettings(
@@ -144,7 +196,7 @@ export class ServiceNodeExample {
             const styles = getComputedStyle(this.frame.stage)
 
             for (const [key, label, initial] of [
-                ['iconSize', 'Artwork size', 40],
+                ['iconSize', 'Artwork size', 34],
                 ['titleSize', 'Title size', Number.parseFloat(
                     styles.getPropertyValue('--web-client-font-heading'),
                 )],
@@ -205,13 +257,13 @@ export class ServiceNodeExample {
             )
             this.frame.code(
                 () => [
-                    "import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'",
+                    "import { createCompositionNodeRegistration } from '@lixpi/canvas-components/nodes/service'",
                     "import '@lixpi/canvas-components/styles/basic-node'",
-                    "import '@lixpi/canvas-components/styles/service-node'",
+                    "import '@lixpi/canvas-components/styles/composition'",
                     '',
-                    'const registration = createServiceNodeRegistration({',
-                    '    getContent: node => node.data,',
-                    `    getContentAppearance: () => (${JSON.stringify(this.appearance)}),`,
+                    'const registration = createCompositionNodeRegistration({',
+                    '    getContent: node => ({ manifest, configuration: node.data }),',
+                    '    onHeightsChange: heights => refreshScene(heights),',
                     `    getAppearance: () => (${JSON.stringify({
                         radius: this.radius,
                         ...(!this.border ? { border: null } : {}),
@@ -236,6 +288,24 @@ export class ServiceNodeExample {
     }
 
     private scene(): SceneSnapshot {
+        const frames = layoutServiceNodes(
+            this.nodes.map(
+                node => ({
+                    id: node.nodeId,
+                    position: node.position,
+                    width: node.dimensions.width,
+                    minimumHeight: this.resizedHeights.get(node.nodeId),
+                }),
+            ),
+            this.heights,
+        )
+        this.nodes = this.nodes.map(
+            node => ({
+                ...node,
+                ...frames.get(node.nodeId)!,
+            }),
+        )
+
         return {
             sceneKey: 'documentation-service-nodes',
             revision: String(++this.revision),
@@ -277,10 +347,10 @@ export class ServiceNodeExample {
 
             const updated = applyNodeGeometry(node, change).node as EngineNode<ServiceCardData>
 
-            return {
-                ...updated,
-                ports: createCanvasSidePorts(updated.dimensions),
-            }
+            if (updated.dimensions.height !== node.dimensions.height)
+                this.resizedHeights.set(node.nodeId, updated.dimensions.height)
+
+            return updated
         })
         this.refresh()
     }

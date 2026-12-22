@@ -1,0 +1,121 @@
+name: lixpi-composition-runtime
+
+x-runtime: &runtime
+    image: python:3.12-slim
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 512m
+    tmpfs:
+        - /tmp:rw,nosuid,nodev,noexec,size=96m
+    working_dir: /runtime
+
+services:
+    composition-runtime-test:
+        <<: *runtime
+        profiles: [test]
+        network_mode: none
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+        entrypoint: [python, -E, -B, -m, unittest]
+        command: [discover, -v]
+
+    composition-build-driver:
+        <<: *runtime
+        profiles: [builder]
+        entrypoint: [python, -E, -B, /runtime/build_driver.py]
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+            - type: bind
+              source: ${COMPOSITION_BUILD_CONFIG:-/dev/null}
+              target: /etc/lixpi-build-driver
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_BUILD_QUEUE:-/dev/null}
+              target: /state/queue
+              bind:
+                  create_host_path: false
+
+    composition-promotion:
+        <<: *runtime
+        profiles: [promotion]
+        entrypoint: [python, -E, -B, /runtime/oci_promotion.py, --config, /run/promotion.json]
+        environment:
+            - COMPOSITION_OCI_REGISTRY_BEARER_TOKEN
+            - COMPOSITION_OCI_RETENTION_TOKEN
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+            - type: bind
+              source: ${COMPOSITION_PROMOTION_CONFIG:-/dev/null}
+              target: /run/promotion.json
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_BUILD_QUEUE:-/dev/null}
+              target: /state/queue
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_BUILD_EXPORTS:-/dev/null}
+              target: /state/exports
+              read_only: true
+              bind:
+                  create_host_path: false
+
+    composition-inbox:
+        <<: *runtime
+        profiles: [inbox]
+        entrypoint: [python, -E, -B, /runtime/remote_inbox.py]
+        expose: ["8443"]
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+            - type: bind
+              source: ${COMPOSITION_INBOX_CONFIG:-/dev/null}
+              target: /etc/lixpi-inbox
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_INBOX_DATA:-/dev/null}
+              target: /inboxes
+              bind:
+                  create_host_path: false
+
+    composition-relay:
+        <<: *runtime
+        profiles: [relay]
+        entrypoint: [python, -E, -B, /runtime/relay.py]
+        expose: ["8443"]
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+            - type: bind
+              source: ${COMPOSITION_RELAY_CONFIG:-/dev/null}
+              target: /etc/lixpi-relay
+              read_only: true
+              bind:
+                  create_host_path: false
+
+    composition-runtime:
+        <<: *runtime
+        profiles: [broker]
+        entrypoint: [python, -E, -B, /runtime/server.py]
+        expose: ["8443"]
+        volumes:
+            - ../../../../services/composition-runtime:/runtime:ro
+            - type: bind
+              source: ${COMPOSITION_BROKER_CONFIG:-/dev/null}
+              target: /etc/lixpi
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_BROKER_STATE:-/dev/null}
+              target: /state
+              bind:
+                  create_host_path: false

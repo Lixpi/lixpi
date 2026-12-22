@@ -40,10 +40,26 @@ export class ConversationWorkspaceClient {
         const configuration = NATS_SUBJECTS.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION
         this.ports = {
             agentConfiguration: {
-                get: request => this.request(configuration.GET, request),
-                update: request => this.request(configuration.UPDATE, request),
-                decide: request => this.request(configuration.DECIDE, request),
-                cancel: request => this.request(configuration.CANCEL, request),
+                get: request => this.request(
+                    configuration.GET,
+                    request,
+                    25_000,
+                ),
+                update: request => this.request(
+                    configuration.UPDATE,
+                    request,
+                    25_000,
+                ),
+                decide: request => this.request(
+                    configuration.DECIDE,
+                    request,
+                    25_000,
+                ),
+                cancel: request => this.request(
+                    configuration.CANCEL,
+                    request,
+                    25_000,
+                ),
             },
             rename: async (
                 workspaceId,

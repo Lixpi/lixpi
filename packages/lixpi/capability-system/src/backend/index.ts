@@ -21,7 +21,26 @@ export {
     type CanvasGenerationRecoveryAccess,
 } from '../capabilities/workspace-canvas/backend/canvas-generation-recovery-tools.ts'
 export type { CanvasComposerAccess } from '../capabilities/workspace-canvas/backend/canvas-composer-ports.ts'
-export { createWorkspaceCanvasModule } from '../capabilities/workspace-canvas/backend/index.ts'
+export {
+    createWorkspaceCanvasModule,
+    validateCanvasCompositionChanges,
+} from '../capabilities/workspace-canvas/backend/index.ts'
+export type {
+    CompositionAccess,
+    CompositionStore,
+} from '../capabilities/workspace-canvas/backend/composition-tools.ts'
+export type {
+    CompositionProposal,
+    CompositionPolicyPort,
+} from '../capabilities/workspace-canvas/backend/composition-policy.ts'
+export type * from '../capabilities/workspace-canvas/backend/runtime/runtime-contracts.ts'
+export type * from '../capabilities/workspace-canvas/backend/runtime/runtime-ports.ts'
+export type { WorkloadControllerPorts } from '../capabilities/workspace-canvas/backend/runtime/workload-controller.ts'
+export type {
+    CompositionRuntimeAccess,
+    CompositionRuntimePorts,
+    CompositionRuntimeFactory,
+} from '../capabilities/workspace-canvas/backend/composition-runtime.ts'
 export type { CanvasImageCaptureAccess } from '../capabilities/workspace-canvas/backend/canvas-image-tool.ts'
 export type {
     CanvasExtendedAccess,

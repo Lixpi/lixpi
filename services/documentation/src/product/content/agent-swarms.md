@@ -1,522 +1,372 @@
 # Swarms
 
-A swarm forms when several participants in an [orchestration session](./agent-orchestration.md) divide an investigation into assignments. The lead can put **multiple Lixpi agents, Claude Code, Codex and customer-provided agents** to work in parallel. Each participant can use its own harness, files, tools and working memory. The lead decides which tasks can start independently and which need evidence from an earlier task.
+A **swarm** is a group of participants working on the same question in one [agent session](./agent-orchestration.md). The lead decides which questions can be answered independently and which answers depend on earlier work. Lixpi records those dependencies, lets available participants work in parallel and collects their reports.
 
-## One investigation, several agents
+Suppose a benchmark score rose from **80% to 88.9%**. The run records can tell us how many answers were correct. The scoring export can tell us which cases counted. The scoring code shows how the evaluator selected those cases. Giving each question to a different participant lets the team check all three sources at once.
 
-Suppose a researcher asks why a new training run scored better on a benchmark. Comparing the run records and scoring code might miss a change in which samples counted. The lead adds a third review and assigns a second Lixpi worker to draw a conclusion from all three reports.
+## How the lead divides the work
 
-| Participant | Assignment | What the next agent needs |
-| --- | --- | --- |
-| Lixpi worker | Compare the two run records and identify differences in datasets, seeds and evaluation settings. | A report identifying which conditions actually match. |
-| Codex | Inspect the evaluation code at the two recorded revisions using a read-only checkout. | A report linking changes in the metric to specific code. |
-| Claude Code | Check the evaluation scripts for changes in filtering and sample selection. | A report identifying any difference in the population being scored. |
-| Another Lixpi worker | Read all three reports and answer the researcher's original question. | A comparison that separates measured improvement from changes in how the score was calculated. |
-
-The first three tasks can run concurrently. The fourth needs the reports, so the lead declares those dependencies when it creates the task. A researcher can address a participant directly while the rest of the group works. The orchestrator can tell when the required reports exist. The participants still have to judge whether the evidence supports a conclusion.
-
-## Who can assign work
-
-A person or the lead can assign top-level work. A participant working on an open assignment can split its own task into subtasks, which lets a specialist coordinate another group within the original scope.
-
-An assignment names a responsible participant, an objective and the limits on what the participant can do. The API checks the session generation, the delegator's authority and the assignee's eligibility. Task routing uses a proposed range of model tiers with a reason, or an evaluation of the task where required. A configured session profile restricts which model classes can take the work and sets their priority.
+The lead gives each reviewer the same two run IDs and a different source to check. It also tells the analyst to calculate both scores using the original set of cases. The API tracks which reports are still missing, so the analyst can take other work while it waits.
 
 ```lixpi-canvas
 {
-  "title": "Assignment, execution and report pickup",
-  "description": "Task IDs survive reassignments and retries. The API queues an intent, admits one current attempt and retains reports for later pickup.",
+  "title": "Three reviews, one comparison",
+  "description": "The lead assigns three reviews and a comparison. Each reviewer sends a report to the API. The arrows show which reports the API must save before it releases the comparison to the analyst.",
   "nodes": [
     {
       "id": "lead",
-      "title": "Lead or delegator",
-      "summary": "The lead sets an objective and limits under the **current lead revision**. A delegator can assign only work within its own task.",
-      "detail": "A lead or person may assign top-level work. A participant may split the work assigned to it.",
-      "service": {
-        "provider": "Session participant or person"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "title": "Lixpi lead",
+      "summary": "The lead assigns **three reviews** and asks an analyst to compare both runs once all three reports arrive.",
+      "detail": "The lead records the original question and creates the review tasks before referring to them in the comparison task.",
+      "service": { "provider": "Investigation plan" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 1 }
     },
     {
-      "id": "task",
-      "title": "Task and assignment",
-      "summary": "The API saves the **stable task ID**, responsible participant and delivery intent together so the assignment survives a disconnect.",
-      "detail": "The API retains the task ID, lineage, recipient and intent. An independent assignment can request an allowed sibling.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API session ledger"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "lixpi",
+      "title": "Lixpi worker",
+      "summary": "Both runs attempted **100 cases** and answered 80 correctly. The new run logged ten timeouts.",
+      "detail": "The worker compares the run IDs, dataset, seeds, evaluation settings and per-case outcomes.",
+      "service": { "provider": "Run records" },
+      "icon": "lixpi",
+      "grid": { "column": 1, "row": 0 }
     },
     {
-      "id": "attempt",
-      "title": "Participant attempt",
-      "summary": "The participant works within the **admitted context** while its attempt holds the lease. Callbacks identify that attempt.",
-      "detail": "The selected participant receives the authorized task context. Binding and attempt identity constrain every later callback.",
+      "id": "claude",
+      "title": "Claude Code",
+      "summary": "The ten timed-out cases appear in the input list but are **missing from the scored set**.",
+      "detail": "Claude Code compares the input case IDs with the rows in the scoring export and reports which IDs disappeared.",
+      "service": { "provider": "Sample selection" },
       "icon": "code",
-      "service": {
-        "provider": "Built-in or native harness"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "grid": { "column": 1, "row": 1 }
     },
     {
-      "id": "pickup",
-      "title": "Report pickup",
-      "summary": "When capacity opens, the API wakes the delegator or current lead. They can fetch **report references** a page at a time.",
-      "detail": "A departed delegator can leave pending reports for the current lead. Busy workers retain the wake until they can receive it.",
-      "service": {
-        "provider": "Durable wake intent"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "codex",
+      "title": "Codex",
+      "summary": "The new scorer **filters out timeouts** before dividing correct answers by the case count.",
+      "detail": "Codex compares the two recorded revisions in a read-only checkout and locates the change in the denominator.",
+      "service": { "provider": "Scoring code" },
+      "icon": "code",
+      "grid": { "column": 1, "row": 2 }
     },
     {
-      "id": "inbox",
-      "title": "Report inbox",
-      "summary": "The inbox indexes accepted report references by **sequence number** and keeps them across disconnects.",
-      "detail": "Reports committed before pickup can share a wake. The pickup names the report references instead of copying all content.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API report delivery"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "report",
-      "title": "Attempt settlement",
-      "summary": "The API verifies ownership and accepts a task report only from the **current attempt**. A receipt records completion.",
-      "detail": "The API checks the task, participant, lease, session and ownership before committing results.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "API execution authority"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "reports",
+      "title": "Comparison task",
+      "summary": "The API waits for **all three reports**, then dispatches the analyst. It reports 80 correct out of 100 in both runs to the lead.",
+      "detail": "The API fixes the input report sequences at release. The analyst sends a separate report to the lead, who answers the researcher.",
+      "service": { "provider": "Session API and Lixpi analyst" },
+      "icon": "lixpi",
+      "grid": { "column": 2, "row": 1 }
     }
   ],
   "edges": [
-    {
-      "source": "lead",
-      "target": "task",
-      "kind": "forward",
-      "label": "Assign task"
-    },
-    {
-      "source": "task",
-      "target": "attempt",
-      "kind": "forward",
-      "label": "Send intent"
-    },
-    {
-      "source": "attempt",
-      "target": "report",
-      "kind": "forward",
-      "label": "Report"
-    },
-    {
-      "source": "report",
-      "target": "inbox",
-      "kind": "forward",
-      "label": "Report + wake"
-    },
-    {
-      "source": "inbox",
-      "target": "pickup",
-      "kind": "forward",
-      "label": "References"
-    },
-    {
-      "source": "pickup",
-      "target": "lead",
-      "kind": "forward",
-      "label": "Wake lead"
-    }
+    { "source": "lead", "target": "lixpi", "kind": "forward", "label": "Run IDs" },
+    { "source": "lead", "target": "claude", "kind": "forward", "label": "Case lists" },
+    { "source": "lead", "target": "codex", "kind": "forward", "label": "Revisions" },
+    { "source": "lixpi", "target": "reports", "kind": "forward", "label": "80 correct" },
+    { "source": "claude", "target": "reports", "kind": "forward", "label": "10 omitted" },
+    { "source": "codex", "target": "reports", "kind": "forward", "label": "Scoring rule" }
   ],
-  "columns": [
-    [
-      "lead",
-      "pickup"
-    ],
-    [
-      "task",
-      "inbox"
-    ],
-    [
-      "attempt",
-      "report"
-    ]
-  ]
+  "columns": [["lead"], ["lixpi", "claude", "codex"], ["reports"]]
 }
 ```
 
-The API tracks [each attempt](./agent-orchestration.md#what-survives-an-interruption) under the original task ID. Each attempt gets its own lease and grant. The API checks callbacks against the active attempt, so a person can follow an assignment through a retry or handoff without confusing results from different workers.
+In this example the first scorer counted all 100 cases. The second counted only 90. Dividing 80 by 90 gives 88.9% after rounding. Counting the ten timeouts as failures gives **80 out of 100 in both runs**. The analyst reports that finding to the lead. The lead can explain to the researcher why the published scores alone do not establish an improvement.
 
-## Parallel workers and private state
+## What makes an assignment independent
 
-Each participant processes its own queue in order. Different participants can make progress at the same time. If a requested participant is busy, an assignment marked `independent` can request another participant using the same harness. Launch permissions, helper limits, account run slots and available runner capacity still apply.
+A person or the current lead can create a top-level task. The assignment names a participant, a goal and the limits on inputs and actions. The API checks the session generation, the assigner's authority and the recipient's eligibility. An agent cannot delegate a task to itself. That is why the lead gives the comparison to another participant.
 
-This is how a swarm can use **multiple built-in Lixpi agents** without making them share one running graph. Each built-in worker has a private conversation partition with its own active run, scratch space and checkpoints. The parent session retains the assignment, delivery, attempt and report. One worker can pause for a clarification while another completes a code review.
+The two Lixpi workers can use the same [harness](./agent-harnesses.md) while keeping separate conversations, active runs, scratch space and checkpoints. Codex and Claude Code can use their own accounts and machines. The parent session keeps the tasks, delivery instructions, attempts and reports. No worker has to read another's private conversation.
 
-Coordination can run in both directions. A Lixpi lead can assign a code review to Codex. A Codex participant with the appropriate [harness tools](./agent-harnesses.md#claude-code-codex-and-custom-harnesses) can split an assigned review and ask a Lixpi worker to check the evaluation records. A participant can reach another session member, an installed domain expert or another workspace conversation when its grant allows that route. Delegation to a paid Lixpi worker from an external harness requires an active assignment and a funded parent allocation. A child inherits the applicable limits on sources, tool families and file access. Read-only work can include reasoning and private scratch while withholding permission to change the workspace.
+### How the API chooses who can start
+
+The assignment can propose a range of model tiers and explain why the work needs them. If the assigner omits the range or requests review, the task waits in `awaiting-review`. An independent participant assesses the task and supplies the range. The API checks the worker against that range. The session profile limits which model classes can take the task and in what order to try them.
+
+Different participants can run concurrently. A participant takes eligible work from its own queue. A comparison waiting for reports can yield to a later request, so the researcher can ask the analyst a direct question while the reviews run. If the requested participant is busy, an assignment marked `independent` can request another participant using the same harness. The API can reserve the helper and record its task in the same transaction. Launch permissions, helper limits, available account slots and runner capacity still apply.
+
+### When a reviewer needs help
+
+A participant can split its own open assignment into subtasks. A [tool-enabled harness](./agent-harnesses.md#claude-code-codex-and-custom-harnesses) can reach another participant, an installed domain expert or another workspace conversation when its grant permits that route.
+
+```lixpi-canvas
+{
+  "title": "Who can report to the session?",
+  "description": "Start at the Codex reviewer. A Lixpi helper gets an assignment through the session API. A native child works inside Codex. With either choice, Codex still owes the lead the original review.",
+  "nodes": [
+    {
+      "id": "helper",
+      "title": "Lixpi helper",
+      "summary": "The helper checks the commit under **its own grant**. The API assigns its report a number.",
+      "detail": "The API registers the helper as a participant. The lead still expects the original code review from Codex.",
+      "service": { "provider": "Session participant" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "reviewer",
+      "title": "Codex reviewer",
+      "summary": "Codex asks for help matching a **commit to a run**. It still owns the scoring review.",
+      "detail": "The Codex participant can use the session delegation tool when its active attempt permits that operation.",
+      "service": { "provider": "Open scoring review" },
+      "icon": "code",
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "child",
+      "title": "Codex child",
+      "summary": "The child tells **Codex** what it found. Its activity can appear under Codex, but it has no session report.",
+      "detail": "The native thread has no independent Lixpi assignment, grant or session commands. Its observed history can be incomplete.",
+      "service": { "provider": "Native thread" },
+      "icon": "code",
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "delegate",
+      "title": "Delegate a subtask",
+      "summary": "The API registers a **session task** and returns a reference to the helper's report when it is ready.",
+      "detail": "The active Codex assignment needs a built-in parent with funding under the same workspace user. The helper works within that allocation.",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "review",
+      "title": "Submit the review",
+      "summary": "Codex uses the finding in **its own report**. The API checks the attempt and records the scoring review.",
+      "detail": "Neither the helper's report nor the native child's finding can satisfy a dependency on the original scoring review.",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "lead",
+      "title": "Lixpi lead",
+      "summary": "The lead receives a **report reference** and can read the scoring review from the session.",
+      "detail": "A completed scoring review can also release another task that lists it as a prerequisite.",
+      "service": { "provider": "Original assigner" },
+      "icon": "lixpi",
+      "grid": { "column": 2, "row": 1 }
+    }
+  ],
+  "edges": [
+    { "source": "reviewer", "target": "delegate", "kind": "forward", "label": "Task and notice", "bidirectional": true },
+    { "source": "delegate", "target": "helper", "kind": "forward", "label": "Task and report", "bidirectional": true },
+    { "source": "reviewer", "target": "child", "kind": "forward", "label": "Ask and reply", "bidirectional": true },
+    { "source": "reviewer", "target": "review", "kind": "forward", "label": "Code review" },
+    { "source": "review", "target": "lead", "kind": "forward", "label": "Notify" }
+  ],
+  "columns": [["delegate", "helper"], ["reviewer", "review"], ["child", "lead"]]
+}
+```
+
+For a paid Lixpi helper, Codex needs an active assignment funded by a built-in parent under the same workspace user. The helper draws on that allocation and inherits the parent's [limits on sources, tools and files](./capabilities.md#context-and-delegated-authority). It can perform private scratch calculations even on a read-only review.
+
+Native children work inside the parent harness. The workspace controls this option separately for Codex and Claude Code. Lixpi displays the parent relationship once the adapter verifies it. The available history can be partial. Only a registered session participant can take an independent Lixpi assignment and submit its own session report.
 
 ## How reports become inputs
 
-A direct reply streams into the conversation. A delegated task returns a **report**. To accept one, the API checks the task, participant, lease and current attempt. It commits a completion receipt and an immutable report with a sequence number. The inbox holds references to accepted reports even if the recipient is busy or disconnected.
+The lead creates the three review tasks first. It then supplies the comparison task with `originalQuestion` and `requiredReportTaskIds`. Every prerequisite has to exist already and belong to the same assigner and session generation. Requiring earlier tasks prevents circular dependencies.
 
-Several reports can share a wake-up. Once the delegator is available it can fetch the references a page at a time. If the delegator has left, the current lead can receive the reports. Acknowledging delivery alone does not start another reasoning turn.
+The **task ID** stays fixed across retries. Each **attempt** has a worker, a lease and a grant. When a worker finishes, the API checks that the participant and attempt still match and that the owner, epoch and lease are current. One transaction saves the completion receipt, an immutable numbered report and an instruction to notify the assigner.
+
+### What happens as reports arrive
+
+Suppose the case review finishes first and the code review needs a retry. The lead listed the run, case and code reviews in that order. The example report numbers show how the arrival order can differ.
+
+| Event | Accepted evidence | Comparison task |
+| --- | --- | --- |
+| Claude Code finishes | Case review, report 12 | Waiting for run records and scoring code |
+| The Lixpi worker finishes | Run review, report 15 | Waiting for scoring code |
+| Codex loses its connection | No new report | Still waiting. The first two findings remain available. |
+| The replacement completes the review | Code review, report 19 | Ready with reports 15, 12 and 19 in prerequisite order |
 
 ```lixpi-canvas
 {
-  "title": "Parallel tasks feed a versioned synthesis",
-  "description": "Independent tasks can progress concurrently. Synthesis waits for all declared prerequisites, then pins the exact report identities for recovery and handoff.",
+  "title": "Why the analyst can start while the lead is busy",
+  "description": "Start at report 19. The API can release the comparison as soon as all three reports exist. It can also queue a notice for the lead. The analyst's own report follows the same notification path when the comparison finishes.",
   "nodes": [
     {
-      "id": "task-a",
-      "title": "Independent task A",
-      "summary": "Task A’s **current attempt** tackles the first objective within its own scope. It can run alongside task B.",
-      "detail": "The separately assigned worker runs under its own attempt and can progress while another task is active.",
-      "icon": "code",
-      "service": {
-        "provider": "Participant execution"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "report-a",
-      "title": "Completed report A",
-      "summary": "The API keeps the first accepted result with its **task ID and report sequence** and records completion.",
-      "detail": "The report identity belongs to a specific completed task and attempt.",
+      "id": "report",
+      "title": "Code report 19",
+      "summary": "The API accepts the **last missing report** on the scorer. Run report 15 and case report 12 are already saved.",
+      "detail": "The task now references report 19. The same transaction records completion and requests delivery to the assigner.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API session ledger"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "Session in DynamoDB" },
+      "grid": { "column": 0, "row": 0 }
     },
     {
-      "id": "task-b",
-      "title": "Independent task B",
-      "summary": "Task B’s **current attempt** tackles the second objective within its own scope. It can proceed while task A is still running.",
-      "detail": "An unrelated ready assignment can progress while other work waits for report inputs.",
-      "icon": "code",
-      "service": {
-        "provider": "Participant execution"
-      },
-      "position": {
-        "x": 0,
-        "y": 256
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "inputs",
+      "title": "Fixed inputs",
+      "summary": "The API pairs each task with its report in **prerequisite order**. The numbers are 15, 12 and 19.",
+      "detail": "A retry or a replacement writer sees the same reports in the same order. Later findings cannot replace those inputs.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Workflow in the API" },
+      "grid": { "column": 1, "row": 0 }
     },
     {
-      "id": "report-b",
-      "title": "Completed report B",
-      "summary": "The API keeps the second accepted result with its **task ID and report sequence** and records completion.",
-      "detail": "The synthesis task waits for a completed report from each named prerequisite.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API session ledger"
-      },
-      "position": {
-        "x": 440,
-        "y": 256
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "writer",
+      "title": "Lixpi analyst",
+      "summary": "The analyst compares the runs on **100 cases**. Both scores are 80% when timeouts count as failures.",
+      "detail": "The comparison is a separate assignment. It can start as soon as its inputs and execution capacity are available.",
+      "service": { "provider": "Comparison task" },
+      "icon": "lixpi",
+      "grid": { "column": 2, "row": 0 }
     },
     {
-      "id": "synthesis",
-      "title": "Synthesis task",
-      "summary": "Synthesis uses every required report to answer the original question. Retries reuse the **same report sequences**.",
-      "detail": "The API waits for each prerequisite and retains the exact report sequence for retries and handoff.",
-      "service": {
-        "provider": "Session workflow inputs"
-      },
-      "position": {
-        "x": 880,
-        "y": 123
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "id": "notice",
+      "title": "Report inbox",
+      "summary": "The inbox holds **report references** for the lead, even if the lead is busy when either notice arrives.",
+      "detail": "An available participant can collect several notices in one turn. The API retains the references while delivery waits.",
+      "service": { "provider": "Assigning participant" },
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "lead",
+      "title": "Answer the researcher",
+      "summary": "The lead explains in chat why **excluding ten timeouts** raised the score from 80% to 88.9%.",
+      "detail": "A reply to the researcher enters the conversation transcript. Acknowledging a notification alone does not generate an answer.",
+      "service": { "provider": "Shared conversation" },
+      "icon": "lixpi",
+      "grid": { "column": 1, "row": 2 }
+    },
+    {
+      "id": "commit",
+      "title": "Comparison report",
+      "summary": "The API verifies the analyst's attempt, saves a **separate report** and queues a notice for the lead.",
+      "detail": "The comparison has its own task and report sequence. It cannot overwrite any of its three inputs.",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "pickup",
+      "title": "Read the reports",
+      "summary": "Once free, the lead collects the **references** and reads the reports. The comparison may arrive in a later turn.",
+      "detail": "The lead can page through the references in a pickup and read each report by task and report sequence.",
+      "service": { "provider": "Lixpi lead" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "task-a",
-      "target": "report-a",
-      "kind": "forward",
-      "label": "First result"
-    },
-    {
-      "source": "task-b",
-      "target": "report-b",
-      "kind": "forward",
-      "label": "Second result"
-    },
-    {
-      "source": "report-a",
-      "target": "synthesis",
-      "kind": "forward",
-      "label": "Pin report A"
-    },
-    {
-      "source": "report-b",
-      "target": "synthesis",
-      "kind": "forward",
-      "label": "Pin report B"
-    }
+    { "source": "report", "target": "inputs", "kind": "forward", "label": "All three ready" },
+    { "source": "inputs", "target": "writer", "kind": "forward", "label": "Fixed inputs" },
+    { "source": "writer", "target": "commit", "kind": "forward", "label": "Comparison" },
+    { "source": "report", "target": "notice", "kind": "forward", "label": "Code notice" },
+    { "source": "commit", "target": "notice", "kind": "forward", "label": "Report notice" },
+    { "source": "notice", "target": "pickup", "kind": "forward", "label": "When free" },
+    { "source": "pickup", "target": "lead", "kind": "forward", "label": "Findings" }
   ],
-  "columns": [
-    [
-      "task-a",
-      "task-b"
-    ],
-    [
-      "report-a",
-      "report-b"
-    ],
-    [
-      "synthesis"
-    ]
-  ]
+  "columns": [["report", "notice", "pickup"], ["inputs", "lead"], ["writer", "commit"]]
 }
 ```
 
-A synthesis task is an ordinary assignment with two extra inputs, `originalQuestion` and `requiredReportTaskIds`. Each prerequisite must already exist and belong to the same delegator. Referring only to earlier tasks prevents a cycle. In the benchmark example, a failed code review with no report leaves synthesis waiting. Unrelated tasks remain free to run.
+The API **pins each prerequisite task ID to its report sequence** the first time the complete set is ready. The analyst can retry or move to another runner and still read the same evidence. To compare revised findings, the lead can create a new comparison task.
 
-When every required report exists, the API **pins the task ID and report sequence for each input**. If synthesis moves to another worker or runs again, it reads that same set even if a newer report has since arrived. A bounded set of report contents travels with the assignment. If the rest requires paged retrieval and a native writer lacks the Model Context Protocol (MCP) tools to read it, the router looks for an eligible replacement or leaves the task waiting.
+The assignment includes whole report summaries in prerequisite order up to a 48 KiB limit. Suppose reports 15 and 12 fit but 19 would exceed the limit. The analyst can page through the pinned references with `list_workflow_inputs` and retrieve report 19 with `read_session_report`. If an external analyst lacks the necessary Model Context Protocol (MCP) tools, the API can choose a capable replacement or leave the task waiting. Other eligible work can still proceed.
+
+The lead's inbox can collect several notices for one pickup turn. The lead can read the references a page at a time. If an assigner leaves, the current lead can receive the outstanding reports. A direct reply appears in the transcript. Only a committed task report satisfies a declared dependency.
 
 ## Corrections during execution
 
-Suppose the researcher discovers that one run ID was wrong. They can correct the investigation task without discarding completed work on the evaluation code. The API records the new instruction against the existing task and withdraws the old attempt's authority. A late result can remain as provisional evidence, but it cannot silently complete the corrected assignment.
+Suppose the researcher spots the wrong commit ID while Codex is reviewing the scorer. A person, the lead or the assigner can correct that open task without discarding the run and case reviews.
 
-```lixpi-canvas
-{
-  "title": "Recovery keeps the task and proves the predecessor",
-  "description": "A corrected task or expired attempt first revokes the predecessor’s authority. A successor can execute after the relevant exit and operation state have been reconciled.",
-  "nodes": [
-    {
-      "id": "correction",
-      "title": "Correction or expiry",
-      "summary": "New instructions or a lease expiry trigger recovery. The API keeps the **original task ID** and records the previous attempt’s ID.",
-      "detail": "The API preserves the same task identity while recording the reason and the predecessor attempt.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API session ledger"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "fence",
-      "title": "Predecessor authority",
-      "summary": "The API rejects stale writes by lease, epoch or generation. It asks the runner to stop **only the named invocation or attempt**.",
-      "detail": "An expired lease or revised continuation blocks stale callbacks. Exact invocation or attempt identity scopes the stop request.",
-      "icon": "code",
-      "service": {
-        "provider": "API + trusted runner"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "exit",
-      "title": "Exit evidence",
-      "summary": "The API confirms exit and settlement against the **attempt ID or execution nonce** before another worker takes over.",
-      "detail": "The API matches exit evidence to the tracked invocation or attempt before allowing successor execution.",
-      "service": {
-        "provider": "Runner receipt + API reconciliation"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "effects",
-      "title": "Retained effects",
-      "summary": "Recovery checks the **saved checkpoint** and operation receipts to see which results the next attempt can reuse.",
-      "detail": "The next attempt can reuse verified results. An uncertain external effect must be reconciled before repeating it.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB + Blob references"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "successor",
-      "title": "Successor attempt",
-      "summary": "A **fresh attempt** resumes the existing task under a new execution identity. The original permissions and limits still apply.",
-      "detail": "The next attempt receives the correction or a recovery instruction and retains the original task’s authority and applied limits.",
-      "icon": "code",
-      "service": {
-        "provider": "Eligible participant"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "unresolved",
-      "title": "Uncertain operation",
-      "summary": "A lost reply leaves the outcome unknown. **Verify the result** before retrying the operation.",
-      "detail": "A lost response does not establish that the external request failed. Recovery can keep verified work while waiting for evidence.",
-      "service": {
-        "provider": "API operation state"
-      },
-      "position": {
-        "x": 880,
-        "y": 552
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    }
-  ],
-  "edges": [
-    {
-      "source": "correction",
-      "target": "fence",
-      "kind": "forward",
-      "label": "Record change"
-    },
-    {
-      "source": "fence",
-      "target": "exit",
-      "kind": "forward",
-      "label": "Stop request",
-      "bidirectional": true
-    },
-    {
-      "source": "exit",
-      "target": "effects",
-      "kind": "forward",
-      "label": "Verify effects"
-    },
-    {
-      "source": "effects",
-      "target": "successor",
-      "kind": "forward",
-      "label": "Resume"
-    },
-    {
-      "source": "effects",
-      "target": "unresolved",
-      "kind": "forward",
-      "label": "Hold for review"
-    }
-  ],
-  "columns": [
-    [
-      "correction"
-    ],
-    [
-      "fence",
-      "successor"
-    ],
-    [
-      "exit",
-      "effects",
-      "unresolved"
-    ]
-  ]
-}
-```
+- **Still queued.** The API attaches the correction to the existing task. The first attempt receives the new instructions.
+- **Already running.** The API records the correction and asks the runner to interrupt that specific attempt. The replacement waits for the old attempt to settle. If the old result arrives during the interruption, the API can retain a provisional summary. That summary cannot count as report 19 or release the comparison.
+- **Ready for another attempt.** After the required [exit and ownership checks](./agent-harnesses.md#when-execution-stops), the successor receives the correction and the predecessor's identity. It must verify any previous effects against accessible records and leave unverifiable outcomes unresolved.
 
-The runner interrupts the named attempt or stops the workload if the harness cannot interrupt it. Before a replacement starts, the API reconciles the prior execution with its exit evidence. The new attempt receives the correction and the predecessor's identity. It must inspect saved checkpoints, receipts and any changes already made. A lost response to an external request leaves its outcome uncertain, so repeating it can duplicate an effect.
+A quota limit can also interrupt a review. If the reviewer's account runs out of quota, the API can keep that account waiting and give a linked attempt to another worker in the same verified tier. The comparison still requires the code review. It can use the replacement's report alongside the other two accepted findings.
 
 ## Changing the lead
 
-Lixpi is the default lead. A workspace with a signed-in launch profile can also start with Codex or Claude Code as lead. Within a running session, an available external participant needs a live binding and a reported model ID for manual promotion. Promotion checks the expected lead revision so two competing choices cannot both take effect. The new lead handles future routing and lead-only actions. Active assignments retain their own ownership checks.
+A worker replacement changes who performs one task. A lead change affects who receives future requests and who can coordinate the team. Lixpi is the default lead. A workspace with a signed-in launch profile can also start with Claude Code or Codex in that role.
 
-If the lead disappears, the session's recovery policy can pause coordination or allow takeover after the grace period and predecessor checks. The API considers availability, permitted harnesses and model tiers. Launching a replacement also requires a grant. The new lead can recover the task history, outstanding assignments and reports without copying the old lead's private process memory.
+An editor chooses the lead on the **workspace Agents canvas**. If work is active, the editor can let it finish or request an interruption. The API rechecks the affected work and the editor's authority before issuing stop requests. New messages can wait in the chat queue while the change takes effect. A message already accepted for a named participant keeps its recipient.
 
-A harness can also start children internally. Lixpi can show verified child activity under its parent, with partial history when that is all the harness exposes. Only a registered session participant can receive an independent Lixpi assignment, hold its grant and submit its own session report. The [Capabilities](./capabilities.md) page explains how the API decides which operations each participant may perform.
+An empty chat needs no running agent. When the first message needs an external lead, the API checks the chat owner's profile and runner access. It can reuse a matching live binding or prepare one. Before promoting a participant it verifies the binding, reported model and expected lead revision. If the owner has no eligible profile, the chat reports the lead as unavailable.
+
+```lixpi-canvas
+{
+  "title": "If the lead loses contact",
+  "description": "Start with the lost connection. A reconnect within the grace period can preserve the original attempt. After that, the owner's policy governs promotion. The API checks unfinished operations separately.",
+  "nodes": [
+    {
+      "id": "loss",
+      "title": "Lost connection",
+      "summary": "The API tracks the missing lead during a **grace period**. The reports stay in the session.",
+      "detail": "The API records which participant and runner binding it is recovering. A temporary loss of contact does not assign work to a new lead.",
+      "service": { "provider": "Codex lead" },
+      "icon": "code",
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "policy",
+      "title": "Recovery policy",
+      "summary": "If the lead stays unavailable, the saved policy can **pause** recovery or allow takeover.",
+      "detail": "The service checks the policy again before automatic promotion. A change to pause can stop an automatic takeover.",
+      "service": { "provider": "Conversation owner" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "takeover",
+      "title": "Find a successor",
+      "summary": "The API looks for an available participant with an eligible **harness and model tier**.",
+      "detail": "With no eligible participant the session can wait or seek an authorized launch. Promotion advances the lead revision.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Session coordination" },
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "resume",
+      "title": "Original lead",
+      "summary": "The same attempt can resume if the lead returns and **no stop is pending**.",
+      "detail": "A stop that already needs confirmation must still be reconciled. Reconnecting after a promotion does not reverse the decision.",
+      "service": { "provider": "Within grace" },
+      "icon": "code",
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "pause",
+      "title": "Wait for the owner",
+      "summary": "The API holds off on **automatic promotion** while the owner decides how to proceed.",
+      "detail": "A stop the runner already confirmed can still settle its original attempt. The pause policy blocks new automatic takeover actions.",
+      "service": { "provider": "Paused recovery" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "work",
+      "title": "Check earlier effects",
+      "summary": "The successor checks what the old attempt did before retrying a change. **Unknown outcomes** stay unresolved.",
+      "detail": "An unresolved operation can stay in outcome-unknown after promotion. The successor needs eligibility and evidence to continue the work.",
+      "service": { "provider": "Previous attempt" },
+      "grid": { "column": 2, "row": 2 }
+    },
+    {
+      "id": "wait",
+      "title": "Wait for a candidate",
+      "summary": "Without a match, the API can wait or request an **authorized launch** and check again.",
+      "detail": "The API checks the current recovery policy again before promoting a candidate. Launch limits still apply.",
+      "service": { "provider": "Session coordination" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "promote",
+      "title": "Promote the successor",
+      "summary": "The API changes the **lead** and advances its revision. Reconnecting cannot undo the promotion.",
+      "detail": "The new lead can inspect session activity and use a pickup reference for outstanding reports assigned by a participant who left.",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 1, "row": 2 }
+    }
+  ],
+  "edges": [
+    { "source": "loss", "target": "policy", "kind": "forward", "label": "Grace expires" },
+    { "source": "loss", "target": "resume", "kind": "forward", "label": "Reconnect" },
+    { "source": "policy", "target": "pause", "kind": "forward", "label": "Pause" },
+    { "source": "policy", "target": "takeover", "kind": "forward", "label": "Takeover" },
+    { "source": "takeover", "target": "wait", "kind": "forward", "label": "Wait and retry", "bidirectional": true },
+    { "source": "takeover", "target": "promote", "kind": "forward", "label": "Eligible" },
+    { "source": "promote", "target": "work", "kind": "forward", "label": "Reconcile" }
+  ],
+  "columns": [["loss", "resume"], ["policy", "takeover", "promote"], ["pause", "wait", "work"]]
+}
+```
+
+A takeover can wait for an eligible participant or an authorized launch. Even after promotion, an earlier operation can still have an unknown outcome. Promotion lets the successor inspect session activity. For outstanding reports addressed to an assigner who left, the API gives the new lead a pickup reference. The lead uses that reference to retrieve the report text. It must still check the earlier attempt before repeating a change. The successor stays in charge even if the previous lead reconnects.

@@ -1,6 +1,7 @@
 import {
     type WorkspaceCanvasHost,
 } from '@lixpi/canvas-components/workspace'
+import { NATS_SUBJECTS } from '@lixpi/constants'
 import {
     type AuthClientInstance,
 } from '@lixpi/auth-client'
@@ -73,6 +74,141 @@ export const createWorkspaceCanvasHost = ({
     const userPortalUrl = import.meta.env.VITE_USER_PORTAL_URL
 
     return {
+        resolveComposition: async (
+            workspaceId,
+            pin,
+            signal,
+        ) => {
+            const nats = servicesStore.getData('nats')
+
+            if (!nats)
+                throw new Error('Composition registry unavailable')
+
+            const token = await auth.getTokenSilently()
+            signal?.throwIfAborted()
+            const result = await nats.request(
+                NATS_SUBJECTS.WORKSPACE_SUBJECTS.COMPOSITIONS.RESOLVE,
+                {
+                    token,
+                    workspaceId,
+                    pin,
+                },
+                15000,
+                signal,
+            ) as {
+                manifest?: Awaited<ReturnType<NonNullable<WorkspaceCanvasHost['resolveComposition']>>>
+                error?: string
+            }
+
+            if (!result.manifest)
+                throw new Error('Composition unavailable')
+
+            return result.manifest
+        },
+        compositionRuntime: workspaceId => {
+            const request = async (
+                subject: string,
+                payload: Record<string, unknown>,
+                signal: AbortSignal,
+            ): Promise<unknown> => {
+                const nats = servicesStore.getData('nats')
+
+                if (!nats)
+                    throw new Error('Composition runtime unavailable')
+
+                const token = await auth.getTokenSilently()
+                signal.throwIfAborted()
+                const response = await nats.request(
+                    subject,
+                    {
+                        token,
+                        workspaceId,
+                        ...payload,
+                    },
+                    60000,
+                    signal,
+                ) as {
+                    data?: unknown
+                    base64?: string
+                    error?: string
+                }
+
+                if (response.error)
+                    throw new Error(response.error)
+
+                return response.data ?? response.base64
+            }
+
+            return {
+                principalId: auth.userStore.getData('userId'),
+                repair: (nodeId, replacement) => servicesStore.getData('workspaceService')!.repairComposition(
+                    workspaceId,
+                    nodeId,
+                    replacement,
+                ),
+                upgrade: (nodeId, replacement) => servicesStore.getData('workspaceService')!.upgradeComposition(
+                    workspaceId,
+                    nodeId,
+                    replacement,
+                ),
+                loadArtifact: async (
+                    pin,
+                    path,
+                    signal,
+                ) => {
+                    const data = await request(
+                        NATS_SUBJECTS.WORKSPACE_SUBJECTS.COMPOSITIONS.RESOLVE,
+                        {
+                            pin,
+                            path,
+                        },
+                        signal,
+                    )
+
+                    if (typeof data !== 'string')
+                        throw new Error('Composition artifact unavailable')
+
+                    return Uint8Array.from(
+                        atob(data),
+                        character => character.charCodeAt(0),
+                    )
+                },
+                preview: async (input, signal) => {
+                    const data = await request(
+                        NATS_SUBJECTS.WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE,
+                        {
+                            action: 'runtime',
+                            command: 'preview_composition_operation',
+                            input,
+                        },
+                        signal,
+                    ) as {
+                        proposal?: unknown
+                        proposalDigest?: string
+                    } | undefined
+
+                    if (
+                        !data?.proposalDigest
+                        || data.proposal === undefined
+                    )
+                        throw new Error('Composition operation preview unavailable')
+
+                    return {
+                        proposal: data.proposal,
+                        proposalDigest: data.proposalDigest,
+                    }
+                },
+                invoke: (input, signal) => request(
+                    NATS_SUBJECTS.WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE,
+                    {
+                        action: 'runtime',
+                        command: 'invoke_composition_operation',
+                        input,
+                    },
+                    signal,
+                ),
+            }
+        },
         createId: () => crypto.randomUUID(),
         openExternalUrl: url => void window.open(
             url,

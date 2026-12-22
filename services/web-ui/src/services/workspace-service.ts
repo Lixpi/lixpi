@@ -16,6 +16,7 @@ import {
     NATS_SUBJECTS,
     type CanvasCollaborationEvent,
     type CanvasState,
+    type CompositionCanvasNode,
 } from '@lixpi/constants'
 
 const { WORKSPACE_SUBJECTS } = NATS_SUBJECTS
@@ -35,6 +36,12 @@ type WorkspaceRouter = Pick<WebClientRouterService, 'getRouteParams' | 'navigate
 export type WorkspaceServiceConfig = {
     auth: AuthTokenProvider
     router: WorkspaceRouter
+}
+
+type CompositionReplacement = {
+    pin: CompositionCanvasNode['composition']['pin']
+    configuration: Record<string, unknown>
+    deploymentId?: string | null
 }
 
 class WorkspaceService {
@@ -203,6 +210,74 @@ class WorkspaceService {
         persistViewport?: boolean
     }): void {
         this.canvasSessions.get(workspaceId).persistence.update(canvasState, persistViewport)
+    }
+
+    public async repairComposition(
+        workspaceId: string,
+        nodeId: string,
+        replacement: CompositionReplacement,
+    ): Promise<void> {
+        await this.replaceComposition(
+            workspaceId,
+            nodeId,
+            replacement,
+            true,
+        )
+    }
+
+    public async upgradeComposition(
+        workspaceId: string,
+        nodeId: string,
+        replacement: CompositionReplacement,
+    ): Promise<void> {
+        await this.replaceComposition(
+            workspaceId,
+            nodeId,
+            replacement,
+            false,
+        )
+    }
+
+    private async replaceComposition(
+        workspaceId: string,
+        nodeId: string,
+        replacement: CompositionReplacement,
+        repair: boolean,
+    ): Promise<void> {
+        const persistence = this.canvasSessions.get(workspaceId).persistence
+        await persistence.drain()
+        const client = this.collaboration.get(workspaceId)
+
+        if (
+            !client
+            || workspaceStore.getData('workspaceId') !== workspaceId
+        )
+            throw new Error('CANVAS_COLLABORATION_UNAVAILABLE')
+
+        const revision = workspaceStore.getData('canvasStateUpdatedAt')
+        const current = workspaceStore.getData('canvasState')?.nodes.find(node => node.nodeId === nodeId)
+
+        if (
+            !current
+            || current.type !== 'composition'
+            || !Number.isSafeInteger(revision)
+        )
+            throw new Error('CANVAS_NODE_NOT_FOUND')
+
+        const next: CompositionCanvasNode = {
+            ...current,
+            composition: {
+                ...current.composition,
+                pin: replacement.pin,
+                configuration: replacement.configuration,
+                ...(replacement.deploymentId === undefined ? {} : { deploymentId: replacement.deploymentId ?? undefined }),
+            },
+        }
+        await client.writeComposition(
+            next,
+            revision!,
+            repair,
+        )
     }
 
     public async runCanvasMembershipMutation<Result>({

@@ -6,7 +6,7 @@ The native harness contract shared with the runner carries the model ID and, whe
 
 ## Rejected tool input
 
-The graph checks a tool call's arguments against the tool's schema before it asks the API to run the tool. Arguments that fail never reach the API. The model receives an error result with code `AGENT_TOOL_INPUT_INVALID` and an `issues` list naming each rejected field and what the schema accepts, so it can correct the call in the same turn. The rejected call still counts toward the turn's tool budget, and authorization is checked before the arguments are.
+The [graph](src/harness.ts) sends the proposed arguments to the API for authorization. For an authorized call it charges the tool budget and then checks the schema. If validation fails, the graph skips execution and returns `AGENT_TOOL_INPUT_INVALID` with an `issues` list naming the rejected fields and what the schema accepts. The model can correct the call in the same turn. The [API](../../../api/src/llm/agent/conversation-graph-worker-ports.ts) consumes a single-use permit and rechecks access when the graph asks it to execute an application tool.
 
 ## Shared and dedicated environments
 

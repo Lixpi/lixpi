@@ -11,6 +11,12 @@ export type DocumentationDomain = {
 
 export const documentationDomains: readonly DocumentationDomain[] = [
     {
+        id: 'building-blocks',
+        title: 'Browse blocks',
+        section: 'building-blocks',
+        examples: ['building-blocks'],
+    },
+    {
         id: 'svg-shapes',
         title: 'Browse shapes',
         section: 'svg-shapes-library',

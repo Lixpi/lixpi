@@ -14,7 +14,10 @@ import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
 
-import { isShapeCanvasNode } from '../services/canvas-collaboration-input.ts'
+import {
+    isCompositionCanvasNode,
+    isShapeCanvasNode,
+} from '../services/canvas-collaboration-input.ts'
 import {
     appendCanvasTransactionFences,
     isCanvasTransactionConflict,
@@ -324,6 +327,12 @@ const assertRevision2CanvasStorage = (canvasState: CanvasState): void => {
             && !isShapeCanvasNode(node)
         )
             throw new Error('INVALID_SHAPE_NODE')
+
+        if (
+            node.type === 'composition'
+            && !isCompositionCanvasNode(node)
+        )
+            throw new Error('INVALID_COMPOSITION_NODE')
     }
 }
 
@@ -394,7 +403,7 @@ export default {
         prepareCanvasWrite?: (
             current: CanvasState,
             next: CanvasState,
-        ) => TransactOperation[]
+        ) => TransactOperation[] | Promise<TransactOperation[]>
     }): Promise<UpdateCanvasStateResult> => {
         const canvasStateSaveToken = expectedCanvasStateUpdatedAt ?? expectedUpdatedAt
         const hasExpectedCanvasStateUpdatedAt = canvasStateSaveToken !== undefined
@@ -507,7 +516,7 @@ export default {
                             },
                         },
                     ],
-                    prepareCanvasWrite?.(currentCanvasState, nextCanvasState) ?? [],
+                    (await prepareCanvasWrite?.(currentCanvasState, nextCanvasState)) ?? [],
                 ),
                 logConditionalCheckFailures: false,
                 origin: 'updateWorkspaceCanvasState',

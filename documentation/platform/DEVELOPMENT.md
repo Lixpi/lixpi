@@ -114,7 +114,9 @@ The portal is served at `http://localhost:3002`. `VITE_USER_PORTAL_URL` is requi
 ```
 
 {% callout type="note" %}
-Some dependencies are baked into a service's image at build time (for example, the `ffmpeg` binary in the `api` image used for video poster extraction) rather than bind-mounted. After changing a service's `Dockerfile` or its system/package dependencies, rebuild that container by running `./run.sh`, switching **Containers** to **Rebuild** and selecting only it — a plain `up` will keep running the stale image.
+The local API and Web UI copy their current `pnpm-workspace.yaml` into the container before installing dependencies at startup. When a shared package adds a workspace dependency, add it to each consuming service's workspace list and restart those services. The copy lets pnpm replace its working file without changing the host manifest.
+
+Changes to a Dockerfile or an image dependency such as `ffmpeg` still require a rebuild. Run `./run.sh`, switch **Containers** to **Rebuild** and select the affected service.
 {% /callout %}
 
 ### Canvas renderer

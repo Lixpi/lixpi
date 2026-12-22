@@ -74,7 +74,7 @@ The returned scene retains edge order and adds ports where a side needs another 
 
 ## Connector labels
 
-Set `label` to plain text on `EngineEdge` or `ConnectionEdge`. The connector manager measures the text in the canvas world layer. Once the renderer has determined the path and markers, `layoutConnectorLabels` considers positions alongside the flattened path. It tries both sides, favors the middle of long runs and checks node bounds, arrowheads, line strokes and labels already placed. A label with no clear position stays hidden until space opens up. Labels never change port selection, bends or arrow geometry.
+Set `label` to plain text on `EngineEdge` or `ConnectionEdge`. The connector manager measures the text in the canvas world layer. Once the renderer has determined the path and markers, `layoutConnectorLabels` considers positions alongside the flattened path. It tries both sides, favors the middle of long runs and checks node bounds, arrowheads, line strokes and labels already placed. On a short segment it tries a position just beyond the arrowhead clearance before moving the label farther away. A label with no clear position stays hidden until space opens up. Labels never change port selection, bends or arrow geometry.
 
 The manager recalculates positions when connectors move, zoom changes their geometry or the text resizes. The world layer handles panning. Labels ignore pointer input and leave the line available for hit testing. The midpoint returned by `computePath` describes path geometry only.
 

@@ -28,6 +28,17 @@ const userRequest = <Subject extends string>(
 
 export const contracts = [
     userRequest(
+        getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.COMPOSITIONS.RESOLVE),
+        WORKSPACE_SUBJECTS.COMPOSITIONS.RESOLVE,
+    ),
+    {
+        ...userRequest(
+            getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE),
+            WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE,
+        ),
+        queue: 'workspaceCompositionWrites',
+    },
+    userRequest(
         getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.GET_USER_WORKSPACE_NAVIGATION),
         WORKSPACE_SUBJECTS.GET_USER_WORKSPACE_NAVIGATION,
     ),

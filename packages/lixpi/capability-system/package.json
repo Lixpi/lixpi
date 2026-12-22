@@ -23,6 +23,7 @@
         "@lixpi/debug-tools": "file:../debug-tools/ts",
         "@lixpi/prosemirror": "workspace:*",
         "@lixpi/ui-primitives": "workspace:*",
+        "@lixpi/svg-shapes-library": "workspace:*",
         "prosemirror-model": "1.25.12",
         "prosemirror-state": "1.4.4",
         "prosemirror-view": "1.42.8",

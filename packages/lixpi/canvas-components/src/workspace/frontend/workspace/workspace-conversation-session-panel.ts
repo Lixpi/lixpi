@@ -565,7 +565,11 @@ export class WorkspaceConversationSessionPanel {
             const html = this.html
             const rows = pending.map(approval => {
                 const owner = names.get(approval.participantId) ?? approval.participantId
-                const action = approval.kind === 'command-execution' ? 'Run a command' : 'Change files'
+                const action = approval.kind === 'composition-change'
+                    ? 'Review composition change'
+                    : approval.kind === 'command-execution'
+                        ? 'Run a command'
+                        : 'Change files'
                 const expires = new Date(approval.expiresAt).toLocaleTimeString()
                 const details = approval.operationDetails
 
@@ -576,19 +580,25 @@ export class WorkspaceConversationSessionPanel {
                         ${details ? html`
                             <details>
                                 <summary>Inspect operation</summary>
-                                ${details.kind === 'script' ? html`
-                                    <div>
-                                    <h4>Shell script</h4>
-                                    <pre class="workspace-conversation-approval-preview">${details.script}</pre>
-                                    <h4>Input in /scratch/input.txt</h4>
-                                    <pre class="workspace-conversation-approval-preview">${details.input}</pre>
-                                    </div>
-                                ` : html`
-                                    <div>
-                                    <h4>Contents of /scratch/${details.name}</h4>
-                                    <pre class="workspace-conversation-approval-preview">${details.text}</pre>
-                                    </div>
-                                `}
+                                ${details.kind === 'composition-change'
+                                    ? html`
+                                        <pre class="workspace-conversation-approval-preview">${details.proposal}</pre>
+                                    `
+                                    : details.kind === 'script'
+                                        ? html`
+                                            <div>
+                                            <h4>Shell script</h4>
+                                            <pre class="workspace-conversation-approval-preview">${details.script}</pre>
+                                            <h4>Input in /scratch/input.txt</h4>
+                                            <pre class="workspace-conversation-approval-preview">${details.input}</pre>
+                                            </div>
+                                        `
+                                        : html`
+                                            <div>
+                                            <h4>Contents of /scratch/${details.name}</h4>
+                                            <pre class="workspace-conversation-approval-preview">${details.text}</pre>
+                                            </div>
+                                        `}
                             </details>
                         ` : null}
                         <p>Expires at ${expires}</p>

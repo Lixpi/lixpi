@@ -2,6 +2,13 @@ import {
     type CanvasThemeSource,
 } from '@lixpi/canvas-components/theme'
 import {
+    type CompositionManifest,
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
+import {
+    type WorkspaceCompositionRuntimePort,
+} from '../nodes/workspace-composition-node.ts'
+import {
     type LoadingLayer,
 } from '@lixpi/canvas-components/loading/layer'
 import {
@@ -185,6 +192,12 @@ export type WorkspaceCanvasGenerationPorts = {
 }
 
 export type WorkspaceCanvasHost = {
+    resolveComposition?: (
+        workspaceId: string,
+        pin: CompositionPin,
+        signal?: AbortSignal,
+    ) => Promise<CompositionManifest>
+    compositionRuntime?: (workspaceId: string) => WorkspaceCompositionRuntimePort
     theme?: CanvasThemeSource
     loadingLayer?: LoadingLayer
     createId: () => string

@@ -24,6 +24,13 @@ export type DocumentationExample = {
 
 const coreExamples: readonly DocumentationExample[] = [
     {
+        id: 'building-blocks',
+        title: 'Building Blocks',
+        group: 'Building Blocks',
+        summary: 'Explore reusable interfaces, jobs and services.',
+        source: 'Lixpi',
+    },
+    {
         id: 'svg-shapes-browser',
         title: 'SVG shapes library',
         group: 'SVG shapes library',
@@ -274,6 +281,12 @@ export const mountDocumentationExample = async (
     host: HTMLElement,
     id: string,
 ): Promise<DocumentationExampleInstance> => {
+    if (id === 'building-blocks') {
+        const { mountBuildingBlocks } = await import('../building-blocks/browser.ts')
+
+        return mountBuildingBlocks(host)
+    }
+
     if (id === 'svg-shapes-browser') {
         const { ShapeBrowser } = await import('../shapes/browser.ts')
 

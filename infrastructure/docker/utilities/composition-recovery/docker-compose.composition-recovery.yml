@@ -1,0 +1,52 @@
+name: lixpi-composition-recovery
+
+services:
+    composition-recovery:
+        profiles: [recovery]
+        image: python:3.12-slim
+        network_mode: none
+        read_only: true
+        cap_drop: [ALL]
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 32
+        volumes:
+            - ../../../../dev-tools/composition-recovery:/tool:ro
+            - type: bind
+              source: ${COMPOSITION_RECOVERY_SOURCE:-/dev/null}
+              target: /source
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_RECOVERY_ARCHIVES:-/dev/null}
+              target: /archives
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_RECOVERY_TARGETS:-/dev/null}
+              target: /targets
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_RECOVERY_CONTROLS:-/dev/null}
+              target: /controls
+              read_only: true
+              bind:
+                  create_host_path: false
+        entrypoint: [python, -E, -B, /tool/recovery.py]
+
+    composition-recovery-test:
+        profiles: [test]
+        image: python:3.12-slim
+        network_mode: none
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 32
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,noexec,size=64m
+        volumes:
+            - ../../../../dev-tools/composition-recovery:/tool:ro
+        working_dir: /tool
+        entrypoint: [python, -B, -E, -m, unittest, -v, test_recovery]

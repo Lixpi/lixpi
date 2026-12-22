@@ -6,7 +6,7 @@ Dependency versions in `package.json` are generated from [the version registry](
 
 Shared DOM templates come from `@lixpi/ui-primitives/dom`. Shared Sass transition helpers come from `@lixpi/ui-primitives/styles/transitions`; UI-kit does not keep private copies of either.
 
-The `styles/documentation` entry styles the Product article and embedded diagram surface. The canvas engine places and styles connector labels.
+The `styles/documentation` entry styles the Product article and embedded diagram surface. The view sets the surface aspect ratio and maximum height from the measured scene. The canvas engine places and styles connector labels.
 
 `@lixpi/ui-kit` owns Lixpi's framework-agnostic browser components and icon catalog. Shared DOM, SVG and animation utilities come from [UI Primitives](../ui-primitives/README.md). Consuming applications import public component or style subpaths from UI-kit.
 

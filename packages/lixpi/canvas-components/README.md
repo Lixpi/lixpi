@@ -18,34 +18,52 @@ Connector settings come from `createCanvasConnectorSettings`, the same factory a
 
 ### Service nodes
 
-Use `createServiceNodeRegistration` from `@lixpi/canvas-components/nodes/service` for a canvas node with artwork, a title, a provider or runtime, a description and labeled metadata. The registration mounts a `ServiceCard` in a `CanvasBasicNode`. Its visible frame sets the bounds for selection, hit testing, collisions and connector attachment. The engine measures the endpoint gap from that frame.
+Documentation diagrams use the published `lixpi/service-card@1` layout instead of embedding the service layout in the canvas registration. Resolve the exact manifest with `ShapeRegistryClient.resolveComposition` and pass it to `createCompositionNodeRegistration` alongside the saved configuration. The node's natural-height measurement, frame appearance and grid geometry use the same canvas primitives. The standalone `CompositionView` from `/nodes/composition` accepts a manifest, configuration, input values and a host with authorized dependency and artwork resolvers. Import `/styles/composition` to style the primitive layout.
+
+An author can bundle `connectComposition` from `/nodes/composition-frame-sdk` into a self-contained custom interface module. The host checks its pinned artifact hash and negotiates a version over a dedicated message channel. The guest receives only supplied configuration and inputs and can use capabilities granted for that view. Sensitive operations require a host port and server authorization. A fixture reader can preview native content and explicitly open a custom interface without granting it access to backend operations.
+
+Workspaces can manage composition visibility and revision pruning through the composition management panel. The server's impact preview provides exact audience consequences, known references, runtime conflicts and storage information. Confirming the preview submits its digest and, for audience changes, the entry version. A runtime conflict blocks deletion until the user resolves it and requests a new impact preview.
+
+The same panel places a pinned view on the canvas. Select a definition, review the example configuration and choose compatible outputs from existing views for the input ports. Add to canvas saves the node and edges together. Bundled examples support placement without offering publication or deletion controls. Opening a view never starts its backend.
+
+An unavailable canvas view keeps its original pin, configuration and edges. Its Repair composition control accepts an exact replacement entry ID, revision and full configuration, then submits the explicit user selection through the workspace service. The server checks whether the original really is unavailable and whether the replacement preserves existing connection contracts before changing the saved node.
+
+An available view offers Upgrade composition for an explicitly selected later revision of the same entry. The server checks the original and candidate manifests, existing connections and deployment binding before committing the change. A visual reference can be explicitly detached from a deployment while leaving that deployment allocated.
+
+`createCompositionNodeRegistration` from `@lixpi/canvas-components/nodes/service` mounts a registry composition inside a `CanvasBasicNode`. Its visible frame sets the bounds for selection, hit testing, collisions and connector attachment. The engine measures the endpoint gap from that frame.
 
 ```typescript
 import {
-    createServiceNodeRegistration,
-    serviceNodeDimensions,
-    type ServiceCardData,
+    createCompositionNodeRegistration,
+    layoutServiceNodes,
 } from '@lixpi/canvas-components/nodes/service'
 import '@lixpi/canvas-components/styles/basic-node'
-import '@lixpi/canvas-components/styles/service-node'
+import '@lixpi/canvas-components/styles/composition'
 
-const registration = createServiceNodeRegistration<ServiceCardData>({
-    getContent: node => node.data,
+const cells = [
+    { id: 'api', grid: { column: 0, row: 0 } },
+    { id: 'records', grid: { column: 1, row: 0 } },
+]
+const registration = createCompositionNodeRegistration({
+    getContent: node => ({ manifest, configuration: node.data }),
+    onHeightsChange: heights => updateScene(layoutServiceNodes(cells, heights)),
 })
-const dimensions = { ...serviceNodeDimensions }
+const initialFrames = layoutServiceNodes(cells)
 ```
 
-`ServiceCardData` requires a `title`. Supply an optional `subtitle` and `icon` for the header. Use a short `description` to explain how the service works. Pass a plain string or an array such as `['An ', { strong: 'embedded verifier' }, ' admits clients.']`. The card renders each part as text and gives the marked words semantic emphasis. Include spaces around emphasized terms where needed.
+The service card manifest requires a `title`. Supply an optional `subtitle` and `icon` for the header. Use a short `description` to explain how the service works. Pass a plain string or an array such as `['An ', { strong: 'embedded verifier' }, ' admits clients.']`. The generic renderer renders each part as text and gives the marked words semantic emphasis. Include spaces around emphasized terms where needed.
 
 Use `detail` for additional context in the article’s accessible description. If a service has extra labeled facts, pass them in `metadata`. These pairs wrap within the same body as the description. Both fields are optional.
 
-An icon accepts `{ url, label? }` for a lazy image or `{ svg, label? }` for trusted monochrome artwork. The caller resolves shape URLs. Omitting the icon leaves the artwork out.
+An icon accepts `{ shapeId, label? }` for published artwork, `{ url, label? }` when the host authorizes the URL, or `{ svg, label? }` for monochrome artwork displayed as an image mask. Omitting the icon leaves the artwork out.
 
-`serviceNodeDimensions` gives a 320 by 168 frame. With a one-line title, one-line subtitle and default artwork, allow up to four lines of body text or three lines at a height of 148. Allow more space for additional facts, wrapping titles or larger artwork. The minimum resize bounds are 260 by 148. Set `movable: false` and `resizable: false` to lock the node in a diagram.
+The registration measures the natural height of each mounted card at its current width, including the header, wrapping text, metadata, body padding and frame borders. It reports changes in canvas units through `onHeightsChange`. The initial height in `serviceNodeDimensions` applies only until measurement. Changing the content, type size or width can grow or shrink a card. Zoom leaves its dimensions unchanged.
 
-`getAppearance` controls the frame's fill, border, radius, shadow and text color. `getContentAppearance` controls artwork size, typography, text and icon colors, `background`, `headerBackground`, `metadataBackground` and the header separator’s `dividerColor`. Defaults use the canvas theme, 40px artwork and the shared web client's heading, body and small text sizes. The `--service-card-*` properties also support scoped styling.
+`layoutServiceNodes` returns a map from node ID to position, dimensions and side ports. Use the initial frames for the first scene. In the host's `updateScene` callback, apply the new frames, plan connections and update the scene bounds. Grid rows align card centers and leave room below the tallest card. For free placement, pass `position` and an optional `width` instead of `grid`. A manual resize can set `minimumHeight`. Set `movable: false` and `resizable: false` to lock the node in a diagram while preserving content sizing.
 
-The registration updates the content and appearance together and releases the card on disposal. For a standalone view, import `ServiceCard` from the same entry point and construct it with `{ document, data, appearance? }`. Mount its `element` and call `update(data)`, `setAppearance(appearance)` and `destroy()` as the view changes. Omitted appearance fields revert to the defaults.
+`getAppearance` controls the frame's fill, border, radius, shadow and text color. The service manifest's `appearance` configuration controls artwork size, typography and colors. Defaults use the canvas theme, 34px artwork and the shared web client's heading, body and small text sizes. The `--composition-*` properties also support scoped styling.
+
+The registration updates content and appearance together and releases the composition on disposal. For standalone content, use `CompositionView.update({ manifest, configuration })` and `destroy()` as the view changes. Omitted appearance fields revert to the defaults.
 
 Workspace edges with automatic attachments use facing sides when the route and arrowhead fit. In crowded layouts the projection can choose other sides with a clear route and room for the arrowhead, then spread shared endpoints. It bases this choice on the workspace geometry and the largest configured world-space marker so zooming keeps the chosen sides stable. Stored attachment sides and fractions still take precedence.
 

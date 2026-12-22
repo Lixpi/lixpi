@@ -9,119 +9,73 @@ A browser submits an edit to `asset.document.submitSteps`. The subject registry 
 ```lixpi-canvas
 {
   "title": "Two edits through one queue group",
-  "description": "Two editors submit changes to different documents on the same request subject. Here NATS picks a different API replica for each message. Either replica could have handled both.",
+  "description": "Two editors submit changes to different documents. Here a different API replica handles each request. Either replica could have handled both. Each submitter gets its own reply. The API relays step events to all authorized views, including the submitter.",
   "nodes": [
     {
+      "id": "editors",
+      "title": "Editors A and B",
+      "summary": "Each editor sends **submitSteps** and gets an acceptance or conflict.",
+      "detail": "Both clients address asset.document.submitSteps. The request reply and the live step echo travel independently.",
+      "service": { "provider": "Lixpi · WebSocket" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
       "id": "requests",
-      "title": "NATS requests",
-      "summary": "Each edit goes to **one subscriber** in the group. The editor never selects a server.",
+      "title": "NATS queue group",
+      "summary": "Choose **one API replica** for each edit and route its reply.",
       "detail": "Both requests use asset.document.submitSteps. The queue group distributes them across active subscribers.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "Queue group · assetDocumentSteps"
-      },
-      "position": {
-        "x": 0,
-        "y": 138
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "assetDocumentSteps" },
+      "grid": { "column": 1, "row": 0 }
     },
     {
       "id": "first",
       "title": "API replica 1",
-      "summary": "The first replica checks document A and appends its steps against **A's last sequence**.",
+      "summary": "Check edit A against **document A's version** and append its steps.",
       "detail": "The replica reads the current state of the subject for document A and rejects a stale version.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "AWS · ECS / Fargate"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · ECS / Fargate" },
+      "grid": { "column": 2, "row": 0 }
     },
     {
       "id": "second",
       "title": "API replica 2",
-      "summary": "The second replica can advance **document B** without waiting for A to finish.",
+      "summary": "Edit B can proceed without waiting for **document A**.",
       "detail": "The append condition uses B's last subject sequence even when both documents share a stream.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "AWS · ECS / Fargate"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · ECS / Fargate" },
+      "grid": { "column": 1, "row": 1 }
     },
     {
       "id": "stream",
       "title": "JetStream",
-      "summary": "The stream stores both edits. Each document has its own **ordered subject** for replay.",
+      "summary": "Check the last sequence **per document** before accepting a step.",
       "detail": "The stream assigns global sequence numbers. Each append checks the previous sequence on the affected subject.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "Organization step stream"
-      },
-      "position": {
-        "x": 880,
-        "y": 138
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "Organization step stream" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "live",
+      "title": "Live updates",
+      "summary": "Authorized views get **accepted steps**, including the author.",
+      "detail": "The relay consumes accepted steps and publishes to each authorized user. A single queue subscriber handles the original command.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "API relay over NATS" },
+      "grid": { "column": 0, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "requests",
-      "target": "first",
-      "kind": "forward",
-      "label": "Edit A"
-    },
-    {
-      "source": "requests",
-      "target": "second",
-      "kind": "forward",
-      "label": "Edit B"
-    },
-    {
-      "source": "first",
-      "target": "stream",
-      "kind": "forward",
-      "label": "Append A"
-    },
-    {
-      "source": "second",
-      "target": "stream",
-      "kind": "forward",
-      "label": "Append B"
-    }
+    { "source": "editors", "target": "requests", "kind": "forward", "label": "Submit / reply", "bidirectional": true },
+    { "source": "requests", "target": "first", "kind": "forward", "label": "A / reply", "bidirectional": true },
+    { "source": "requests", "target": "second", "kind": "forward", "label": "B / reply", "bidirectional": true },
+    { "source": "first", "target": "stream", "kind": "forward", "label": "Append / ack", "bidirectional": true },
+    { "source": "second", "target": "stream", "kind": "forward", "label": "Append / ack", "bidirectional": true },
+    { "source": "stream", "target": "live", "kind": "forward", "label": "Step subject" },
+    { "source": "live", "target": "editors", "kind": "forward", "label": "Step events" }
   ],
-  "columns": [
-    [
-      "requests"
-    ],
-    [
-      "first",
-      "second"
-    ],
-    [
-      "stream"
-    ]
-  ]
+  "columns": [["editors", "live"], ["requests", "second"], ["first", "stream"]]
 }
 ```
 
@@ -145,7 +99,14 @@ The hosted configuration starts with one API task. Increasing that count is a de
 
 A queue group distributes a live request. A job that must survive a process exit needs a durable handoff. For an agent assignment the API commits the task and a pending dispatch record in the same DynamoDB transaction. A dispatcher publishes to the `AGENT_CONVERSATIONS` JetStream work queue and removes the pending entry from its schedule after publication succeeds.
 
-If the dispatcher stops between those writes, another dispatcher can publish the same job again. API replicas share the durable consumer `api-agent-conversations` and look up the stored job by ID. For a built-in agent, a renewable lease identifies the active owner. A new owner advances an epoch so a late write from its predecessor cannot take effect.
+The timing of a crash determines what the next dispatcher finds.
+
+| Where the process stopped | How work resumes |
+| --- | --- |
+| After DynamoDB committed the assignment, before JetStream accepted it | A dispatcher scans pending records at startup and publishes the missing job. |
+| After JetStream accepted the job, before the dispatcher cleared the pending entry | The scan can publish the job again. Both deliveries identify the same saved job. |
+
+API replicas share the durable consumer `api-agent-conversations`. The replica that receives a delivery looks up the job by ID. For a built-in agent, a renewable lease identifies the active owner. A new owner advances an epoch so a late write from its predecessor cannot take effect.
 
 Recognizing a duplicate job still leaves one question. Did the previous worker finish its last external action? Before a replacement starts, the API checks that the previous execution has stopped. The successor uses checkpoints and receipts to reconcile what happened before repeating a side effect. [Harness recovery](./agent-harnesses.md#when-execution-stops) covers the execution checks.
 
@@ -153,7 +114,9 @@ Recognizing a duplicate job still leaves one question. Did the previous worker f
 
 The teams can keep costs down by **scaling the part doing the extra work**. A burst of document edits can use additional API tasks without adding a runner fleet. A team with an existing Docker host and a local model can run eligible assignments there while keeping the shared workspace, dispatch and reporting protocol. The team still pays for its own compute, but those jobs need no additional hosted execution slots.
 
-The optional hosted fleet runs one runner per EC2 host. The API reports the age of the oldest hosted launch it retried. CloudWatch compares that age with the configured threshold and checks for free slots. When the launch has waited long enough and no slots are available for two consecutive one-minute periods, the policy requests one more host within the fleet limit. The new runner must enroll and advertise capacity before it can accept work.
+The optional hosted fleet runs one runner per EC2 host. The API reports the age of the oldest hosted launch it retried. CloudWatch compares that age with the configured threshold and checks for free slots. CloudWatch treats missing slot data as zero free slots. When the wait reaches the threshold and no free slots are reported for two consecutive one-minute periods, the policy requests one more host within the fleet limit. The new runner must enroll and advertise capacity before it can accept work.
+
+**The runner alarm only adds hosts.** Budget for the extra host until the fleet size is reduced, even after the burst ends. Brokers have a [separate retirement process](./distributed-architecture.md#growing-and-shrinking-the-broker-cluster).
 
 At steady load, three choices help keep operating costs down.
 
@@ -171,163 +134,80 @@ The number of hosts and the number of copies of a stream are separate settings. 
 
 ```lixpi-canvas
 {
-  "title": "Broker retirement and JetStream evacuation",
-  "description": "CPU target tracking can add EC2 hosts when configured bounds allow. Removing a broker follows a serialized retirement protocol that protects placement, replicas and zone coverage.",
+  "title": "When a broker can leave the cluster",
+  "description": "The controller retires one broker at a time. If load returns before peer removal, the controller can restore placement. Once removal starts, it must verify the surviving cluster before terminating the host.",
   "nodes": [
     {
       "id": "observe",
-      "title": "Select a retirement candidate",
-      "summary": "The controller needs complete samples, sustained low load and healthy replicas. It keeps **a host in every zone**.",
+      "title": "Select a broker",
+      "summary": "Check **low load**, capacity, replicas and zone coverage.",
       "detail": "The controller checks EC2 state, complete metrics, CPU, headroom and zone coverage. It selects at most one candidate.",
-      "service": {
-        "provider": "Serialized scale-in controller"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "Scale-in controller" },
+      "grid": { "column": 0, "row": 0 }
     },
     {
       "id": "fence",
-      "title": "Exclude new placement",
-      "summary": "The controller blocks new assignments to **one named broker** and checks that the metadata leader honors the restriction.",
+      "title": "Stop new placement",
+      "summary": "Block new assignments on **one broker** and verify the block.",
       "detail": "The retirement marker persists across task restarts. A constrained placement probe checks the metadata leader's view.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS placement fence"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "NATS placement fence" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "restore",
+      "title": "Cancel retirement",
+      "summary": "If demand returns, **restore placement** and keep the host.",
+      "detail": "The controller can cancel before it commits to removing the JetStream peer.",
+      "service": { "provider": "Before peer removal" },
+      "grid": { "column": 2, "row": 0 }
     },
     {
       "id": "move",
-      "title": "Evacuate data",
-      "summary": "JetStream moves streams and consumers to peers. The controller waits for **zero local assignments** and healthy replicas.",
+      "title": "Move assignments",
+      "summary": "Move **streams and consumers** to healthy peers.",
       "detail": "NATS transfers assignments onto surviving peers. The controller waits for no remaining local assignments and healthy replicas.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "JetStream evacuation"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "terminate",
-      "title": "Terminate the host",
-      "summary": "The controller verifies the EC2 instance ID before terminating that host. It **retains the EBS volume** for recovery.",
-      "detail": "The controller rechecks the group minimum. EBS remains retained for controlled recovery and later cleanup.",
-      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
-      "service": {
-        "provider": "AWS · EC2 Auto Scaling"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "verify",
-      "title": "Verify removal",
-      "summary": "On a later pass, the controller verifies that JetStream is disabled and **every surviving broker** excludes the retired peer.",
-      "detail": "A later controller pass verifies the candidate is disabled and every surviving broker excludes it from metadata membership.",
-      "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "Post-removal observation"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "JetStream" },
+      "grid": { "column": 1, "row": 1 }
     },
     {
       "id": "membership",
-      "title": "Remove the peer",
-      "summary": "Once the broker is empty, the controller removes it from JetStream metadata and **protects the host** until it verifies removal.",
+      "title": "Remove peer",
+      "summary": "A leader **steps down first**. Protect the host during removal.",
       "detail": "If the candidate is metadata leader it steps down first. The controller keeps the instance protected until removal is observed.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "JetStream membership"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "JetStream metadata" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "verify",
+      "title": "Check survivors",
+      "summary": "Check that **JetStream is off on the target** and all peers exclude it.",
+      "detail": "A later controller pass verifies the candidate is disabled and every surviving broker excludes it from metadata membership.",
+      "service": { "provider": "Next controller pass" },
+      "grid": { "column": 2, "row": 2 }
+    },
+    {
+      "id": "terminate",
+      "title": "Terminate host",
+      "summary": "Recheck the instance ID and **retain the EBS disk**.",
+      "detail": "The controller rechecks the group minimum. EBS remains retained for controlled recovery and later cleanup.",
+      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
+      "service": { "provider": "EC2 Auto Scaling" },
+      "grid": { "column": 1, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "observe",
-      "target": "fence",
-      "kind": "forward",
-      "label": "Mark retiring"
-    },
-    {
-      "source": "fence",
-      "target": "move",
-      "kind": "forward",
-      "label": "Confirm fence"
-    },
-    {
-      "source": "move",
-      "target": "membership",
-      "kind": "forward",
-      "label": "Drain replicas"
-    },
-    {
-      "source": "membership",
-      "target": "verify",
-      "kind": "forward",
-      "label": "Verify peers"
-    },
-    {
-      "source": "verify",
-      "target": "terminate",
-      "kind": "forward",
-      "label": "Terminate"
-    }
+    { "source": "observe", "target": "fence", "kind": "forward", "label": "Eligible" },
+    { "source": "fence", "target": "restore", "kind": "forward", "label": "Load rises" },
+    { "source": "fence", "target": "move", "kind": "forward", "label": "Confirmed" },
+    { "source": "move", "target": "restore", "kind": "forward", "label": "Load rises" },
+    { "source": "move", "target": "membership", "kind": "forward", "label": "Drained" },
+    { "source": "membership", "target": "verify", "kind": "forward", "label": "Check later" },
+    { "source": "verify", "target": "terminate", "kind": "forward", "label": "Above min" }
   ],
-  "columns": [
-    [
-      "observe",
-      "terminate"
-    ],
-    [
-      "fence",
-      "verify"
-    ],
-    [
-      "move",
-      "membership"
-    ]
-  ]
+  "columns": [["observe"], ["fence", "move", "terminate"], ["restore", "membership", "verify"]]
 }
 ```
 

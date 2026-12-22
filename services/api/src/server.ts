@@ -97,6 +97,14 @@ import User from './models/user.ts'
 import { AgentRunnerExecutionSubscriber } from './services/agent-runner-execution-subscriber.ts'
 import { ConversationParticipantExecutionEndpoint } from './llm/agent/conversation-participant-execution-endpoint.ts'
 import { catalogResponseModel } from './llm/agent/conversation-response-models.ts'
+import {
+    installCompositionRuntime,
+    startCompositionMaintenance,
+} from './capability-system/composition-adapter.ts'
+import {
+    type CompositionRuntimeFactory,
+} from '@lixpi/capability-system/backend'
+import { publicCompositionRoutes } from './routes/composition-routes.ts'
 import AiModel from './models/ai-model.ts'
 import { ConversationAdapters } from './llm/agent/conversation-adapters.ts'
 import { ConversationNatsParticipantCaller } from './llm/agent/conversation-participant-nats.ts'
@@ -339,6 +347,9 @@ const llmModule = createLlmModule({
     providerUsage,
 })
 setPromptReferenceModuleCatalog(llmModule.capabilityModuleCatalog)
+installCompositionRuntime(
+    llmModule.capabilityModuleCatalog.getExtension<CompositionRuntimeFactory>('workspace-canvas', 'runtime'),
+)
 await llmModule.seedCapabilities()
 const capabilityDispatcher = getCapabilityDispatcher()
 setCapabilityRunDispatcher({
@@ -562,6 +573,7 @@ const conversationDispatcher = new ConversationDispatcher(
 )
 
 await conversationDispatcher.start()
+const stopCompositionMaintenance = startCompositionMaintenance(reason => err(reason))
 runnerLeaseMonitor.start()
 hostedLaunchQueueMetrics.start()
 
@@ -660,6 +672,7 @@ app.use('/api/transient-media', transientMediaRoutes)
 // Workspace export routes
 app.use('/api/workspaces', workspaceExportRoutes)
 app.use('/api/capabilities', capabilityRoutes)
+app.use('/api/public/compositions', publicCompositionRoutes)
 app.use('/api/provider-verification', providerVerificationRoutes)
 
 // Health check endpoint
@@ -697,6 +710,7 @@ httpServer.listen(
 
 // Graceful shutdown (for your application termination handlers)
 process.on('SIGINT', async () => {
+    stopCompositionMaintenance()
     conversationDispatcher.stop()
     conversationRuntime.stop()
     hostedLaunchQueueMetrics.stop()
@@ -719,6 +733,7 @@ process.on('SIGINT', async () => {
 })
 
 process.on('SIGTERM', () => {
+    stopCompositionMaintenance()
     runnerLeaseMonitor.stop()
     runnerDirectory.stop()
     runnerExecution.stop()

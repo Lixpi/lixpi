@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import {
     validateJsonSchemaValue,
     type CapabilityModuleCatalog,
+    type CompositionPolicyPort,
 } from '@lixpi/capability-system/backend'
 import {
     AGENT_OWNER_LEASE_MS,
@@ -44,6 +45,7 @@ import {
 import {
     agentIntentAllows,
     assertLegacyMutationTargets,
+    trustedCompositionIntent,
     type LegacyAgentIntent,
 } from '../llm/agent/agent-execution-scope.ts'
 import {
@@ -133,6 +135,7 @@ export class ParticipantMcp {
         ),
         private readonly fileLocks?: ConversationFileLocks,
         private readonly modelProfile?: ConversationModelProfileReader,
+        private readonly reviewComposition?: NonNullable<CompositionPolicyPort['review']>,
     ) {}
 
     async execute(
@@ -1049,6 +1052,38 @@ export class ParticipantMcp {
                             fences,
                         },
                         continuationEpoch:identity.ownershipEpoch,
+                        compositionIntent: addressedTurn ? trustedCompositionIntent(addressedTurn) : '',
+                        reviewComposition: this.reviewComposition
+                            && addressedTurn
+                            ? async proposal => {
+                                await assertCurrent()
+
+                                if (
+                                    !proposal.originalIntent
+                                    || proposal.originalIntent !== trustedCompositionIntent(addressedTurn)
+                                )
+                                    return undefined
+
+                                const review = await this.reviewComposition!(proposal)
+                                await assertCurrent()
+
+                                return review
+                            }
+                            : undefined,
+                        confirmComposition: async proposal => await approvals.confirmComposition(
+                            {
+                                ...job,
+                                requesterUserId: userId,
+                                identity,
+                                ...(taskBound
+                                    && task
+                                    ? { taskId: task.taskId }
+                                    : {}),
+                            },
+                            proposal,
+                            abort.signal,
+                            assertCurrent,
+                        ),
                         allowWorkspaceImageSources: allowsWorkspaceToolImages(turn, !!task || !!privateSource),
                         createdAssetIds,
                         observeResource:trackEffect ? observeResource : undefined,

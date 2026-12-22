@@ -20,6 +20,7 @@ These docs are maintained as Markdown and read directly in GitHub or an editor. 
 | [Capabilities](../services/documentation/src/product/content/capabilities.md) | How Tools, Skills, domain experts and Artifacts work together under the caller's permissions |
 | [System Architecture](platform/SYSTEM-ARCHITECTURE.md) | Services, the NATS backbone, Capability ownership boundaries, subject naming, key design decisions, horizontal scaling |
 | [SVG shapes library](../packages/lixpi/svg-shapes-library/docs/LIBRARY.md) | Runtime shape lookup, hierarchical collections, source imports and independent asset delivery |
+| [Runtime compositions](platform/RUNTIME-COMPOSITIONS.md) | Pinned applications, authoring, workspace approval, qualification of Linux compute targets, storage and recovery |
 | [Development](platform/DEVELOPMENT.md) | Local dev quick start: env wizard, infrastructure init, running services |
 | [AI Model Registry](../services/ai-model-registry/documentation/AI-MODEL-REGISTRY.md) | Required synchronization between provider documentation, registry data, model sync, provider requests, configuration controls, tests, and developer docs |
 | [Implementation Plans](${LIXPI_REPOSITORY_PATH}/skills/implementation-plans/references/writing-implementation-plans.md) | How one file under `documentation/memory/` carries task decisions, implementation state, evidence, and the next action across sessions |

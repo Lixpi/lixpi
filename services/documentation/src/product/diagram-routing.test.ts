@@ -26,8 +26,23 @@ import { arrangeProductDiagramScene } from './scene.ts'
 describe('Architecture connector routes and labels', () => {
     for (const page of productPages)
         for (const diagram of renderProductDocument(page.markdown).diagrams)
-            it.each([0.3, 0.45, 0.65, 1, 1.5])(`routes ${diagram.title} at zoom %s`, zoom => {
-                const { scene } = arrangeProductDiagramScene(diagram, page.id)
+            it.each([0.3, 0.45, 0.65, 1, 1.5].flatMap(zoom => [
+                {
+                    zoom,
+                    layout: 'initial',
+                },
+                {
+                    zoom,
+                    layout: 'measured',
+                },
+            ]))(`routes ${diagram.title} at zoom $zoom ($layout)`, ({
+                zoom,
+                layout,
+            }) => {
+                const heights = layout === 'measured'
+                    ? new Map(diagram.nodes.map((node, index) => [node.id, [104, 145, 125, 166][index % 4]]))
+                    : undefined
+                const { scene } = arrangeProductDiagramScene(diagram, page.id, undefined, heights)
                 const nodes = new Map(scene.nodes.map(node => [node.nodeId, node]))
                 const world = new Map<string, NodeConfig>(scene.nodes.map(node => [node.nodeId, {
                     id: node.nodeId,

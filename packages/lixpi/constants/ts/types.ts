@@ -253,7 +253,7 @@ export const MAX_UPLOAD_FILE_SIZE = 1024 * 1024 * 1024
 // NOTE: 'document' is an editable content-Asset node (server-authoritative ProseMirror).
 // Uploaded documents use the distinct 'mediaDocument' type to avoid colliding
 // with it. 'audio' is the uploaded-audio node.
-export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact' | 'shape'
+export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact' | 'shape' | 'composition'
 
 export type CanvasNodePosition = {
     x: number
@@ -1688,7 +1688,22 @@ export type ShapeCanvasNode = CanvasNodeParentingFields & {
     dimensions: CanvasNodeDimensions
 }
 
-export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode | ShapeCanvasNode
+export type CompositionCanvasNode = CanvasNodeParentingFields & {
+    nodeId: string
+    type: 'composition'
+    composition: {
+        pin: {
+            entryId: string
+            revision: number
+        }
+        configuration: Record<string, unknown>
+        deploymentId?: string
+    }
+    position: CanvasNodePosition
+    dimensions: CanvasNodeDimensions
+}
+
+export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode | ShapeCanvasNode | CompositionCanvasNode
 
 export type CanvasViewport = {
     x: number
@@ -1704,6 +1719,8 @@ export type WorkspaceEdge = {
     targetNodeId: string
     sourceHandle?: string
     targetHandle?: string
+    sourcePortId?: string
+    targetPortId?: string
     sourceT?: number // Position along source side (0=start, 1=end, 0.5=center). Default: 0.5
     targetT?: number // Position along target side (0=start, 1=end, 0.5=center). Default: 0.5
     sourceMessageId?: string // Links generated-media lineage to the originating aiResponseMessage in its conversation Asset
@@ -2752,6 +2769,7 @@ export type CanvasCollaborationChanges = {
     removedNodeIds?: string[]
     edges?: WorkspaceEdge[]
     removedEdgeIds?: string[]
+    compositionRepairNodeIds?: string[]
 }
 
 export type CanvasCollaborationCommit = {

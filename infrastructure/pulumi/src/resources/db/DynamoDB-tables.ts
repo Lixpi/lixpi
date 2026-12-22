@@ -3,6 +3,7 @@ import * as aws from '@pulumi/aws'
 import type * as pulumi from '@pulumi/pulumi'
 
 import {
+    COMPOSITIONS_TABLE_SCHEMA,
     formatStageResourceName,
     getDynamoDbTableStageName,
     WORKSPACE_ACCESS_BY_WORKSPACE_INDEX,
@@ -574,6 +575,7 @@ export const getTableDefinitions = () => ({
         'blobKey',
         'referenceKey',
     ),
+    compositionsTable: tableFromSchema('COMPOSITIONS', COMPOSITIONS_TABLE_SCHEMA),
 })
 
 const getLegacyStorageDefinitions = (): Record<string, TableDefinition> => ({

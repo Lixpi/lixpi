@@ -64,10 +64,13 @@ services:
             - typescript-test-runner-node-modules-agent-runner-ui-kit:/usr/src/service/agent-runner/packages/lixpi/ui-kit/node_modules
             - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/package.json:ro,cached
             - ../../../../packages/lixpi/svg-primitives/package.json:/usr/src/service/agent-runner/packages/lixpi/svg-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/package.json:/usr/src/service/agent-runner/packages/lixpi/svg-shapes-library/package.json:ro,cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/src:ro,cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/service/agent-runner/packages/lixpi/svg-primitives/src:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/service/agent-runner/packages/lixpi/svg-shapes-library/src:ro,cached
             - typescript-test-runner-node-modules-agent-runner-ui-primitives:/usr/src/service/agent-runner/packages/lixpi/ui-primitives/node_modules
             - typescript-test-runner-node-modules-agent-runner-svg-primitives:/usr/src/service/agent-runner/packages/lixpi/svg-primitives/node_modules
+            - typescript-test-runner-node-modules-agent-runner-svg-shapes-library:/usr/src/service/agent-runner/packages/lixpi/svg-shapes-library/node_modules
             - ../../../../packages/lixpi/test-utils/package.json:/usr/src/service/agent-runner/packages/lixpi/test-utils/package.json:ro,cached
             - ../../../../packages/lixpi/test-utils/src:/usr/src/service/agent-runner/packages/lixpi/test-utils/src:ro,cached
             - typescript-test-runner-node-modules-agent-runner-test-utils:/usr/src/service/agent-runner/packages/lixpi/test-utils/node_modules
@@ -133,8 +136,10 @@ services:
             - ../../../../packages/lixpi/canvas-components/examples:/usr/src/service/api/packages/lixpi/canvas-components/examples:ro,cached
             - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/api/packages/lixpi/ui-primitives/package.json:ro,cached
             - ../../../../packages/lixpi/svg-primitives/package.json:/usr/src/service/api/packages/lixpi/svg-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/package.json:/usr/src/service/api/packages/lixpi/svg-shapes-library/package.json:ro,cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/api/packages/lixpi/ui-primitives/src:ro,cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/service/api/packages/lixpi/svg-primitives/src:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/service/api/packages/lixpi/svg-shapes-library/src:ro,cached
             - ../../../../packages/lixpi/ui-kit/package.json:/usr/src/service/api/packages/lixpi/ui-kit/package.json:ro,cached
             - ../../../../packages/lixpi/themes/package.json:/usr/src/service/api/packages/lixpi/themes/package.json:ro,cached
             - ../../../../packages/lixpi/themes/src:/usr/src/service/api/packages/lixpi/themes/src:ro,cached
@@ -197,6 +202,7 @@ services:
             - typescript-test-runner-node-modules-api-canvas-components:/usr/src/service/api/packages/lixpi/canvas-components/node_modules
             - typescript-test-runner-node-modules-api-ui-primitives:/usr/src/service/api/packages/lixpi/ui-primitives/node_modules
             - typescript-test-runner-node-modules-api-svg-primitives:/usr/src/service/api/packages/lixpi/svg-primitives/node_modules
+            - typescript-test-runner-node-modules-api-svg-shapes-library:/usr/src/service/api/packages/lixpi/svg-shapes-library/node_modules
             - typescript-test-runner-node-modules-api-ui-kit:/usr/src/service/api/packages/lixpi/ui-kit/node_modules
             - typescript-test-runner-node-modules-api-themes:/usr/src/service/api/packages/lixpi/themes/node_modules
             - typescript-test-runner-node-modules-api-constants-ts:/usr/src/service/api/packages/lixpi/constants/ts/node_modules
@@ -224,8 +230,10 @@ services:
             - ../../../../packages/lixpi/canvas-components/examples:/usr/src/service/web-ui/packages/lixpi/canvas-components/examples:ro,cached
             - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/web-ui/packages/lixpi/ui-primitives/package.json:ro,cached
             - ../../../../packages/lixpi/svg-primitives/package.json:/usr/src/service/web-ui/packages/lixpi/svg-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/package.json:/usr/src/service/web-ui/packages/lixpi/svg-shapes-library/package.json:ro,cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/web-ui/packages/lixpi/ui-primitives/src:ro,cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/service/web-ui/packages/lixpi/svg-primitives/src:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/service/web-ui/packages/lixpi/svg-shapes-library/src:ro,cached
             - ../../../../packages/lixpi/constants/ai-interaction-constants.json:/usr/src/service/web-ui/packages/lixpi/constants/ai-interaction-constants.json:ro,cached
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/web-ui/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
@@ -281,6 +289,7 @@ services:
             - typescript-test-runner-node-modules-web-ui-canvas-components:/usr/src/service/web-ui/packages/lixpi/canvas-components/node_modules
             - typescript-test-runner-node-modules-web-ui-ui-primitives:/usr/src/service/web-ui/packages/lixpi/ui-primitives/node_modules
             - typescript-test-runner-node-modules-web-ui-svg-primitives:/usr/src/service/web-ui/packages/lixpi/svg-primitives/node_modules
+            - typescript-test-runner-node-modules-web-ui-svg-shapes-library:/usr/src/service/web-ui/packages/lixpi/svg-shapes-library/node_modules
             - typescript-test-runner-node-modules-web-ui-constants-ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/node_modules
             - typescript-test-runner-node-modules-web-ui-debug-tools-ts:/usr/src/service/web-ui/packages/lixpi/debug-tools/ts/node_modules
             - typescript-test-runner-node-modules-web-ui-nats-service-ts:/usr/src/service/web-ui/packages/lixpi/nats-service/ts/node_modules
@@ -356,8 +365,10 @@ services:
             - ../../../../packages/lixpi/test-utils/src:/usr/src/service/web-ui-user-portal/packages/lixpi/test-utils/src:ro,cached
             - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/web-ui-user-portal/packages/lixpi/ui-primitives/package.json:ro,cached
             - ../../../../packages/lixpi/svg-primitives/package.json:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/package.json:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-shapes-library/package.json:ro,cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/web-ui-user-portal/packages/lixpi/ui-primitives/src:ro,cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-primitives/src:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-shapes-library/src:ro,cached
             - ../../../../packages/lixpi/auth-client/package.json:/usr/src/service/web-ui-user-portal/packages/lixpi/auth-client/package.json:ro,cached
             - ../../../../packages/lixpi/auth-client/src:/usr/src/service/web-ui-user-portal/packages/lixpi/auth-client/src:ro,cached
             - ../../../../packages/lixpi/user-portal/package.json:/usr/src/service/web-ui-user-portal/packages/lixpi/user-portal/package.json:ro,cached
@@ -374,6 +385,7 @@ services:
             - typescript-test-runner-node-modules-web-ui-user-portal-themes:/usr/src/service/web-ui-user-portal/packages/lixpi/themes/node_modules
             - typescript-test-runner-node-modules-web-ui-user-portal-ui-primitives:/usr/src/service/web-ui-user-portal/packages/lixpi/ui-primitives/node_modules
             - typescript-test-runner-node-modules-web-ui-user-portal-svg-primitives:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-primitives/node_modules
+            - typescript-test-runner-node-modules-web-ui-user-portal-svg-shapes-library:/usr/src/service/web-ui-user-portal/packages/lixpi/svg-shapes-library/node_modules
             - typescript-test-runner-node-modules-web-ui-user-portal-auth-client:/usr/src/service/web-ui-user-portal/packages/lixpi/auth-client/node_modules
             - typescript-test-runner-node-modules-web-ui-user-portal-user-portal:/usr/src/service/web-ui-user-portal/packages/lixpi/user-portal/node_modules
             - typescript-test-runner-node-modules-web-ui-user-portal-web-client-service-factory:/usr/src/service/web-ui-user-portal/packages/lixpi/web-client-service-factory/node_modules
@@ -456,8 +468,10 @@ services:
             - ../../../../packages/lixpi/capability-system/src:/usr/src/service/nex/packages/lixpi/capability-system/src:ro,cached
             - ../../../../packages/lixpi/ui-primitives/package.json:/usr/src/service/nex/packages/lixpi/ui-primitives/package.json:ro,cached
             - ../../../../packages/lixpi/svg-primitives/package.json:/usr/src/service/nex/packages/lixpi/svg-primitives/package.json:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/package.json:/usr/src/service/nex/packages/lixpi/svg-shapes-library/package.json:ro,cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/service/nex/packages/lixpi/ui-primitives/src:ro,cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/service/nex/packages/lixpi/svg-primitives/src:ro,cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/service/nex/packages/lixpi/svg-shapes-library/src:ro,cached
             - ../../../../packages/lixpi/canvas-engine/package.json:/usr/src/service/nex/packages/lixpi/canvas-engine/package.json:ro,cached
             - ../../../../packages/lixpi/canvas-engine/src:/usr/src/service/nex/packages/lixpi/canvas-engine/src:ro,cached
             - ../../../../packages/lixpi/constants/ai-interaction-constants.json:/usr/src/service/nex/packages/lixpi/constants/ai-interaction-constants.json:ro,cached
@@ -510,6 +524,7 @@ services:
             - typescript-test-runner-node-modules-nex-capability-system:/usr/src/service/nex/packages/lixpi/capability-system/node_modules
             - typescript-test-runner-node-modules-nex-ui-primitives:/usr/src/service/nex/packages/lixpi/ui-primitives/node_modules
             - typescript-test-runner-node-modules-nex-svg-primitives:/usr/src/service/nex/packages/lixpi/svg-primitives/node_modules
+            - typescript-test-runner-node-modules-nex-svg-shapes-library:/usr/src/service/nex/packages/lixpi/svg-shapes-library/node_modules
             - typescript-test-runner-node-modules-nex-canvas-engine:/usr/src/service/nex/packages/lixpi/canvas-engine/node_modules
             - typescript-test-runner-node-modules-nex-constants-ts:/usr/src/service/nex/packages/lixpi/constants/ts/node_modules
             - typescript-test-runner-node-modules-nex-debug-tools-ts:/usr/src/service/nex/packages/lixpi/debug-tools/ts/node_modules
@@ -662,6 +677,7 @@ volumes:
     typescript-test-runner-node-modules-agent-runner-ui-kit:
     typescript-test-runner-node-modules-agent-runner-ui-primitives:
     typescript-test-runner-node-modules-agent-runner-svg-primitives:
+    typescript-test-runner-node-modules-agent-runner-svg-shapes-library:
     typescript-test-runner-node-modules-agent-runner-test-utils:
     typescript-test-runner-node-modules-agent-runner-agent-runtime:
     typescript-test-runner-node-modules-agent-runner-claude-code:
@@ -692,6 +708,7 @@ volumes:
     typescript-test-runner-node-modules-api-canvas-components:
     typescript-test-runner-node-modules-api-ui-primitives:
     typescript-test-runner-node-modules-api-svg-primitives:
+    typescript-test-runner-node-modules-api-svg-shapes-library:
     typescript-test-runner-node-modules-api-ui-kit:
     typescript-test-runner-node-modules-api-themes:
     typescript-test-runner-node-modules-api-constants-ts:
@@ -707,6 +724,7 @@ volumes:
     typescript-test-runner-node-modules-web-ui-canvas-components:
     typescript-test-runner-node-modules-web-ui-ui-primitives:
     typescript-test-runner-node-modules-web-ui-svg-primitives:
+    typescript-test-runner-node-modules-web-ui-svg-shapes-library:
     typescript-test-runner-node-modules-web-ui-constants-ts:
     typescript-test-runner-node-modules-web-ui-debug-tools-ts:
     typescript-test-runner-node-modules-web-ui-nats-service-ts:
@@ -726,6 +744,7 @@ volumes:
     typescript-test-runner-node-modules-web-ui-user-portal-themes:
     typescript-test-runner-node-modules-web-ui-user-portal-ui-primitives:
     typescript-test-runner-node-modules-web-ui-user-portal-svg-primitives:
+    typescript-test-runner-node-modules-web-ui-user-portal-svg-shapes-library:
     typescript-test-runner-node-modules-web-ui-user-portal-auth-client:
     typescript-test-runner-node-modules-web-ui-user-portal-user-portal:
     typescript-test-runner-node-modules-web-ui-user-portal-web-client-service-factory:
@@ -745,6 +764,7 @@ volumes:
     typescript-test-runner-node-modules-nex-capability-system:
     typescript-test-runner-node-modules-nex-ui-primitives:
     typescript-test-runner-node-modules-nex-svg-primitives:
+    typescript-test-runner-node-modules-nex-svg-shapes-library:
     typescript-test-runner-node-modules-nex-canvas-engine:
     typescript-test-runner-node-modules-nex-constants-ts:
     typescript-test-runner-node-modules-nex-debug-tools-ts:

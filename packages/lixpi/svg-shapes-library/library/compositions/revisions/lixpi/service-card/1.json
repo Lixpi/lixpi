@@ -1,0 +1,56 @@
+{
+    "schemaVersion": 1,
+    "pin": { "entryId": "lixpi/service-card", "revision": 1 },
+    "name": "Service card",
+    "description": "Identify a service and display artwork, a description and optional facts.",
+    "tags": ["architecture", "service"],
+    "requires": { "primitives": ["stack", "text", "artwork", "facts"], "capabilities": [] },
+    "configuration": {
+        "title": { "type": "string", "required": true },
+        "subtitle": { "type": "string" },
+        "description": { "type": "text" },
+        "detail": { "type": "string" },
+        "icon": { "type": "artwork" },
+        "metadata": { "type": "facts", "default": [] },
+        "appearance": { "type": "appearance", "default": {} }
+    },
+    "ports": [],
+    "dependencies": [],
+    "artifacts": [{
+        "path": "assets/cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64.svg",
+        "mediaType": "image/svg+xml", "sha256": "003cc5280deebfdd044db0a393be0cd7c35fd376013dd72950d7e5b60c7c1917", "bytes": 3003,
+        "origin": "AWS Architecture Icons", "rights": "AWS Architecture Icons collection"
+    }],
+    "layout": {
+        "type": "stack", "surface": "card",
+        "label": { "bind": "configuration", "name": "title" },
+        "description": { "bind": "configuration", "name": "detail" },
+        "appearance": { "bind": "configuration", "name": "appearance" },
+        "children": [
+            {
+                "type": "stack", "surface": "header", "direction": "row",
+                "children": [
+                    { "type": "artwork", "value": { "bind": "configuration", "name": "icon" }, "label": { "bind": "configuration", "name": "title" } },
+                    { "type": "stack", "surface": "heading", "children": [
+                        { "type": "text", "role": "title", "value": { "bind": "configuration", "name": "title" } },
+                        { "type": "text", "role": "subtitle", "value": { "bind": "configuration", "name": "subtitle" } }
+                    ] }
+                ]
+            },
+            { "type": "stack", "surface": "body", "children": [
+                { "type": "text", "role": "body", "value": { "bind": "configuration", "name": "description" } },
+                { "type": "facts", "value": { "bind": "configuration", "name": "metadata" } }
+            ] }
+        ]
+    },
+    "examples": [{
+        "id": "api", "name": "Application API",
+        "configuration": {
+            "title": "Application API", "subtitle": "AWS · ECS / Fargate",
+            "icon": { "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64" },
+            "description": ["Checks access ", { "strong": "for each operation" }, " before saving changes."],
+            "metadata": [{ "label": "Placement", "value": "Private subnet" }]
+        }
+    }],
+    "provenance": { "publisher": "Lixpi", "license": "MIT" }
+}

@@ -97,6 +97,7 @@ Assets-Access-List assetId principalId
 Asset-References assetId referenceKey
 Blobs blobKey
 Blob-References blobKey referenceKey
+Compositions pk sk
 TABLES
 docker compose --env-file /dev/null -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml -f infrastructure/docker/utilities/code-quality/docker-compose.go-integration.yml --profile dev run --rm --no-deps -T -e NATS_REGISTRATION_TEST_TARGETS=nats://lixpi-nats-embedded-proof:4222,nats://lixpi-nats-embedded-proof-2:4222,nats://lixpi-nats-embedded-proof-3:4222 -e NATS_TEST_CLIENT_FIXTURE=/fixture -e ORG_NAME=proof -e STAGE=local -e AGENT_SESSION_PROOF_DYNAMODB=http://lixpi-session-dynamodb-proof:8000 -v /private/tmp/lixpi-nats-embedded-proof:/fixture:ro lixpi-typescript-test-runner api src/NATS/runtime-registration.runtime.test.ts
 docker stop lixpi-session-dynamodb-proof
@@ -105,6 +106,42 @@ docker stop lixpi-session-dynamodb-proof
 The session test recovers a committed outbox record from a new dispatcher, redelivers the same JetStream message, repeats runner acceptance and completion, and resumes the same native attempt after a simulated disconnect. It checks that Clear immediately prevents access to an old snapshot and attempt, then removes the transcript, blanks the Asset, purges its JetStream document steps and preserves its Canvas reference. The test consumes the Blob deletion work item and verifies the old content is gone from Object Store. Its runner replies simulate process reachability and a stop acknowledgment. It exercises the API and broker without starting a native harness.
 
 Stop the database after a failure, too. Remove the proof brokers, their disposable storage, the private network and the generated synthetic authority files after the suite finishes.
+
+### Composition publication and cold reconnect
+
+Use the private network and in-memory database from the signed runner proof above. Keep the database running until both composition runs finish. The required tables are `Compositions`, `Blobs` and `Blob-References` with the proof suffix. The registration brokers are optional here. Start a separate disposable object store on that network. The test rejects any other endpoint names. Run only one suite using those names at a time.
+
+```sh
+docker run --rm -d --name lixpi-nats-native-storage-test --network lixpi-nats-embedded-proof --tmpfs /tmp:rw,size=256m nats:2.15.0-alpine@sha256:017eb6d9ec0eda3b7ba4d7858298ef58e4ccebdf7257692b97059dadf29d4552 --jetstream --store_dir /tmp/native-storage-test
+docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml -f infrastructure/docker/utilities/code-quality/docker-compose.go-integration.yml --profile dev run --rm --no-deps -T -e ORG_NAME=proof -e STAGE=local -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e COMPOSITION_STORAGE_PHASE=seed -e COMPOSITION_PROOF_PUBLISHER=proof-reconnect -e COMPOSITION_PROOF_DYNAMODB=http://lixpi-session-dynamodb-proof:8000 -e NATIVE_NATS_TEST_SERVER=nats://lixpi-nats-native-storage-test:4222 lixpi-typescript-test-runner api src/services/composition-redeploy.runtime.test.ts src/services/composition-agent.runtime.test.ts
+docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml -f infrastructure/docker/utilities/code-quality/docker-compose.go-integration.yml --profile dev run --rm --no-deps -T -e ORG_NAME=proof -e STAGE=local -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e COMPOSITION_STORAGE_PHASE=restore -e COMPOSITION_PROOF_PUBLISHER=proof-reconnect -e COMPOSITION_PROOF_DYNAMODB=http://lixpi-session-dynamodb-proof:8000 -e NATIVE_NATS_TEST_SERVER=nats://lixpi-nats-native-storage-test:4222 lixpi-typescript-test-runner api src/services/composition-redeploy.runtime.test.ts src/services/composition-agent.runtime.test.ts
+docker stop lixpi-nats-native-storage-test lixpi-session-dynamodb-proof
+```
+
+Use a fresh publisher for another pair of runs against the same stores. The second process reconnects to the original data. It checks shared bytes, revocation and the effect of concurrent bindings on pruning. The installed agent test uses synthetic identity and approval callbacks and publishes a D3 interface and an isolated-build description without contacting the source repository. Actual VM execution, backup restoration and hosted routing require the separate [runtime qualification checks](../../platform/RUNTIME-COMPOSITIONS.md). Stop both proof containers on failure and remove the private network when all its proofs finish.
+
+### Composition runtime HTTPS proof
+
+Use the disposable broker to test the API's actual TLS client, credential file, scoped principal and denials for a different workspace, principal, action or resource. The broker generates its own test credentials in a temporary volume. The test runner can access the package network. The broker only joins the private proof network. Run one proof at a time and check that the resource names are free before starting. Once the broker reports readiness, run the API test. Clean up only the resources this run created, including after a failure.
+
+```sh
+docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml -f infrastructure/docker/utilities/code-quality/docker-compose.composition-proof.yml --profile dev run --rm --no-deps -T -d --use-aliases --name lixpi-composition-broker-proof composition-broker-proof
+docker logs lixpi-composition-broker-proof
+docker compose --env-file .env.<stage> -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml -f infrastructure/docker/utilities/code-quality/docker-compose.composition-proof.yml --profile dev run --rm --no-deps -T lixpi-typescript-test-runner api src/services/composition-broker.runtime.test.ts
+docker stop lixpi-composition-broker-proof
+docker network rm lixpi-composition-broker-proof lixpi-composition-package-check
+docker volume rm lixpi-composition-broker-proof-tls
+```
+
+### Authenticated composition graph
+
+Use only an authorized Shelby-local development stack with LocalAuth0 and the bundled registry. This test creates a disposable workspace, searches the real catalog, saves the training workflow, model inspector and interactive counter, rejects a missing input port, reloads the stored connection and removes its own workspace. It never invokes compute.
+
+```sh
+docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_COMPOSITION_BROWSER_LOCAL=true -v "$PWD/.env.shelby-local:/run/nats-test.env:ro" lixpi-typescript-test-runner api src/NATS/composition-browser.local.runtime.test.ts
+```
+
+For an explicitly authorized interactive run, also pass `-e LIXPI_COMPOSITION_INTERACTIVE=true` before the service name. Open the printed workspace in the local application. The test waits up to seven minutes for a saved connection between the training workflow's model output and the model inspector's model input. Reload the page within one minute of connecting. The test reads back the edge from the server, then removes the disposable workspace.
 
 ### Live mixed-harness session and correction proof
 

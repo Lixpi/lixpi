@@ -188,6 +188,33 @@ describe(WorkspaceAgentConfiguration, () => {
         return jobs.items[0]!
     }
 
+    it('limits composition policy changes to the owner in workspace settings and preserves them for older clients', async () => {
+        const request = {
+            workspaceId,
+            expectedRevision: 0,
+            settings: {
+                ...settings,
+                compositionApprovalMode: 'review' as const,
+            },
+        }
+
+        expect((await config.compositionPolicy(workspaceId, editor)).mode).toBe('ask')
+        expect((await config.update(request, editor, 'workspace-settings')).reason).toBe('WORKSPACE_COMPOSITION_POLICY_OWNER_REQUIRED')
+        expect((await config.update(request, owner)).status).toBe('rejected')
+        const result = await config.update(request, owner, 'workspace-settings')
+
+        expect(result.status).toBe('applied')
+        expect(result.state.canManageCompositionPolicy).toBe(true)
+        expect((await config.read(workspaceId, editor)).canManageCompositionPolicy).toBe(false)
+        expect((await config.compositionPolicy(workspaceId, editor)).mode).toBe('review')
+        await config.update({
+            workspaceId,
+            expectedRevision: result.state.revision,
+            settings: defaultWorkspaceAgentSettings,
+        }, editor)
+        expect((await config.compositionPolicy(workspaceId, owner)).mode).toBe('review')
+    })
+
     it('initializes a shared policy without creating a conversation', async () => {
         const first = await config.read(workspaceId, owner)
 

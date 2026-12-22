@@ -57,19 +57,19 @@ describe('ConversationWorkspaceClient', () => {
             [subjects.GET, {
                 token: 'token',
                 ...scope,
-            }],
+            }, 25_000],
             [subjects.UPDATE, {
                 token: 'token',
                 ...update,
-            }],
+            }, 25_000],
             [subjects.DECIDE, {
                 token: 'token',
                 ...decision,
-            }],
+            }, 25_000],
             [subjects.CANCEL, {
                 token: 'token',
                 ...pending,
-            }],
+            }, 25_000],
         ])
     })
 

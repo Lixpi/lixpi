@@ -15,6 +15,10 @@ import {
     type WorkspaceEdge,
 } from '@lixpi/constants'
 import {
+    type CompositionManifest,
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
+import {
     type HeadlessProseMirrorEngine,
 } from '@lixpi/prosemirror/backend/headless-engine'
 import {
@@ -76,6 +80,23 @@ export type CanvasAgentPreparedImport = {
 
 export type CanvasAgentSession = {
     requestId: string
+    compositions?: {
+        list: () => Promise<CompositionManifest[]>
+        resolve: (pin: CompositionPin) => Promise<CompositionManifest>
+        authorizeDeployment?: (
+            pin: CompositionPin,
+            deploymentId: string,
+        ) => Promise<void>
+        authorizeUpgrade?: (proposal: {
+            current: CompositionPin
+            candidate: CompositionPin
+            nodeId: string
+            configuration: Record<string, unknown>
+            connections: Record<string, number>
+            repair?: boolean
+        }) => Promise<void>
+        setUpgradePolicyRevision?: (revision: number) => void
+    }
     preparePublicMedia: (url: string) => Promise<CanvasAgentPreparedImport>
     signal: AbortSignal
     inspect: () => Promise<CanvasCollaborationSnapshot>
@@ -148,6 +169,8 @@ export type CanvasConnectionEdit = {
     targetNodeId?: string
     sourceHandle?: string
     targetHandle?: string
+    sourcePortId?: string
+    targetPortId?: string
     sourceT?: number
     targetT?: number
     pathType?: WorkspaceEdge['pathType']

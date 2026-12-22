@@ -1,0 +1,42 @@
+# Override for the one-shot TypeScript runner. No ports or production networks.
+networks:
+    packages:
+        name: lixpi-composition-package-check
+    nats:
+        name: lixpi-composition-broker-proof
+        internal: true
+
+volumes:
+    composition-proof-tls:
+        name: lixpi-composition-broker-proof-tls
+        driver_opts:
+            type: tmpfs
+            device: tmpfs
+            o: size=1m,mode=1777
+
+services:
+    lixpi-typescript-test-runner:
+        networks:
+            - packages
+        environment:
+            NODE_EXTRA_CA_CERTS: /proof/ca.crt
+            COMPOSITION_RUNTIME_HOST: https://composition-broker-proof:8443
+            COMPOSITION_RUNTIME_TOKEN_FILE: /proof/api.token
+            COMPOSITION_BROKER_PROOF: "1"
+        volumes:
+            - composition-proof-tls:/proof:ro
+    composition-broker-proof:
+        image: python:3.12-slim
+        profiles: [dev]
+        networks: [nats]
+        user: "65534:65534"
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 32
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,noexec,size=16m
+        volumes:
+            - composition-proof-tls:/proof
+            - ../../../../services/composition-runtime:/runtime:ro
+        entrypoint: [python, -B, -E, /runtime/proof.py]

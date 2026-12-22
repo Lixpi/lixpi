@@ -1,227 +1,109 @@
 # System architecture
 
-A researcher can ask two agents to compare experiments, close the workspace and come back to their reports. The browser draws the canvas and edits documents. The API keeps the assignments and results, and runners execute the work. **NATS connects them** so an investigation can continue while every browser is offline.
+A researcher can ask a team of agents why a benchmark score changed, close the workspace and come back to their reports. The browser draws the canvas and edits documents. The API keeps the assignments and results, and runners execute the work. **NATS connects them** so an investigation can continue while every browser is offline.
 
 ## The service network
 
-The browser addresses a message to a named channel, or **subject**, over a secure WebSocket. It can send the same request whether one API process or several are listening. The API can dispatch an agent to a hosted runner or to a customer's infrastructure near the files and models it needs.
+The browser addresses a message to a named channel, or **subject**, over a secure WebSocket. It can send the same request whether one API process or several are listening. **Agent orchestration runs inside the application API.** The lead decides who should do each task. The API checks that plan and dispatches work through NATS to an enrolled runner. Hosted runners operate on a private EC2 fleet. A customer runner can use a Docker engine near local files and models.
 
 ```lixpi-canvas
 {
-  "title": "Workspace services and the NATS network",
-  "description": "A browser sends a command to NATS. The API records the work and dispatches it through NATS to a runner or file worker. The model registry updates its own catalog independently.",
+  "title": "Agent orchestration across the workspace",
+  "description": "Start at the browser. NATS carries the question to the API. The lead agent divides the work, and the API saves each assignment before dispatch. Reports travel back through the runner and NATS. The API accepts them and sends the lead's reply to the workspace.",
   "nodes": [
     {
-      "id": "hosted",
-      "title": "Hosted runners",
-      "summary": "Lixpi runs agents on a **separate private EC2 fleet**. Each enrolled runner advertises its capacity and isolates each workload.",
-      "detail": "Enrolled controllers advertise profiles and capacity, then supervise leased workloads.",
-      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
-      "service": {
-        "provider": "AWS · EC2"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "customer",
-      "title": "Customer runners",
-      "summary": "A runner uses the customer's **Docker engine** to run tasks near local files and models.",
-      "detail": "A customer can supply execution capacity while using the same dispatch and reporting protocol as a hosted runner.",
-      "icon": "code",
-      "service": {
-        "provider": "Customer infrastructure"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "registry",
-      "title": "AI model registry",
-      "summary": "The registry merges model data, writes its own **catalog table** and publishes an event when the catalog changes.",
-      "detail": "Fetches and merges catalog data before publishing catalog changes.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "AWS · ECS / Fargate"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
       "id": "clients",
-      "title": "Browser applications",
-      "summary": "The workspace and portal send **requests** and receive live events over a secure WebSocket.",
-      "detail": "Both applications connect directly to NATS. File bytes travel over HTTPS.",
+      "title": "Web workspace",
+      "summary": "Ask the **lead agent** a question and follow its reply.",
+      "detail": "The browser can close once the API records the request. A returning editor resumes the conversation document.",
+      "service": { "provider": "Lixpi · ProseMirror" },
       "icon": "lixpi",
-      "service": {
-        "provider": "Lixpi"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "grid": { "column": 0, "row": 1 }
     },
     {
       "id": "nats",
       "title": "NATS cluster",
-      "summary": "NATS routes **requests and events**. JetStream keeps jobs, steps and files on EBS.",
-      "detail": "Each broker hosts a NATS server. JetStream supplies durable streams and Object Store.",
+      "summary": "Route commands to the API and **offers to runners**.",
+      "detail": "The same cluster carries replies, tool callbacks and live updates. JetStream supplies its durable queue.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS · EC2 brokers"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "Messaging · EC2" },
+      "grid": { "column": 1, "row": 1 }
     },
     {
       "id": "api",
-      "title": "Application API",
-      "summary": "API replicas in **private subnets** save changes, dispatch tasks and build snapshots.",
-      "detail": "The API handles application requests, coordinates dispatch and projects conversation records into documents.",
+      "title": "Agent orchestration",
+      "summary": "The API schedules **tasks**, checks attempts and accepts reports.",
+      "detail": "The lead chooses assignments. The API enforces prerequisites and delivers accepted reports to the assigner.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "AWS · ECS / Fargate"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "nex",
-      "title": "NEX file worker",
-      "summary": "NEX converts documents and processes files. It reads and writes **Blobs** in the organization's storage.",
-      "detail": "The worker reads originals and writes immutable renditions. The API owns Asset state and retries.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "AWS · ECS / Fargate"
-      },
-      "position": {
-        "x": 440,
-        "y": 532
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "Application API · Fargate" },
+      "grid": { "column": 1, "row": 0 }
     },
     {
       "id": "records",
-      "title": "DynamoDB records",
-      "summary": "The API uses **conditional transactions** to save Assets, conversations, document references and execution records in DynamoDB.",
-      "detail": "The API applies conditional transactions to Asset, conversation, execution and document reference records.",
+      "title": "Session records",
+      "summary": "Save **tasks and dispatch** together. Keep attempts and reports.",
+      "detail": "A conditional write records completion and the instruction to notify the assigner. Checkpoints also live in the conversation partition.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "AWS · DynamoDB"
-      },
-      "position": {
-        "x": 880,
-        "y": 532
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "jobs",
+      "title": "Dispatch queue",
+      "summary": "An **API replica** takes each job and reloads its saved record.",
+      "detail": "The dispatcher publishes due jobs to AGENT_CONVERSATIONS. A consumer checks the saved job before offering work to a runner.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS · JetStream" },
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "runner",
+      "title": "Agent runners",
+      "summary": "Start **isolated workloads** and relay tools and results.",
+      "detail": "The enrolled runner advertises profiles and free slots. Existing native sessions use their runner binding.",
+      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
+      "service": { "provider": "Hosted EC2 or customer Docker" },
+      "grid": { "column": 1, "row": 2 }
+    },
+    {
+      "id": "lixpi",
+      "title": "Lixpi agents",
+      "summary": "A **lead** delegates tasks. Workers use tools and report back.",
+      "detail": "Each graph worker handles one invocation. It asks its runner to call the assigned model over a private socket.",
+      "service": { "provider": "Built-in graph · Private socket" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 2 }
+    },
+    {
+      "id": "native",
+      "title": "Native agents",
+      "summary": "A native harness can **lead or review** in its own session.",
+      "detail": "The runner supervises the workload. The harness uses the provider account configured for that environment.",
+      "service": { "provider": "Claude Code · Codex" },
+      "icon": "code",
+      "grid": { "column": 2, "row": 2 }
+    },
+    {
+      "id": "provider",
+      "title": "Model endpoints",
+      "summary": "**Lixpi** uses runner credentials. Native agents call directly.",
+      "detail": "The API authorizes the built-in route. Claude Code and Codex manage their own provider sessions.",
+      "service": { "provider": "Hosted or local inference" },
+      "grid": { "column": 2, "row": 1 }
     }
   ],
   "edges": [
-    {
-      "source": "clients",
-      "target": "nats",
-      "kind": "forward",
-      "label": "WebSocket",
-      "bidirectional": true
-    },
-    {
-      "source": "nats",
-      "target": "api",
-      "kind": "forward",
-      "label": "RPC + events",
-      "bidirectional": true
-    },
-    {
-      "source": "nats",
-      "target": "customer",
-      "kind": "forward",
-      "label": "Run control",
-      "bidirectional": true
-    },
-    {
-      "source": "nats",
-      "target": "nex",
-      "kind": "forward",
-      "label": "File jobs",
-      "bidirectional": true
-    },
-    {
-      "source": "api",
-      "target": "records",
-      "kind": "forward",
-      "label": "Read / write",
-      "bidirectional": true
-    },
-    {
-      "source": "nats",
-      "target": "hosted",
-      "kind": "forward",
-      "label": "Dispatch",
-      "bidirectional": true
-    },
-    {
-      "source": "registry",
-      "target": "nats",
-      "kind": "forward",
-      "label": "Catalog events"
-    }
+    { "source": "clients", "target": "nats", "kind": "forward", "label": "Question / reply", "bidirectional": true },
+    { "source": "nats", "target": "api", "kind": "forward", "label": "Requests / events", "bidirectional": true },
+    { "source": "api", "target": "records", "kind": "forward", "label": "Commit / load", "bidirectional": true },
+    { "source": "api", "target": "jobs", "kind": "forward", "label": "Queue / claim", "bidirectional": true },
+    { "source": "nats", "target": "runner", "kind": "forward", "label": "Offer / result", "bidirectional": true },
+    { "source": "runner", "target": "lixpi", "kind": "forward", "label": "Turn / report", "bidirectional": true },
+    { "source": "runner", "target": "native", "kind": "forward", "label": "Task / report", "bidirectional": true },
+    { "source": "runner", "target": "provider", "kind": "forward", "label": "Lixpi calls", "bidirectional": true },
+    { "source": "native", "target": "provider", "kind": "forward", "label": "Native calls", "bidirectional": true }
   ],
-  "columns": [
-    [
-      "hosted",
-      "clients"
-    ],
-    [
-      "customer",
-      "nats",
-      "nex"
-    ],
-    [
-      "registry",
-      "api",
-      "records"
-    ]
-  ]
+  "columns": [["jobs", "clients", "lixpi"], ["api", "nats", "runner"], ["records", "provider", "native"]]
 }
 ```
 
@@ -231,7 +113,12 @@ The distinction lets each part of the system grow independently. More API replic
 
 ## From a request to a result
 
-Suppose two agents are checking why a benchmark score changed. The API records their assignments in DynamoDB and publishes work through JetStream. A Lixpi agent can compare run records while Codex reads the scoring code. Each agent can finish independently. The API saves both reports in the session so the lead can retrieve them even if it was busy when they arrived.
+For the benchmark investigation, a Lixpi agent compares run records, Claude Code checks which cases counted and Codex reads the scorer. Each assignment passes through two handoffs.
+
+1. **Record the task.** The API saves the assignment and its pending dispatch in one DynamoDB transaction. A dispatcher publishes the job to JetStream. An API replica takes the delivery and reloads the saved job.
+2. **Start the work.** The API uses NATS to contact an enrolled runner. A new execution needs a compatible profile and a free slot. An existing native session can already have a runner. For a built-in agent, the runner calls the authorized model endpoint. Claude Code and Codex use the credentials configured for their environment.
+
+Each reviewer can finish independently. Once the API has saved all three reports, another Lixpi agent can [compare the evidence](./agent-swarms.md#how-reports-become-inputs) even if the lead is busy.
 
 [Agent orchestration](./agent-orchestration.md) follows that investigation through dispatch, execution and handoff. The [Capabilities guide](./capabilities.md) explains how the agents use Tools, Skills and Artifacts. The [ProseMirror transaction system](./prosemirror-transactions.md) lets a backend job edit a document without an open editor. A returning browser loads a snapshot and replays the steps it missed.
 
@@ -241,173 +128,156 @@ A canvas node is a placement. An **Asset** gives a document, conversation, file 
 
 ```lixpi-canvas
 {
-  "title": "Placement, identity, ownership and bytes",
-  "description": "A workspace refers to an Asset by ID. A Blob Reference keeps a particular version of its bytes alive, even if someone removes a placement from the canvas.",
+  "title": "How a canvas file stays available",
+  "description": "Follow the top row to find the file. The API looks up the Asset and its rendition, then fetches the object using the Blob record. The two references below explain what keeps the Asset and its bytes alive.",
   "nodes": [
     {
       "id": "placement",
       "title": "Canvas placement",
-      "summary": "Each **workspace revision** records an Asset's position on the canvas and links the placement to its Asset ID.",
-      "detail": "Geometry, connections and local presentation live on the workspace graph.",
+      "summary": "Each placement stores an **Asset ID** and its own geometry.",
+      "detail": "The workspace revision also records connections and local presentation.",
+      "service": { "provider": "Workspace graph" },
       "icon": "lixpi",
-      "service": {
-        "provider": "Workspace graph"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "reference",
-      "title": "Asset Reference",
-      "summary": "A reference records **workspace membership**. A conditional write updates it together with the related counters.",
-      "detail": "Placement and membership changes commit with their related counters and projections.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB reference"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "grid": { "column": 0, "row": 0 }
     },
     {
       "id": "asset",
-      "title": "Asset",
-      "summary": "A document, conversation or file keeps a **stable Asset ID** as its current document pointers change.",
-      "detail": "The Asset keeps its revision and pointers to its documents and renditions.",
+      "title": "File Asset",
+      "summary": "The Asset points to each rendition by **content hash**.",
+      "detail": "The Asset ID stays stable when its current document or rendition changes.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB record"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "bytes",
-      "title": "Object Store bytes",
-      "summary": "Each organization stores immutable bytes under their **content hash** in its own bucket.",
-      "detail": "Organization buckets retain bytes for files, snapshots and other sealed content.",
-      "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS Object Store"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 1, "row": 0 }
     },
     {
       "id": "blob",
       "title": "Blob record",
-      "summary": "A Blob's **organization and SHA-256 hash** identify the bytes its record tracks.",
-      "detail": "The organization and SHA-256 identity locates immutable bytes. Metadata tracks size, type and lifecycle.",
+      "summary": "The **organization and hash** locate a bucket and object key.",
+      "detail": "The Blob record also tracks size, type and lifecycle.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB metadata"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "reference",
+      "title": "Asset Reference",
+      "summary": "One reference lists **all placements** of this Asset here.",
+      "detail": "Membership and placement changes update the relevant counts and projections together.",
+      "service": { "provider": "Workspace membership" },
+      "grid": { "column": 0, "row": 1 }
     },
     {
       "id": "retention",
       "title": "Blob Reference",
-      "summary": "A **Blob Reference** keeps bytes alive while an Asset or another owner needs them.",
-      "detail": "The reference preserves the relationship independently of canvas placement and supports safe cleanup.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB reference"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "summary": "The reference keeps **shared bytes** alive for this owner.",
+      "detail": "Only bytes with no remaining owners can be collected.",
+      "service": { "provider": "Retention by owner" },
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "bytes",
+      "title": "Object Store",
+      "summary": "The API reads **immutable bytes** from the organization bucket.",
+      "detail": "The object key derives from the SHA-256 digest of the bytes.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS · JetStream" },
+      "grid": { "column": 2, "row": 1 }
     }
   ],
   "edges": [
-    {
-      "source": "placement",
-      "target": "reference",
-      "kind": "forward",
-      "label": "Placement"
-    },
-    {
-      "source": "reference",
-      "target": "asset",
-      "kind": "forward",
-      "label": "Asset ID"
-    },
-    {
-      "source": "asset",
-      "target": "retention",
-      "kind": "forward",
-      "label": "Retain Blob"
-    },
-    {
-      "source": "retention",
-      "target": "blob",
-      "kind": "forward",
-      "label": "Blob key"
-    },
-    {
-      "source": "blob",
-      "target": "bytes",
-      "kind": "forward",
-      "label": "Read bytes"
-    }
+    { "source": "placement", "target": "asset", "kind": "forward", "label": "Asset ID" },
+    { "source": "asset", "target": "blob", "kind": "forward", "label": "Hash" },
+    { "source": "blob", "target": "bytes", "kind": "forward", "label": "Bucket / key" },
+    { "source": "reference", "target": "placement", "kind": "forward", "label": "Node IDs" },
+    { "source": "reference", "target": "asset", "kind": "forward", "label": "Membership" },
+    { "source": "asset", "target": "retention", "kind": "forward", "label": "Owns" },
+    { "source": "retention", "target": "blob", "kind": "forward", "label": "Retains" }
   ],
-  "columns": [
-    [
-      "placement",
-      "bytes"
-    ],
-    [
-      "reference",
-      "blob"
-    ],
-    [
-      "asset",
-      "retention"
-    ]
-  ]
+  "columns": [["placement", "reference"], ["asset", "retention"], ["blob", "bytes"]]
 }
 ```
 
-Attaching an Asset commits the placement, membership reference, counts and projections together. A full canvas save cannot silently change membership. Removing a placement, deleting the Asset and collecting unreferenced bytes are separate operations.
+Attaching an Asset commits the placement, membership reference, counts and projections together. A full canvas save cannot silently change membership.
+
+Suppose the team places the same file twice. Removing one placement leaves the other intact. Even after the workspace releases its membership, a catalog entry or another workspace can keep the Asset alive. **Removing the last reference marks the Asset for deletion.** Cleanup releases its Blob References and removes only bytes that no owner still needs.
 
 The workspace graph has its own revisions and operation receipts. Browsers render gestures locally and submit changes to the API. Independent targets can change in parallel. A lease coordinates competing edits to one target, and a person can take priority over an agent. Presence updates carry selections, carets and followed views while each viewer keeps their own camera and panels. A canvas connection supplies context. Executable task dependencies belong to the [swarm's assignments](./agent-swarms.md#how-reports-become-inputs).
 
 ## Browser delivery and storage
 
-CloudFront serves the workspace and account portal from separate S3 origins. The browser transfers files, workspace archives and document snapshots over HTTPS through the API. The API resolves Blob references in DynamoDB and reads the bytes from JetStream Object Store. NEX uses LibreOffice and Poppler to convert documents into renditions. The API tracks the resulting Asset state and retries.
+```lixpi-canvas
+{
+  "title": "Documents, file processing and the model catalog",
+  "description": "The workspace uses HTTPS for file bytes and NATS for edits and job updates. The API manages Assets and retries. NEX converts files independently of agent execution. The registry maintains its own catalog.",
+  "nodes": [
+    {
+      "id": "clients",
+      "title": "Web workspace",
+      "summary": "Send **edits over NATS** and transfer files over HTTPS.",
+      "detail": "The workspace sends document steps over a secure WebSocket. Only the API can fetch authorized file bytes for it.",
+      "service": { "provider": "Lixpi" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "api",
+      "title": "Application API",
+      "summary": "The API checks **Asset access** and builds document snapshots.",
+      "detail": "API replicas in private subnets also schedule conversions. The API reads and writes organization Blobs through Object Store.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "AWS · ECS / Fargate" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "records",
+      "title": "DynamoDB tables",
+      "summary": "The API updates **Asset pointers** and reads the model catalog.",
+      "detail": "The API saves references to snapshots and renditions. Their bytes live in Object Store.",
+      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "nats",
+      "title": "NATS and JetStream",
+      "summary": "Route **edits and jobs**. Retain steps and Blobs on EBS.",
+      "detail": "JetStream stores accepted steps for replay. Object Store supplies the bytes for files and snapshots.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "Brokers on EC2" },
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "nex",
+      "title": "NEX file worker",
+      "summary": "Read the original Blob and write **converted files**.",
+      "detail": "The worker uses LibreOffice and Poppler. The API tracks the resulting state and retries.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "AWS · ECS / Fargate" },
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "registry",
+      "title": "AI model registry",
+      "summary": "Merge model data, save the **catalog** and publish changes.",
+      "detail": "A catalog change is independent of a request to run an agent. The registry writes a separate DynamoDB table.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "AWS · ECS / Fargate" },
+      "grid": { "column": 2, "row": 1 }
+    }
+  ],
+  "edges": [
+    { "source": "clients", "target": "api", "kind": "forward", "label": "HTTPS files", "bidirectional": true },
+    { "source": "clients", "target": "nats", "kind": "forward", "label": "WebSocket", "bidirectional": true },
+    { "source": "api", "target": "records", "kind": "forward", "label": "Read / write", "bidirectional": true },
+    { "source": "api", "target": "nats", "kind": "forward", "label": "Steps / jobs", "bidirectional": true },
+    { "source": "nats", "target": "nex", "kind": "forward", "label": "Jobs / Blobs", "bidirectional": true },
+    { "source": "registry", "target": "nats", "kind": "forward", "label": "Catalog events" },
+    { "source": "registry", "target": "records", "kind": "forward", "label": "Save catalog" }
+  ],
+  "columns": [["clients", "nex"], ["api", "nats"], ["records", "registry"]]
+}
+```
+
+CloudFront serves the workspace and account portal from separate S3 origins. The API, NEX and the model registry run as separate Fargate services in private subnets. The registry owns its own DynamoDB catalog table. The browser transfers files, workspace archives and document snapshots over HTTPS through the API. The API resolves Blob references in DynamoDB and reads the bytes from JetStream Object Store. NEX uses LibreOffice and Poppler to convert documents into renditions. The API tracks the resulting Asset state and retries.
 
 [Certificate management](./certificate-management.md) traces the separate HTTPS and WebSocket connections from local development to AWS. [Authentication and permissions](./authentication-and-permissions.md) follows a signed-in user from the first connection to a specific document edit.

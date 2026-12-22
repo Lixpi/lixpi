@@ -1,797 +1,327 @@
 # Harness
 
-Within an [agent session](./agent-orchestration.md), the harness determines how a participant runs. A built-in turn uses a Lixpi graph worker. For Claude Code or Codex, the runner talks to the agent through an adapter that understands its native protocol. A customer can also supply a harness on a runner they control.
+A **harness** runs the loop that turns an instruction into a result. It builds context, asks a model what to do next, executes permitted tools and feeds the observations back into the next step. A **runner** starts and supervises that loop. The API decides which results it will accept.
 
-The distinction matters for credentials and recovery. A Lixpi worker asks the runner to call the model and saves checkpoints through the API. A native harness uses its own provider account and keeps its own session history. Both can work in the same [swarm](./agent-swarms.md).
+Consider two assignments from the [benchmark investigation](./agent-orchestration.md). A Lixpi agent needs to count outcomes in the run records. Codex needs to inspect two revisions of the scorer. Both owe the lead a report, but the code that reads the data, the process that calls the model and the state available after a restart differ.
 
-## From an accepted command to running work
+## Two ways to run an assignment
 
-The API checks the sender, context and recipient. For a built-in turn, one DynamoDB transaction commits the user message, turn, command, event, duplicate-submission receipt and intent to dispatch. The caller can now rely on the request being recorded. The work may still be waiting for a runner slot.
-
-```lixpi-canvas
-{
-  "title": "Ownership and dispatch for a built-in turn",
-  "description": "The API’s acceptance, JetStream delivery and runner assignment have separate receipts and conditions. Native intents use the participant execution path.",
-  "nodes": [
-    {
-      "id": "command",
-      "title": "API admission",
-      "summary": "The API checks the sender, context and recipient. A **client message ID** prevents duplicate turns.",
-      "detail": "The API normalizes input and acknowledges only after the turn and its dispatch intent are committed.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "Application API"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "outbox",
-      "title": "Accepted transaction",
-      "summary": "One transaction saves the message, turn, command and a **pending outbox record** for dispatch recovery.",
-      "detail": "The same transaction records the user message, event, idempotent acknowledgement and canonical dispatch.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "queue",
-      "title": "JetStream work queue",
-      "summary": "JetStream queues dispatches for API consumers. Each retry uses the **original dispatch ID**.",
-      "detail": "The dispatcher removes the due row after JetStream confirms publication. The consumer reloads the stored record.",
-      "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS JetStream"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "result",
-      "title": "Callback authority",
-      "summary": "The API saves receipts and checkpoints, then projects authorized results into the **conversation document**.",
-      "detail": "The API checks current ownership and continuation before accepting tool effects and other callbacks.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "Application API"
-      },
-      "position": {
-        "x": 0,
-        "y": 256
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "placement",
-      "title": "Runner assignment",
-      "summary": "The API saves its runner choice and sends a scoped NATS manifest. Each invocation allows **one execution nonce**.",
-      "detail": "Placement considers customer, model route, environment and load. The runner admits a single execution nonce for the invocation.",
-      "icon": "code",
-      "service": {
-        "provider": "API directory + trusted runner"
-      },
-      "position": {
-        "x": 440,
-        "y": 256
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "owner",
-      "title": "Conversation owner",
-      "summary": "The next owner confirms the previous owner’s exit, takes a **renewable lease** and advances the epoch.",
-      "detail": "Current account and workspace access supplement the owner and continuation fences. A prior graph exit needs reconciliation before new ownership.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "API + DynamoDB"
-      },
-      "position": {
-        "x": 880,
-        "y": 256
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    }
-  ],
-  "edges": [
-    {
-      "source": "command",
-      "target": "outbox",
-      "kind": "forward",
-      "label": "Accept task"
-    },
-    {
-      "source": "outbox",
-      "target": "queue",
-      "kind": "forward",
-      "label": "Queue work"
-    },
-    {
-      "source": "queue",
-      "target": "owner",
-      "kind": "forward",
-      "label": "Take lease"
-    },
-    {
-      "source": "owner",
-      "target": "placement",
-      "kind": "forward",
-      "label": "Assign runner"
-    },
-    {
-      "source": "placement",
-      "target": "result",
-      "kind": "forward",
-      "label": "Callbacks",
-      "bidirectional": true
-    }
-  ],
-  "columns": [
-    [
-      "command",
-      "result"
-    ],
-    [
-      "outbox",
-      "placement"
-    ],
-    [
-      "queue",
-      "owner"
-    ]
-  ]
-}
-```
-
-The [shared dispatch queue](./agent-orchestration.md#how-work-reaches-a-participant) delivers the job to an API process through the `api-agent-conversations` consumer. The process reloads the accepted command and rechecks the account before it starts a turn.
-
-For a built-in graph, the API reconciles any expired predecessor before acquiring a renewable owner lease and advancing the owner epoch. It persists the runner choice before sending a signed dispatch. Native participant deliveries follow the existing participant binding and require a grant for the current attempt.
-
-## Runner placement and isolation
-
-Each enrolled runner advertises the environments and model routes it supports and how many execution slots it can offer. The API filters the available runners by customer, route, profile and isolation requirements. For eligible built-in placements it compares the share of slots already in use. Control messages for a running workload go to the selected runner.
+The built-in graph asks the runner to call the model. An external harness such as Codex runs its own model session. In both cases the API checks access to workspace operations and the runner controls the workload.
 
 ```lixpi-canvas
 {
-  "title": "Placement, dispatch and runner environments",
-  "description": "Hosted and customer controllers enroll under the same API placement contract. Model routes, file grants and available slots determine where an admitted workload can run.",
-  "nodes": [
-    {
-      "id": "hosted",
-      "title": "Hosted placement",
-      "summary": "Lixpi’s private fleet accepts hosted work through enrolled controllers that advertise **available execution slots**.",
-      "detail": "Lixpi operates enrolled controllers on EC2 with configured profiles and finite execution slots.",
-      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
-      "service": {
-        "provider": "AWS · EC2"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "api",
-      "title": "API placement",
-      "summary": "The API picks an eligible runtime from its **scoped list of enrolled runners** and sends work over NATS control subjects.",
-      "detail": "Route, environment, account eligibility and capacity constrain selection. Native work uses an authenticated participant binding.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "Application API"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "customer",
-      "title": "Customer placement",
-      "summary": "An enrolled customer runner works near approved files and models. It checks each file path against the **granted roots**.",
-      "detail": "An enrolled customer controller checks allowed roots and retains its local workload state.",
-      "icon": "code",
-      "service": {
-        "provider": "Customer Docker engine"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "graph",
-      "title": "Built-in environment",
-      "summary": "Each invocation runs an isolated **Deep Agents graph**. The worker talks to its runner over a private Unix socket.",
-      "detail": "Shared and dedicated environments use one-invocation graph workers. The trusted runner keeps network and credentials.",
-      "icon": "lixpi",
-      "service": {
-        "provider": "Lixpi runtime"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "controller",
-      "title": "Trusted runner",
-      "summary": "The runner reserves capacity, manages Docker and tracks ownership locally. When a **lease expires**, it stops that exact workload.",
-      "detail": "Each controller enforces leases and limits, controls its engine and keeps durable local ownership state.",
-      "icon": "code",
-      "service": {
-        "provider": "Enrolled controller"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "native",
-      "title": "Native environment",
-      "summary": "The bound participant runs Claude Code, Codex or a custom workload. Each **MCP grant** covers a single attempt.",
-      "detail": "Shared or dedicated placement contains the adapter and its runtime. An attempt receives a distinct grant for application tools.",
-      "icon": "code",
-      "service": {
-        "provider": "Runner-managed environment"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "provider",
-      "title": "Configured inference",
-      "summary": "The **trusted runner** sends built-in requests to the selected endpoint. A native harness uses its own provider account.",
-      "detail": "The trusted runner makes built-in inference requests. A native harness uses its separately configured provider session.",
-      "service": {
-        "provider": "Provider or local endpoint"
-      },
-      "position": {
-        "x": 0,
-        "y": 552
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "scratch",
-      "title": "File and scratch boundary",
-      "summary": "The sandbox checks the **current lease** and explicit file grants. Customer file writes also require claims and tickets.",
-      "detail": "Scratch commands use a controlled sandbox. The runner checks allowed roots and per-file claims for granted writes.",
-      "icon": "code",
-      "service": {
-        "provider": "Runner-managed sandbox"
-      },
-      "position": {
-        "x": 440,
-        "y": 552
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "native-inference",
-      "title": "Native provider session",
-      "summary": "Trusted processes hold the credentials for the **bound harness account**. The native provider meters its calls.",
-      "detail": "The native adapter uses its configured account or route. Native provider calls stay outside built-in model authorization.",
-      "service": {
-        "provider": "Claude, Codex or adapter"
-      },
-      "position": {
-        "x": 880,
-        "y": 552
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    }
-  ],
-  "edges": [
-    {
-      "source": "api",
-      "target": "hosted",
-      "kind": "forward",
-      "label": "Hosted pool",
-      "bidirectional": true
-    },
-    {
-      "source": "api",
-      "target": "customer",
-      "kind": "forward",
-      "label": "Customer pool",
-      "bidirectional": true
-    },
-    {
-      "source": "api",
-      "target": "controller",
-      "kind": "forward",
-      "label": "Dispatch",
-      "bidirectional": true
-    },
-    {
-      "source": "controller",
-      "target": "graph",
-      "kind": "forward",
-      "label": "Unix socket",
-      "bidirectional": true
-    },
-    {
-      "source": "controller",
-      "target": "native",
-      "kind": "forward",
-      "label": "Bind workload",
-      "bidirectional": true
-    },
-    {
-      "source": "controller",
-      "target": "provider",
-      "kind": "forward",
-      "label": "Inference",
-      "bidirectional": true
-    },
-    {
-      "source": "controller",
-      "target": "scratch",
-      "kind": "forward",
-      "label": "Sandbox grants"
-    },
-    {
-      "source": "native",
-      "target": "native-inference",
-      "kind": "forward",
-      "label": "Model calls",
-      "bidirectional": true
-    }
-  ],
-  "columns": [
-    [
-      "hosted",
-      "graph",
-      "provider"
-    ],
-    [
-      "api",
-      "controller",
-      "scratch"
-    ],
-    [
-      "customer",
-      "native",
-      "native-inference"
-    ]
-  ]
-}
-```
-
-A hosted runner uses Lixpi's private fleet. A customer runner can work near approved files and local model endpoints. Both use the [NATS network](./system-architecture.md#the-service-network) to receive work and return scoped callbacks. Both reserve capacity during preparation and keep local ownership records.
-
-A shared environment can keep workers ready for new invocations. A dedicated environment gives a participant its own container and can stay available across turns under a lease. A file grant can require a dedicated environment. Where customer files are allowed, the runner checks the configured roots and access mode. Writable access also uses per-file claims and tickets. Runner configuration, credentials and the Docker socket stay outside those grants.
-
-## Inside a Lixpi agent
-
-A built-in invocation runs a Deep Agents graph with LangGraph checkpoints. The graph interprets the request, selects [Tools and Skills](./capabilities.md), delegates work and decides what to do with the results. A preloaded worker accepts one invocation and exits when it ends. The environment prepares another worker for later work.
-
-```lixpi-canvas
-{
-  "title": "Built-in reasoning, inference and callbacks",
-  "description": "The isolated graph makes typed requests to the runner. The runner handles inference and carries application callbacks back to the API. The API retains execution state.",
+  "title": "Who calls the model?",
+  "description": "The Lixpi graph asks the runner to call its model. Codex calls its provider from the app server. Both reach Lixpi tools through the runner, and only the Codex executor runs commands against the checkout.",
   "nodes": [
     {
       "id": "graph",
-      "title": "Lixpi agent graph",
-      "summary": "The graph interprets the request and chooses tools. It uses a **private Unix socket** and has no network access or credentials.",
-      "detail": "Deep Agents runs with a LangGraph checkpointer, scoped tools, approved Skills and private scratch.",
+      "title": "Lixpi graph",
+      "summary": "A worker requests **inference** over a private socket to compare the selected records.",
+      "detail": "The worker cannot open a network connection. It sends typed requests to the runner and receives model output over the socket.",
+      "service": { "provider": "Run comparison" },
       "icon": "lixpi",
-      "service": {
-        "provider": "Isolated invocation worker"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "grid": { "column": 0, "row": 1 }
     },
     {
       "id": "runner",
       "title": "Trusted runner",
-      "summary": "The runner handles provider traffic and typed callbacks on **registered routes** while its execution lease is active.",
-      "detail": "A registered runner hosts the invocation and drains active requests and settlements before clean exit.",
+      "summary": "The runner calls the **authorized endpoint** with its credentials and relays tool requests to the API.",
+      "detail": "The runner uses the route authorized by the API and relays tool calls and checkpoint writes to the API.",
+      "service": { "provider": "Execution controller" },
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "route",
+      "title": "Model endpoint",
+      "summary": "The endpoint returns model output to the **runner**, which passes it to the graph.",
+      "detail": "A registered route can reach a hosted service or a model near the customer runner. The graph cannot switch endpoints.",
+      "service": { "provider": "Route selected by the API" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "executor",
+      "title": "Codex executor",
+      "summary": "The executor inspects the **read-only checkout** without credentials and returns output to Codex.",
+      "detail": "In this example, the runner exposes only the selected revision files. Command execution stays separate from the signed-in process.",
+      "service": { "provider": "Scoring review" },
       "icon": "code",
-      "service": {
-        "provider": "Enrolled execution host"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "grid": { "column": 0, "row": 2 }
+    },
+    {
+      "id": "app",
+      "title": "Codex app server",
+      "summary": "The app server runs the **native turn**, requests commands and calls its provider directly.",
+      "detail": "The adapter starts or resumes the participant thread. Requests to use Lixpi tools go through the attempt's private relay.",
+      "service": { "provider": "Participant thread" },
+      "icon": "code",
+      "grid": { "column": 1, "row": 2 }
     },
     {
       "id": "provider",
-      "title": "Inference endpoint",
-      "summary": "The trusted runner sends each request to the **approved model endpoint**, either hosted or local to the runner.",
-      "detail": "Provider credentials stay in the trusted runner. Customer-local routes stay within their runner placement.",
-      "service": {
-        "provider": "Built-in inference route"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "tools",
-      "title": "Scoped tool operations",
-      "summary": "Handlers validate typed arguments and check the **current scope** before applying a tool’s changes to the application.",
-      "detail": "Typed handlers check the current action, concrete arguments and admitted sources before any application effect.",
-      "service": {
-        "provider": "API & Capability services"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "authority",
-      "title": "API callbacks",
-      "summary": "The API checks **ownership and continuation** before tool effects or model calls. It authorizes and settles metered usage.",
-      "detail": "Checkpoint, scratch and tool operations stay scoped to the invocation. Hosted metered requests use API-created authorization receipts.",
-      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "Scoped NATS callback channels"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "checkpoint",
-      "title": "Execution records",
-      "summary": "**LangGraph checkpoints** preserve progress. The API keeps results and receipts for model calls and tool operations.",
-      "detail": "Large checkpoint and result payloads use retained Blob references. A saved response can be reused without another provider call.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB + Blob references"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    }
-  ],
-  "edges": [
-    {
-      "source": "graph",
-      "target": "runner",
-      "kind": "forward",
-      "label": "Unix socket",
-      "bidirectional": true
-    },
-    {
-      "source": "runner",
-      "target": "provider",
-      "kind": "forward",
-      "label": "Model call",
-      "bidirectional": true
-    },
-    {
-      "source": "runner",
-      "target": "authority",
-      "kind": "forward",
-      "label": "NATS callbacks",
-      "bidirectional": true
-    },
-    {
-      "source": "authority",
-      "target": "tools",
-      "kind": "forward",
-      "label": "Tool call",
-      "bidirectional": true
-    },
-    {
-      "source": "authority",
-      "target": "checkpoint",
-      "kind": "forward",
-      "label": "Checkpoints",
-      "bidirectional": true
-    }
-  ],
-  "columns": [
-    [
-      "graph",
-      "tools"
-    ],
-    [
-      "runner",
-      "authority"
-    ],
-    [
-      "provider",
-      "checkpoint"
-    ]
-  ]
-}
-```
-
-The graph starts with an empty process environment. It has no network access, provider credentials, NATS connection or Docker socket. It sends typed requests over a private Unix socket. The trusted runner calls the approved inference endpoint and relays application requests back to the API. Scratch commands run in a controlled sandbox.
-
-The API checks the owner and active continuation before accepting a tool effect or checkpoint. For metered hosted calls it authorizes usage and retains settlement receipts. A checkpoint tells a successor where reasoning stopped. A receipt tells it what happened to a particular operation. Both are needed if a process disappears after submitting an external request.
-
-## Claude Code, Codex and custom harnesses
-
-A native binding ties the participant to an enrolled runner, workload and account. Lixpi supports customer-provided harnesses on customer-controlled runners. For each delivery the runner accepts the attempt through Lixpi before opening the native turn. Supported bindings can receive a prompt through the Synadia Agents SDK. Direct NATS delivery and SDK delivery both refer back to the same durable attempt record.
-
-```lixpi-canvas
-{
-  "title": "Native participants and scoped tool authority",
-  "description": "Native inference uses the harness account and route. The API grants the participant’s attempt and checks calls to application tools through the runner relay.",
-  "nodes": [
-    {
-      "id": "ledger",
-      "title": "Participant ledger",
-      "summary": "The API records the authenticated binding, attempt and grant. The **attempt epoch and lease** identify the current owner.",
-      "detail": "The API validates the runner, workspace, session generation and active participant attempt.",
-      "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "Application API"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "host",
-      "title": "Runner manager",
-      "summary": "The runner prepares the workload in a **bound participant offer**. A scoped grant lets it launch and supervise the work.",
-      "detail": "Native NATS and supported Synadia Agents delivery resolve to the same fenced execution path.",
-      "icon": "code",
-      "service": {
-        "provider": "Enrolled runner"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "harness",
-      "title": "Native adapter",
-      "summary": "The adapter drives **Claude Code or Codex** and returns results. Custom adapters can run other workloads.",
-      "detail": "Claude Code uses stream JSON and Codex uses its app server. A custom workload negotiates the supported adapter protocol.",
-      "icon": "code",
-      "service": {
-        "provider": "Isolated participant workload"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "title": "Native provider",
+      "summary": "The provider handles inference under the **signed-in account** and returns output to Codex.",
+      "detail": "The native harness uses its own provider session and usage accounting. Lixpi still checks access to workspace operations.",
+      "service": { "provider": "Codex account" },
+      "grid": { "column": 2, "row": 2 }
     },
     {
       "id": "api",
-      "title": "Application tool checks",
-      "summary": "The API checks current permissions and the **execution grant** before applying a tool’s effects. It rejects stale attempts.",
-      "detail": "The participant execution endpoint can reauthorize resources, schema, attempt state and specific tool arguments.",
+      "title": "Application API",
+      "summary": "The API authorizes **inference** or returns a saved result. It checks both harnesses' workspace calls.",
+      "detail": "For built-in work the API also stores checkpoints and records model outcomes. The Codex account handles its own provider usage.",
+      "service": { "provider": "Authorization and receipts" },
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "API participant MCP endpoints"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "relay",
-      "title": "Scoped MCP relay",
-      "summary": "For supported bindings, the relay exposes only **authorized tool schemas** and limits calls to the current attempt.",
-      "detail": "Native and built-in tool authority converge at the API, while the runner enforces the active attempt channel.",
-      "service": {
-        "provider": "Runner-owned relay"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "provider",
-      "title": "Native provider session",
-      "summary": "The native harness makes inference calls over the configured route using the account in its **verified runner binding**.",
-      "detail": "The native provider relationship is independent of built-in model-call and usage receipts.",
-      "service": {
-        "provider": "Harness provider route"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "grid": { "column": 1, "row": 0 }
     }
   ],
   "edges": [
-    {
-      "source": "ledger",
-      "target": "host",
-      "kind": "forward",
-      "label": "Attempt grant",
-      "bidirectional": true
-    },
-    {
-      "source": "host",
-      "target": "harness",
-      "kind": "forward",
-      "label": "Start turn",
-      "bidirectional": true
-    },
-    {
-      "source": "harness",
-      "target": "provider",
-      "kind": "forward",
-      "label": "Inference",
-      "bidirectional": true
-    },
-    {
-      "source": "harness",
-      "target": "relay",
-      "kind": "forward",
-      "label": "MCP calls",
-      "bidirectional": true
-    },
-    {
-      "source": "relay",
-      "target": "api",
-      "kind": "forward",
-      "label": "Check scope",
-      "bidirectional": true
-    },
-    {
-      "source": "api",
-      "target": "ledger",
-      "kind": "forward",
-      "label": "Access check",
-      "bidirectional": true
-    }
+    { "source": "graph", "target": "runner", "kind": "forward", "label": "Private socket", "bidirectional": true },
+    { "source": "runner", "target": "api", "kind": "forward", "label": "Calls and checks", "bidirectional": true },
+    { "source": "runner", "target": "route", "kind": "forward", "label": "Inference", "bidirectional": true },
+    { "source": "runner", "target": "app", "kind": "forward", "label": "Control and tools", "bidirectional": true },
+    { "source": "app", "target": "executor", "kind": "forward", "label": "Command and output", "bidirectional": true },
+    { "source": "app", "target": "provider", "kind": "forward", "label": "Inference", "bidirectional": true }
   ],
-  "columns": [
-    [
-      "ledger",
-      "api"
-    ],
-    [
-      "host",
-      "relay"
-    ],
-    [
-      "harness",
-      "provider"
-    ]
-  ]
+  "columns": [["graph", "executor"], ["api", "runner", "app"], ["route", "provider"]]
 }
 ```
 
-| Harness | How the runner communicates | How control works |
+For example, the trusted Codex app server mounts the account and transcript volumes. It connects to a separate executor to run commands. The executor sees the checkout the customer shared and has no access to those credentials. The [swarm collects the result](./agent-swarms.md#how-reports-become-inputs) the same way it collects a Lixpi report.
+
+## Runner placement and isolation
+
+An enrolled runner advertises its supported environments, model routes and execution slots. Lixpi operates hosted runners in a private fleet. A customer can enroll a runner near a local model or a repository that must stay on their network.
+
+For a built-in turn, the API filters runners by customer, route, profile and isolation requirements. It compares the fraction of occupied slots on eligible runners. For an existing native participant, the API follows its **binding** to the runner, workload and account that hold the session. A free slot on another machine cannot resume that thread by itself.
+
+The runner reserves capacity during preparation, records ownership locally and enforces resource limits. The environment determines what can stay ready between turns.
+
+| Environment | What stays ready | What stays private |
 | --- | --- | --- |
-| Claude Code | The adapter drives the CLI through streaming JSON and uses the selected account profile. | It accepts a prompt and advertises interruption when the CLI reports support for an interrupt receipt. |
-| Codex | The adapter starts or resumes a thread through the Codex app server. | It can steer or interrupt an active turn. Approval and clarification callbacks depend on the configured bridge. |
-| Custom | A customer runner negotiates the adapter protocol and a stable resume handle. | The adapter must support prompts. It declares steering, interruption and MCP support separately. |
+| Shared Lixpi | A pool of preloaded workers. Each handles one invocation and exits. | Each worker has its own process. The API stores checkpoints for its conversation. |
+| Shared Claude Code or Codex | The service and configured account can serve several participants. | Each participant has a lease, workspace and tool relay. The harness keeps its session or thread. |
+| Dedicated | The runner keeps a container for one participant while its lease lasts. | The participant gets separate resource limits. A built-in invocation still uses a fresh worker. |
 
-The native harness makes its own inference calls using its configured provider session. A private Model Context Protocol (MCP) relay can expose Lixpi operations to that harness. The relay presents only authorized schemas. The API checks the current session, attempt, grant and requested resources when the tool runs. The set of available operations depends on the binding.
+A native launch with file grants uses a dedicated environment. For the scoring review the runner resolves the checkout against allowed roots and enforces read-only access. A writable grant uses a filesystem service on the runner. A writer claims an individual file and needs a valid ticket for each write. Other workers can still edit neighboring files. The runner keeps its configuration, credentials and Docker socket outside the grant.
 
-Text from an addressed reply is retained against its current attempt and enters the shared [ProseMirror transcript](./prosemirror-transactions.md#an-agent-writes-while-every-editor-is-closed). A delegated task returns a report to its assigner. Questions and approvals also identify the attempt, so an old answer cannot authorize a replacement.
+## Inside a Lixpi turn
+
+The API can accept the run comparison before a worker is available. It records the assignment so the worker can pick up the right question and inputs when a slot opens.
+
+### Admission and execution
+
+For a new built-in request, the API commits the message, turn, command, event, duplicate-submission receipt and dispatch instruction in one DynamoDB transaction. Retrying the same client message ID can recover that receipt. When a lead delegates to a Lixpi worker, the worker gets its own backing conversation and the assignment enters it as a turn.
+
+An API replica picks up the [JetStream job](./agent-orchestration.md#how-work-reaches-a-participant), reloads the command and rechecks the account. It reconciles any expired predecessor, takes a renewable owner lease and advances the owner epoch. It records the runner assignment before sending the `run` message over NATS. The runner calls `admit-run` to bind one execution to that invocation.
+
+### The reasoning loop
+
+The worker starts a Deep Agents graph with an empty process environment and a read-only filesystem. It has no network, NATS connection, Docker socket or provider credentials. Its private Unix socket connects it to the runner.
+
+```lixpi-canvas
+{
+  "title": "How the graph checks a run record",
+  "description": "Start at Prepare context. The runner carries requests and results between the isolated graph and the API. At each model response the graph can finish or try a tool. Follow the middle branch to see how a bad request returns to the model.",
+  "nodes": [
+    {
+      "id": "context",
+      "title": "Prepare context",
+      "summary": "The graph checks ownership and prepares **messages** and available tools for the next model call.",
+      "detail": "On its first step the graph loads the checkpoint for this conversation or starts from the accepted messages. It checks tool availability again before each model call.",
+      "service": { "provider": "Lixpi graph" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "model",
+      "title": "Ask the model",
+      "summary": "The runner uses a **saved response** from the API or calls the model with the API's authorization.",
+      "detail": "The API opens a model receipt. A completed call returns its saved response. An unresolved submission blocks another request under that identity.",
+      "service": { "provider": "Trusted runner" },
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "call",
+      "title": "Answer or use a tool",
+      "summary": "The model can **answer** or ask for evidence. Here it requests the newer run.",
+      "detail": "A request names the tool and its proposed arguments. A final answer without another tool call can leave the loop here.",
+      "service": { "provider": "Model response" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "validate",
+      "title": "Check the request",
+      "summary": "The API checks scope and charges the budget. The graph rejects **invalid arguments** before execution.",
+      "detail": "After the API authorizes the proposed call, it charges the tool budget and issues a permit for this application tool. Invalid input returns a field error to the model.",
+      "service": { "provider": "Graph and API" },
+      "icon": "lixpi",
+      "grid": { "column": 1, "row": 1 }
+    },
+    {
+      "id": "read",
+      "title": "Read the record",
+      "summary": "The API consumes a **single-use permit**, checks access again and runs the tool.",
+      "detail": "The permit ties the tool name to its call ID. The API checks the actual input before invoking the registered tool.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 1, "row": 2 }
+    },
+    {
+      "id": "result",
+      "title": "Use the result",
+      "summary": "The runner returns **80 correct answers** to the graph. The model can now request the baseline.",
+      "detail": "The result goes into the worker's private reasoning context. It can request the baseline next or report both counts.",
+      "service": { "provider": "Lixpi graph" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 2 }
+    },
+    {
+      "id": "done",
+      "title": "Report the result",
+      "summary": "When both counts are known, the worker reports **80 correct in each run**. The API checks the attempt.",
+      "detail": "The worker includes the records it checked. The API accepts a task report only for the current attempt and notifies the lead.",
+      "service": { "provider": "Lixpi worker" },
+      "icon": "lixpi",
+      "grid": { "column": 2, "row": 0 }
+    }
+  ],
+  "edges": [
+    { "source": "context", "target": "model", "kind": "forward", "label": "Messages" },
+    { "source": "model", "target": "call", "kind": "forward", "label": "Response" },
+    { "source": "call", "target": "done", "kind": "forward", "label": "Final answer" },
+    { "source": "call", "target": "validate", "kind": "forward", "label": "Tool request" },
+    { "source": "validate", "target": "context", "kind": "forward", "label": "Field error" },
+    { "source": "validate", "target": "read", "kind": "forward", "label": "Valid input" },
+    { "source": "read", "target": "result", "kind": "forward", "label": "Tool result" },
+    { "source": "result", "target": "context", "kind": "forward", "label": "Next step" }
+  ],
+  "columns": [["model", "context", "result"], ["call", "validate", "read"], ["done"]]
+}
+```
+
+For this [workspace tool](./capabilities.md), the graph sends the proposed arguments to the API for authorization. If the call is in scope but fails schema validation, the model gets `AGENT_TOOL_INPUT_INVALID` and can correct the fields in the same turn. That call still counts against the budget. The API never executes the invalid operation. Private scratch commands follow a separate sandbox path.
+
+LangGraph can save progress throughout the loop. The API checks the owner and continuation before accepting checkpoint writes. It separately authorizes metered calls and records usage. Once the worker has checked both runs, it reports the counts and the records it inspected. The API verifies the attempt before accepting that report. The graph process exits, and a shared environment can hand the next invocation to another preloaded worker.
+
+## Claude Code, Codex and custom harnesses
+
+For the scoring review, Codex already has a binding. The API offers a **delivery reference** to that binding. A supported participant can receive it through the Synadia Agents SDK on scoped NATS subjects. If the binding lacks SDK support or discovery finds no service, the API can offer it directly over NATS. An unconfirmed SDK offer stays unresolved. Sending a second offer immediately could start competing work.
+
+### From delivery to a native turn
+
+An SDK acknowledgement describes delivery of the offer. Codex still needs permission to start. If `accept` returns a duplicate grant, the runner finishes handling that offer without opening another turn. The original execution can continue. With a new grant the runner requests `nativeStart` through `renew` before sending the prompt.
+
+```lixpi-canvas
+{
+  "title": "How Codex claims the scoring review",
+  "description": "Read the top row from left to right. Once the API permits a turn, the app server sends commands to the executor and gets their output back. Follow the final finding to the left through the runner to the API.",
+  "nodes": [
+    {
+      "id": "offer",
+      "title": "Offer the task",
+      "summary": "The API sends a **delivery reference** to the runner bound to Codex.",
+      "detail": "The Synadia service or the direct NATS handler carries the offer. Its acknowledgement does not grant permission to start a model call.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS" },
+      "grid": { "column": 0, "row": 0 }
+    },
+    {
+      "id": "claim",
+      "title": "Claim the attempt",
+      "summary": "The runner calls **accept** with the thread ID. A duplicate grant starts no new turn.",
+      "detail": "The API checks the stored assignment and the participant binding. The runner does not open a new turn for a duplicate grant.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Runner and API" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "permit",
+      "title": "Request a start",
+      "summary": "The runner requests **nativeStart** on renewal. It needs the API's permission and an unexpired lease.",
+      "detail": "The runner must receive nativeStartGranted and an unexpired lease for the current ownership epoch before it invokes the harness.",
+      "service": { "provider": "Runner and API" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "turn",
+      "title": "Open the turn",
+      "summary": "The app server starts the **native turn**. The runner registers its ID with the API and renews the lease.",
+      "detail": "The runner sends the thread and turn IDs on renewal. This connects native activity to the active Lixpi attempt.",
+      "service": { "provider": "Codex app server" },
+      "icon": "code",
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "review",
+      "title": "Inspect the checkout",
+      "summary": "The executor reads the **scorer revisions** and returns command output to the app server.",
+      "detail": "The runner renews independently of model text. Commands run in the sandbox with read-only access to the selected checkout.",
+      "service": { "provider": "Codex executor" },
+      "icon": "code",
+      "grid": { "column": 2, "row": 2 }
+    },
+    {
+      "id": "settle",
+      "title": "Commit the report",
+      "summary": "The API checks ownership and saves the **numbered report** with a notice for the lead.",
+      "detail": "The API ties the report and completion receipt to the task. A successful direct message instead uses finish and can update the transcript.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "submit",
+      "title": "Submit the finding",
+      "summary": "Codex found the **timeout filter**. The runner sends the finding and attempt identity to the API.",
+      "detail": "The runner links the result to the same grant it used to open the native turn. It cannot transfer the finding to a replacement attempt.",
+      "service": { "provider": "Agent runner" },
+      "grid": { "column": 1, "row": 1 }
+    }
+  ],
+  "edges": [
+    { "source": "offer", "target": "claim", "kind": "forward", "label": "Reference" },
+    { "source": "claim", "target": "permit", "kind": "forward", "label": "New grant" },
+    { "source": "permit", "target": "turn", "kind": "forward", "label": "Start granted" },
+    { "source": "turn", "target": "review", "kind": "forward", "label": "Command and output", "bidirectional": true },
+    { "source": "turn", "target": "submit", "kind": "forward", "label": "Final finding" },
+    { "source": "submit", "target": "settle", "kind": "forward", "label": "complete" }
+  ],
+  "columns": [["offer", "settle"], ["claim", "submit"], ["permit", "turn", "review"]]
+}
+```
+
+If Codex needs a Lixpi operation, its private Model Context Protocol (MCP) relay exposes the permitted tools. The API checks the current session, grant, attempt and target on each call. When Codex answers a direct question, the runner uses `finish` to settle the reply in the [conversation transcript](./prosemirror-transactions.md#an-agent-writes-while-every-editor-is-closed). A late result cannot complete a replacement attempt.
+
+### What each adapter can control
+
+| Harness | How it keeps context | How the runner interacts with it |
+| --- | --- | --- |
+| Claude Code | The CLI uses the selected account profile and native session. | The adapter exchanges streaming JSON. It offers interruption when the CLI can acknowledge it. |
+| Codex | The app server starts or resumes a thread. The executor runs separately in the sandbox. | The adapter can steer or interrupt a turn. Approval and clarification requests depend on the configured bridge. |
+| Customer harness | A customer runner negotiates a protocol and a stable handle for resuming the session. | The adapter must accept prompts. It declares steering, interruption and MCP support separately. |
+
+Suppose Codex needs permission to run `git status --short` and wants to know which revision to review. Those are two different decisions.
+
+- **Permission to act.** For a current attempt, the API can send an allowlisted command preview to the assigning participant acting for the same authorized user. A file change needs human review. The conversation owner or requester can review it in the browser if they have workspace write access.
+- **Clarification.** A question about the intended revision goes to the assigner or the lead according to the conversation owner's preference.
+
+Approvals and answers to questions carry the attempt identity. If the team replaces the reviewer while a question is open, the old answer cannot authorize the new reviewer.
 
 ## When execution stops
 
-Several identities protect different parts of a run. The session generation invalidates old session activity. The API owner epoch prevents a former owner from committing state. An invocation nonce identifies the dispatch, and the runner admits one execution nonce for it. A participant grant applies to a specific attempt.
+The runner renews its lease independently of model output. A long, quiet inference can still be healthy. If the runner loses NATS and the lease expires, it stops the named workload locally. It confirms the stop only after the process is gone and the runner has saved that state.
 
-The runner renews its execution lease independently of model output. Even if NATS becomes unavailable, the local deadline still applies. On expiry the runner stops the exact workload and confirms the stop after it has gone and the runner has saved that state. A clean exit also requires outstanding provider results and usage acknowledgements to drain.
+For a **built-in turn**, the runner handles provider calls itself. Before it issues a clean exit receipt it waits for outstanding results and usage acknowledgements. A **native harness** manages its own provider session. The runner can confirm that the process stopped, but that alone cannot tell the API which provider requests completed.
 
-A response lost after submission leaves the result uncertain. The API must reconcile the operation before another paid attempt. Once the predecessor's outcome is known, the session can [continue the same task on another worker](./agent-swarms.md#corrections-during-execution) using its retained checkpoints, receipts and limits.
+The API checks several identities because different parts of an investigation can restart independently.
+
+| Identity | What a stale message could otherwise do |
+| --- | --- |
+| Session generation | Apply work from an earlier session to the current one |
+| Owner epoch | Let a former API owner commit after another replica took over |
+| Invocation and execution nonces | Let a second execution answer callbacks for the same dispatch |
+| Attempt grant and lease | Let a previous assignee complete a corrected task or use its tools |
+
+A **checkpoint** records where reasoning stopped. A **receipt** records what happened to an operation. If the worker submitted a paid request and lost the response, a checkpoint alone cannot establish whether the provider processed it. For the same model call, the API returns a saved response if it has one. A submitted call with no confirmed outcome blocks resubmission. A tool budget entry only records a charge, so a successor must check the actual resource or the tool's own receipt before repeating a change.
+
+A built-in turn can resume from checkpoints in its own conversation. A replacement participant may start a new conversation. A native harness needs its own session history, and the runner leaves an unknown native outcome unresolved. [Task recovery](./agent-swarms.md#corrections-during-execution) passes the successor the evidence it can check and identifies the work that remains uncertain.

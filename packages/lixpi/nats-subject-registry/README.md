@@ -18,6 +18,8 @@ An endpoint declares `type`, `payloadType`, an optional queue, and required `per
 
 ## API subscriptions
 
+The workspace composition requests require a signed registration that includes both new subjects. The API resolves exact pins for authorized readers and sends management requests to one replica in the `workspaceCompositionWrites` queue. The registry checks entry permissions again when it commits a change.
+
 API domain files call `createNatsSubscriptions()` with their group name and handlers keyed by `getNatsSubjectPath()`. The factory attaches the shared metadata and rejects missing or extra handlers. The API composition checks that all active groups are supplied with matching subjects, formats, queues, and interaction kinds.
 
 The workspace group includes authenticated navigation snapshot and autosave requests. Navigation writes use the `workspaceNavigationWrites` queue so one API replica handles each request. Queue metadata changes the diagnostic policy digest but does not change the signed subject grants or registration version; deploy the same queue declaration to all API replicas. An old replica with a plain subscription still receives its own copy until replaced. The API validates organization and workspace access, document identities, expected revision, and explicit creation/deletion sets before publishing a saved document. The endpoint permission grants only the ability to send the request; it does not grant access to any workspace. The new navigation subjects require a regenerated signed declaration alongside their API and browser release.

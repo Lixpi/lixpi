@@ -436,6 +436,7 @@ export const createInfrastructure = async () => {
                 promptReferenceRecentsTable: dynamoDBtables.promptReferenceRecentsTable,
                 blobsTable: dynamoDBtables.blobsTable,
                 blobReferencesTable: dynamoDBtables.blobReferencesTable,
+                compositionsTable: dynamoDBtables.compositionsTable,
                 capabilitiesTable: dynamoDBtables.capabilitiesTable,
                 capabilitiesMetaTable: dynamoDBtables.capabilitiesMetaTable,
                 capabilitiesAccessListTable: dynamoDBtables.capabilitiesAccessListTable,

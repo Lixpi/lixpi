@@ -10,14 +10,21 @@ import {
     type CanvasCollaborationSnapshot,
     type CanvasState,
     type ShapeCanvasNode,
+    type CompositionCanvasNode,
 } from '@lixpi/constants'
+import {
+    type CompositionManifest,
+} from '@lixpi/svg-shapes-library/compositions'
 import {
     DOCUMENT_TYPE,
     HeadlessProseMirrorEngine,
     createCoreDocumentKindRegistry,
 } from '@lixpi/prosemirror'
 import { validateJsonSchemaValue } from '../../../shared/capability-json-schema.ts'
-import { CanvasAgentOperations } from './canvas-agent-operations.ts'
+import {
+    CanvasAgentOperations,
+    validateCanvasCompositionChanges,
+} from './canvas-agent-operations.ts'
 import { createCanvasAgentTools } from './canvas-agent-tools.ts'
 import {
     createCanvasDocumentContent,
@@ -1006,7 +1013,7 @@ describe('canvas agent shape nodes', () => {
             y: 0,
         }
 
-        expect(schema.properties.kind!.enum).toEqual(['document', 'shape', 'asset', 'duplicate'])
+        expect(schema.properties.kind!.enum).toEqual(['document', 'shape', 'asset', 'duplicate', 'composition'])
         expect(schema.properties.title!.description).toBe('Only for kind document.')
         expect(schema.properties.text!.description).toMatch(/^Only for kind shape\./)
         expect(schema.properties.textColor!.description).toContain('top level alongside text and style')
@@ -1118,6 +1125,362 @@ describe('canvas agent shape nodes', () => {
             style: { shadow: null },
             textColor: null,
         }).valid).toBe(true)
+    })
+})
+
+describe('composition canvas references', () => {
+    const manifest: CompositionManifest = {
+        schemaVersion: 1,
+        pin: {
+            entryId: 'fixture/service',
+            revision: 1,
+        },
+        name: 'Service',
+        description: 'Service fixture',
+        requires: {
+            primitives: ['text'],
+            capabilities: [],
+        },
+        configuration: { label: {
+            type: 'string',
+            required: true,
+        } },
+        ports: [
+            {
+                id: 'emit',
+                direction: 'output',
+                dataType: 'example/dataset',
+            },
+            {
+                id: 'receive',
+                direction: 'input',
+                dataType: 'example/dataset',
+            },
+            {
+                id: 'other',
+                direction: 'input',
+                dataType: 'example/compute',
+            },
+        ],
+        dependencies: [],
+        layout: {
+            type: 'text',
+            role: 'title',
+            value: {
+                bind: 'configuration',
+                name: 'label',
+            },
+        },
+        examples: [],
+    }
+    const node = (id: string, x: number): CompositionCanvasNode => ({
+        nodeId: id,
+        type: 'composition',
+        composition: {
+            pin: manifest.pin,
+            configuration: { label: id },
+            deploymentId: 'deployment',
+        },
+        position: {
+            x,
+            y: 0,
+        },
+        dimensions: {
+            width: 100,
+            height: 100,
+        },
+    })
+    const empty = {
+        viewport: {
+            x: 0,
+            y: 0,
+            zoom: 1,
+        },
+        nodes: [],
+        edges: [],
+    }
+
+    it('discovers and places a second registry entry through the ordinary agent placement tool', async () => {
+        const {
+            session,
+            operations,
+            snapshot,
+        } = fixture()
+        const custom = {
+            ...manifest,
+            pin: {
+                entryId: 'fixture/second',
+                revision: 2,
+            },
+        }
+        const authorizeDeployment = vi.fn(async () => {})
+        session.compositions = {
+            list: async () => [manifest, custom],
+            resolve: async pin => pin.entryId === custom.pin.entryId ? custom : manifest,
+            authorizeDeployment,
+        }
+        const initial = {
+            ...snapshot,
+            canvasState: empty,
+        }
+        vi.mocked(session.inspect).mockResolvedValue(initial)
+        expect(await operations.listNodeTypes()).toMatchObject({ compositions: [manifest, custom] })
+        expect(await operations.getComposition(custom.pin)).toEqual(custom)
+
+        const result = await operations.place({ position: {
+            x: 0,
+            y: 0,
+        } }, {
+            composition: {
+                pin: custom.pin,
+                configuration: { label: 'one' },
+                deploymentId: 'existing',
+            },
+        }) as { node: CompositionCanvasNode }
+
+        expect(result.node.composition).toEqual({
+            pin: custom.pin,
+            configuration: { label: 'one' },
+            deploymentId: 'existing',
+        })
+        expect(session.createDocument).not.toHaveBeenCalled()
+        expect(session.attachAsset).not.toHaveBeenCalled()
+
+        session.requestId = 'duplicate-composition'
+        vi.mocked(session.inspect).mockResolvedValue({
+            ...snapshot,
+            canvasState: {
+                ...empty,
+                nodes: [result.node],
+            },
+        })
+        const duplicate = await operations.place({ position: {
+            x: 500,
+            y: 0,
+        } }, { sourceNodeId: result.node.nodeId }) as { node: CompositionCanvasNode }
+
+        expect(duplicate.node.nodeId).not.toBe(result.node.nodeId)
+        expect(duplicate.node.composition).toEqual(result.node.composition)
+    })
+
+    it('places an authorized exact pin, preserves separate configuration and checks logical connections', async () => {
+        const authorizeDeployment = vi.fn(async () => {})
+        const access = {
+            list: async () => [manifest],
+            resolve: async () => manifest,
+            authorizeDeployment,
+        }
+        const graph: CanvasState = {
+            ...empty,
+            nodes: [node('a', 0), node('b', 200)],
+            edges: [{
+                edgeId: 'edge',
+                sourceNodeId: 'a',
+                targetNodeId: 'b',
+                sourcePortId: 'emit',
+                targetPortId: 'receive',
+            }],
+        }
+
+        await expect(validateCanvasCompositionChanges(empty, graph, access)).resolves.toBeUndefined()
+        expect(authorizeDeployment).toHaveBeenCalledTimes(2)
+        await expect(validateCanvasCompositionChanges(empty, {
+            ...graph,
+            edges: [{
+                ...graph.edges[0]!,
+                targetPortId: 'other',
+            }],
+        }, access)).rejects.toThrow('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
+        await expect(validateCanvasCompositionChanges(empty, {
+            ...graph,
+            edges: [...graph.edges, {
+                ...graph.edges[0]!,
+                edgeId: 'duplicate',
+            }],
+        }, access)).rejects.toThrow('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
+        await expect(validateCanvasCompositionChanges(empty, graph, {
+            ...access,
+            authorizeDeployment: undefined,
+        })).rejects.toThrow('CANVAS_COMPOSITION_DEPLOYMENT_UNAVAILABLE')
+
+        const persisted = JSON.stringify(graph)
+        const reload = JSON.parse(persisted) as CanvasState
+        const unavailable = {
+            ...access,
+            resolve: vi.fn(async () => { throw new Error('Unavailable') }),
+        }
+        await expect(validateCanvasCompositionChanges(graph, reload, unavailable)).resolves.toBeUndefined()
+        expect(unavailable.resolve).not.toHaveBeenCalled()
+        expect(reload).toEqual(graph)
+    })
+
+    it('requires server review and a policy fence before an agent can upgrade a pinned visual placement', async () => {
+        const {
+            session,
+            operations,
+            snapshot,
+        } = fixture()
+        const candidate = {
+            ...manifest,
+            pin: {
+                ...manifest.pin,
+                revision: 2,
+            },
+        }
+        const previous = node('a', 0)
+        previous.composition.deploymentId = undefined
+        vi.mocked(session.inspect).mockResolvedValue({
+            ...snapshot,
+            canvasState: {
+                ...empty,
+                nodes: [previous],
+            },
+        })
+        const authorizeUpgrade = vi.fn(async () => {})
+        session.compositions = {
+            list: async () => [candidate],
+            resolve: async pin => pin.revision === 1 ? manifest : candidate,
+            authorizeUpgrade,
+        }
+
+        await expect(operations.configure(previous.nodeId, { pin: candidate.pin })).rejects.toThrow('CANVAS_COMPOSITION_UPGRADE_REVIEW_REQUIRED')
+        expect(session.commit).not.toHaveBeenCalled()
+
+        session.compositions.setUpgradePolicyRevision = vi.fn()
+        await operations.configure(previous.nodeId, { pin: candidate.pin })
+        expect(authorizeUpgrade).toHaveBeenCalledWith(expect.objectContaining({
+            current: manifest.pin,
+            candidate: candidate.pin,
+            nodeId: previous.nodeId,
+        }))
+        expect(session.commit).toHaveBeenCalledOnce()
+    })
+
+    it('repairs an unavailable revision only through an explicit authorized replacement with bindings retained', async () => {
+        const {
+            session,
+            operations,
+            snapshot,
+        } = fixture()
+        const old = node('a', 0)
+        old.composition.deploymentId = undefined
+        old.composition.pin = {
+            entryId: 'fixture/missing',
+            revision: 1,
+        }
+        const receiver = node('b', 300)
+        receiver.composition.deploymentId = undefined
+        const graph: CanvasState = {
+            ...empty,
+            nodes: [old, receiver],
+            edges: [{
+                edgeId: 'edge',
+                sourceNodeId: 'a',
+                targetNodeId: 'b',
+                sourcePortId: 'emit',
+                targetPortId: 'receive',
+            }],
+        }
+        const repaired: CanvasState = {
+            ...graph,
+            nodes: [{
+                ...old,
+                composition: {
+                    pin: manifest.pin,
+                    configuration: { label: 'replacement' },
+                },
+            }, receiver],
+        }
+        const authorizeUpgrade = vi.fn(async () => {})
+        session.compositions = {
+            list: async () => [manifest],
+            resolve: async pin => {
+                if (pin.entryId !== manifest.pin.entryId)
+                    throw new Error('Unavailable')
+
+                return manifest
+            },
+            authorizeUpgrade,
+            setUpgradePolicyRevision: vi.fn(),
+        }
+
+        await expect(validateCanvasCompositionChanges(graph, repaired, session.compositions)).rejects.toThrow('Unavailable')
+        await expect(validateCanvasCompositionChanges(graph, repaired, session.compositions, ['a'])).resolves.toBeUndefined()
+        await expect(validateCanvasCompositionChanges(graph, {
+            ...repaired,
+            edges: [],
+        }, session.compositions, ['a'])).rejects.toThrow('INVALID_CANVAS_COMPOSITION_REPAIR')
+        vi.mocked(session.inspect).mockResolvedValue({
+            ...snapshot,
+            canvasState: graph,
+        })
+
+        await operations.configure('a', {
+            repair: true,
+            pin: manifest.pin,
+            configuration: { label: 'replacement' },
+        })
+        expect(authorizeUpgrade).toHaveBeenCalledWith(expect.objectContaining({
+            repair: true,
+            candidate: manifest.pin,
+        }))
+        expect(session.commit).toHaveBeenCalledWith(snapshot.canvasRevision, expect.objectContaining({ compositionRepairNodeIds: ['a'] }), expect.any(Array))
+    })
+
+    it('rejects mismatched payload schemas even if two producers declare the same named port type', async () => {
+        const publisher: CompositionManifest = {
+            ...manifest,
+            dataTypes: { 'example/dataset': {
+                type: 'integer',
+                minimum: 1,
+            } },
+        }
+        const subscriber: CompositionManifest = {
+            ...manifest,
+            pin: {
+                entryId: 'fixture/consumer',
+                revision: 1,
+            },
+            dataTypes: { 'example/dataset': {
+                type: 'number',
+                minimum: 0,
+            } },
+        }
+        const receiver = node('b', 200)
+        receiver.composition.pin = subscriber.pin
+        const graph: CanvasState = {
+            ...empty,
+            nodes: [node('a', 0), receiver],
+            edges: [{
+                edgeId: 'typed',
+                sourceNodeId: 'a',
+                targetNodeId: 'b',
+                sourcePortId: 'emit',
+                targetPortId: 'receive',
+            }],
+        }
+        const access = (target: CompositionManifest) => ({
+            list: async () => [publisher, target],
+            resolve: async (pin: CompositionManifest['pin']) => pin.entryId === target.pin.entryId ? target : publisher,
+            authorizeDeployment: async () => {},
+        })
+
+        await expect(validateCanvasCompositionChanges(empty, graph, access(subscriber))).resolves.toBeUndefined()
+        await expect(validateCanvasCompositionChanges(empty, graph, access({
+            ...subscriber,
+            dataTypes: { 'example/dataset': {
+                type: 'number',
+                minimum: 5,
+            } },
+        }))).rejects.toThrow('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
+        await expect(validateCanvasCompositionChanges(empty, graph, access({
+            ...subscriber,
+            dataTypes: { 'example/dataset': { type: 'string' } },
+        }))).rejects.toThrow('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
+        await expect(validateCanvasCompositionChanges(empty, graph, access({
+            ...subscriber,
+            dataTypes: undefined,
+        }))).rejects.toThrow('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
     })
 })
 

@@ -37,6 +37,19 @@ import {
     type CanvasImageCaptureAccess,
 } from './canvas-image-tool.ts'
 
+export { validateCanvasCompositionChanges } from './canvas-agent-operations.ts'
+import {
+    createCompositionTools,
+    withCompositionUpgrades,
+    type CompositionAccess,
+} from './composition-tools.ts'
+import {
+    createRuntime,
+    createRuntimeTools,
+    type CompositionRuntimeAccess,
+    type CompositionRuntimePorts,
+} from './composition-runtime.ts'
+
 export const createWorkspaceCanvasModule = (
     access: CanvasAgentAccess,
     storage: InstructionSkillStorage,
@@ -45,7 +58,12 @@ export const createWorkspaceCanvasModule = (
     composer?: CanvasComposerAccess,
     recovery?: CanvasGenerationRecoveryAccess,
     capture?: CanvasImageCaptureAccess,
+    compositions?: CompositionAccess,
+    runtime?: CompositionRuntimeAccess,
 ): CapabilityModuleDefinition => ({
+    extensions: {
+        runtime: (ports: CompositionRuntimePorts) => createRuntime(ports),
+    },
     moduleId: 'workspace-canvas',
     name: 'Workspace Canvas',
     normalizedName: 'workspace canvas',
@@ -79,7 +97,9 @@ export const createWorkspaceCanvasModule = (
     tools: [],
     skills: [createWorkspaceCanvasSkillPackage(storage)],
     agentEntries: [
-        ...createCanvasAgentTools(access),
+        ...createCanvasAgentTools(compositions ? withCompositionUpgrades(access, compositions) : access),
+        ...compositions ? createCompositionTools(compositions) : [],
+        ...runtime ? createRuntimeTools(runtime) : [],
         ...extended ? createExtendedCanvasAgentTools(access, extended) : [],
         ...handoff ? createCanvasHandoffAgentTools(handoff) : [],
         ...composer ? createCanvasComposerAgentTools(composer) : [],

@@ -30,6 +30,7 @@ const unavailableConfigurationCodes = new Set([
 const rejectionMessages: Record<string, string> = {
     WORKSPACE_AGENT_CONFIGURATION_STALE: 'Workspace agent settings changed. Check the current settings and try again.',
     WORKSPACE_AGENT_CONFIGURATION_INVALID: 'These workspace agent settings are unavailable.',
+    WORKSPACE_COMPOSITION_POLICY_OWNER_REQUIRED: 'Only the workspace owner can change composition approvals.',
     WORKSPACE_AGENT_LEAD_UNAVAILABLE: 'This lead is unavailable.',
     WORKSPACE_AGENT_MODEL_PROFILE_UNAVAILABLE: 'This model routing policy is unavailable.',
 }
@@ -123,6 +124,11 @@ export class WorkspaceAgentConfiguration {
             && !this.disposed
         )
             this.timer = setTimeout(() => void this.refresh(), this.state?.pending ? configurationPollMs : idleConfigurationPollMs)
+    }
+
+    changeCompositionApprovalMode(compositionApprovalMode: 'ask' | 'review' | 'full'): void {
+        if (this.state?.canManageCompositionPolicy)
+            this.update({ compositionApprovalMode })
     }
 
     changeLead(lead: WorkspaceAgentLead): void {

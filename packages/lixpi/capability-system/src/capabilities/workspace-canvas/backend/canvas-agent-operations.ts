@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { v5 as uuidv5 } from 'uuid'
 import {
     readCanvasShapeConfiguration,
@@ -14,14 +15,29 @@ import {
     type CanvasShapeConfiguration,
     type CanvasShapeStyle,
     type CanvasState,
+    type CompositionCanvasNode,
     type ShapeCanvasNode,
     type WorkspaceEdge,
 } from '@lixpi/constants'
 import {
+    compositionPinKey,
+    resolveCompositionConfiguration,
+    validateCompositionConnection,
+    type CompositionInstance,
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
+import {
+    checkCompositionPortPayload,
+    compareCompositionRevisions,
+} from '@lixpi/svg-shapes-library/composition-compatibility'
+import {
+    getCanvasAgentNodeTypes,
+    CANVAS_SHAPE_DEFAULT_DIMENSIONS,
+} from './canvas-node-catalog.ts'
+import {
     createCanvasDocumentContent,
     prepareCanvasDocumentStep,
 } from './canvas-agent-documents.ts'
-import { CANVAS_SHAPE_DEFAULT_DIMENSIONS } from './canvas-node-catalog.ts'
 import {
     CanvasAgentLayoutConflict,
     CanvasAgentLayoutPreviewError,
@@ -311,8 +327,208 @@ const configureShape = (
     }
 }
 
+const compositionAccess = (session: CanvasAgentSession) => {
+    if (!session.compositions)
+        throw new Error('CANVAS_COMPOSITIONS_UNAVAILABLE')
+
+    return session.compositions
+}
+
+export const compositionConnections = (
+    state: CanvasState,
+    nodeId: string,
+): Record<string, number> => {
+    const connections: Record<string, number> = {}
+
+    for (const edge of state.edges) {
+        const port = edge.sourceNodeId === nodeId
+            ? edge.sourcePortId
+            : edge.targetNodeId === nodeId
+                ? edge.targetPortId
+                : undefined
+
+        if (port)
+            connections[port] = (connections[port] ?? 0) + 1
+    }
+
+    return connections
+}
+
+export const validateCanvasCompositionChanges = async (
+    previous: CanvasState,
+    next: CanvasState,
+    access?: CanvasAgentSession['compositions'],
+    repairNodeIds: readonly string[] = [],
+): Promise<void> => {
+    const resolve = async (pin: CompositionPin) => {
+        if (!access)
+            throw new Error('CANVAS_COMPOSITIONS_UNAVAILABLE')
+
+        const manifest = await access.resolve(pin)
+
+        if (compositionPinKey(manifest.pin) !== compositionPinKey(pin))
+            throw new Error('CANVAS_COMPOSITION_PIN_MISMATCH')
+
+        return manifest
+    }
+    const changed = new Set<string>()
+    const repairs = new Set(repairNodeIds)
+
+    for (const node of next.nodes) {
+        if (node.type !== 'composition')
+            continue
+
+        const old = previous.nodes.find(item => item.nodeId === node.nodeId)
+
+        if (
+            old?.type === 'composition'
+            && isDeepStrictEqual(old.composition, node.composition)
+        )
+            continue
+
+        const manifest = await resolve(node.composition.pin)
+        resolveCompositionConfiguration(manifest, node.composition.configuration)
+
+        if (node.composition.deploymentId) {
+            if (!access?.authorizeDeployment)
+                throw new Error('CANVAS_COMPOSITION_DEPLOYMENT_UNAVAILABLE')
+
+            await access.authorizeDeployment(node.composition.pin, node.composition.deploymentId)
+        }
+
+        if (
+            old?.type === 'composition'
+            && compositionPinKey(old.composition.pin) !== compositionPinKey(node.composition.pin)
+        ) {
+            if (repairs.has(node.nodeId)) {
+                const unchangedGeometry = old.parentId === node.parentId
+                    && isDeepStrictEqual(old.position, node.position)
+                    && isDeepStrictEqual(old.dimensions, node.dimensions)
+                    && isDeepStrictEqual(old.extent, node.extent)
+                    && old.expandParent === node.expandParent
+                const incident = (state: CanvasState) => new Map(
+                    state.edges.filter(edge => edge.sourceNodeId === node.nodeId || edge.targetNodeId === node.nodeId).map(
+                        edge => [edge.edgeId, edge],
+                    ),
+                )
+
+                if (
+                    !unchangedGeometry
+                    || !isDeepStrictEqual(
+                        incident(previous),
+                        incident(next),
+                    )
+                )
+                    throw new Error('INVALID_CANVAS_COMPOSITION_REPAIR')
+
+                let unavailable = false
+
+                try {
+                    await resolve(old.composition.pin)
+                } catch {
+                    unavailable = true
+                }
+
+                if (!unavailable)
+                    throw new Error('CANVAS_COMPOSITION_REPAIR_NOT_REQUIRED')
+
+                repairs.delete(node.nodeId)
+            } else {
+                const compatibility = compareCompositionRevisions({
+                    current: await resolve(old.composition.pin),
+                    candidate: manifest,
+                    configuration: node.composition.configuration,
+                    connections: compositionConnections(previous, node.nodeId),
+                })
+
+                if (compatibility.status !== 'compatible')
+                    throw new Error('CANVAS_COMPOSITION_UPGRADE_REVIEW_REQUIRED')
+            }
+        }
+
+        changed.add(node.nodeId)
+    }
+
+    if (repairs.size)
+        throw new Error('INVALID_CANVAS_COMPOSITION_REPAIR')
+
+    for (const edge of next.edges) {
+        if (
+            !edge.sourcePortId
+            && !edge.targetPortId
+        )
+            continue
+
+        const old = previous.edges.find(item => item.edgeId === edge.edgeId)
+
+        if (
+            old
+            && old.sourcePortId === edge.sourcePortId
+            && old.targetPortId === edge.targetPortId
+            && old.sourceNodeId === edge.sourceNodeId
+            && old.targetNodeId === edge.targetNodeId
+            && !changed.has(edge.sourceNodeId)
+            && !changed.has(edge.targetNodeId)
+        )
+            continue
+
+        const sourceNode = nodeById(next, edge.sourceNodeId)
+        const targetNode = nodeById(next, edge.targetNodeId)
+
+        if (
+            sourceNode.type !== 'composition'
+            || targetNode.type !== 'composition'
+        )
+            throw new Error('CANVAS_COMPOSITION_PORT_ENDPOINT_REQUIRED')
+
+        const sourceManifest = await resolve(sourceNode.composition.pin)
+        const targetManifest = await resolve(targetNode.composition.pin)
+        const source = sourceManifest.ports.find(port => port.id === edge.sourcePortId)
+        const target = targetManifest.ports.find(port => port.id === edge.targetPortId)
+
+        if (
+            !source
+            || !target
+        )
+            throw new Error('CANVAS_COMPOSITION_PORT_NOT_FOUND')
+
+        const issues = validateCompositionConnection({
+            source,
+            target,
+            sourceConnections: next.edges.filter(
+                item => item.edgeId !== edge.edgeId && item.sourceNodeId === edge.sourceNodeId && item.sourcePortId === source.id,
+            ).length,
+            targetConnections: next.edges.filter(
+                item => item.edgeId !== edge.edgeId && item.targetNodeId === edge.targetNodeId && item.targetPortId === target.id,
+            ).length,
+        })
+
+        if (
+            issues.length
+            || checkCompositionPortPayload({
+                sourceManifest,
+                source,
+                targetManifest,
+                target,
+            }).status !== 'compatible'
+        )
+            throw new Error('CANVAS_COMPOSITION_PORT_INCOMPATIBLE')
+    }
+}
+
 export class CanvasAgentOperations {
     constructor(private readonly session: CanvasAgentSession) {}
+
+    async listNodeTypes(): Promise<object> {
+        return {
+            nodeTypes: getCanvasAgentNodeTypes(),
+            compositions: await this.session.compositions?.list() ?? [],
+        }
+    }
+
+    async getComposition(pin: CompositionPin): Promise<object> {
+        return await compositionAccess(this.session).resolve(pin)
+    }
 
     private assertLayout(
         snapshot: CanvasCollaborationSnapshot,
@@ -697,12 +913,20 @@ export class CanvasAgentOperations {
                             targetNodeId,
                             ...(edit.sourceHandle === undefined ? {} : { sourceHandle: edit.sourceHandle }),
                             ...(edit.targetHandle === undefined ? {} : { targetHandle: edit.targetHandle }),
+                            ...(edit.sourcePortId === undefined ? {} : { sourcePortId: edit.sourcePortId }),
+                            ...(edit.targetPortId === undefined ? {} : { targetPortId: edit.targetPortId }),
                             ...(edit.sourceT === undefined ? {} : { sourceT: edit.sourceT }),
                             ...(edit.targetT === undefined ? {} : { targetT: edit.targetT }),
                             ...(edit.pathType === undefined ? {} : { pathType: edit.pathType }),
                         }
                         changes = { edges: [edge] }
                     }
+
+                    await validateCanvasCompositionChanges(
+                        state,
+                        canvasAgentStateAfter(state, changes),
+                        this.session.compositions,
+                    )
 
                     this.session.signal.throwIfAborted()
                     const layout = this.assertLayout(
@@ -752,7 +976,7 @@ export class CanvasAgentOperations {
         source: {
             title: string
             content?: string
-        } | { assetId: string } | { sourceNodeId: string } | { shape: CanvasShapeConfiguration } | { imported: CanvasAgentPreparedImport },
+        } | { assetId: string } | { sourceNodeId: string } | { shape: CanvasShapeConfiguration } | { imported: CanvasAgentPreparedImport } | { composition: CompositionInstance },
     ): Promise<object> {
         const nodeId = `node-${uuidv5(`node:${this.session.requestId}`, uuidv5.URL)}`
 
@@ -767,12 +991,43 @@ export class CanvasAgentOperations {
                 if (existing)
                     return {
                         nodeId,
-                        ...(existing.type === 'shape' ? { node: existing } : { assetId: assetOf(existing) }),
+                        ...(existing.type === 'shape'
+                            || existing.type === 'composition'
+                            ? { node: existing }
+                            : { assetId: assetOf(existing) }),
                         revision: snapshot.canvasRevision,
                         layout: this.layoutFeedback(state, snapshot.canvasRevision),
                     }
 
                 const sourceNode = 'sourceNodeId' in source ? nodeById(state, source.sourceNodeId) : undefined
+                const composition = 'composition' in source
+                    ? source.composition
+                    : sourceNode?.type === 'composition'
+                        ? sourceNode.composition
+                        : undefined
+
+                if (composition) {
+                    const manifest = await compositionAccess(this.session).resolve(composition.pin)
+
+                    return await this.placeGraphNode(
+                        nodeId,
+                        {
+                            type: 'composition',
+                            composition: {
+                                ...composition,
+                                configuration: resolveCompositionConfiguration(manifest, composition.configuration),
+                            },
+                        },
+                        placement,
+                        placement.dimensions ?? sourceNode?.dimensions ?? {
+                            width: 320,
+                            height: 260,
+                        },
+                        snapshot,
+                        leases,
+                    )
+                }
+
                 const shape = 'shape' in source
                     ? readCanvasShapeConfiguration(source.shape)
                     : sourceNode?.type === 'shape'
@@ -780,9 +1035,12 @@ export class CanvasAgentOperations {
                         : undefined
 
                 if (shape)
-                    return await this.placeShape(
+                    return await this.placeGraphNode(
                         nodeId,
-                        shape,
+                        {
+                            type: 'shape',
+                            ...shape,
+                        },
                         placement,
                         placement.dimensions ?? sourceNode?.dimensions ?? { ...CANVAS_SHAPE_DEFAULT_DIMENSIONS[shape.shape] },
                         snapshot,
@@ -892,9 +1150,9 @@ export class CanvasAgentOperations {
 
     // A shape lives entirely in the canvas, so placing it is one graph commit
     // with no Asset write.
-    private async placeShape(
+    private async placeGraphNode(
         nodeId: string,
-        shape: CanvasShapeConfiguration,
+        content: ({ type: 'shape' } & CanvasShapeConfiguration) | Pick<CompositionCanvasNode, 'type' | 'composition'>,
         placement: CanvasPlacement,
         dimensions: CanvasNodeDimensions,
         initialSnapshot: CanvasCollaborationSnapshot,
@@ -915,10 +1173,9 @@ export class CanvasAgentOperations {
                 }
 
             const center = this.placementCenter(snapshot, placement.parentId)
-            const node: ShapeCanvasNode = {
+            const node: ShapeCanvasNode | CompositionCanvasNode = {
                 nodeId,
-                type: 'shape',
-                ...shape,
+                ...content,
                 position: placement.position ?? {
                     x: center.x - dimensions.width / 2,
                     y: center.y - dimensions.height / 2,
@@ -929,6 +1186,12 @@ export class CanvasAgentOperations {
 
             if (!placement.position)
                 node.position = findCanvasAgentInsertion(state, node)
+
+            await validateCanvasCompositionChanges(
+                state,
+                canvasAgentStateAfter(state, { nodes: [node] }),
+                this.session.compositions,
+            )
 
             const layout = this.assertLayout(
                 snapshot,
@@ -966,7 +1229,12 @@ export class CanvasAgentOperations {
 
     async configure(
         nodeId: string,
-        patch: CanvasShapePatch,
+        patch: CanvasShapePatch & {
+            configuration?: Record<string, unknown>
+            pin?: CompositionPin
+            deploymentId?: string | null
+            repair?: boolean
+        },
     ): Promise<object> {
         return await withCanvasAgentLeases(
             this.session,
@@ -978,10 +1246,81 @@ export class CanvasAgentOperations {
                     nodeId,
                 )
 
-                if (node.type !== 'shape')
+                if (
+                    node.type !== 'shape'
+                    && node.type !== 'composition'
+                )
                     throw new Error('CANVAS_NODE_NOT_CONFIGURABLE')
 
-                const configured = configureShape(node, patch)
+                let configured: ShapeCanvasNode | CompositionCanvasNode
+
+                if (node.type === 'composition') {
+                    if (
+                        patch.repair
+                        && (!patch.pin || !patch.configuration)
+                    )
+                        throw new Error('INVALID_CANVAS_COMPOSITION_REPAIR')
+
+                    const pin = patch.pin ?? node.composition.pin
+                    const manifest = await compositionAccess(this.session).resolve(pin)
+                    configured = {
+                        ...node,
+                        composition: {
+                            ...node.composition,
+                            pin,
+                            configuration: resolveCompositionConfiguration(
+                                manifest,
+                                patch.repair ? patch.configuration! : {
+                                    ...node.composition.configuration,
+                                    ...patch.configuration,
+                                },
+                            ),
+                            ...(patch.deploymentId === undefined ? {} : { deploymentId: patch.deploymentId ?? undefined }),
+                        },
+                    }
+                } else {
+                    if (patch.repair)
+                        throw new Error('INVALID_CANVAS_COMPOSITION_REPAIR')
+
+                    configured = configureShape(node, patch)
+                }
+
+                await validateCanvasCompositionChanges(
+                    graph(snapshot),
+                    canvasAgentStateAfter(
+                        graph(snapshot),
+                        { nodes: [configured] },
+                    ),
+                    this.session.compositions,
+                    patch.repair ? [nodeId] : [],
+                )
+
+                if (
+                    node.type === 'composition'
+                    && configured.type === 'composition'
+                    && compositionPinKey(node.composition.pin) !== compositionPinKey(configured.composition.pin)
+                ) {
+                    const access = compositionAccess(this.session)
+
+                    if (
+                        !access.authorizeUpgrade
+                        || !access.setUpgradePolicyRevision
+                    )
+                        throw new Error('CANVAS_COMPOSITION_UPGRADE_REVIEW_REQUIRED')
+
+                    await access.authorizeUpgrade({
+                        current: node.composition.pin,
+                        candidate: configured.composition.pin,
+                        nodeId,
+                        configuration: configured.composition.configuration,
+                        ...(patch.repair ? { repair: true } : {}),
+                        connections: compositionConnections(
+                            graph(snapshot),
+                            nodeId,
+                        ),
+                    })
+                }
+
                 const layout = this.assertLayout(
                     snapshot,
                     canvasAgentStateAfter(
@@ -991,7 +1330,10 @@ export class CanvasAgentOperations {
                 )
                 const result = await this.session.commit(
                     snapshot.canvasRevision,
-                    { nodes: [configured] },
+                    {
+                        nodes: [configured],
+                        ...(patch.repair ? { compositionRepairNodeIds: [nodeId] } : {}),
+                    },
                     leases,
                 )
 

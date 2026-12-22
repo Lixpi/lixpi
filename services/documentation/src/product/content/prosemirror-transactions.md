@@ -45,172 +45,100 @@ An editor obtains the Asset's edit lease for its workspace. Editors in that work
 
 ```lixpi-canvas
 {
-  "title": "Human edits and snapshot settlement",
-  "description": "Client steps enter the canonical log before settlement. Editors replay accepted steps while the API advances the retained snapshot independently.",
+  "title": "A browser edit reaches the log first",
+  "description": "Follow the submission across the top. The API schedules settlement after accepting the edit. The live relay forwards steps independently, so the author can receive an echo even if the reply is lost.",
   "nodes": [
     {
       "id": "editor",
-      "title": "Optimistic editor",
-      "summary": "With a **workspace edit lease**, the editor applies changes locally and assigns an ID to each step before sending it.",
+      "title": "Submitting editor",
+      "summary": "Apply locally. Retire the batch on **reply** or one step per echo.",
       "detail": "The editor retains pending steps with identities, base version and authority context.",
-      "service": {
-        "provider": "Browser · ProseMirror"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "ProseMirror" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 0 }
     },
     {
       "id": "api",
-      "title": "Document authority",
-      "summary": "The API verifies access and the edit lease. It checks the **expected version** before appending steps.",
+      "title": "Document API",
+      "summary": "Check **rights, lease and version**. Schedule settlement on success.",
       "detail": "The API checks the workspace and document role on submission. Settlement replays the accepted steps against the shared schema.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "API"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "NATS request handler" },
+      "grid": { "column": 1, "row": 0 }
     },
     {
       "id": "log",
-      "title": "Canonical step log",
-      "summary": "JetStream appends steps to a **bounded log**. Message IDs prevent duplicates and sequence checks keep the steps in order.",
+      "title": "Step log",
+      "summary": "Order steps by **subject**. Deduplicate retries within the window.",
       "detail": "Deduplication and expected stream sequences protect individual appends. A batch can be partially accepted.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS JetStream"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "editors",
-      "title": "Participating editors",
-      "summary": "An echo clears the matching local step. On resume, editors replay missed steps, then **rebase and resubmit** pending edits.",
-      "detail": "Resume returns ordered steps or the settled snapshot. Echo identities retire pending local steps.",
-      "service": {
-        "provider": "Browser · ProseMirror"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "NATS · JetStream" },
+      "grid": { "column": 1, "row": 1 }
     },
     {
       "id": "relay",
       "title": "Authorized relay",
-      "summary": "The API checks each user’s access to the document before relaying steps. Viewers can **replay retained steps** on reconnect.",
+      "summary": "Check each reader and forward **per-user events** to every view.",
       "detail": "The API relays canonical progress through scoped document event subjects.",
-      "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "API + NATS"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "API over NATS" },
+      "grid": { "column": 0, "row": 1 }
+    },
+    {
+      "id": "editors",
+      "title": "Other editors",
+      "summary": "Replay gaps and **rebase local edits** against accepted steps.",
+      "detail": "Each editor maps its own pending changes. A remote editor never rebases another client directly.",
+      "service": { "provider": "ProseMirror" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 2 }
     },
     {
       "id": "settle",
       "title": "Snapshot settlement",
-      "summary": "Replay produces an **immutable snapshot**. A conditional write advances the Asset’s document pointer and updates its references.",
-      "detail": "Replay yields content-addressed bytes. Conditional persistence advances the pointer and associated references.",
+      "summary": "Replay the log over the **last snapshot** after an idle period.",
+      "detail": "The API schedules settlement after acceptance. The job reads the step history for the Asset and role.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "API · Headless ProseMirror" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "bytes",
+      "title": "Snapshot bytes",
+      "summary": "Read the previous JSON. Store the **new bytes** by hash.",
+      "detail": "The API writes immutable snapshot content before advancing the pointer.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS Object Store" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "record",
+      "title": "Asset pointer",
+      "summary": "Advance the **hash and version** if revision and lease still match.",
+      "detail": "A failed conditional commit leaves the old pointer current.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "Object Store + DynamoDB"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 2, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "editor",
-      "target": "api",
-      "kind": "forward",
-      "label": "Submit steps"
-    },
-    {
-      "source": "api",
-      "target": "log",
-      "kind": "forward",
-      "label": "Append steps"
-    },
-    {
-      "source": "log",
-      "target": "settle",
-      "kind": "forward",
-      "label": "Replay steps"
-    },
-    {
-      "source": "log",
-      "target": "relay",
-      "kind": "forward",
-      "label": "Accepted steps"
-    },
-    {
-      "source": "relay",
-      "target": "editors",
-      "kind": "forward",
-      "label": "Edit events"
-    },
-    {
-      "source": "editors",
-      "target": "editor",
-      "kind": "forward",
-      "label": "Rebase"
-    }
+    { "source": "editor", "target": "api", "kind": "forward", "label": "Submit / reply", "bidirectional": true },
+    { "source": "api", "target": "log", "kind": "forward", "label": "Append / ack", "bidirectional": true },
+    { "source": "api", "target": "settle", "kind": "forward", "label": "Schedule" },
+    { "source": "log", "target": "settle", "kind": "forward", "label": "Replay" },
+    { "source": "settle", "target": "bytes", "kind": "forward", "label": "Read / write", "bidirectional": true },
+    { "source": "settle", "target": "record", "kind": "forward", "label": "Commit" },
+    { "source": "log", "target": "relay", "kind": "forward", "label": "Step events" },
+    { "source": "relay", "target": "editor", "kind": "forward", "label": "Echo" },
+    { "source": "relay", "target": "editors", "kind": "forward", "label": "Remote steps" }
   ],
-  "columns": [
-    [
-      "editor",
-      "editors"
-    ],
-    [
-      "api",
-      "relay"
-    ],
-    [
-      "log",
-      "settle"
-    ]
-  ]
+  "columns": [["editor", "relay", "editors"], ["api", "log"], ["bytes", "settle", "record"]]
 }
 ```
 
-The editor applies each local transaction immediately. It keeps the pending steps, their original documents and a unique message ID per step. It normally batches changes for 100 ms and can send up to 50 steps at once. The browser sends `asset.document.submitSteps` over its NATS WebSocket with the Asset, role, workspace, holder, lease and expected version.
+The editor applies each local transaction immediately. It keeps the pending steps, their original documents and a unique message ID per step. It normally batches changes for 100 ms and can send up to 50 steps at once. The browser sends `asset.document.submitSteps` over its NATS WebSocket with the Asset, role, workspace, holder, lease and two version fields.
+
+Suppose the editor has version 40. It sends 40 as both `baseVersion` and `expectedVersion`. If settlement has purged every event for that subject, the transport takes `baseVersion` as the starting head. The next edit can still become version 41. If events remain, they establish the head. In either case `expectedVersion` tells the API which version the writer edited.
 
 The API checks the caller's access, the document role and the live lease. The step transport compares the expected version with the current head. It publishes each step separately with its message ID and the last JetStream sequence observed for that subject. If another writer advances the subject first, the stale append fails. Earlier steps in the same batch may already have succeeded.
 
@@ -221,7 +149,7 @@ For document edits, the API uses one file-backed JetStream stream per organizati
 | Address | Purpose |
 | --- | --- |
 | `asset.document.steps.<organization>.<asset>.<role>` | The ordered steps and control events that the API can replay. |
-| `asset.document.events.<user-token>.<organization>.<asset>.<role>` | The live events the API relays to an authorized user's subscribed views. |
+| `asset.document.events.<hex-user-id>.<organization>.<asset>.<role>` | The authorized user's live feed. The address contains the hexadecimal encoding of the user ID. The bearer token stays out of the subject. |
 | `asset.document.resume` | A request for snapshot metadata, missing events and, when requested, a live relay. |
 
 A mounted editor subscribes to its expected live subject **before** it asks to resume. The API authorizes the workspace and document, opens the relay and returns the exact live subject for the editor to verify. The relay periodically rechecks workspace, organization and Asset access. A snapshot-only read can skip the relay. Each authorized subscriber receives the updates, including the editor that submitted them.
@@ -234,11 +162,11 @@ The **document version** orders edits within one role of an Asset. The **stream 
 
 Suppose two editors start at version 40. One inserts a heading. The other has already typed a correction further down the page, at a position that the new heading shifts.
 
-1. The first editor's step becomes version 41. Its sender recognizes its own client and message IDs in the echo and retires the pending step, even if the reply was lost.
+1. The first editor's step becomes version 41. A successful reply clears the submitted batch. Even if the reply was lost, the sender can retire an individual step by matching its client and message IDs in the echo.
 2. The second editor receives the remote step or discovers a conflict on submit. To rebase, it temporarily undoes pending local steps in reverse order, applies the accepted step and maps the local positions through the change.
-3. It reapplies the local steps that still make sense and resubmits them against the new version. If the first edit removed a target entirely, a step may no longer map or apply.
+3. It reapplies the local steps that still make sense and resubmits them against the new version. If the first edit removed a target entirely, the editor drops any local step it can no longer map or apply.
 
-The editor buffers out-of-order updates. On a gap or conflict it requests replay in bounded pages, advancing through the events actually returned until it reaches the latest cursor. Conversation views also resume on reconnect. With no pending edits, a view can fetch a newer snapshot over authenticated HTTPS and replay only later steps. With unsent changes, it asks for events relative to its local version so it can rebase without overwriting its draft.
+The editor buffers out-of-order updates. On a gap or conflict it requests replay in bounded pages, advancing through the events actually returned until it reaches the latest cursor. Conversation views also resume on reconnect. With no pending edits, a view can fetch a newer snapshot over authenticated HTTPS and replay only later steps. With pending changes, replacing the document would overwrite local work. The editor instead requests events from its local version. That rebase depends on the missing history still being available in JetStream.
 
 ## What JetStream and DynamoDB retain
 
@@ -261,162 +189,91 @@ Consider an assistant answering a question in a [multi-agent session](./agent-sw
 
 ```lixpi-canvas
 {
-  "title": "Server-authored document projection",
-  "description": "The API commits an updated snapshot and records the steps it has yet to publish. Readers consume the published steps through the document authority.",
+  "title": "A server edit commits the snapshot first",
+  "description": "The API can finish the edit with every browser closed. It writes the bytes, then commits the pointer and pending steps together. The publisher can recover after a crash. Returning clients request an authorized snapshot and replay through the API.",
   "nodes": [
     {
       "id": "output",
-      "title": "Accepted text or edit",
-      "summary": "The API saves a message or typed edit only when the **current owner** or a valid grant authorizes it.",
-      "detail": "Conversation messages and admitted canvas document mutations preserve their own application evidence.",
-      "service": {
-        "provider": "API-owned work"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "title": "Accepted change",
+      "summary": "Check transcript ownership or the **canvas attempt and lease**.",
+      "detail": "The conversation projector advances its saved progress. An agent editing a canvas document must still hold the right to change that target.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 0, "row": 0 }
     },
     {
       "id": "project",
-      "title": "Headless document engine",
-      "summary": "The server uses the editor’s **ProseMirror schema** to produce versioned steps and a JSON snapshot keyed by content hash.",
+      "title": "Headless ProseMirror",
+      "summary": "Apply the change to produce **steps and a JSON snapshot**.",
       "detail": "The projector assembles the transcript or applies the typed mutation with the same shared schema as clients.",
-      "service": {
-        "provider": "Shared ProseMirror schemas"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "Inside the API" },
+      "grid": { "column": 1, "row": 0 }
+    },
+    {
+      "id": "store",
+      "title": "Snapshot bytes",
+      "summary": "Store the **immutable JSON** before the pointer can change.",
+      "detail": "The API computes the content hash and waits for storage before committing.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS Object Store" },
+      "grid": { "column": 2, "row": 0 }
     },
     {
       "id": "commit",
-      "title": "State and outbox commit",
-      "summary": "One **conditional transaction** advances the Asset pointer and records the steps awaiting publication in the outbox.",
+      "title": "Atomic commit",
+      "summary": "Save the **snapshot pointer and pending steps** in one transaction.",
       "detail": "The API conditionally commits Asset state and the step publication record together.",
       "shapeId": "cloud/aws/architecture-service-icons/database/arch_amazon-dynamodb_64",
-      "service": {
-        "provider": "DynamoDB + Blob references"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "display",
-      "title": "Document views",
-      "summary": "**ProseMirror** applies the shared step stream and resumes from the last document version.",
-      "detail": "Transcript and supported workspace views recover through the document authority resume protocol.",
-      "icon": "lixpi",
-      "service": {
-        "provider": "Workspace and conversation UI"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
-    },
-    {
-      "id": "steps",
-      "title": "Canonical steps",
-      "summary": "A **bounded log** keeps steps in order for replay. The API relays them to authorized user feeds.",
-      "detail": "Deterministic identities and expected sequence checks support publication retries.",
-      "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS JetStream"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "AWS · DynamoDB" },
+      "grid": { "column": 1, "row": 1 }
     },
     {
       "id": "publish",
       "title": "Outbox publisher",
-      "summary": "The publisher retries a committed batch safely. It skips **steps the stream already accepted**.",
+      "summary": "Verify transcript versions or a canvas **step ID and version** before clearing the batch.",
       "detail": "Publication recognizes steps already accepted by the stream before releasing the outbox record.",
       "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
-      "service": {
-        "provider": "Application API"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 148
-      }
+      "service": { "provider": "Application API" },
+      "grid": { "column": 2, "row": 1 }
+    },
+    {
+      "id": "steps",
+      "title": "Step history",
+      "summary": "Retain **ordered steps** for replay and publish on the step subject.",
+      "detail": "Deterministic identities and expected sequence checks support publication retries.",
+      "shapeId": "messaging/synadia/logos/nats",
+      "service": { "provider": "NATS · JetStream" },
+      "grid": { "column": 2, "row": 2 }
+    },
+    {
+      "id": "relay",
+      "title": "Relay and resume",
+      "summary": "Authorize each reader. Return **missing steps** and relay live edits.",
+      "detail": "Each client subscribes to a user-specific feed before asking to resume. The API checks access to snapshots separately.",
+      "shapeId": "cloud/aws/architecture-service-icons/containers/arch_aws-fargate_64",
+      "service": { "provider": "Application API" },
+      "grid": { "column": 1, "row": 2 }
+    },
+    {
+      "id": "display",
+      "title": "Document views",
+      "summary": "Fetch snapshots over **HTTPS** and apply later steps over NATS.",
+      "detail": "Transcript and supported workspace views recover through the document authority resume protocol.",
+      "service": { "provider": "Workspace and conversation" },
+      "icon": "lixpi",
+      "grid": { "column": 0, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "output",
-      "target": "project",
-      "kind": "forward",
-      "label": "Apply result"
-    },
-    {
-      "source": "project",
-      "target": "commit",
-      "kind": "forward",
-      "label": "Save snapshot"
-    },
-    {
-      "source": "commit",
-      "target": "publish",
-      "kind": "forward",
-      "label": "Drain outbox"
-    },
-    {
-      "source": "publish",
-      "target": "steps",
-      "kind": "forward",
-      "label": "Publish steps"
-    },
-    {
-      "source": "steps",
-      "target": "display",
-      "kind": "forward",
-      "label": "Step replay"
-    }
+    { "source": "output", "target": "project", "kind": "forward", "label": "Apply" },
+    { "source": "project", "target": "store", "kind": "forward", "label": "Write / ack", "bidirectional": true },
+    { "source": "project", "target": "commit", "kind": "forward", "label": "After write" },
+    { "source": "commit", "target": "publish", "kind": "forward", "label": "Pending" },
+    { "source": "publish", "target": "steps", "kind": "forward", "label": "Append / ack", "bidirectional": true },
+    { "source": "steps", "target": "relay", "kind": "forward", "label": "Events" },
+    { "source": "relay", "target": "display", "kind": "forward", "label": "Sync / resume", "bidirectional": true }
   ],
-  "columns": [
-    [
-      "output",
-      "display"
-    ],
-    [
-      "project",
-      "steps"
-    ],
-    [
-      "commit",
-      "publish"
-    ]
-  ]
+  "columns": [["output", "display"], ["project", "commit", "relay"], ["store", "publish", "steps"]]
 }
 ```
 
@@ -424,6 +281,6 @@ The conversation projector assembles the retained messages into a typed thread a
 
 The API saves the resulting snapshot and commits the pointer, the conversation's projection progress and a **publication outbox** entry together under the current owner's authority. The outbox records which steps still need to reach JetStream. A publisher uses the Asset ID, target version and step hash to give each transcript step a stable message ID. If it stops after the commit, recovery drains the outbox. If it stops after publication, it can recognize versions already present before releasing the saved batch.
 
-An agent editing a canvas document or Capability Artifact uses a related path. The API checks the attempt, workspace, target and edit lease, applies the typed step to the current document and commits a pending publication with the snapshot pointer. Later writes to that document wait for publication. A retry can match the step ID and version in replay to confirm that an earlier publish succeeded.
+An agent editing a canvas document or Capability Artifact uses a related path. The API checks the attempt, workspace, target and edit lease, applies the typed step to the current document and commits a pending publication with the snapshot pointer. If a browser submits steps while that publication is pending, the API returns `CONFLICT`. The editor resumes from the shared feed, rebases and retries. The canvas publisher can match the step ID and version in replay to confirm that an earlier publish succeeded.
 
 When a reader returns, the same resume request finds the saved document and any missing steps. No browser had to stay open to collect tokens, reconstruct the answer or save the result. The [service network](./system-architecture.md#the-service-network) carries the changes, and the [agent harness](./agent-harnesses.md) supplies the execution that produced them.

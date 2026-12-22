@@ -22,6 +22,10 @@ export type ProductDiagramNode = {
         }[]
     }
     detail: string
+    grid?: {
+        column: number
+        row: number
+    }
     position?: {
         x: number
         y: number
@@ -129,8 +133,20 @@ export const parseProductDiagram = (source: string): ProductDiagram => {
         if (ids.has(node.id))
             throw new Error(`${value.title}: duplicate node ${node.id}`)
 
+        if (
+            node.grid !== undefined
+            && (!node.service || node.position || node.dimensions || !record(node.grid) || !Number.isFinite(node.grid.column) || !Number.isFinite(node.grid.row))
+        )
+            throw new Error(`${value.title}: service grid cells need a row and column and inherit the shared frame`)
+
         ids.add(node.id)
     }
+
+    if (
+        value.nodes.some(node => node.grid)
+        && !value.nodes.every(node => node.grid)
+    )
+        throw new Error(`${value.title}: place every service on the grid`)
 
     if (
         value.nodes.some(node => node.position !== undefined)

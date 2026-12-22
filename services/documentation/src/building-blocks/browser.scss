@@ -1,0 +1,148 @@
+.composition-browser {
+    --rule: color-mix(in srgb, currentColor 16%, transparent);
+    --wash: color-mix(in srgb, currentColor 4%, transparent);
+    box-sizing: border-box;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 48px clamp(16px, 4vw, 64px);
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+
+    > div, > section {
+        max-width: 1320px;
+        margin-inline: auto;
+    }
+
+    [hidden] { display: none; }
+    h1 { margin-block: 18px 8px; }
+    p { line-height: 1.55; max-width: 74ch; }
+    [role="status"] { font-size: .9em; }
+}
+
+.composition-browser-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: end;
+    margin-block: 24px 16px;
+
+    > label, > div {
+        display: grid;
+        gap: 6px;
+        font-weight: 500;
+    }
+    > label { flex: 1 1 240px; max-width: 520px; }
+    input { width: 100%; }
+}
+
+.composition-browser-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 22px;
+    list-style: none;
+    padding: 0;
+}
+
+// Let wheel events over clipped controls scroll the gallery.
+.composition-browser-results,
+.composition-browser-results * {
+    overscroll-behavior-y: auto;
+}
+
+.block-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+    min-width: 0;
+    border: 1px solid var(--rule);
+    border-radius: 16px;
+    &:focus-within { outline: 2px solid currentColor; }
+    &:hover { border-color: currentColor; }
+    .block-copy button {
+        position: static;
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            cursor: pointer;
+        }
+    }
+}
+
+.composition-browser .ui-composition-card:not(:has(> .ui-composition-header)) {
+    padding: 16px;
+    gap: 10px;
+}
+
+.block-sample {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-height: 235px;
+    padding: 16px;
+    overflow: clip;
+    border-bottom: 1px solid var(--rule);
+    background-color: var(--wash);
+    background-image: radial-gradient(var(--rule) .8px, transparent 1px);
+    background-size: 14px 14px;
+
+    > .ui-composition {
+        width: min(100%, 310px);
+        border-radius: 12px;
+        background: var(--theme-background, Canvas);
+        box-shadow: 0 4px 14px #0001, 0 0 0 1px var(--rule);
+    }
+    .ui-composition-chart svg { max-height: 68px; }
+    .ui-composition-action, .ui-composition-interface-preview .button { display: none; }
+}
+
+.block-copy {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding: 22px;
+    small { font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+    h2 { margin: 6px 0 0; font-size: 1.3em; }
+    p { margin: 8px 0 22px; }
+    footer {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: .9em;
+    }
+}
+
+.block-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr);
+    gap: 32px;
+    align-items: start;
+
+    > section {
+        padding: 20px;
+        border: 1px solid var(--rule);
+        border-radius: 14px;
+        background: var(--wash);
+        min-width: 0;
+    }
+    h4, h5 { margin: 0 0 12px; }
+    .ui-composition { margin-bottom: 18px; }
+}
+
+.block-fact-group {
+    border-top: 1px solid var(--rule);
+    padding: 16px 0;
+    h3 { margin: 0 0 10px; }
+    dl { display: grid; grid-template-columns: 1fr 2fr; gap: 10px 14px; }
+    dt { font-weight: 600; }
+    dl, dd, p { margin: 0; line-height: 1.5; }
+}
+
+@container (max-width: 760px) {
+    .block-layout { grid-template-columns: minmax(0, 1fr); }
+}

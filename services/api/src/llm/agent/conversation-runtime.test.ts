@@ -359,6 +359,75 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('conversation runtime with durable ownership and checkpoints', { timeout: 20_000 }, () => {
+    it('assigns a distinct tool-free composition reviewer using only the accepted proposal and human intent', async () => {
+        const instruction = 'Publish the fixture in this workspace.'
+        const execute = vi.fn(async () => {
+            const execution = AgentExecutionScope.current()
+            expect(execution.compositionIntent).toBe(instruction)
+            const review = await execution.reviewComposition?.({
+                id: 'review-fixture',
+                workspaceId: 'workspace',
+                requester: 'requesting-agent',
+                attempt: 'attempt',
+                originalIntent: instruction,
+                policy: {
+                    workspaceId: 'workspace',
+                    revision: 1,
+                    mode: 'review',
+                },
+                change: {
+                    action: 'publish',
+                    entryId: 'fixture/service',
+                    revisions: [1],
+                    audience: { kind: 'workspace' },
+                    details: { knownDependencies: [] },
+                },
+            })
+            expect(review).toMatchObject({
+                reviewer: 'lixpi-composition-review:review-fixture',
+                readOnly: true,
+                proposalId: 'review-fixture',
+                decision: 'approve',
+            })
+
+            return review
+        })
+        const test = await runtimeFixture([{
+            name: 'review_composition_fixture',
+            description: 'Review a fixture composition',
+            intent: 'execute',
+            operationFamilies: [],
+            schema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+            },
+            execute,
+        }])
+        fixture.respond.mockImplementationOnce(async () => response([{
+            type: 'tool_use',
+            id: 'review-fixture-call',
+            name: 'review_composition_fixture',
+            input: {},
+        }]))
+        fixture.respond.mockImplementationOnce(async (request: MessageCreateParamsNonStreaming) => {
+            expect(JSON.stringify(request.system)).toContain('independent Lixpi reviewer')
+            expect(JSON.stringify(request.messages)).toContain('fixture/service')
+            expect(JSON.stringify(request.messages)).toContain(instruction)
+            expect(request.tools ?? []).toEqual([])
+
+            return answer(JSON.stringify({
+                decision: 'approve',
+                reasons: 'The exact workspace audience matches the human instruction.',
+            }))
+        })
+        fixture.respond.mockImplementation(async () => answer('Review recorded.'))
+        const job = await test.dispatch(await test.service.submit(test.request('composition-review', instruction), 'user'))
+        expect(await test.runtime.execute(job)).toBe('done')
+        expect(execute).toHaveBeenCalledOnce()
+        expect((await test.meta()).run?.state).toBe('completed')
+    })
+
     it('defers an unavailable runner for 30 seconds without submitting a model request', async () => {
         const test = await runtimeFixture()
         const select = vi.fn(async () => [])

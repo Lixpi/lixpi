@@ -70,6 +70,12 @@ export const documentationSections: readonly DocumentationSection[] = [
         packageName: 'Lixpi',
     },
     {
+        id: 'building-blocks',
+        title: 'Building Blocks',
+        block: 'product-guides',
+        packageName: 'Lixpi',
+    },
+    {
         id: 'canvas-engine',
         title: 'Canvas engine',
         block: 'canvas',

@@ -12,6 +12,7 @@ import {
     type CanvasCollaborationRequest,
     type CanvasCollaborationComposerEvent,
     type CanvasCollaborationEvent,
+    type CompositionCanvasNode,
 } from '@lixpi/constants'
 import { WorkspaceCanvasCollaborationClient } from './workspace-canvas-collaboration-client.ts'
 
@@ -90,6 +91,70 @@ const encryptComposer = async (
 }
 
 describe('WorkspaceCanvasCollaborationClient', () => {
+    it('sends a revision-fenced explicit repair marker only for manual repairs', async () => {
+        vi.stubGlobal('crypto', webcrypto)
+        const auth = {
+            getTokenSilently: async () => 'token',
+            userStore: { getData: () => 'user' },
+        } as unknown as AuthClientInstance
+        const node: CompositionCanvasNode = {
+            nodeId: 'composition',
+            type: 'composition',
+            composition: {
+                pin: {
+                    entryId: 'fixture/new',
+                    revision: 2,
+                },
+                configuration: {},
+            },
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 100,
+                height: 100,
+            },
+        }
+        const snapshot = {
+            workspaceId: 'workspace',
+            actorId: 'actor',
+            revision: 1,
+            canvasRevision: 17,
+            actors: [{
+                actorId: 'actor',
+                name: 'User',
+                kind: 'human',
+            }],
+            ownership: [],
+            queue: [],
+        }
+        request.mockResolvedValue(snapshot)
+        const client = new WorkspaceCanvasCollaborationClient(auth, 'workspace', vi.fn())
+
+        try {
+            client.start()
+            await vi.waitFor(() => expect(client.actorId).toBe('actor'))
+            await client.writeComposition(node, 17, true)
+            expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+                action: 'commit',
+                baseCanvasRevision: 17,
+                changes: {
+                    nodes: [node],
+                    compositionRepairNodeIds: ['composition'],
+                },
+            }))
+            await client.writeComposition(node, 18, false)
+            expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+                action: 'commit',
+                baseCanvasRevision: 18,
+                changes: { nodes: [node] },
+            }))
+        } finally {
+            client.destroy()
+        }
+    })
+
     it('decrypts session-scoped composer updates only while following their author', async () => {
         vi.stubGlobal('crypto', webcrypto)
         const auth = {
