@@ -36,6 +36,7 @@ it.skipIf(!sourceRoot || !libraryRoot)('accounts for every AWS SVG and preserves
     for (const record of records) {
         const sourceBytes = await readFile(join(sourceRoot!, record.sourcePath))
         const storedBytes = await readFile(join(libraryRoot!, record.asset))
+
         if (sourceBytes.includes('#879196-Border')) {
             const source = sourceBytes.toString()
             const stored = storedBytes.toString()
@@ -43,9 +44,9 @@ it.skipIf(!sourceRoot || !libraryRoot)('accounts for every AWS SVG and preserves
             expect(stored).not.toContain('#879196-Border')
             expect(stored.replace('width="80px" height="80px" viewBox="5 5 80 80"', 'width="90px" height="90px" viewBox="0 0 90 90"'))
                 .toBe(source.split('\n').filter(line => !line.includes('#879196-Border')).join('\n'))
-        } else {
+        } else
             expect(storedBytes.equals(sourceBytes)).toBe(true)
-        }
+
         expect(sha256(storedBytes)).toBe(record.sha256)
         expect(storedBytes.length).toBe(record.bytes)
     }

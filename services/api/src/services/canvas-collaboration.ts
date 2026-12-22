@@ -19,6 +19,10 @@ import {
 } from '@lixpi/constants'
 import { err } from '@lixpi/debug-tools'
 import {
+    validateCanvasCompositionChanges,
+    type CanvasAgentSession,
+} from '@lixpi/capability-system/backend'
+import {
     isTransactionConditionalCheckFailure,
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
@@ -71,6 +75,21 @@ const HUMAN_ASSET_WRITE_TTL_MS = 60_000
 const AGENT_PUBLICATION_TTL_MS = 15_000
 
 type CanvasCommitFences = () => TransactOperation[] | Promise<TransactOperation[]>
+type CanvasCompositionScope = {
+    userId: string
+    workspaceId: string
+    organizationId: string
+}
+type CanvasCompositionPin = {
+    entryId: string
+    revision: number
+}
+type CanvasCompositionReferenceChange = {
+    id: string
+    previous?: CanvasCompositionPin
+    next?: CanvasCompositionPin
+    deploymentId?: string
+}
 
 type CachedRoom = {
     minimumRevision: number
@@ -177,6 +196,85 @@ class CanvasCollaboration {
     private readonly presence = new CanvasCollaborationPresenceRelay()
     private readonly canvasRevisions = new Map<string, number>()
     private readonly roomRouting = new Map<string, CachedRoom>()
+    private compositionAccess?: (context: CanvasCompositionScope) => Promise<NonNullable<CanvasAgentSession['compositions']>>
+    private compositionReferences?: (
+        context: CanvasCompositionScope,
+        changes: CanvasCompositionReferenceChange[],
+    ) => Promise<TransactOperation[]>
+
+    setCompositionAccess(
+        access: NonNullable<CanvasCollaboration['compositionAccess']>,
+        references: NonNullable<CanvasCollaboration['compositionReferences']>,
+    ): void {
+        this.compositionAccess = access
+        this.compositionReferences = references
+    }
+
+    async getCompositionAccess(context: {
+        userId: string
+        workspaceId: string
+        organizationId: string
+    }): Promise<CanvasAgentSession['compositions']> {
+        return await this.compositionAccess?.(context)
+    }
+
+    private async prepareCompositionFences(
+        scope: CanvasCompositionScope,
+        previous: CanvasState,
+        next: CanvasState,
+        repairNodeIds: readonly string[] = [],
+        agentUpgradeApproved = true,
+    ): Promise<TransactOperation[]> {
+        if (
+            next.nodes.some(node => node.type === 'composition')
+            || next.edges.some(edge => edge.sourcePortId || edge.targetPortId)
+            || repairNodeIds.length
+        )
+            await validateCanvasCompositionChanges(
+                previous,
+                next,
+                await this.getCompositionAccess(scope),
+                repairNodeIds,
+            )
+
+        const oldPins = new Map(
+            previous.nodes.flatMap(node => (node.type === 'composition' ? [[node.nodeId, node.composition] as const] : [])),
+        )
+        const newPins = new Map(
+            next.nodes.flatMap(node => (node.type === 'composition' ? [[node.nodeId, node.composition] as const] : [])),
+        )
+        const changes = [...new Set([
+            ...oldPins.keys(),
+            ...newPins.keys(),
+        ])].flatMap(nodeId => {
+            const previous = oldPins.get(nodeId)
+            const next = newPins.get(nodeId)
+
+            return isDeepStrictEqual(previous?.pin, next?.pin)
+                && previous?.deploymentId === next?.deploymentId
+                ? []
+                : [{
+                    id: `${scope.workspaceId}:${nodeId}`,
+                    previous: previous?.pin,
+                    next: next?.pin,
+                    deploymentId: next?.deploymentId,
+                }]
+        })
+
+        if (
+            !agentUpgradeApproved
+            && changes.some(change => change.previous && change.next && !isDeepStrictEqual(change.previous, change.next))
+        )
+            throw new Error('CANVAS_COMPOSITION_UPGRADE_REVIEW_REQUIRED')
+
+        if (!changes.length)
+            return []
+
+        if (!this.compositionReferences)
+            throw new Error('CANVAS_COMPOSITIONS_UNAVAILABLE')
+
+        return await this.compositionReferences(scope, changes)
+    }
 
     start(): void {
         this.presence.start(({
@@ -333,11 +431,48 @@ class CanvasCollaboration {
 
                 const result = await Workspace.updateCanvasState({
                     ...update,
-                    prepareCanvasWrite: (current, next) => {
+                    prepareCanvasWrite: async (current, next) => {
                         const targets = changedCanvasTargets(current, next)
 
                         if (!targets.length)
                             return []
+
+                        let compositionFences: TransactOperation[] = []
+
+                        if (
+                            current.nodes.some(node => node.type === 'composition')
+                            || next.nodes.some(node => node.type === 'composition')
+                            || next.edges.some(edge => edge.sourcePortId || edge.targetPortId)
+                        ) {
+                            const workspace = await Workspace.getWorkspace({
+                                workspaceId: input.workspaceId,
+                                userId: input.userId,
+                            })
+
+                            if (
+                                'error' in workspace
+                                || workspace.deletingAt
+                                || !canEditWorkspace(workspace.accessLevel)
+                            )
+                                throw new Error('WORKSPACE_ACCESS_DENIED')
+
+                            const scope = {
+                                workspaceId: input.workspaceId,
+                                userId: input.userId,
+                                organizationId: workspace.organizationId,
+                            }
+                            compositionFences = [
+                                ...await this.prepareCompositionFences(
+                                    scope,
+                                    current,
+                                    next,
+                                ),
+                                ...workspaceTreeRepository().accessFenceOperations({
+                                    ...scope,
+                                    grant: workspace.accessGrant,
+                                }),
+                            ]
+                        }
 
                         this.preemptHumanTargets(
                             state,
@@ -351,7 +486,7 @@ class CanvasCollaboration {
                             input.workspaceId,
                             previous.revision,
                             state,
-                        )]
+                        ), ...compositionFences]
                     },
                 })
 
@@ -615,6 +750,7 @@ class CanvasCollaboration {
         agent: CanvasAgentSession,
         input: CanvasCollaborationCommit,
         additionalFences?: CanvasCommitFences,
+        approvedUpgradePolicyRevision?: number,
     ): Promise<CanvasCollaborationSnapshot> {
         await this.authorize(agent, true)
 
@@ -623,6 +759,7 @@ class CanvasCollaboration {
             getActorId(agent, 'agent'),
             input,
             additionalFences,
+            approvedUpgradePolicyRevision,
         )
     }
 
@@ -1149,6 +1286,7 @@ class CanvasCollaboration {
         actorId: string,
         input: CanvasCollaborationCommit,
         additionalFences?: CanvasCommitFences,
+        approvedUpgradePolicyRevision?: number,
     ): Promise<CanvasCollaborationSnapshot> {
         if (
             !isCanvasSequence(input.baseCanvasRevision)
@@ -1204,6 +1342,20 @@ class CanvasCollaboration {
                     throw new Error('STALE_CANVAS_STATE')
 
                 const canvasState = applyCanvasChanges(workspace.canvasState, input.changes)
+                const compositionScope = {
+                    userId: session.userId,
+                    workspaceId,
+                    organizationId: workspace.organizationId,
+                }
+
+                const compositionFences = await this.prepareCompositionFences(
+                    compositionScope,
+                    workspace.canvasState,
+                    canvasState,
+                    input.changes.compositionRepairNodeIds,
+                    participant.actor.kind !== 'agent' || approvedUpgradePolicyRevision !== undefined,
+                )
+
                 const targets = changedCanvasTargets(workspace.canvasState, canvasState)
 
                 for (const target of targets)
@@ -1239,7 +1391,7 @@ class CanvasCollaboration {
                     workspaceId,
                     organizationId: workspace.organizationId,
                     grant: workspace.accessGrant,
-                }), ...(await additionalFences?.()) ?? []]
+                }), ...compositionFences, ...(await additionalFences?.()) ?? []]
                 const result = await Workspace.updateCanvasState({
                     workspaceId,
                     userId: session.userId,

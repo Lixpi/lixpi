@@ -22,9 +22,15 @@ export const createShapeAssetServer = (root: string) =>
         const asset = /^assets\/(?:[a-z0-9][a-z0-9._-]*\/){3,}[a-z0-9][a-z0-9._-]*\.svg$/.test(path)
         const collectionPage = /^registry\/collections\/(?:[a-z0-9][a-z0-9._-]*\/){3,}page-[1-9][0-9]*\.json$/.test(path)
         const shapeRecord = /^registry\/shapes\/(?:[a-z0-9][a-z0-9._-]*\/){3,}[a-z0-9][a-z0-9._-]*\.json$/.test(path)
+        const composition = /^compositions\/(?:index|pages\/page-[1-9][0-9]*|entries\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|revisions\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*\/[1-9][0-9]*)\.json$/.test(path)
+        const compositionArtifact = /^compositions\/artifacts\/[a-f0-9]{64}\.bundle$/.test(path)
+        const compositionSource = /^compositions\/sources\/(?:[a-zA-Z0-9][a-zA-Z0-9._-]*\/)+[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:ts|txt|md)$/.test(path)
 
         if (
             path !== 'catalog.json'
+            && !composition
+            && !compositionArtifact
+            && !compositionSource
             && !asset
             && !collectionPage
             && !shapeRecord
@@ -54,7 +60,16 @@ export const createShapeAssetServer = (root: string) =>
                 return
             }
 
-            response.setHeader('Content-Type', path.endsWith('.svg') ? 'image/svg+xml' : 'application/json; charset=utf-8')
+            response.setHeader(
+                'Content-Type',
+                compositionArtifact
+                    ? 'application/octet-stream'
+                    : compositionSource
+                        ? 'text/plain; charset=utf-8'
+                        : path.endsWith('.svg')
+                            ? 'image/svg+xml'
+                            : 'application/json; charset=utf-8',
+            )
             response.setHeader('Content-Length', info.size)
             response.writeHead(200)
 

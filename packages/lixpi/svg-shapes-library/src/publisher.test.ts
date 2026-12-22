@@ -18,9 +18,13 @@ import {
 } from 'node:net'
 import {
     publishCatalog,
+    publishCompositions,
     sha256,
     writeJson,
 } from './publisher.ts'
+import {
+    type CompositionManifest,
+} from './compositions.ts'
 import { createShapeAssetServer } from './http-server.ts'
 import { ShapeRegistryClient } from './client.ts'
 import {
@@ -60,6 +64,76 @@ const addShape = async (root: string, index: number): Promise<ShapeRecord> => {
 }
 
 describe('independent asset publication', () => {
+    it('discovers a second independently published composition and preserves the original revision', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'composition-library-'))
+        roots.push(root)
+        const make = (entryId: string, revision: number, name: string): CompositionManifest => ({
+            schemaVersion: 1,
+            pin: {
+                entryId,
+                revision,
+            },
+            name,
+            description: 'Independent fixture composition',
+            requires: {
+                primitives: ['text'],
+                capabilities: [],
+            },
+            configuration: {},
+            ports: [],
+            dependencies: [],
+            layout: {
+                type: 'text',
+                role: 'title',
+                value: name,
+            },
+            examples: [{
+                id: 'preview',
+                name: 'Preview',
+                configuration: {},
+            }],
+        })
+        const first = make('test/first', 1, 'First')
+        const second = make('test/second', 1, 'Second')
+        const bundle = 'export const fixture = true'
+        const digest = sha256(bundle)
+        const path = `compositions/artifacts/${digest}.bundle`
+        await mkdir(join(root, 'compositions/artifacts'), { recursive: true })
+        await writeFile(join(root, path), bundle)
+        second.artifacts = [{
+            path,
+            mediaType: 'text/javascript',
+            sha256: digest,
+            bytes: Buffer.byteLength(bundle),
+            origin: 'Fixture',
+            rights: 'MIT',
+        }]
+        await writeJson(join(root, 'compositions/revisions/test/first/1.json'), first)
+        await publishCompositions(root)
+        const server = createShapeAssetServer(root)
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+        const client = new ShapeRegistryClient({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })
+
+        try {
+            expect((await client.searchCompositions()).entries.map(entry => entry.name)).toEqual(['First'])
+            await writeJson(join(root, 'compositions/revisions/test/second/1.json'), second)
+            await writeJson(join(root, 'compositions/revisions/test/first/2.json'), make('test/first', 2, 'New first'))
+            await publishCompositions(root)
+            expect((await client.searchCompositions({ text: 'second' })).entries[0].pin).toEqual(second.pin)
+            expect(new TextDecoder().decode(await client.compositionArtifact(second, path))).toBe(bundle)
+            await expect(client.compositionArtifact(first, path)).rejects.toThrow('not declared')
+            await writeFile(join(root, path), 'replaced bytes')
+            await expect(client.compositionArtifact(second, path)).rejects.toThrow('does not match its digest')
+            await writeFile(join(root, path), bundle)
+            expect(await client.composition(first.pin)).toEqual(first)
+            expect((await client.compositionHistory(first.pin.entryId)).revisions.map(entry => entry.revision)).toEqual([1, 2])
+            await writeJson(join(root, 'compositions/revisions/test/first/1.json'), make('test/first', 1, 'Changed'))
+            await expect(publishCompositions(root)).rejects.toThrow('Published composition changed')
+        } finally {
+            server.closeAllConnections()
+            await new Promise<void>(resolve => server.close(() => resolve()))
+        }
+    })
     it('paginates metadata, caches artwork, and serves new shapes without restarting the server or client', async () => {
         const root = await mkdtemp(join(tmpdir(), 'shape-library-'))
         roots.push(root)

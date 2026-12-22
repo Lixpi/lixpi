@@ -17,166 +17,92 @@ Pulumi invokes the Caddy Lambda function before starting the first brokers. Even
 
 ```lixpi-canvas
 {
-  "title": "From a DNS challenge to a live WebSocket",
-  "description": "The function updates one serving secret for the NATS hostname. Each broker has its own deployment adapter and checks the delivered files independently.",
+  "title": "Who issues and serves the broker certificate",
+  "description": "Pulumi starts the first check. EventBridge repeats it every six hours. When renewal is due, Caddy proves control of the name through DNS. The public authority returns the signed chain. The private key stays with Lixpi.",
   "nodes": [
+    {
+      "id": "issuer",
+      "title": "Caddy",
+      "summary": "Check on deploy and **every six hours**. Renew when due.",
+      "detail": "Deployment triggers the first run. EventBridge invokes the same function every six hours.",
+      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_aws-lambda_64",
+      "service": { "provider": "AWS Lambda" },
+      "grid": { "column": 1, "row": 0 }
+    },
     {
       "id": "state",
       "title": "Caddy state",
-      "summary": "A **versioned archive** preserves the ACME account, keys and renewal history across invocations.",
+      "summary": "Keep **ACME account keys** and renewal history between runs.",
       "detail": "The function restores caddy-state.tar.gz in a fresh directory and saves progress before publishing a new serving pair.",
       "shapeId": "cloud/aws/architecture-service-icons/storage/arch_amazon-simple-storage-service_64",
-      "service": {
-        "provider": "Amazon S3"
-      },
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
-    },
-    {
-      "id": "issuer",
-      "title": "Caddy maintenance",
-      "summary": "The Go service runs **Caddy** when a certificate needs attention and validates the result.",
-      "detail": "Deployment triggers the first run. EventBridge invokes the same function every six hours.",
-      "shapeId": "cloud/aws/architecture-service-icons/compute/arch_aws-lambda_64",
-      "service": {
-        "provider": "AWS Lambda"
-      },
-      "position": {
-        "x": 440,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · S3" },
+      "grid": { "column": 0, "row": 0 }
     },
     {
       "id": "dns",
-      "title": "Domain validation",
-      "summary": "Caddy publishes a **DNS challenge** so the certificate authority can verify control of the name.",
+      "title": "DNS challenge",
+      "summary": "Serve the temporary **TXT record** Caddy writes for the name.",
       "detail": "The ACME issuer checks the temporary DNS record. The function needs no public web listener.",
       "shapeId": "cloud/aws/architecture-service-icons/networking-content-delivery/arch_amazon-route-53_64",
-      "service": {
-        "provider": "Amazon Route 53"
-      },
-      "position": {
-        "x": 880,
-        "y": 0
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · Route 53" },
+      "grid": { "column": 2, "row": 0 }
+    },
+    {
+      "id": "ca",
+      "title": "Certificate authority",
+      "summary": "Check the DNS proof and issue the **signed chain** to Caddy.",
+      "detail": "The authority signs the certificate request. The private key never comes from DNS or the authority.",
+      "service": { "provider": "ACME" },
+      "grid": { "column": 2, "row": 1 }
     },
     {
       "id": "pair",
       "title": "Serving certificate",
-      "summary": "One secret holds the **certificate chain and private key** for the NATS hostname.",
+      "summary": "Publish a changed **chain and key** after validation and state save.",
       "detail": "The publisher compares the pair with the current secret and skips an unchanged value.",
       "shapeId": "cloud/aws/architecture-service-icons/security-identity-compliance/arch_aws-secrets-manager_64",
-      "service": {
-        "provider": "AWS Secrets Manager"
-      },
-      "position": {
-        "x": 0,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "AWS · Secrets Manager" },
+      "grid": { "column": 0, "row": 1 }
     },
     {
       "id": "adapter",
       "title": "Deployment adapter",
-      "summary": "The adapter reads the secret and switches the **shared volume** to a complete pair of files.",
+      "summary": "Poll the secret and switch both files as **one version**.",
       "detail": "The deployment adapter stages a version directory and switches the pointer that the broker reads.",
       "shapeId": "cloud/aws/architecture-service-icons/compute/arch_amazon-ec2_64",
-      "service": {
-        "provider": "Broker task on EC2"
-      },
-      "position": {
-        "x": 440,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "Broker task on EC2" },
+      "grid": { "column": 0, "row": 2 }
     },
     {
       "id": "broker",
       "title": "WebSocket listener",
-      "summary": "NATS swaps the certificate for **new handshakes** and verifies the live fingerprint.",
+      "summary": "Swap the pair for **new handshakes** and verify the live fingerprint.",
       "detail": "The broker validates the files and checks what its TLS listener actually serves. Existing sessions remain connected.",
       "shapeId": "messaging/synadia/logos/nats",
-      "service": {
-        "provider": "NATS broker"
-      },
-      "position": {
-        "x": 880,
-        "y": 276
-      },
-      "dimensions": {
-        "width": 320,
-        "height": 168
-      }
+      "service": { "provider": "NATS broker" },
+      "grid": { "column": 1, "row": 2 }
+    },
+    {
+      "id": "client",
+      "title": "Web workspace",
+      "summary": "Verify the broker certificate on **each new connection**.",
+      "detail": "A new handshake uses the installed pair. Existing WebSockets can remain open through rotation.",
+      "service": { "provider": "Browser · WSS" },
+      "icon": "lixpi",
+      "grid": { "column": 2, "row": 2 }
     }
   ],
   "edges": [
-    {
-      "source": "state",
-      "target": "issuer",
-      "kind": "forward",
-      "label": "State",
-      "bidirectional": true
-    },
-    {
-      "source": "issuer",
-      "target": "dns",
-      "kind": "forward",
-      "label": "DNS-01",
-      "bidirectional": true
-    },
-    {
-      "source": "issuer",
-      "target": "pair",
-      "kind": "forward",
-      "label": "Publish"
-    },
-    {
-      "source": "pair",
-      "target": "adapter",
-      "kind": "forward",
-      "label": "TLS pair"
-    },
-    {
-      "source": "adapter",
-      "target": "broker",
-      "kind": "forward",
-      "label": "PEM files"
-    }
+    { "source": "state", "target": "issuer", "kind": "forward", "label": "Load / save", "bidirectional": true },
+    { "source": "issuer", "target": "dns", "kind": "forward", "label": "TXT record" },
+    { "source": "issuer", "target": "ca", "kind": "forward", "label": "Order / cert", "bidirectional": true },
+    { "source": "ca", "target": "dns", "kind": "forward", "label": "DNS lookup", "bidirectional": true },
+    { "source": "issuer", "target": "pair", "kind": "forward", "label": "Validated pair" },
+    { "source": "pair", "target": "adapter", "kind": "forward", "label": "Chain + key" },
+    { "source": "adapter", "target": "broker", "kind": "forward", "label": "PEM files" },
+    { "source": "broker", "target": "client", "kind": "forward", "label": "Handshake", "bidirectional": true }
   ],
-  "columns": [
-    [
-      "state",
-      "pair"
-    ],
-    [
-      "issuer",
-      "adapter"
-    ],
-    [
-      "dns",
-      "broker"
-    ]
-  ]
+  "columns": [["state", "pair", "adapter"], ["issuer", "broker"], ["dns", "ca", "client"]]
 }
 ```
 
@@ -184,7 +110,7 @@ Pulumi invokes the Caddy Lambda function before starting the first brokers. Even
 
 An ACME account identifies the client that requests public certificates. Caddy also needs its private keys, certificate chains and the certificate authority's renewal instructions. Lixpi stores that state in `caddy-state.tar.gz` in a private, encrypted, versioned S3 bucket. Lambda reserves concurrency of one so two jobs cannot overwrite each other's progress.
 
-Each invocation restores the archive into a fresh directory. A missing object permits first issuance. An unreadable or corrupt archive stops the job because starting over could discard a working account and renewal history.
+Each invocation restores the archive into a fresh directory. A missing object permits first issuance. If the job cannot read the archive, it stops. Check S3 access and connectivity first. If the archive itself is corrupt, restore a known-good S3 version and rerun maintenance. Deleting the object to force a new issuance would discard the account state and renewal history.
 
 ### When Caddy contacts the certificate authority
 
@@ -219,7 +145,9 @@ By default initialization keeps the existing authority. **Regenerate certificate
 
 ## Finding a failed rotation
 
-A successful Lambda invocation tells you the maintenance job finished. To find out whether a client sees the new certificate, follow the same pair through delivery and installation.
+A successful Lambda invocation tells you the maintenance job finished. To find out whether a client sees the new certificate, compare the certificate fingerprint at each stage, from the secret to the broker's TLS listener.
+
+**Check the delivered files before restarting a broker.** A broker that rejects a replacement can keep serving its installed certificate until expiry. A restart requires a valid pair on disk and can turn a failed refresh into an outage. Check `certificateRefreshHealthy` and `certificateValidBeyondSevenDays` on that broker's `/metrics` endpoint.
 
 | Symptom | What to inspect |
 | --- | --- |

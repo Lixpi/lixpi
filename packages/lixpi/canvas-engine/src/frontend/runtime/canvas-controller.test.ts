@@ -1264,14 +1264,15 @@ describe('CanvasController presentation flags', () => {
         const {
             canvas,
             root,
-        } = fixture(undefined, { scrollCapture: 'on-activate' })
+        } = fixture([], { scrollCapture: 'on-activate' })
         expect(root.classList.contains('nowheel')).toBe(true)
         expect(root.dataset.canvasScrollCapture).toBe('idle')
-        expect(root.querySelector('.canvas-engine-activation-hint')?.textContent).not.toBe('')
+        expect(root.textContent).toBe('')
 
         pointer(root, 'pointerdown', 300, 300)
         expect(root.classList.contains('nowheel')).toBe(false)
         expect(root.dataset.canvasScrollCapture).toBe('armed')
+        expect(root.textContent).toBe('')
 
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
         expect(root.classList.contains('nowheel')).toBe(true)
@@ -1279,7 +1280,6 @@ describe('CanvasController presentation flags', () => {
         canvas.setScrollCapture('always')
         expect(root.classList.contains('nowheel')).toBe(false)
         expect(root.dataset.canvasScrollCapture).toBeUndefined()
-        expect(root.querySelector('.canvas-engine-activation-hint')).toBeNull()
     })
 
     it('reports a node click but not a drag that starts on the node', () => {

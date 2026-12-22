@@ -104,6 +104,8 @@ services:
             - ../../../../packages/lixpi/ui-kit-gentelella/styles:/usr/src/repository/packages/lixpi/ui-kit-gentelella/styles:cached
             - ../../../../packages/lixpi/ui-primitives/src:/usr/src/repository/packages/lixpi/ui-primitives/src:cached
             - ../../../../packages/lixpi/svg-primitives/src:/usr/src/repository/packages/lixpi/svg-primitives/src:cached
+            - ../../../../packages/lixpi/svg-shapes-library/src:/usr/src/repository/packages/lixpi/svg-shapes-library/src:cached
+            - ../../../../packages/lixpi/svg-shapes-library/scripts:/usr/src/repository/packages/lixpi/svg-shapes-library/scripts:cached
             - ../../../../packages/lixpi/auth-client/src:/usr/src/repository/packages/lixpi/auth-client/src:cached
             - ../../../../packages/lixpi/user-portal/src:/usr/src/repository/packages/lixpi/user-portal/src:cached
             - ../../../../packages/lixpi/web-client-service-factory/src:/usr/src/repository/packages/lixpi/web-client-service-factory/src:cached

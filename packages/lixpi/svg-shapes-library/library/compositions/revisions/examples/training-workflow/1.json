@@ -1,0 +1,40 @@
+{
+    "schemaVersion": 1,
+    "pin": { "entryId": "examples/training-workflow", "revision": 1 },
+    "name": "Training workflow",
+    "description": "Inspect a dataset revision, choose compute, start training and request inference through separately authorized operations.",
+    "tags": ["training", "dataset", "compute", "inference"],
+    "requires": { "primitives": ["stack", "text", "progress", "chart", "action"], "capabilities": [] },
+    "configuration": {
+        "title": { "type": "string", "default": "Training run" },
+        "dataset": { "type": "string", "required": true },
+        "target": { "type": "string", "required": true },
+        "progress": { "type": "number", "minimum": 0, "maximum": 100, "default": 0 },
+        "metrics": { "type": "series", "default": [] }
+    },
+    "ports": [
+        { "id": "dataset", "direction": "input", "dataType": "dataset/revision" },
+        { "id": "model", "direction": "output", "dataType": "model/revision" }
+    ],
+    "dataTypes": { "dataset/revision": { "type": "string" }, "model/revision": { "type": "string" } },
+    "operations": [
+        { "id": "dataset-lookup", "description": "Resolve an authorized dataset revision.", "input": { "dataset": { "type": "string", "required": true } }, "output": { "revision": { "type": "string" } }, "permissions": ["dataset.read"], "errors": ["unavailable"] },
+        { "id": "compute-select", "description": "Select an authorized execution target.", "input": { "target": { "type": "string", "required": true } }, "output": { "target": { "type": "string" } }, "permissions": ["compute.read"], "errors": ["unavailable"] },
+        { "id": "train", "description": "Run a training job on the selected target.", "input": { "dataset": { "type": "string", "required": true }, "target": { "type": "string", "required": true } }, "output": { "model": { "type": "string" } }, "permissions": ["workload.launch"], "errors": ["unavailable"] },
+        { "id": "inference", "description": "Invoke an authorized persistent model service.", "input": { "dataset": { "type": "string", "required": true } }, "output": { "result": { "type": "string" } }, "permissions": ["workload.invoke"], "errors": ["unavailable"] }
+    ],
+    "dependencies": [],
+    "layout": {
+        "type": "stack", "surface": "card", "children": [
+            { "type": "text", "role": "title", "value": { "bind": "configuration", "name": "title" } },
+            { "type": "progress", "label": "Training progress", "maximum": 100, "value": { "bind": "configuration", "name": "progress" } },
+            { "type": "chart", "kind": "line", "label": "Loss over time", "value": { "bind": "configuration", "name": "metrics" } },
+            { "type": "action", "operation": "dataset-lookup", "label": "Find dataset", "input": { "dataset": { "bind": "configuration", "name": "dataset" } } },
+            { "type": "action", "operation": "compute-select", "label": "Select compute", "input": { "target": { "bind": "configuration", "name": "target" } } },
+            { "type": "action", "operation": "train", "label": "Train", "input": { "dataset": { "bind": "configuration", "name": "dataset" }, "target": { "bind": "configuration", "name": "target" } } },
+            { "type": "action", "operation": "inference", "label": "Run inference", "input": { "dataset": { "bind": "configuration", "name": "dataset" } } }
+        ]
+    },
+    "examples": [{ "id": "sample", "name": "Synthetic training run", "configuration": { "dataset": "sample-dataset", "target": "fixture-target", "progress": 70, "metrics": [{ "label": "Epoch 1", "value": 0.8 }, { "label": "Epoch 2", "value": 0.4 }, { "label": "Epoch 3", "value": 0.2 }] } }],
+    "provenance": { "publisher": "Lixpi", "license": "MIT" }
+}

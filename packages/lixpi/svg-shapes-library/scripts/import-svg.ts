@@ -55,13 +55,23 @@ const identifiers = new Set<string>()
 
 const sourceFiles = new Set(await walkFiles(source))
 const awsDirectories = new Set<string>()
+
 for (const path of sourceFiles) {
-    if (provider === 'aws' && /^(Architecture-Service-Icons|Resource-Icons)[^/]*\/(Arch|Res)_[^/]+\/.*\.svg$/i.test(path))
-        awsDirectories.add(path.split('/').slice(0, 2).join('/'))
+    if (
+        provider === 'aws'
+        && /^(Architecture-Service-Icons|Resource-Icons)[^/]*\/(Arch|Res)_[^/]+\/.*\.svg$/i.test(path)
+    )
+        awsDirectories.add(
+            path.split('/').slice(0, 2).join('/'),
+        )
 }
-const categoryKey = (name: string): string => slug(name.replace(/^(Arch|Res)_/, ''))
-    .replace(/^app-integration$/, 'application-integration')
-    .replace(/^iot$/, 'internet-of-things')
+
+const categoryKey = (name: string): string =>
+    slug(
+        name.replace(/^(Arch|Res)_/, ''),
+    )
+        .replace(/^app-integration$/, 'application-integration')
+        .replace(/^iot$/, 'internet-of-things')
 
 for (const sourcePath of sourceFiles) {
     if (!sourcePath.toLowerCase().endsWith('.svg'))
@@ -69,24 +79,40 @@ for (const sourcePath of sourceFiles) {
 
     const tone = provider === 'aws' && /\/Res_\d+_(Light|Dark)\//i.test(sourcePath)
     const lightPath = sourcePath.replace(/_Dark(?=\/|\.svg$)/gi, '_Light')
-    if (tone && lightPath !== sourcePath && sourceFiles.has(lightPath))
+
+    if (
+        tone
+        && lightPath !== sourcePath
+        && sourceFiles.has(lightPath)
+    )
         continue
+
     const darkPath = sourcePath.replace(/_Light(?=\/|\.svg$)/gi, '_Dark')
     const canonicalPath = tone ? sourcePath.replace(/_\d+_(Light|Dark)\.svg$/i, '.svg') : sourcePath
     let parts = shapePathParts(provider, canonicalPath)
     let categoryDirectories: string[] | undefined
-    if (provider === 'aws' && /^Category-Icons(?:_|$)/i.test(parts[0])) {
-        const name = basename(sourcePath, '.svg').replace(/^Arch-Category_/i, '').replace(/_\d+$/, '')
-        categoryDirectories = [...awsDirectories].filter(directory =>
-            categoryKey(directory.split('/')[1]) === categoryKey(name),
-        ).sort()
+
+    if (
+        provider === 'aws'
+        && /^Category-Icons(?:_|$)/i.test(parts[0])
+    ) {
+        const name = basename(sourcePath, '.svg')
+            .replace(/^Arch-Category_/i, '')
+            .replace(/_\d+$/, '')
+        categoryDirectories = [...awsDirectories].filter(directory => categoryKey(directory.split('/')[1]) === categoryKey(name)).sort()
+
         if (!categoryDirectories.length) {
             const serviceDirectory = [...awsDirectories].find(directory => directory.startsWith('Architecture-Service-Icons'))
-            if (!serviceDirectory) throw new Error(`Missing AWS architecture service directory for ${name}`)
+
+            if (!serviceDirectory)
+                throw new Error(`Missing AWS architecture service directory for ${name}`)
+
             categoryDirectories.push(`${serviceDirectory.split('/')[0]}/Arch_${name}`)
         }
+
         parts = [...categoryDirectories[0].split('/'), `${name}-category.svg`]
     }
+
     const group = parts.length > 1 ? slug(
         parts[0].replace(/_\d+$/, ''),
     ) : 'logos'
@@ -107,19 +133,36 @@ for (const sourcePath of sourceFiles) {
     let bytes = await readFile(
         join(source, sourcePath),
     )
+
     if (categoryDirectories) {
         const svg = bytes.toString('utf8')
         const frame = /^[ \t]*<rect id="#879196-Border[^"]*" stroke="#879196" stroke-width="2" x="1" y="1" width="88" height="88"><\/rect>\r?\n/m
         const viewport = 'width="90px" height="90px" viewBox="0 0 90 90"'
-        if (frame.test(svg) && svg.includes(viewport))
-            bytes = Buffer.from(svg.replace(frame, '').replace(viewport, 'width="80px" height="80px" viewBox="5 5 80 80"'))
+
+        if (
+            frame.test(svg)
+            && svg.includes(viewport)
+        )
+            bytes = Buffer.from(
+                svg.replace(frame, '').replace(viewport, 'width="80px" height="80px" viewBox="5 5 80 80"'),
+            )
     }
+
     const hash = sha256(bytes)
     const record: ShapeRecord = {
         id,
         ...(categoryDirectories ? { categoryDirectories } : {}),
-        name: basename(canonicalPath, '.svg').replace(/^(Arch|Res|Arch-Category)_/, '').replace(/_(16|32|48|64)(?=_|$)/g, '').replaceAll('_', ' ').replaceAll('-', ' '),
-        ...(tone ? { fillControlled: true, sourceVariants: [...new Set([sourcePath, darkPath])].filter(path => sourceFiles.has(path)) } : {}),
+        name: basename(canonicalPath, '.svg').replace(/^(Arch|Res|Arch-Category)_/, '').replace(/_(16|32|48|64)(?=_|$)/g, '').replaceAll('_', ' ').replaceAll(
+            '-',
+            ' ',
+        ),
+        ...(tone ? {
+            fillControlled: true,
+            sourceVariants: [...new Set([
+                sourcePath,
+                darkPath,
+            ])].filter(path => sourceFiles.has(path)),
+        } : {}),
         domain,
         provider,
         collection,

@@ -26,11 +26,8 @@ services:
             - ../../../../services/web-ui/jsconfig.json:/usr/src/service/jsconfig.json:cached
             - ../../../../services/web-ui/package.json:/usr/src/service/package.json:cached
 
-            # NOT mounted: pnpm@12 rewrites pnpm-workspace.yaml during install (write-temp + atomic
-            # rename), which fails EBUSY against a single-file bind mount on Docker Desktop/Windows.
-            # The image bakes this file (services/web-ui/Dockerfile), so the container uses the baked
-            # copy and pnpm's rewrite lands in the writable layer. Rebuild the image to pick up edits.
-            # - ./services/web-ui/pnpm-workspace.yaml:/usr/src/service/pnpm-workspace.yaml:cached
+            # The sync script copies this into the writable workspace before pnpm installs.
+            - ../../../../services/web-ui/pnpm-workspace.yaml:/usr/src/host-packages/pnpm-workspace.yaml:ro,cached
 
             - ../../../../services/web-ui/public:/usr/src/service/public:cached
             # - ./services/web-ui/dist:/usr/src/service/dist:cached    # Build output directory

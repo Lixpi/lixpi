@@ -18,6 +18,10 @@ describe('installed Capability composition', () => {
         expect(catalog.listModuleIds()).toEqual(['media-pipeline', 'workspace-canvas'])
         expect(catalog.listAgentTools().map(tool => tool.name)).toEqual(expect.arrayContaining([
             'inspect_canvas', 'navigate_canvas', 'edit_canvas_geometry', 'edit_canvas_document',
+            'get_composition', 'search_compositions', 'save_composition_draft', 'publish_composition',
+            'test_composition', 'set_composition_audience', 'preview_composition_pruning', 'prune_composition',
+            'destroy_composition_volumes', 'destroy_composition_workload', 'launch_composition',
+            'preview_composition_launch', 'stop_composition_workload', 'upgrade_composition_workload',
         ]))
         expect(catalog.getModule('media-pipeline')?.tools?.map(tool => tool.capabilityId)).toEqual([
             'global.get-pipeline', 'global.save-pipeline', 'global.save-pipeline-matrix', 'global.prepare-pipeline-matrix', 'global.submit-pipeline', 'global.retry-pipeline',

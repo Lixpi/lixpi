@@ -369,7 +369,21 @@ it('keeps pending approval focus stable and removes previews when Clear begins',
         kind: 'file-change',
         preview: 'Update a project note',
     }
-    let pending = [command, file, {
+    const composition: ConversationPendingApproval = {
+        ...command,
+        approvalId: 'approval-composition',
+        kind: 'composition-change',
+        preview: 'Composition visibility: fixture/service',
+        operationDetails: {
+            kind: 'composition-change',
+            summary: 'Composition visibility: fixture/service',
+            proposal: JSON.stringify({
+                revisions: [1, 2],
+                audience: { kind: 'public' },
+            }),
+        },
+    }
+    let pending = [command, file, composition, {
         ...file,
         approvalId: 'expired',
         preview: 'Expired preview',
@@ -404,6 +418,8 @@ it('keeps pending approval focus stable and removes previews when Clear begins',
     try {
         await vi.waitFor(() => expect(region.textContent).toContain('Assistant · Run a command'))
         expect(region.textContent).toContain('Assistant · Change files')
+        expect(region.textContent).toContain('Assistant · Review composition change')
+        expect(region.querySelector('details pre')?.textContent).toBe(composition.operationDetails!.kind === 'composition-change' ? composition.operationDetails!.proposal : '')
         expect(region.querySelector('pre')?.textContent).toBe(command.preview)
         expect(region.textContent).not.toContain('Expired preview')
         const allow = region.querySelector<HTMLButtonElement>('[data-approval-id="approval-command"][data-approval-decision="allow"]')!
@@ -424,6 +440,13 @@ it('keeps pending approval focus stable and removes previews when Clear begins',
         await vi.waitFor(() => expect(approvals).toHaveBeenCalledWith(expect.objectContaining({
             kind: 'respond',
             approvalId: 'approval-file',
+            decision: 'deny',
+        })))
+        await vi.waitFor(() => expect(region.textContent).not.toContain(file.preview))
+        region.querySelector<HTMLButtonElement>('[data-approval-id="approval-composition"][data-approval-decision="deny"]')!.click()
+        await vi.waitFor(() => expect(approvals).toHaveBeenCalledWith(expect.objectContaining({
+            kind: 'respond',
+            approvalId: 'approval-composition',
             decision: 'deny',
         })))
         await vi.waitFor(() => expect(region.hidden).toBe(true))

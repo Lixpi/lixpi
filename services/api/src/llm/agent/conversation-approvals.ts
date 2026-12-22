@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import {
+    type CompositionProposal,
+} from '@lixpi/capability-system/backend'
 import { setTimeout } from 'node:timers/promises'
 import {
     agentPrivateSandboxOperation,
@@ -118,6 +121,16 @@ const validNativePreview = (
     input: NativeApprovalInput,
     operation: ConversationApprovalOperationDetails,
 ): boolean => {
+    if (operation.kind === 'composition-change')
+        return input.kind === operation.kind
+            && typeof operation.summary === 'string'
+            && operation.summary.length > 0
+            && operation.summary.length <= 512
+            && typeof operation.proposal === 'string'
+            && operation.proposal.length > 0
+            && Buffer.byteLength(operation.proposal) <= 96 * 1024
+            && input.preview === operation.summary
+
     const label = operation.kind === 'write'
         ? `Write /scratch/${operation.name}`
         : 'Run a shell script against private /scratch/input.txt'
@@ -402,7 +415,7 @@ export class ConversationApprovals {
                 )
                 let visibleMeta = meta
 
-                if (preliminary.some(record => record.identity.native && record.operationDetails)) {
+                if (preliminary.some(record => (record.identity.native || record.kind === 'composition-change') && record.operationDetails)) {
                     const fresh = await this.ports.authorize(
                         request.workspaceId,
                         userId,
@@ -466,7 +479,7 @@ export class ConversationApprovals {
                         kind,
                         preview,
                         expiresAt,
-                        ...(record.identity.native && operationDetails && { operationDetails }),
+                        ...((record.identity.native || record.kind === 'composition-change') && operationDetails && { operationDetails }),
                     }
                     remaining -= Buffer.byteLength(
                         JSON.stringify(proposal),
@@ -587,6 +600,91 @@ export class ConversationApprovals {
         return { decision: 'deny' }
     }
 
+    async confirmComposition(
+        target: ApprovalScope,
+        proposal: CompositionProposal,
+        signal: AbortSignal,
+        assertCurrent: () => Promise<void>,
+    ): Promise<{
+        proposalId: string
+        decision: 'approve' | 'deny'
+        expiresAt: number
+    } | undefined> {
+        if (
+            target.workspaceId !== proposal.workspaceId
+            || signal.aborted
+        )
+            return undefined
+
+        const serialized = JSON.stringify(proposal)
+
+        if (Buffer.byteLength(serialized) > 96 * 1024)
+            return undefined
+
+        const summary = `Composition ${proposal.change.action}: ${proposal.change.entryId}`
+        const approvalId = `a_${createHash('sha256')
+            .update(
+                JSON.stringify([target.identity, proposal.id]),
+            )
+            .digest('hex')}`
+        await assertCurrent()
+        const opened = await this.open(
+            target,
+            {
+                approvalId,
+                kind: 'composition-change',
+                preview: summary,
+                operationDetails: {
+                    kind: 'composition-change',
+                    summary,
+                    proposal: serialized,
+                },
+            },
+        )
+        const expiresAt = opened.expiresAt
+
+        if (!expiresAt)
+            return undefined
+
+        try {
+            while (
+                this.ports.now() < expiresAt
+                && !signal.aborted
+            ) {
+                await assertCurrent()
+                const reply = await this.take(target, approvalId)
+
+                if (reply.decision === 'allow')
+                    return {
+                        proposalId: proposal.id,
+                        decision: 'approve',
+                        expiresAt,
+                    }
+
+                if (!reply.pending)
+                    return {
+                        proposalId: proposal.id,
+                        decision: 'deny',
+                        expiresAt,
+                    }
+
+                await setTimeout(
+                    500,
+                    undefined,
+                    { signal },
+                )
+            }
+        } finally {
+            try {
+                await this.cancel(target, approvalId)
+            } catch {
+                // Approval consumption and expiry independently fence the decision.
+            }
+        }
+
+        return undefined
+    }
+
     private async openOnce(
         target: ApprovalScope,
         input: Pick<ConversationPendingApproval, 'approvalId' | 'kind' | 'preview' | 'operationDetails'>,
@@ -620,6 +718,7 @@ export class ConversationApprovals {
             return this.matches(existing, target)
                 && existing.kind === input.kind
                 && existing.preview === input.preview
+                && (input.kind !== 'composition-change' || JSON.stringify(existing.operationDetails) === JSON.stringify(input.operationDetails))
                 ? { expiresAt: existing.expiresAt }
                 : { decision: 'deny' }
 
@@ -939,11 +1038,13 @@ export class ConversationApprovals {
 
         const meta = await owner.read()
         const run = meta.run
-        const operation = agentPrivateSandboxOperation(input.operationDetails)
+        const operation = input.operationDetails?.kind === 'composition-change'
+            ? input.operationDetails
+            : agentPrivateSandboxOperation(input.operationDetails)
 
         if (
             !operation
-            || (operation.kind !== 'write' && operation.kind !== 'script')
+            || (operation.kind !== 'write' && operation.kind !== 'script' && operation.kind !== 'composition-change')
             || !validNativePreview(input, operation)
         )
             return undefined

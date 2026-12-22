@@ -12,6 +12,7 @@ import {
     type CanvasCollaborationPresence,
     type CanvasCollaborationRequest,
     type CanvasCollaborationResponse,
+    type CompositionCanvasNode,
 } from '@lixpi/constants'
 import {
     type AuthClientInstance,
@@ -115,6 +116,33 @@ export class WorkspaceCanvasCollaborationClient {
 
     get actorId(): string | null {
         return this.actor
+    }
+
+    async writeComposition(
+        node: CompositionCanvasNode,
+        revision: number,
+        repair: boolean,
+    ): Promise<CanvasCollaborationResponse> {
+        if (!this.actor)
+            throw new Error('CANVAS_COLLABORATION_UNAVAILABLE')
+
+        const result = await this.send({
+            action: 'commit',
+            requestId: crypto.randomUUID(),
+            baseCanvasRevision: revision,
+            changes: {
+                nodes: [node],
+                ...(repair ? { compositionRepairNodeIds: [node.nodeId] } : {}),
+            },
+        })
+
+        if (
+            !result
+            || 'error' in result
+        )
+            throw new Error(result?.error ?? 'CANVAS_COLLABORATION_UNAVAILABLE')
+
+        return result
     }
 
     start(): void {

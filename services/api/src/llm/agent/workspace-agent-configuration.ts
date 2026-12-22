@@ -127,6 +127,7 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
 const parseSettings = (input: WorkspaceAgentSettings | undefined): WorkspaceAgentSettings | undefined => {
     if (
         !input
+        || (input.compositionApprovalMode !== undefined && !['ask', 'review', 'full'].includes(input.compositionApprovalMode))
         || !input.lead
         || !['lixpi', 'codex', 'claude-code', 'custom'].includes(input.lead.harnessId)
         || (input.lead.profileId !== undefined && !validId(input.lead.profileId))
@@ -142,6 +143,7 @@ const parseSettings = (input: WorkspaceAgentSettings | undefined): WorkspaceAgen
     const { lead } = input
 
     return {
+        ...(input.compositionApprovalMode && { compositionApprovalMode: input.compositionApprovalMode }),
         lead: {
             harnessId: lead.harnessId,
             ...(lead.profileId && { profileId: lead.profileId }),
@@ -247,9 +249,33 @@ export class WorkspaceAgentConfiguration {
         return await this.state(access, await this.load(access))
     }
 
+    async compositionPolicy(
+        workspaceId: string,
+        userId: string,
+    ) {
+        const access = await this.ports.authorize(
+            workspaceId,
+            userId,
+            false,
+        )
+        const record = await readWorkspaceAgentConfiguration(this.repository, access)
+
+        return {
+            workspaceId,
+            mode: record?.applied.settings.compositionApprovalMode ?? 'ask',
+            revision: record?.revision ?? 0,
+            fences: [...access.fences, workspaceAgentAdmissionFence(
+                this.repository,
+                access,
+                record,
+            )],
+        }
+    }
+
     async update(
         request: WorkspaceAgentConfigurationUpdateRequest,
         userId: string,
+        source?: 'workspace-settings',
     ): Promise<WorkspaceAgentConfigurationResult> {
         const access = await this.ports.authorize(
             request.workspaceId,
@@ -268,6 +294,21 @@ export class WorkspaceAgentConfiguration {
 
         if (!settings)
             return await this.rejected(access, 'WORKSPACE_AGENT_CONFIGURATION_INVALID')
+
+        const currentMode = record.applied.settings.compositionApprovalMode
+        const nextMode = settings.compositionApprovalMode ?? currentMode
+
+        if (
+            currentMode
+            && !settings.compositionApprovalMode
+        )
+            settings.compositionApprovalMode = currentMode
+
+        if (
+            nextMode !== currentMode
+            && (access.ownerUserId !== userId || source !== 'workspace-settings')
+        )
+            return await this.rejected(access, 'WORKSPACE_COMPOSITION_POLICY_OWNER_REQUIRED')
 
         const appliedRouting = record.applied.settings.modelRouting
 
@@ -359,6 +400,12 @@ export class WorkspaceAgentConfiguration {
             || (pending.applicationEpoch !== undefined && pending.requestedBy !== userId)
         )
             return await this.rejected(access, 'WORKSPACE_AGENT_CONFIGURATION_STALE')
+
+        if (
+            pending.settings.compositionApprovalMode !== record.applied.settings.compositionApprovalMode
+            && (access.ownerUserId !== userId || pending.requestedBy !== userId)
+        )
+            return await this.rejected(access, 'WORKSPACE_COMPOSITION_POLICY_OWNER_REQUIRED')
 
         if (!['finish-current-work', 'interrupt-and-restart'].includes(request.decision))
             return await this.rejected(access, 'WORKSPACE_AGENT_CONFIGURATION_INVALID')
@@ -456,6 +503,12 @@ export class WorkspaceAgentConfiguration {
             || pending?.changeId !== changeId
         )
             return await this.rejected(access, 'WORKSPACE_AGENT_CONFIGURATION_STALE')
+
+        if (
+            pending.settings.compositionApprovalMode !== record.applied.settings.compositionApprovalMode
+            && pending.requestedBy !== access.ownerUserId
+        )
+            return await this.rejected(access, 'WORKSPACE_COMPOSITION_POLICY_OWNER_REQUIRED')
 
         const obstacles = (await this.ports.scan(access, changeId)).sort((a, b) => a.id.localeCompare(b.id))
         const ids = obstacles.map(obstacle => obstacle.id)
@@ -606,6 +659,7 @@ export class WorkspaceAgentConfiguration {
                 },
             },
             canEdit: access.canEdit,
+            canManageCompositionPolicy: access.canEdit && access.ownerUserId === access.userId,
             leadOptions,
             modelProfileOptions,
             nativeSubagentStatus,

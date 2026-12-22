@@ -65,10 +65,11 @@ describe('Workspace subject bindings', () => {
             CANVAS_EVENTS,
             CANVAS_INTERNAL_PRESENCE,
             AGENT_CONFIGURATION,
+            COMPOSITIONS,
             ...requestSubjects
         } = WORKSPACE_SUBJECTS
 
-        expect(workspaceSubjects.map(subscription => subscription.subject).sort()).toEqual([...Object.values(requestSubjects), ...Object.values(AGENT_CONFIGURATION)].sort())
+        expect(workspaceSubjects.map(subscription => subscription.subject).sort()).toEqual([...Object.values(requestSubjects), ...Object.values(AGENT_CONFIGURATION), ...Object.values(COMPOSITIONS)].sort())
         expect(workspaceSubjects.map(subscription => subscription.subject)).not.toContain(CANVAS_EVENTS)
         expect(workspaceSubjects.map(subscription => subscription.subject)).not.toContain(CANVAS_INTERNAL_PRESENCE)
 

@@ -473,13 +473,17 @@ export type ConversationParticipantBinding = ConversationParticipantBindingScope
 export type ConversationApprovalOperationDetails = Extract<
     AgentPrivateSandboxOperation,
     { kind: 'write' | 'script' }
->
+> | {
+    kind: 'composition-change'
+    summary: string
+    proposal: string
+}
 
 export type ConversationPendingApproval = {
     approvalId: string
     participantId: string
     attemptId: string
-    kind: 'command-execution' | 'file-change'
+    kind: 'command-execution' | 'file-change' | 'composition-change'
     preview: string
     operationDetails?: ConversationApprovalOperationDetails
     expiresAt: number

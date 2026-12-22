@@ -150,6 +150,10 @@
 		"GET_USER_WORKSPACE_NAVIGATION": "workspace.getUserWorkspaceNavigation",
 		"SAVE_WORKSPACE_NAVIGATION": "workspace.saveWorkspaceNavigation",
 		"UPDATE_CANVAS_STATE": "workspace.updateCanvasState",
+		"COMPOSITIONS": {
+			"RESOLVE": "workspace.compositions.resolve",
+			"MANAGE": "workspace.compositions.manage"
+		},
 		"AGENT_CONFIGURATION": {
 			"GET": "workspace.agentConfiguration.get",
 			"UPDATE": "workspace.agentConfiguration.update",

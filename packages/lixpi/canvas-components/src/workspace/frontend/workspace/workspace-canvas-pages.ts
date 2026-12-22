@@ -57,6 +57,8 @@ class WorkspaceAgentsPage implements AgentsView {
     private readonly activityHost: HTMLElement
     private readonly activityStatus: HTMLElement
     private readonly switchHost: HTMLElement
+    private readonly approvalMode: HTMLSelectElement
+    private readonly approvalLabel: HTMLElement
     private readonly switcher: SlidingSwitchInstance<AgentsPage>
     private page: AgentsPage = 'overview'
     private visible = false
@@ -101,6 +103,26 @@ class WorkspaceAgentsPage implements AgentsView {
             >${this.activityStatus}</div>
         ` as HTMLElement
         this.switchHost = html`<div class="workspace-agents-view-switch"></div>` as HTMLElement
+        this.approvalMode = html`
+            <select
+                aria-label="Composition approvals for all workspace agents"
+                disabled
+            >
+                <option value="ask">Ask for approval</option>
+                <option value="review">Approve for me</option>
+                <option value="full">Full access</option>
+            </select>
+        ` as HTMLSelectElement
+        this.approvalMode.addEventListener('change', () => {
+            const mode = this.approvalMode.value
+
+            if (
+                mode === 'ask'
+                || mode === 'review'
+                || mode === 'full'
+            )
+                this.configuration.changeCompositionApprovalMode(mode)
+        })
         const svg = select(this.switchHost)
             .append<SVGSVGElement>('svg:svg')
             .attr('width', 164)
@@ -125,6 +147,7 @@ class WorkspaceAgentsPage implements AgentsView {
                 onChange: page => this.show(page),
             },
         )
+        this.approvalLabel = html`<label>Composition approvals ${this.approvalMode}</label>` as HTMLElement
         container.append(
             this.overview.element,
             this.activityHost,
@@ -140,6 +163,19 @@ class WorkspaceAgentsPage implements AgentsView {
             busy,
             message,
         } = this.configuration
+        this.approvalMode.disabled = busy
+            || !!state?.pending
+            || !state?.canManageCompositionPolicy
+        this.approvalMode.value = state?.applied.settings.compositionApprovalMode ?? 'ask'
+
+        if (
+            this.page !== 'overview'
+            || !state?.canManageCompositionPolicy
+        )
+            this.approvalLabel.remove()
+        else if (!this.approvalLabel.parentElement)
+            this.switchHost.append(this.approvalLabel)
+
         const phase = state?.pending?.phase
         const messages = {
             'decision-required': 'A workspace editor must decide when to apply the change.',
@@ -185,6 +221,7 @@ class WorkspaceAgentsPage implements AgentsView {
             return
 
         this.page = page
+        this.updateConfiguration()
         this.overview.element.inert = page !== 'overview'
         this.activityHost.hidden = page !== 'activity'
         this.configuration.setVisible(this.visible && page === 'overview')

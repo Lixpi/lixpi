@@ -4,7 +4,16 @@ import {
     NodeRegistry,
 } from '@lixpi/canvas-engine/frontend/runtime'
 import { createBasicNodeRegistration } from '@lixpi/canvas-components/nodes/basic'
-import { createServiceNodeRegistration } from '@lixpi/canvas-components/nodes/service'
+import { createCompositionNodeRegistration } from '@lixpi/canvas-components/nodes/service'
+import { compositionPinKey } from '@lixpi/svg-shapes-library/compositions'
+import {
+    type CompositionGraph,
+} from '@lixpi/svg-shapes-library/composition-graph'
+import {
+    documentationShapeClient,
+    documentationCompositionHost,
+    serviceCardPin,
+} from '../shapes/compositions.ts'
 import { createBranchMarkerConnectionPolicy } from '@lixpi/canvas-components/workspace/connectors'
 import {
     applyWorkspaceCanvasTheme,
@@ -20,7 +29,10 @@ import {
 } from '@lixpi/ui-kit/svg'
 import { html } from '@lixpi/ui-primitives/dom'
 import { getExampleTheme } from '../examples/example-theme.ts'
-import { arrangeProductDiagramScene } from './scene.ts'
+import {
+    arrangeProductDiagramScene,
+    type ProductDiagramSceneNode,
+} from './scene.ts'
 import {
     serviceDescription,
     type ProductDiagram,
@@ -70,45 +82,73 @@ export class ProductDiagramView {
             const defaults = createLixpiCanvasSettings()
             const settings = resolveLixpiCanvasTheme(theme.value, defaults)
             applyWorkspaceCanvasTheme(surface, settings)
-            const {
-                scene,
-                bounds,
-            } = arrangeProductDiagramScene(
-                diagram,
-                `product-${crypto.randomUUID()}`,
-                settings.connector,
-            )
-            const runtime = window as Window & { LIXPI_SHAPES_BASE_URL?: string }
-            const endpoint = new URL(runtime.LIXPI_SHAPES_BASE_URL ?? '/shape-library/', window.location.href)
+            const sceneKey = `product-${crypto.randomUUID()}`
+            const padding = 24
+            let connector = settings.connector
+            let heights: ReadonlyMap<string, number> | undefined
+            let revision = 0
+            const layout = () => {
+                const {
+                    scene,
+                    bounds,
+                } = arrangeProductDiagramScene(
+                    diagram,
+                    sceneKey,
+                    connector,
+                    heights,
+                )
+                surface.style.aspectRatio = `${bounds.width + 2 * padding} / ${bounds.height + 2 * padding}`
+                surface.style.maxHeight = `${bounds.height + 2 * padding}px`
 
-            if (!endpoint.pathname.endsWith('/'))
-                endpoint.pathname += '/'
+                return {
+                    ...scene,
+                    revision: String(++revision),
+                }
+            }
+            const client = documentationShapeClient()
+            const endpoint = client.baseUrl
+            const request = new AbortController()
+            this.lifetime.own(() => request.abort())
+            let graph: CompositionGraph | undefined
 
-            surface.style.aspectRatio = `${bounds.width} / ${bounds.height}`
             this.canvas = new CanvasController({
                 root: surface,
                 registry: new NodeRegistry().register(
-                    createServiceNodeRegistration<ProductDiagramNode>({
+                    createCompositionNodeRegistration<ProductDiagramSceneNode>({
                         type: 'product-service-node',
                         movable: false,
                         resizable: false,
+                        host: documentationCompositionHost(client, () => graph),
+                        onHeightsChange: next => {
+                            heights = next
+                            this.canvas?.setScene(
+                                layout(),
+                            )
+                        },
                         getContent: ({ data }) => ({
-                            title: data.title,
-                            subtitle: data.service?.provider,
-                            description: serviceDescription(data.summary),
-                            detail: data.detail,
-                            metadata: data.service?.metadata,
-                            icon: data.shapeId
-                                ? {
-                                    url: new URL(`assets/${data.shapeId}.svg`, endpoint).href,
-                                    label: data.title,
-                                }
-                                : data.icon
-                                    ? {
-                                        svg: data.icon === 'lixpi' ? lixpiLogo : inlineCodeIcon,
-                                        label: data.title,
-                                    }
-                                    : undefined,
+                            manifest: data.compositionPin ? graph?.manifests.get(
+                                compositionPinKey(data.compositionPin),
+                            ) : undefined,
+                            configuration: Object.fromEntries(
+                                Object.entries({
+                                    title: data.title,
+                                    subtitle: data.service?.provider,
+                                    description: serviceDescription(data.summary),
+                                    detail: data.detail,
+                                    metadata: data.service?.metadata,
+                                    icon: data.shapeId
+                                        ? {
+                                            url: new URL(`assets/${data.shapeId}.svg`, endpoint).href,
+                                            label: data.title,
+                                        }
+                                        : data.icon
+                                            ? {
+                                                svg: data.icon === 'lixpi' ? lixpiLogo : inlineCodeIcon,
+                                                label: data.title,
+                                            }
+                                            : undefined,
+                                }).filter(([, value]) => value !== undefined),
+                            ),
                         }),
                     }),
                 ).register(
@@ -167,7 +207,7 @@ export class ProductDiagramView {
                         },
                     }),
                 ),
-                scene,
+                scene: layout(),
                 viewport: {
                     x: 0,
                     y: 0,
@@ -193,6 +233,7 @@ export class ProductDiagramView {
                 locked: true,
                 autoFit: true,
                 fit: {
+                    padding,
                     minZoom: 0.01,
                     maxZoom: 1,
                 },
@@ -202,12 +243,31 @@ export class ProductDiagramView {
                 onError: this.showError,
             })
             this.lifetime.own(() => this.canvas?.destroy())
+
+            if (diagram.nodes.some(node => node.service))
+                void (async () => {
+                    try {
+                        graph = await client.resolveComposition(serviceCardPin, request.signal)
+
+                        if (!request.signal.aborted)
+                            this.canvas?.setScene(
+                                layout(),
+                            )
+                    } catch (error) {
+                        if (!request.signal.aborted)
+                            this.showError(error)
+                    }
+                })()
+
             this.lifetime.own(
                 theme.subscribe(next => {
                     const resolved = resolveLixpiCanvasTheme(next, defaults)
                     applyWorkspaceCanvasTheme(surface, resolved)
-                    this.canvas?.setConnectionSettings(resolved.connector)
-                    this.canvas?.setScene(scene)
+                    connector = resolved.connector
+                    this.canvas?.setConnectionSettings(connector)
+                    this.canvas?.setScene(
+                        layout(),
+                    )
                 }),
             )
             void this.checkReady()

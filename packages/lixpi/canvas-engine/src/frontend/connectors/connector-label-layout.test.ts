@@ -33,6 +33,51 @@ const line: ConnectorLabelRoute = {
 }
 
 describe('Connector labels', () => {
+    it('fits a two-line label beside large markers on a short run between compact cards', () => {
+        const route = {
+            id: 'reply',
+            points: [{
+                x: 300,
+                y: 62,
+            }, {
+                x: 388,
+                y: 62,
+            }],
+            arrowStart: {
+                x: 300,
+                y: 62,
+            },
+            arrowEnd: {
+                x: 388,
+                y: 62,
+            },
+            label: {
+                width: 98,
+                height: 35,
+            },
+        }
+        const box = layoutConnectorLabels([route], [
+            {
+                x: 0,
+                y: 0,
+                width: 284,
+                height: 124,
+            },
+            {
+                x: 404,
+                y: 0,
+                width: 284,
+                height: 124,
+            },
+        ], {
+            strokeWidth: 3.3,
+            markerSize: 23,
+        }).get(route.id)!
+
+        expect(box.y).toBeGreaterThanOrEqual(0)
+        expect(box.y + box.height).toBeLessThan(62 - 23)
+    })
+
     it('centers on the longest run, independent of the direction of travel', () => {
         const points = [...line.points, {
             x: 150,

@@ -8,7 +8,7 @@ import {
 } from '@lixpi/canvas-engine/frontend/connectors'
 import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings'
 import { arrowRightMarkerBodyLengthFraction } from '@lixpi/ui-kit/svg'
-import { serviceNodeDimensions } from '@lixpi/canvas-components/nodes/service'
+import { layoutServiceNodes } from '@lixpi/canvas-components/nodes/service'
 import {
     createCanvasSidePorts,
     layoutCanvasGraph,
@@ -17,7 +17,14 @@ import {
 } from '@lixpi/canvas-engine/shared'
 import {
     type ProductDiagram,
+    type ProductDiagramNode,
 } from './document.ts'
+import {
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
+import { serviceCardPin } from '../shapes/compositions.ts'
+
+export type ProductDiagramSceneNode = ProductDiagramNode & { compositionPin?: CompositionPin }
 
 type ProductEdgeData = {
     kind: ProductDiagram['edges'][number]['kind']
@@ -27,25 +34,41 @@ type ProductEdgeData = {
 export const createProductDiagramScene = (
     diagram: ProductDiagram,
     sceneKey: string,
-): SceneSnapshot<ProductDiagram['nodes'][number], ProductEdgeData> => ({
-    sceneKey,
-    revision: '1',
-    nodes: diagram.nodes.map(node => {
-        const dimensions = node.dimensions ?? (node.service
-            ? { ...serviceNodeDimensions }
-            : node.shapeId
-                ? {
-                    width: 180,
-                    height: 144,
-                }
-                : {
-                    width: 180,
-                    height: 72,
-                })
+    heights: ReadonlyMap<string, number> = new Map(),
+): SceneSnapshot<ProductDiagramSceneNode, ProductEdgeData> => {
+    const frames = layoutServiceNodes(
+        diagram.nodes.filter(node => node.service).map(
+            node => ({
+                id: node.id,
+                grid: node.grid,
+                position: node.position,
+                width: node.dimensions?.width,
+            }),
+        ),
+        heights,
+    )
+    const nodes = diagram.nodes.map(node => {
+        const frame = frames.get(node.id)
+
+        if (frame)
+            return {
+                nodeId: node.id,
+                type: 'product-service-node',
+                ...frame,
+                data: {
+                    ...node,
+                    compositionPin: serviceCardPin,
+                },
+            }
+
+        const dimensions = node.dimensions ?? {
+            width: 180,
+            height: node.shapeId ? 144 : 72,
+        }
 
         return {
             nodeId: node.id,
-            type: node.service ? 'product-service-node' : 'product-diagram-node',
+            type: 'product-diagram-node',
             position: node.position ?? {
                 x: 0,
                 y: 0,
@@ -54,26 +77,32 @@ export const createProductDiagramScene = (
             ports: createCanvasSidePorts(dimensions),
             data: node,
         }
-    }),
-    edges: diagram.edges.map((edge, index) => {
-        const connection = createBranchMarkerEdge(
-            `edge-${index}`,
-            edge.source,
-            edge.target,
-            edge.kind,
-        )
+    })
 
-        return {
-            ...connection,
-            path: 'orthogonal',
-            label: edge.label,
-            data: {
-                kind: edge.kind,
-                bidirectional: edge.bidirectional ?? false,
-            },
-        }
-    }),
-})
+    return {
+        sceneKey,
+        revision: '1',
+        nodes,
+        edges: diagram.edges.map((edge, index) => {
+            const connection = createBranchMarkerEdge(
+                `edge-${index}`,
+                edge.source,
+                edge.target,
+                edge.kind,
+            )
+
+            return {
+                ...connection,
+                path: 'orthogonal',
+                label: edge.label,
+                data: {
+                    kind: edge.kind,
+                    bidirectional: edge.bidirectional ?? false,
+                },
+            }
+        }),
+    }
+}
 
 export const createProductDiagramLayout = (diagram: ProductDiagram) =>
     createBranchMarkerGraphLayout(
@@ -93,10 +122,16 @@ export const arrangeProductDiagramScene = (
     diagram: ProductDiagram,
     sceneKey: string,
     connector = createLixpiCanvasSettings().connector,
+    heights?: ReadonlyMap<string, number>,
 ) => {
-    const initial = createProductDiagramScene(diagram, sceneKey)
+    const initial = createProductDiagramScene(
+        diagram,
+        sceneKey,
+        heights,
+    )
     const largest = getConnectorWorldSizes(connector, connector.scaling.zoomScaling.minZoom)
     const result = diagram.nodes[0].position
+        || diagram.nodes[0].grid
         ? {
             scene: planOrthogonalPorts(
                 initial,

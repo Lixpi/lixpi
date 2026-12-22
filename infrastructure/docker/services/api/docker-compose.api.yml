@@ -34,6 +34,19 @@ services:
             # DynamoDB config
             DYNAMODB_ENDPOINT: ${DYNAMODB_ENDPOINT}
 
+            COMPOSITION_CATALOG_URL: ${COMPOSITION_CATALOG_URL:-http://lixpi-svg-shapes:3004/}
+            COMPOSITION_CATALOG_ORGANIZATION_ID: ${COMPOSITION_CATALOG_ORGANIZATION_ID:-}
+            COMPOSITION_RUNTIME_HOST: ${COMPOSITION_RUNTIME_HOST:-}
+            COMPOSITION_MAINTENANCE_INTERVAL_MS: ${COMPOSITION_MAINTENANCE_INTERVAL_MS:-}
+            COMPOSITION_RUNTIME_TOKEN_FILE: ${COMPOSITION_RUNTIME_TOKEN_FILE:-}
+            COMPOSITION_EXHAUSTION_GRACE_MS: ${COMPOSITION_EXHAUSTION_GRACE_MS:-}
+            COMPOSITION_LOW_BALANCE_MICROS: ${COMPOSITION_LOW_BALANCE_MICROS:-}
+            COMPOSITION_OCI_REGISTRY_URL: ${COMPOSITION_OCI_REGISTRY_URL:-}
+            COMPOSITION_OCI_REPOSITORY_PREFIX: ${COMPOSITION_OCI_REPOSITORY_PREFIX:-}
+            COMPOSITION_OCI_REGISTRY_BEARER_TOKEN: ${COMPOSITION_OCI_REGISTRY_BEARER_TOKEN:-}
+            COMPOSITION_OCI_RETENTION_URL: ${COMPOSITION_OCI_RETENTION_URL:-}
+            COMPOSITION_OCI_RETENTION_TOKEN: ${COMPOSITION_OCI_RETENTION_TOKEN:-}
+
             # App host addresses
             ORIGIN_HOST_URL: ${ORIGIN_HOST_URL}
             VITE_USER_PORTAL_URL: ${VITE_USER_PORTAL_URL}
@@ -83,11 +96,8 @@ services:
             - aws-config:/root/.aws:cached    # AWS SSO credentials
             - ../../../../.aws/config:/root/.aws/config:cached    # AWS SSO profile definitions
             - ../../../../services/api/package.json:/usr/src/service/package.json:cached
-            # NOT mounted: pnpm@12 rewrites pnpm-workspace.yaml during install (write-temp + atomic
-            # rename), which fails EBUSY against a single-file bind mount on Docker Desktop/Windows.
-            # The image bakes this file (services/api/Dockerfile), so the container uses the baked
-            # copy and pnpm's rewrite lands in the writable layer. Rebuild the image to pick up edits.
-            # - ./services/api/pnpm-workspace.yaml:/usr/src/service/pnpm-workspace.yaml:cached
+            # The sync script copies this into the writable workspace before pnpm installs.
+            - ../../../../services/api/pnpm-workspace.yaml:/usr/src/host-packages/pnpm-workspace.yaml:ro,cached
             - ../../../../services/api/nodemon.json:/usr/src/service/nodemon.json:cached
 
             # tsconfig.json is needed for the IDE to understand the project structure, but NOT used by default by Node.js
@@ -113,6 +123,7 @@ services:
 
         networks:
             - nats
+            - default
 
         working_dir: /usr/src/service
         # making sure we install the packages before running the dev server

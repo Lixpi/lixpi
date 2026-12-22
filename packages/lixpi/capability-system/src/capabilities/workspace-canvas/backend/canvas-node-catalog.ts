@@ -229,6 +229,21 @@ const entries = {
             schema: object(CANVAS_SHAPE_PATCH_PROPERTIES),
         },
     },
+    composition: {
+        description: 'A pinned composition from the authorized registry. Discover its current revision, configuration schema and typed ports before placing it.',
+        assetBacked: false,
+        creation: [{
+            tool: 'create_canvas_node',
+            kind: 'composition',
+        }, {
+            tool: 'create_canvas_node',
+            kind: 'duplicate',
+        }],
+        configuration: {
+            tool: 'configure_canvas_node',
+            schema: object({ configuration: { type: 'object' } }),
+        },
+    },
 } satisfies Record<CanvasNodeType, Omit<CanvasAgentNodeType, 'type'>>
 
 // The node types a canvas agent can find on the canvas, how each is placed

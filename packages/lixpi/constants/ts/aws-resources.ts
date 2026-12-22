@@ -30,6 +30,7 @@ export const DYNAMODB_TABLES: Record<string, string> = {
     PROMPT_REFERENCE_RECENTS: 'Prompt-Reference-Recents',
     BLOBS: 'Blobs',
     BLOB_REFERENCES: 'Blob-References',
+    COMPOSITIONS: 'Compositions',
 }
 
 export const formatStageResourceName = (
@@ -91,6 +92,24 @@ export const WORKSPACE_TREE_LOCKS_TABLE_SCHEMA: DynamoDbKeySchema = {
         type: 'S',
     }],
     hashKey: 'organizationId',
+}
+
+// Runtime composition entries, revisions, drafts, permissions, references,
+// receipts, audit events and discovery rows. Rows are retained until explicit
+// pruning, so this table has no TTL attribute.
+export const COMPOSITIONS_TABLE_SCHEMA: DynamoDbKeySchema = {
+    attributes: [
+        {
+            name: 'pk',
+            type: 'S',
+        },
+        {
+            name: 'sk',
+            type: 'S',
+        },
+    ],
+    hashKey: 'pk',
+    rangeKey: 'sk',
 }
 
 // Lists every grant on one workspace, used to deliver conversation events to

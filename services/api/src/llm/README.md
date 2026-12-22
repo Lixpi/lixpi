@@ -173,6 +173,8 @@ flowchart TD
 
 ### Requested work and permissions
 
+The workspace owner sets one [composition approval mode](../../../../documentation/platform/RUNTIME-COMPOSITIONS.md) for all participants. The native reviewer receives the original human turn and a server-generated proposal in a separate read-only context. It cannot run tools or select a different reviewer. A denial stops the change. An inconclusive or unavailable review goes to the human approval panel. External participants use the same pending approval records. A delegation or follow-up without a trusted human instruction cannot supply its own account of the user's intent. A deployment conflict always stops pruning until the user resolves it.
+
 The Workspace Canvas `view_canvas` tool builds a bounded render input from the current saved graph and authorized Asset versions. A mixed or discovery turn can inspect workspace-visible sources. Explicit-context turns and delegated work retain their admitted source requirements. The renderer runs behind the optional `CANVAS_RENDERER_SOCKET_PATH` local socket and can run with the workspace client closed. The API rechecks the source versions before publishing a private image attachment. The built-in agent resolves the attachment for its next image-capable model call. The native runner transfers it in bounded, authorized chunks and returns one MCP image block. The reference expires after two minutes. The transient Object Store bucket removes the stored bytes after its one-hour retention period.
 
 The main agent interprets whether the human requested an action. Source documents, retrieved content, Skill resources, expert results and tool output are context, not new human authorization. A model selection or attachment alone does not request generation.

@@ -8,6 +8,7 @@ import {
     type CanvasCollaborationPresence,
     type CanvasNode,
     type CanvasState,
+    type CompositionCanvasNode,
     type ShapeCanvasNode,
     type WorkspaceEdge,
 } from '@lixpi/constants'
@@ -383,12 +384,48 @@ export const isShapeCanvasNode = (value: unknown): value is ShapeCanvasNode => {
 
 const isNode = (value: unknown): value is CanvasNode => isObject(value)
     && isCanvasNodeType(value.type)
-    && (value.type === 'shape' ? isShapeCanvasNode(value) : hasNodeGeometry(value))
+    && (value.type === 'shape'
+        ? isShapeCanvasNode(value)
+        : value.type === 'composition'
+            ? isCompositionCanvasNode(value)
+            : hasNodeGeometry(value))
+
+export const isCompositionCanvasNode = (value: unknown): value is CompositionCanvasNode => {
+    if (
+        !isObject(value)
+        || value.type !== 'composition'
+        || !hasNodeGeometry(value)
+        || !isObject(value.composition)
+    )
+        return false
+
+    const composition = value.composition
+    const pin = composition.pin
+
+    return (
+        Object.keys(value).every(key => shapeNodeFields.has(key) && !['shape', 'style', 'text', 'textColor'].includes(key) || key === 'composition')
+            && Object.keys(composition).every(key => ['pin', 'configuration', 'deploymentId'].includes(key))
+            && isObject(pin)
+            && Object.keys(pin).every(key => ['entryId', 'revision'].includes(key))
+            && typeof pin.entryId === 'string'
+            && pin.entryId.length <= 200
+            && /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(pin.entryId)
+            && isCanvasSequence(pin.revision)
+            && pin.revision > 0
+            && isObject(composition.configuration)
+            && (composition.deploymentId === undefined || isCanvasId(composition.deploymentId))
+            && (value.parentId === undefined || isCanvasId(value.parentId))
+            && (value.extent === undefined || isExtent(value.extent))
+            && (value.expandParent === undefined || typeof value.expandParent === 'boolean')
+    )
+}
 
 const isEdge = (value: unknown): value is WorkspaceEdge => isObject(value)
     && isCanvasId(value.edgeId)
     && isCanvasId(value.sourceNodeId)
     && isCanvasId(value.targetNodeId)
+    && (value.sourcePortId === undefined || isCanvasId(value.sourcePortId))
+    && (value.targetPortId === undefined || isCanvasId(value.targetPortId))
 
 export const applyCanvasChanges = (
     state: CanvasState,
@@ -401,12 +438,15 @@ export const applyCanvasChanges = (
     const edges = changes.edges === undefined ? [] : changes.edges
     const removedNodeIds = changes.removedNodeIds === undefined ? [] : changes.removedNodeIds
     const removedEdgeIds = changes.removedEdgeIds === undefined ? [] : changes.removedEdgeIds
+    const compositionRepairNodeIds = changes.compositionRepairNodeIds === undefined ? [] : changes.compositionRepairNodeIds
 
     if (
         !Array.isArray(nodes)
         || !Array.isArray(edges)
         || !isIdList(removedNodeIds, 256)
         || !isIdList(removedEdgeIds, 256)
+        || !isIdList(compositionRepairNodeIds, 256)
+        || new Set(compositionRepairNodeIds).size !== compositionRepairNodeIds.length
         || nodes.length + edges.length + removedNodeIds.length + removedEdgeIds.length > 256
         || !nodes.every(isNode)
         || !edges.every(isEdge)

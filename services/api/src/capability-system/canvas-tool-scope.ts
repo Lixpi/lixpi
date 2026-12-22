@@ -14,7 +14,7 @@ export type CanvasToolOwner = Pick<AgentExecution['owner'], 'ownerId' | 'abort' 
     job: Pick<AgentExecution['owner']['job'], 'workspaceId' | 'organizationId' | 'conversationAssetId' | 'userId'>
 }
 
-export type CanvasToolExecution = Pick<AgentExecution, 'continuationEpoch' | 'createdAssetIds' | 'assertContextCurrent' | 'modelAcceptsImageInput'> & {
+export type CanvasToolExecution = Pick<AgentExecution, 'continuationEpoch' | 'createdAssetIds' | 'assertContextCurrent' | 'modelAcceptsImageInput' | 'compositionIntent' | 'reviewComposition' | 'confirmComposition'> & {
     owner:CanvasToolOwner
     invocationId?: string
     allowWorkspaceImageSources?: boolean

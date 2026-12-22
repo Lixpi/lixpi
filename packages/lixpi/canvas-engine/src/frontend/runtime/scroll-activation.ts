@@ -1,23 +1,10 @@
-import { createDocumentHtml } from '@lixpi/ui-primitives/dom'
-
 // 'always' lets the canvas own wheel and trackpad scrolling. 'on-activate'
 // leaves page scrolling alone until a press inside the canvas activates it;
 // leaving the canvas or pressing Escape returns scrolling to the page.
 export type CanvasScrollCapture = 'always' | 'on-activate'
 
-export type CanvasActivationHint = {
-    armed: string
-    disarmed: string
-}
-
-export const defaultCanvasActivationHint: CanvasActivationHint = {
-    armed: 'Scroll or pinch to move and zoom · Esc to release',
-    disarmed: 'Drag to move · click to use trackpad scrolling here',
-}
-
 export type CanvasScrollActivationOptions = {
     root: HTMLElement
-    hint: CanvasActivationHint | false
     // The viewport ignores wheel input inside this class.
     getNoWheelClassName: () => string
 }
@@ -25,25 +12,12 @@ export type CanvasScrollActivationOptions = {
 const INTERACTIVE_TARGET = 'button, input, textarea, select, a, [data-canvas-interactive]'
 
 export class CanvasScrollActivation {
-    private readonly hint: HTMLDivElement | null
     private readonly document: Document
     private noWheelClassName: string
 
     constructor(private readonly options: CanvasScrollActivationOptions) {
         this.document = options.root.ownerDocument
         this.noWheelClassName = options.getNoWheelClassName()
-        const html = createDocumentHtml(this.document)
-        this.hint = options.hint
-            ? html`
-                <div
-                    className="canvas-engine-activation-hint"
-                    aria-hidden="true"
-                ></div>
-            ` as HTMLDivElement
-            : null
-
-        if (this.hint)
-            options.root.append(this.hint)
 
         options.root.addEventListener('pointerdown', this.pointerDown)
         options.root.addEventListener('pointerleave', this.disarm)
@@ -82,24 +56,12 @@ export class CanvasScrollActivation {
         this.refreshClassName()
         this.options.root.classList.remove(this.noWheelClassName)
         this.options.root.dataset.canvasScrollCapture = 'armed'
-
-        if (
-            this.hint
-            && this.options.hint
-        )
-            this.hint.textContent = this.options.hint.armed
     }
 
     disarm = (): void => {
         this.refreshClassName()
         this.options.root.classList.add(this.noWheelClassName)
         this.options.root.dataset.canvasScrollCapture = 'idle'
-
-        if (
-            this.hint
-            && this.options.hint
-        )
-            this.hint.textContent = this.options.hint.disarmed
     }
 
     // A viewport installed after activation can name a different class.
@@ -119,6 +81,5 @@ export class CanvasScrollActivation {
         this.document.removeEventListener('keydown', this.keyDown)
         this.options.root.classList.remove(this.noWheelClassName)
         delete this.options.root.dataset.canvasScrollCapture
-        this.hint?.remove()
     }
 }

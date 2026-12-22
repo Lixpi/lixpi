@@ -324,7 +324,7 @@ export type BlobRecord = {
     updatedAt: number
 }
 
-export type BlobOwnerType = 'asset' | 'capability' | 'mediaGenerationRequest'
+export type BlobOwnerType = 'asset' | 'capability' | 'mediaGenerationRequest' | 'composition'
 
 export type BlobReference = {
     blobKey: string

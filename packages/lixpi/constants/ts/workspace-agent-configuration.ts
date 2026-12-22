@@ -18,6 +18,7 @@ export type WorkspaceAgentModelRouting =
     }
 
 export type WorkspaceAgentSettings = {
+    compositionApprovalMode?: 'ask' | 'review' | 'full'
     lead: WorkspaceAgentLead
     modelRouting: WorkspaceAgentModelRouting
     nativeSubagents: Record<WorkspaceNativeHarness, boolean>
@@ -61,6 +62,7 @@ export type WorkspaceAgentConfigurationState = {
     }
     pending?: WorkspaceAgentConfigurationPending
     canEdit: boolean
+    canManageCompositionPolicy?: boolean
     leadOptions: WorkspaceAgentLeadOption[]
     effectiveModelProfile?: {
         id: string

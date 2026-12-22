@@ -21,20 +21,6 @@
     cursor: grab;
 }
 
-.canvas-engine-activation-hint {
-    position: absolute;
-    z-index: 10002;
-    right: 12px;
-    bottom: 8px;
-    left: 12px;
-    pointer-events: none;
-    color: var(--canvas-text-muted, currentColor);
-    font-family: var(--canvas-font-family, inherit);
-    font-size: var(--canvas-control-font-size, 13px);
-    line-height: 1.5;
-    text-align: center;
-}
-
 .canvas-engine-pane {
     position: absolute;
     inset: 0;

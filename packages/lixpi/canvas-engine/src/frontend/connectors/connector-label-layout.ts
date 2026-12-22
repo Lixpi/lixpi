@@ -144,6 +144,7 @@ export const layoutConnectorLabels = (
     },
 ): Map<string, CanvasEngineRect> => {
     const clearance = scale.strokeWidth / 2 + 4
+    const markerClearance = scale.markerSize + 2
     const obstacles = new RBush<Obstacle>()
     const placements = new Map<string, CanvasEngineRect>()
     const extent = unionRectangles(nodes)
@@ -167,7 +168,7 @@ export const layoutConnectorLabels = (
                             width: 0,
                             height: 0,
                         },
-                        scale.markerSize + 2,
+                        markerClearance,
                     ),
                 )
 
@@ -225,7 +226,10 @@ export const layoutConnectorLabels = (
             if (lengthCost >= bestCost)
                 break
 
-            for (const extra of [0, scale.markerSize / 2 + 2, size.height, size.height * 2]) {
+            // A short run may have room just beyond the marker, but not a whole line farther out.
+            const markerGap = Math.max(0, markerClearance + 1 - (clearance + 4))
+
+            for (const extra of [0, markerGap, scale.markerSize / 2 + 2, size.height, size.height * 2]) {
                 if (lengthCost + extra >= bestCost)
                     continue
 

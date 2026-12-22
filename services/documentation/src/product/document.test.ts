@@ -9,6 +9,10 @@ import {
     serviceDescription,
 } from './document.ts'
 import { productPages } from './catalog.ts'
+import {
+    serviceNodeDimensions,
+    serviceNodePosition,
+} from '@lixpi/canvas-components/nodes/service'
 import { arrangeProductDiagramScene } from './scene.ts'
 import {
     PRODUCT_DOCUMENT_KIND,
@@ -230,8 +234,35 @@ describe('Product content', () => {
         expect(new Set(productPages.map(page => page.id)).size).toBe(productPages.length)
     })
 
-    it('routes the two agent reports into opposite sides of the inbox', () => {
-        const page = productPages.find(item => item.slug === 'agent-orchestration')!
+    it('fits wrapped content and repositions neighboring rows and ports when a card shrinks', () => {
+        const page = productPages.find(item => item.slug === 'prosemirror-transactions')!
+        const { diagrams } = renderProductDocument(page.markdown)
+        const projection = diagrams.find(item => item.nodes.some(node => node.id === 'project'))!
+        const layout = (height: number) => {
+            const heights = new Map(projection.nodes.map(node => [node.id, node.id === 'project' ? height : 102]))
+            const {
+                scene,
+                bounds,
+            } = arrangeProductDiagramScene(projection, page.id, undefined, heights)
+            const engine = scene.nodes.find(node => node.nodeId === 'project')!
+            const neighbor = scene.nodes.find(node => node.nodeId === 'output')!
+            const next = scene.nodes.find(node => node.nodeId === 'commit')!
+
+            expect(engine.dimensions.height).toBe(height)
+            expect(neighbor.dimensions.height).toBe(102)
+            expect(engine.position.y + height / 2).toBe(neighbor.position.y + neighbor.dimensions.height / 2)
+            expect(next.position.y - engine.position.y - height).toBe(92)
+            expect(engine.ports.find(port => port.id === 'bottom')?.anchor).toMatchObject({ y: height })
+            expect(() => validateScene(scene)).not.toThrow()
+
+            return bounds.height
+        }
+
+        expect(layout(169) - layout(107)).toBe(62)
+    })
+
+    it('routes the three reviews into separate sides of the swarm synthesis task', () => {
+        const page = productPages.find(item => item.slug === 'agent-swarms')!
         const { diagrams } = renderProductDocument(page.markdown)
         const investigation = diagrams.find(item => item.nodes.some(node => node.id === 'reports'))!
         const { scene } = arrangeProductDiagramScene(investigation, page.id)
@@ -242,6 +273,7 @@ describe('Product content', () => {
             edge.target.portId,
         ]))).toEqual({
             lixpi: 'top',
+            claude: 'left',
             codex: 'bottom',
         })
     })
@@ -295,7 +327,19 @@ describe('Product content', () => {
                 expect(result.bounds.height).toBeGreaterThan(0)
                 expect(result.bounds.width).toBeLessThanOrEqual(1200)
 
-                if (definition.nodes[0].position) {
+                for (const node of scene.nodes) {
+                    if (!node.data.service)
+                        continue
+
+                    expect(node.data.dimensions).toBeUndefined()
+                    expect(node.dimensions).toEqual(serviceNodeDimensions)
+                    expect(node.position).toEqual(serviceNodePosition(node.data.grid!))
+                }
+
+                if (
+                    definition.nodes[0].position
+                    || definition.nodes[0].grid
+                ) {
                     const boxes = scene.nodes.map(node => ({
                         ...node.position,
                         ...node.dimensions,

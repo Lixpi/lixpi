@@ -534,7 +534,7 @@ describe('services/api server startup', { timeout: 20_000 }, () => {
         expect(mocks.getLlmModule()?.seedCapabilities).toHaveBeenCalledTimes(1)
         expect(mocks.setPromptReferenceModuleCatalog).toHaveBeenCalledWith(mocks.capabilityModuleCatalog)
 
-        expect(mocks.app.use).toHaveBeenCalledTimes(10)
+        expect(mocks.app.use).toHaveBeenCalledTimes(11)
         expect(routeForPath('/api/browser-codex')).toEqual(expect.any(Function))
         expect(mocks.expressJson).toHaveBeenCalledWith({ limit: '100mb' })
         expect(mocks.expressUrlencoded).toHaveBeenCalledWith({
@@ -553,6 +553,7 @@ describe('services/api server startup', { timeout: 20_000 }, () => {
         expect(routeForPath('/api/assets')).toBe(mocks.assetRoutes)
         expect(routeForPath('/api/workspaces')).toBe(mocks.workspaceExportRoutes)
         expect(routeForPath('/api/capabilities')).toBe(mocks.capabilityRoutes)
+        expect(routeForPath('/api/public/compositions')).toEqual(expect.any(Function))
         expect(routeForPath('/api/transient-media')).toBe(mocks.transientMediaRoutes)
         expect(routeForPath('/api/provider-verification')).toBe(mocks.providerVerificationRoutes)
         expect(mocks.capabilityRunEventRelayStart).toHaveBeenCalledTimes(1)

@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import {
+    type CompositionProposal,
+} from '@lixpi/capability-system/backend'
 import { type ConversationAttemptIdentity } from '@lixpi/constants'
 import { ConversationApprovals, nativeApprovalOperationId } from './conversation-approvals.ts'
 import { conversationSessionKeys } from './conversation-repository.ts'
@@ -87,6 +90,61 @@ const setup = async () => {
 }
 
 describe('attempt-scoped native approvals', () => {
+    it('exposes the exact server proposal and consumes the external human decision only once', async () => {
+        const { service } = await setup()
+        const proposal: CompositionProposal = {
+            id: 'fixture-proposal',
+            workspaceId: 'workspace',
+            requester: 'codex',
+            attempt: identity.attemptId,
+            originalIntent: 'Share the defined service with this workspace.',
+            policy: {
+                workspaceId: 'workspace',
+                revision: 1,
+                mode: 'ask',
+            },
+            change: {
+                action: 'publish',
+                entryId: 'fixture/service',
+                revisions: [1],
+                audience: { kind: 'workspace' },
+                details: { configuration: 'reviewed' },
+            },
+        }
+        const decision = service.confirmComposition(target, proposal, new AbortController().signal, async () => {})
+        let compositionApproval: string | undefined
+
+        await vi.waitFor(async () => {
+            const listed = await service.browser({
+                ...request,
+                kind: 'list',
+            }, 'bob')
+
+            if (listed.status !== 'ok')
+                throw new Error('Approval list unavailable')
+
+            const pending = listed.approvals.find(item => item.kind === 'composition-change')
+            expect(pending?.operationDetails).toEqual({
+                kind: 'composition-change',
+                summary: 'Composition publish: fixture/service',
+                proposal: JSON.stringify(proposal),
+            })
+            compositionApproval = pending!.approvalId
+        })
+        expect(await service.browser({
+            ...request,
+            kind: 'respond',
+            approvalId: compositionApproval!,
+            decision: 'allow',
+        }, 'bob')).toEqual({ status: 'accepted' })
+        await expect(decision).resolves.toEqual({
+            proposalId: proposal.id,
+            decision: 'approve',
+            expiresAt: 46_000,
+        })
+        expect(await service.take(target, compositionApproval!)).toEqual({ decision: 'deny' })
+    })
+
     it.each(['alice', 'bob'])('lets %s inspect and decide the outstanding action once', async user => {
         const { service } = await setup()
         const listed = await service.browser({

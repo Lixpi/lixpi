@@ -23,6 +23,8 @@ COPY packages/lixpi/themes ./packages/lixpi/themes
 COPY packages/lixpi/ui-kit ./packages/lixpi/ui-kit
 COPY packages/lixpi/ui-primitives ./packages/lixpi/ui-primitives
 COPY packages/lixpi/svg-primitives ./packages/lixpi/svg-primitives
+COPY packages/lixpi/svg-shapes-library/package.json ./packages/lixpi/svg-shapes-library/package.json
+COPY packages/lixpi/svg-shapes-library/src ./packages/lixpi/svg-shapes-library/src
 COPY packages/lixpi/test-utils ./packages/lixpi/test-utils
 COPY packages/lixpi/constants ./packages/lixpi/constants
 COPY packages/lixpi/debug-tools/ts ./packages/lixpi/debug-tools/ts

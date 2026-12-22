@@ -1,0 +1,101 @@
+name: lixpi-composition-qualification
+
+x-probe: &probe
+    image: python:3.12-slim
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    volumes:
+        - ../../../../dev-tools/composition-qualification/probe.py:/probe.py:ro
+    entrypoint: [python, -I, -B, /probe.py]
+
+services:
+    composition-preflight:
+        <<: *probe
+        profiles: [preflight]
+        command: [kvm, cuda]
+
+    composition-kvm:
+        <<: *probe
+        profiles: [kvm]
+        devices: [/dev/kvm:/dev/kvm:rw]
+        command: [kvm]
+
+    composition-cuda:
+        <<: *probe
+        profiles: [cuda]
+        gpus: all
+        environment:
+            NVIDIA_DRIVER_CAPABILITIES: compute,utility
+        command: [cuda]
+
+    composition-guest: &guest
+        profiles: [guest]
+        build:
+            context: ../../../../dev-tools/composition-qualification
+        network_mode: none
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 64
+        mem_limit: 1g
+        cpus: 2
+        devices: [/dev/kvm:/dev/kvm:rw]
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,noexec,size=32m
+        environment:
+            COMPOSITION_QUALIFICATION_KERNEL_SHA256: ${COMPOSITION_QUALIFICATION_KERNEL_SHA256:-}
+        volumes:
+            - type: bind
+              source: ${COMPOSITION_QUALIFICATION_KERNEL:-/dev/null}
+              target: /guest/kernel
+              read_only: true
+              bind:
+                  create_host_path: false
+
+    composition-guest-gpu:
+        <<: *guest
+        profiles: [guest-gpu]
+        command: [--guest-gpu]
+        mem_limit: 6g
+        ulimits:
+            memlock: 5368709120
+        devices:
+            - /dev/kvm:/dev/kvm:rw
+            - /dev/vfio/vfio:/dev/vfio/vfio:rw
+            - /dev/vfio/${COMPOSITION_QUALIFICATION_GROUP:-unset}:/dev/vfio/${COMPOSITION_QUALIFICATION_GROUP:-unset}:rw
+        environment:
+            COMPOSITION_QUALIFICATION_KERNEL_SHA256: ${COMPOSITION_QUALIFICATION_KERNEL_SHA256:-}
+            COMPOSITION_QUALIFICATION_PCI: ${COMPOSITION_QUALIFICATION_PCI:-}
+            COMPOSITION_QUALIFICATION_GROUP: ${COMPOSITION_QUALIFICATION_GROUP:-}
+            COMPOSITION_QUALIFICATION_GPU_SHA256: ${COMPOSITION_QUALIFICATION_GPU_SHA256:-}
+        volumes:
+            - type: bind
+              source: ${COMPOSITION_QUALIFICATION_KERNEL:-/dev/null}
+              target: /guest/kernel
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${COMPOSITION_QUALIFICATION_GPU_INITRAMFS:-/dev/null}
+              target: /guest/gpu-initramfs
+              read_only: true
+              bind:
+                  create_host_path: false
+
+    composition-guest-test:
+        profiles: [guest-test]
+        image: python:3.12-slim
+        network_mode: none
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        pids_limit: 32
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,noexec,size=32m
+        volumes:
+            - ../../../../dev-tools/composition-qualification:/qualification:ro
+        entrypoint: [python, -B, -E, /qualification/guest-smoke.py]
+        command: [--self-test]

@@ -1,5 +1,7 @@
-export const shapePathParts = (provider: string, path: string): string[] =>
-    path.split('/').filter(part => part && (provider !== 'aws' || !/^(?:(?:Arch-Category|Res)_)?\d+(?:_(?:Light|Dark))?$/i.test(part)))
+export const shapePathParts = (
+    provider: string,
+    path: string,
+): string[] => path.split('/').filter(part => part && (provider !== 'aws' || !/^(?:(?:Arch-Category|Res)_)?\d+(?:_(?:Light|Dark))?$/i.test(part)))
 
 export type ShapeRecord = {
     categoryDirectories?: string[]
@@ -46,8 +48,10 @@ export const isShapeId = (value: string): boolean => value.length <= 512 && valu
     part => /^[a-z0-9][a-z0-9._-]*$/.test(part),
 )
 
-export const shapeDirectories = (shape: ShapeRecord): string[] =>
-    shape.categoryDirectories ?? [shapePathParts(shape.provider, shape.sourcePath).slice(0, -1).join('/')]
+export const shapeDirectories = (shape: ShapeRecord): string[] => shape.categoryDirectories ?? [shapePathParts(shape.provider, shape.sourcePath).slice(
+    0,
+    -1,
+).join('/')]
 
 export const isShapeRecord = (value: unknown): value is ShapeRecord => {
     if (

@@ -30,11 +30,13 @@
         "./connectors": "./src/frontend/connectors/connector-settings.ts",
         "./nodes/basic": "./src/frontend/nodes/basic-node.ts",
         "./nodes/service": "./src/frontend/nodes/service-node.ts",
-        "./styles/service-node": {
+        "./nodes/composition": "./src/frontend/nodes/composition-renderer.ts",
+        "./nodes/composition-frame-sdk": "./src/frontend/nodes/composition-frame-sdk.ts",
+        "./styles/composition": {
             "types": "./src/styles.d.ts",
-            "sass": "./src/frontend/nodes/service-node.scss",
-            "style": "./src/frontend/nodes/service-node.scss",
-            "default": "./src/frontend/nodes/service-node.scss"
+            "sass": "./src/frontend/nodes/composition.scss",
+            "style": "./src/frontend/nodes/composition.scss",
+            "default": "./src/frontend/nodes/composition.scss"
         },
         "./styles/basic-node": {
             "types": "./src/styles.d.ts",
@@ -63,6 +65,13 @@
         "./workspace/context": "./src/workspace/frontend/context/index.ts",
         "./workspace/composer": "./src/workspace/frontend/composer/index.ts",
         "./workspace": "./src/workspace/frontend/workspace/index.ts",
+        "./workspace/composition-management": "./src/workspace/frontend/workspace/workspace-composition-management.ts",
+        "./styles/workspace/composition-management": {
+            "types": "./src/styles.d.ts",
+            "sass": "./src/workspace/frontend/workspace/workspace-composition-management.scss",
+            "style": "./src/workspace/frontend/workspace/workspace-composition-management.scss",
+            "default": "./src/workspace/frontend/workspace/workspace-composition-management.scss"
+        },
         "./styles/workspace": {
             "types": "./src/styles.d.ts",
             "sass": "./src/workspace/frontend/workspace/workspace-canvas.scss",
@@ -190,6 +199,7 @@
         "@lixpi/themes": "workspace:*",
         "@lixpi/ui-kit": "workspace:*",
         "@lixpi/ui-primitives": "workspace:*",
+        "@lixpi/svg-shapes-library": "workspace:*",
         "d3-selection": "3.0.0",
         "dom-to-image-more": "3.11.0"
     },

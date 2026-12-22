@@ -177,6 +177,20 @@ describe('API deployment with native NATS storage', () => {
         }])
     })
 
+    it('deploys the composition registry from the shared key schema without expiring rows', async () => {
+        const { getTableDefinitions } = await import('./db/DynamoDB-tables.ts')
+        const definition = getTableDefinitions().compositionsTable
+        const deployed = resources.find(resource => resource.type === 'aws:dynamodb/table:Table' && resource.inputs.name === definition.name)
+
+        expect(definition).toMatchObject({
+            hashKey: 'pk',
+            rangeKey: 'sk',
+        })
+        expect(deployed?.inputs).toMatchObject(definition)
+        expect(deployed?.inputs).not.toHaveProperty('ttl')
+        expect(deployed?.inputs.deletionProtectionEnabled).toBe(true)
+    })
+
     it('creates domain tables without an application journal or content bucket', () => {
         expect(resources.some(resource => resource.type.startsWith('aws:s3/'))).toBe(false)
         const tables = resources.filter(resource => resource.type === 'aws:dynamodb/table:Table')

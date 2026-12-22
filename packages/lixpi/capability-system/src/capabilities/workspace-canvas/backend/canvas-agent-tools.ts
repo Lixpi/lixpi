@@ -15,8 +15,11 @@ import {
 import {
     CANVAS_SHAPE_CONFIGURATION_PROPERTIES,
     CANVAS_SHAPE_PATCH_PROPERTIES,
-    getCanvasAgentNodeTypes,
 } from './canvas-node-catalog.ts'
+import {
+    type CompositionInstance,
+    type CompositionPin,
+} from '@lixpi/svg-shapes-library/compositions'
 import {
     type CanvasAgentAccess,
     type CanvasAgentDocumentEdit,
@@ -108,6 +111,24 @@ const version = {
     minimum: 0,
     maximum: Number.MAX_SAFE_INTEGER,
 }
+const pin = object(
+    {
+        entryId: {
+            type: 'string',
+            maxLength: 200,
+            pattern: '^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$',
+        },
+        revision: {
+            ...version,
+            minimum: 1,
+        },
+    },
+    ['entryId', 'revision'],
+)
+const configuration = {
+    type: 'object',
+    additionalProperties: true,
+}
 const ids = {
     type: 'array',
     items: identifier,
@@ -150,6 +171,8 @@ const connection = {
     targetNodeId: identifier,
     sourceHandle: side,
     targetHandle: side,
+    sourcePortId: identifier,
+    targetPortId: identifier,
     sourceT: fraction,
     targetT: fraction,
     pathType: {
@@ -264,6 +287,15 @@ const failureGuidance: Record<string, string> = {
     TITLE_REQUIRED: 'Use a nonempty title.',
     INVALID_CANVAS_SHAPE: 'The shape configuration has a missing, unknown or out-of-range field. Use list_canvas_node_types for the accepted fields.',
     CANVAS_NODE_NOT_CONFIGURABLE: 'This node type has no configuration. Use list_canvas_node_types to find configurable node types.',
+    CANVAS_COMPOSITIONS_UNAVAILABLE: 'Composition registry access is unavailable for this workspace.',
+    CANVAS_COMPOSITION_PIN_MISMATCH: 'The registry did not return the requested composition revision.',
+    CANVAS_COMPOSITION_PORT_ENDPOINT_REQUIRED: 'Both typed binding endpoints must be composition nodes.',
+    CANVAS_COMPOSITION_PORT_NOT_FOUND: 'Inspect the exact revisions to find the declared logical ports.',
+    CANVAS_COMPOSITION_PORT_INCOMPATIBLE: 'The port direction, data type or connection multiplicity is incompatible.',
+    CANVAS_COMPOSITION_UPGRADE_REVIEW_REQUIRED: 'The proposed revision has incompatible or unverified changes or requires review.',
+    CANVAS_COMPOSITION_REPAIR_NOT_REQUIRED: 'The old revision remains available. Use an authorized upgrade instead.',
+    INVALID_CANVAS_COMPOSITION_REPAIR: 'A repair requires an unavailable saved pin, an explicit replacement pin and complete replacement configuration.',
+    CANVAS_COMPOSITION_DEPLOYMENT_UNAVAILABLE: 'The existing deployment is unavailable to this visual placement.',
     CANVAS_LAYOUT_CONFLICT: 'The proposed change introduces or worsens canvas layout conflicts. Review the conflicting nodes and suggested coordinates, then preview or submit a corrected edit.',
     CANVAS_LAYOUT_NESTED_SELECTION: 'A layout selection must not include both a node and one of its descendants. Lay out the group or its children separately.',
     CANVAS_LAYOUT_PREVIEW_STALE: 'The canvas changed after this preview. Request a new preview against the current revision.',
@@ -320,10 +352,16 @@ const toolDefinitions: Record<string, ToolDefinition> = {
             ),
     },
     list_canvas_node_types: {
-        description: 'List every canvas node type: what it holds, whether an Asset backs it, the tool and kind that place it, and the configuration schema of configurable types. Use it to choose the node type that matches a requested canvas object.',
+        description: 'List every canvas node type and the live authorized composition revisions, configuration contracts, logical ports and available operations. Use it to choose the node type and exact revision for a requested canvas object.',
         schema: object({}),
         intent: 'inspect',
-        run: async () => ({ nodeTypes: getCanvasAgentNodeTypes() }),
+        run: async operations => await operations.listNodeTypes(),
+    },
+    get_canvas_composition: {
+        description: 'Retrieve an authorized composition revision by exact pin, including configuration fields, dependencies, operations, examples and typed ports.',
+        schema: object({ pin }, ['pin']),
+        intent: 'inspect',
+        run: async (operations, input) => await operations.getComposition(input.pin as CompositionPin),
     },
     navigate_canvas: {
         description: 'Pan, zoom or center your canvas camera. Use a world-space center, relative pan offset or a focus node ID. People following you see the camera move.',
@@ -517,7 +555,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editGeometry(input.nodes as CanvasNodePatch[]),
     },
     edit_canvas_connection: {
-        description: 'Create, update or remove a canvas connection. Connect takes the two endpoint node IDs. Update and disconnect take the existing edge ID. Omit handles and pathType to use the current canvas defaults. Explicit pathType accepts horizontal-bezier (curved) or orthogonal (right-angled). The default orthogonal router attempts to avoid nodes but may not find a route. Set a handle or path type only when requested. After edits, inspect the canvas and check that every intended connection is saved; retry stale writes against the latest state. A completed edit confirms the saved graph, not successful rendering.',
+        description: 'Create, update or remove a canvas connection. Connect takes the two endpoint node IDs. Include sourcePortId and targetPortId to create a typed composition binding. Update and disconnect take the existing edge ID. Omit handles and pathType to use the current canvas defaults. Explicit pathType accepts horizontal-bezier (curved) or orthogonal (right-angled). The default orthogonal router attempts to avoid nodes but may not find a route. Set a handle or path type only when requested. After edits, inspect the canvas and check that every intended connection is saved; retry stale writes against the latest state.',
         schema: union([
             object(
                 {
@@ -546,7 +584,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editConnection(input as CanvasConnectionEdit),
     },
     create_canvas_node: {
-        description: 'Create a workspace document and place it on the canvas, draw a native shape, place an available Asset, or duplicate an existing node. Use it when the person asks for a canvas result or the active workflow needs a shared placement. Otherwise deliver requested content in the conversation reply. Each kind accepts its own fields. A document takes a title. A rectangle or ellipse takes the top-level fields text for its label and textColor for its label color. Put fill, radius, border and shadow inside style. Omitted style fields use the canvas theme. Supply exact world coordinates or a position relative to a parent. An overlapping position is rejected with layout feedback. Omit position to find a free position near your camera center.',
+        description: 'Create a workspace document, draw a native shape, place an available Asset or composition revision, or duplicate an existing node. A composition takes an exact authorized pin and configuration and can reference an existing authorized deployment. Placement does not allocate compute. Use this tool when the person asks for a canvas result or the active workflow needs a shared placement. Otherwise deliver requested content in the conversation reply. A document takes a title. Shapes take their text, textColor and style. Supply exact world coordinates or a position relative to a parent. An overlapping position is rejected with layout feedback. Omit position to find a free position near your camera center.',
         schema: union([
             object(
                 {
@@ -581,6 +619,16 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                 },
                 ['kind', 'sourceNodeId'],
             ),
+            object(
+                {
+                    ...placement,
+                    kind: { const: 'composition' },
+                    pin,
+                    configuration,
+                    deploymentId: identifier,
+                },
+                ['kind', 'pin', 'configuration'],
+            ),
         ]),
         intent: 'execute',
         run: async (operations, input) => await operations.place(
@@ -597,17 +645,27 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                         ...(input.text === undefined ? {} : { text: input.text as string }),
                         ...(input.textColor === undefined ? {} : { textColor: input.textColor as string }),
                     } }
-                    : input.kind === 'asset'
-                        ? { assetId: input.assetId as string }
-                        : { sourceNodeId: input.sourceNodeId as string },
+                    : input.kind === 'composition'
+                        ? { composition: {
+                            pin: input.pin as CompositionPin,
+                            configuration: input.configuration as CompositionInstance['configuration'],
+                            ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId as string }),
+                        } }
+                        : input.kind === 'asset'
+                            ? { assetId: input.assetId as string }
+                            : { sourceNodeId: input.sourceNodeId as string },
         ),
     },
     configure_canvas_node: {
-        description: 'Change a canvas node\'s configuration. For shapes, change the shape kind, style or text. Omitted fields keep their current value. Set fill, border, shadow, text or textColor to null to remove them. Use list_canvas_node_types for the configurable types and accepted values.',
+        description: 'Change a canvas node\'s configuration. For a composition, supply changed configuration fields and an exact pin only when the user requests a revision upgrade. To explicitly repair a missing or inaccessible pin, set repair true, supply the user-selected replacement pin and complete replacement configuration. Repair requires human approval and checks all saved bindings. Set deploymentId to null only to remove the visual deployment reference when requested. For shapes, change the shape kind, style or text. Omitted fields keep their current value. Set fill, border, shadow, text or textColor to null to remove them. Use list_canvas_node_types for the configurable types and accepted values.',
         schema: object(
             {
                 nodeId: identifier,
                 ...CANVAS_SHAPE_PATCH_PROPERTIES,
+                configuration,
+                pin,
+                deploymentId: nullable(identifier),
+                repair: { type: 'boolean' },
             },
             ['nodeId'],
         ),
@@ -618,7 +676,15 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                 ...patch
             } = input
 
-            return await operations.configure(nodeId as string, patch as CanvasShapePatch)
+            return await operations.configure(
+                nodeId as string,
+                patch as CanvasShapePatch & {
+                    configuration?: Record<string, unknown>
+                    pin?: CompositionPin
+                    deploymentId?: string | null
+                    repair?: boolean
+                },
+            )
         },
     },
     delete_canvas_node: {

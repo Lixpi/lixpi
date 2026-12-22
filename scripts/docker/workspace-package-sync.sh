@@ -72,8 +72,8 @@ supervise() {
 
     while true; do
         if ! kill -0 "$cmd_pid" 2>/dev/null; then
-            wait "$cmd_pid" || true
-            code=$?
+            code=0
+            wait "$cmd_pid" || code=$?
             kill -TERM "$watch_pid" 2>/dev/null || true
             log "service command exited with $code, stopping"
             return "$code"
@@ -127,6 +127,12 @@ case "$mode" in
 
         sync_once
         log "synced $HOST_PACKAGES_DIR into $SERVICE_PACKAGES_DIR"
+
+        # pnpm can replace its manifest with an atomic rename. Keep that path
+        # writable and refresh it once per start, before installation begins.
+        if [ -f /usr/src/host-packages/pnpm-workspace.yaml ]; then
+            cp /usr/src/host-packages/pnpm-workspace.yaml /usr/src/service/pnpm-workspace.yaml
+        fi
 
         "$0" watch &
         watch_pid=$!

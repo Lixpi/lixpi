@@ -1,0 +1,20 @@
+{
+    "schemaVersion": 1,
+    "pin": { "entryId": "examples/model-inspector", "revision": 1 },
+    "name": "Model inspector",
+    "description": "Connect the model output of a training workflow to inspect its revision.",
+    "tags": ["training", "model", "revision"],
+    "requires": { "primitives": ["stack", "text"], "capabilities": [] },
+    "configuration": { "title": { "type": "string", "default": "Trained model" } },
+    "ports": [{ "id": "model", "direction": "input", "dataType": "model/revision" }],
+    "dataTypes": { "model/revision": { "type": "string" } },
+    "dependencies": [],
+    "layout": {
+        "type": "stack", "surface": "card", "children": [
+            { "type": "text", "role": "title", "value": { "bind": "configuration", "name": "title" } },
+            { "type": "text", "role": "body", "value": { "bind": "input", "name": "model" } }
+        ]
+    },
+    "examples": [{ "id": "sample", "name": "Training output", "configuration": { "title": "Trained model" }, "inputs": { "model": "sample-model-7" } }],
+    "provenance": { "publisher": "Lixpi", "license": "MIT" }
+}

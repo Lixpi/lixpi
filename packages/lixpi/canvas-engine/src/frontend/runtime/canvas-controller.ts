@@ -65,8 +65,6 @@ import { NodeHandles } from './node-handles.ts'
 import { CanvasNodeClicks } from './node-clicks.ts'
 import {
     CanvasScrollActivation,
-    defaultCanvasActivationHint,
-    type CanvasActivationHint,
     type CanvasScrollCapture,
 } from './scroll-activation.ts'
 import {
@@ -133,7 +131,6 @@ export type CanvasOptions = {
     autoFit?: boolean
     fit?: CanvasFitOptions
     scrollCapture?: CanvasScrollCapture
-    activationHint?: CanvasActivationHint | false
     // Places nodes and routes edges from the scene's graph. Positions, ports
     // and routes in supplied snapshots are replaced by the layout.
     layout?: CanvasGraphLayoutOptions | false
@@ -867,7 +864,6 @@ export class CanvasController {
         this.scrollActivation = mode === 'on-activate'
             ? new CanvasScrollActivation({
                 root: this.options.root,
-                hint: this.options.activationHint ?? defaultCanvasActivationHint,
                 getNoWheelClassName: () => this.viewport?.getConfig().noWheelClassName ?? 'nowheel',
             })
             : null

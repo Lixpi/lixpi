@@ -7,6 +7,11 @@
     "main": "./src/client.ts",
     "exports": {
         ".": "./src/client.ts",
+        "./compositions": "./src/compositions.ts",
+        "./composition-compatibility": "./src/composition-compatibility.ts",
+        "./composition-graph": "./src/composition-graph.ts",
+        "./composition-release": "./src/composition-release.ts",
+        "./public-composition-client": "./src/public-composition-client.ts",
         "./contracts": "./src/contracts.ts",
         "./publisher": "./src/publisher.ts"
     },

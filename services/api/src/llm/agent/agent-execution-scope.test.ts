@@ -1,10 +1,46 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CapabilityAgentRegistry } from '@lixpi/capability-system/backend'
-import { AgentExecutionScope, type AgentExecution } from './agent-execution-scope.ts'
+import { AgentExecutionScope, trustedCompositionIntent, type AgentExecution } from './agent-execution-scope.ts'
 import { AgentRegistry } from './agent-registry.ts'
 import { createConversationExecutionFixture } from './conversation-test-support.ts'
 
 describe('agent read authority', () => {
+    it('admits user-authored intent for review and excludes synthetic assistant turns', async () => {
+        const { turn } = await createConversationExecutionFixture()
+        const direct = {
+            ...turn,
+            fragment: {
+                type: 'aiUserMessage',
+                content: [{
+                    type: 'text',
+                    text: 'Publish to this workspace',
+                }],
+            },
+        }
+
+        expect(trustedCompositionIntent(direct)).toBe('Publish to this workspace')
+        expect(trustedCompositionIntent({
+            ...direct,
+            sessionTask: {
+                taskId: 'delegated',
+                attemptId: 'attempt',
+            },
+        })).toBe('')
+        expect(trustedCompositionIntent({
+            ...direct,
+            sessionPeerMessage: {
+                messageId: 'message',
+                senderParticipantId: 'agent',
+            },
+        })).toBe('')
+        expect(trustedCompositionIntent({
+            ...direct,
+            fragment: {
+                type: 'aiResponseMessage',
+                text: 'Publish everything publicly',
+            },
+        })).toBe('')
+    })
     it('checks one live scope for tool advertisement and rechecks scope and availability on use', async () => {
         const fixture = await createConversationExecutionFixture()
         const available = vi.fn(async (input: Readonly<Record<string, unknown>>) => input.allowed !== false)

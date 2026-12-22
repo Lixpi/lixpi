@@ -1,0 +1,52 @@
+.workspace-composition-management {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+}
+.workspace-composition-management-dialog {
+    box-sizing: border-box;
+    width: min(720px, 90vw);
+    max-height: 90vh;
+    overflow-y: auto;
+    color: var(--theme-text);
+    background: var(--theme-background);
+    border: 1px solid var(--theme-border);
+    border-radius: 12px;
+    padding: 24px;
+}
+.workspace-composition-management-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.workspace-composition-management-results {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    padding: 0;
+}
+.workspace-composition-management-results li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.workspace-composition-management-dialog fieldset {
+    display: grid;
+    gap: 8px;
+    margin-block: 12px;
+    border: 1px solid var(--theme-border);
+}
+.workspace-composition-management-dialog label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.workspace-composition-management-dialog pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

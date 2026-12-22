@@ -29,6 +29,7 @@
         "@lixpi/nats-service": "workspace:*",
         "@lixpi/nats-subject-registry": "workspace:*",
         "@lixpi/prosemirror": "workspace:*",
+        "@lixpi/svg-shapes-library": "workspace:*",
         "@lixpi/themes": "workspace:*",
         "@lixpi/usage-reporter": "workspace:*",
         "@lixpi/markdown-stream-parser": "0.0.3-34",

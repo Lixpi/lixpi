@@ -55,6 +55,8 @@ import {
     type CanvasToolExecution,
 } from './canvas-tool-scope.ts'
 import { AgentToolInvocation } from '../llm/agent/agent-tool-invocation.ts'
+import { workspaceAgentConfiguration } from '../llm/agent/workspace-agent-configuration-adapters.ts'
+import { workspaceAgentConfigurationKey } from '../llm/agent/workspace-agent-configuration.ts'
 import {
     apiDocumentKinds,
     documentKindForAsset,
@@ -166,8 +168,48 @@ class CanvasAgentAdapter {
             return await work()
         }
 
+        let upgradePolicyRevision: number | undefined
+        const compositions = await canvasCollaboration.getCompositionAccess({
+            userId,
+            workspaceId,
+            organizationId,
+        })
+
+        if (compositions)
+            compositions.setUpgradePolicyRevision = revision => {
+                if (
+                    !Number.isSafeInteger(revision)
+                    || revision < 0
+                )
+                    throw new Error('INVALID_COMPOSITION_POLICY')
+
+                upgradePolicyRevision = revision
+            }
+
+        const upgradeFences = async () => {
+            const fences = await assertCurrent()
+
+            if (upgradePolicyRevision === undefined)
+                return fences
+
+            const snapshot = await workspaceAgentConfiguration().compositionPolicy(workspaceId, userId)
+
+            if (snapshot.revision !== upgradePolicyRevision)
+                throw new Error('COMPOSITION_PROPOSAL_CHANGED')
+
+            const policyFences = snapshot.fences.filter(
+                operation => operation.type === 'check' && operation.key.sk === workspaceAgentConfigurationKey,
+            )
+
+            if (policyFences.length !== 1)
+                throw new Error('INVALID_COMPOSITION_POLICY')
+
+            // CanvasCollaboration already includes the workspace access fences.
+            return [...fences, ...policyFences]
+        }
         const session: CanvasAgentSession = {
             requestId,
+            compositions,
             signal: owner.abort.signal,
             preparePublicMedia: async url => {
                 if (!containsCanvasMediaUrl(execution.turn.fragment, url))
@@ -288,7 +330,8 @@ class CanvasAgentAdapter {
                             leases.map(lease => [lease.target, lease.leaseId]),
                         ),
                     },
-                    assertCurrent,
+                    upgradePolicyRevision === undefined ? assertCurrent : upgradeFences,
+                    ...(upgradePolicyRevision === undefined ? [] : [upgradePolicyRevision] as const),
                 ),
             ),
             createDocument: async (
