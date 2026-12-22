@@ -40,8 +40,12 @@
     }
 }
 
-.ui-composition [hidden] { display: none; }
-.workspace-composition-node [hidden] { display: none; }
+.ui-composition [hidden] {
+    display: none;
+}
+.workspace-composition-node [hidden] {
+    display: none;
+}
 
 .workspace-composition-node,
 .workspace-composition-node .ui-composition,

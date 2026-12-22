@@ -25,7 +25,10 @@ import {
     type CompositionValue,
 } from './compositions.ts'
 
-export type CompositionLoader = (pin: CompositionPin, signal?: AbortSignal) => Promise<unknown>
+export type CompositionLoader = (
+    pin: CompositionPin,
+    signal?: AbortSignal,
+) => Promise<unknown>
 
 export type CompositionGraph = {
     root: CompositionPin
@@ -42,7 +45,10 @@ const nestedCompositions = (layout: CompositionLayout): CompositionNode[] => {
     return layout.type === 'stack' ? layout.children.flatMap(nestedCompositions) : []
 }
 
-const layoutSize = (layout: CompositionLayout, nested: (pin: CompositionPin) => number): number => {
+const layoutSize = (
+    layout: CompositionLayout,
+    nested: (pin: CompositionPin) => number,
+): number => {
     if (layout.type === 'composition')
         return nested(layout.pin)
 
@@ -59,20 +65,34 @@ const validateSlot = (
     path: string,
 ): CompositionIssue[] => {
     if (!isCompositionBinding(value))
-        return validateCompositionValue(target, value, path)
+        return validateCompositionValue(
+            target,
+            value,
+            path,
+        )
 
     const source = compositionBindingField(parent, value)
 
-    if (!source || !compositionFieldAccepts(target.type, source.type))
-        return [{ path, message: `Expected a ${target.type} binding` }]
+    if (
+        !source
+        || !compositionFieldAccepts(target.type, source.type)
+    )
+        return [{
+            path,
+            message: `Expected a ${target.type} binding`,
+        }]
 
     // Input payloads arrive at runtime, so they cannot satisfy required configuration.
     const available = value.bind === 'configuration'
         && !value.path
         && (source.required || source.default !== undefined)
 
-    return required && !available
-        ? [{ path, message: 'A required field is bound to a value that can be missing' }]
+    return required
+        && !available
+        ? [{
+            path,
+            message: 'A required field is bound to a value that can be missing',
+        }]
         : []
 }
 
@@ -86,7 +106,10 @@ const validateNesting = (
 
     for (const key of Object.keys(node.configuration))
         if (!Object.hasOwn(child.configuration, key))
-            issues.push({ path: `${path}.configuration.${key}`, message: 'Unknown field' })
+            issues.push({
+                path: `${path}.configuration.${key}`,
+                message: 'Unknown field',
+            })
 
     for (const [key, field] of Object.entries(child.configuration)) {
         const required = Boolean(field.required) && field.default === undefined
@@ -100,7 +123,10 @@ const validateNesting = (
                 `${path}.configuration.${key}`,
             ))
         else if (required)
-            issues.push({ path: `${path}.configuration.${key}`, message: 'Required field is missing' })
+            issues.push({
+                path: `${path}.configuration.${key}`,
+                message: 'Required field is missing',
+            })
     }
 
     const inputs = node.inputs ?? {}
@@ -110,26 +136,46 @@ const validateNesting = (
         const port = child.ports.find(candidate => candidate.id === id && candidate.direction === 'input')
 
         if (!port) {
-            issues.push({ path: inputPath, message: 'Unknown input port' })
+            issues.push({
+                path: inputPath,
+                message: 'Unknown input port',
+            })
+
             continue
         }
 
-        if (isCompositionBinding(value) && value.bind === 'input' && !value.path) {
+        if (
+            isCompositionBinding(value)
+            && value.bind === 'input'
+            && !value.path
+        ) {
             const source = parent.ports.find(candidate => candidate.id === value.name && candidate.direction === 'input')
 
             if (source?.dataType !== port.dataType)
-                issues.push({ path: inputPath, message: `Expected ${port.dataType}` })
+                issues.push({
+                    path: inputPath,
+                    message: `Expected ${port.dataType}`,
+                })
         }
 
         const schema = Object.hasOwn(child.dataTypes ?? {}, port.dataType) ? child.dataTypes![port.dataType] : undefined
 
         if (schema)
-            issues.push(...validateSlot(parent, schema, value, false, inputPath))
+            issues.push(...validateSlot(
+                parent,
+                schema,
+                value,
+                false,
+                inputPath,
+            ))
     }
 
     for (const id of child.requiredInputs ?? [])
         if (!Object.hasOwn(inputs, id))
-            issues.push({ path: `${path}.inputs.${id}`, message: 'Required input is missing' })
+            issues.push({
+                path: `${path}.inputs.${id}`,
+                message: 'Required input is missing',
+            })
 
     return issues
 }
@@ -142,7 +188,10 @@ class CompositionGraphResolver {
     private readonly sizes = new Map<string, number>()
     private readonly active = new Set<string>()
 
-    constructor(load: CompositionLoader, signal?: AbortSignal) {
+    constructor(
+        load: CompositionLoader,
+        signal?: AbortSignal,
+    ) {
         this.load = load
         this.signal = signal
     }
@@ -151,7 +200,11 @@ class CompositionGraphResolver {
         const key = compositionPinKey(pin)
 
         if (this.active.has(key))
-            throw new CompositionError('cycle', 'Composition dependencies contain a cycle', pin)
+            throw new CompositionError(
+                'cycle',
+                'Composition dependencies contain a cycle',
+                pin,
+            )
 
         if (this.manifests.has(key))
             return
@@ -160,7 +213,11 @@ class CompositionGraphResolver {
             this.active.size >= compositionLimits.graphDepth
             || this.active.size + this.manifests.size >= compositionLimits.graphEntries
         )
-            throw new CompositionError('limit', 'Composition dependencies exceed the supported size', pin)
+            throw new CompositionError(
+                'limit',
+                'Composition dependencies exceed the supported size',
+                pin,
+            )
 
         this.signal?.throwIfAborted()
         this.active.add(key)
@@ -169,30 +226,56 @@ class CompositionGraphResolver {
 
         // An alias or newest revision must never replace a saved pin.
         if (compositionPinKey(manifest.pin) !== key)
-            throw new CompositionError('integrity', 'The registry returned another composition revision', pin)
+            throw new CompositionError(
+                'integrity',
+                'The registry returned another composition revision',
+                pin,
+            )
 
         for (const dependency of manifest.dependencies)
             await this.visit(dependency)
 
-        const height = 1 + Math.max(0, ...manifest.dependencies.map(dependency => this.heights.get(compositionPinKey(dependency))!))
+        const height = 1 + Math.max(0, ...manifest.dependencies.map(
+            dependency => this.heights.get(
+                compositionPinKey(dependency),
+            )!,
+        ))
         const size = layoutSize(
             manifest.layout,
-            dependency => this.sizes.get(compositionPinKey(dependency))!,
+            dependency => this.sizes.get(
+                compositionPinKey(dependency),
+            )!,
         )
 
         // Shared dependencies load once but can still expand many times.
-        if (height > compositionLimits.graphDepth || size > compositionLimits.expandedNodes)
-            throw new CompositionError('limit', 'Expanded composition exceeds the supported size', pin)
+        if (
+            height > compositionLimits.graphDepth
+            || size > compositionLimits.expandedNodes
+        )
+            throw new CompositionError(
+                'limit',
+                'Expanded composition exceeds the supported size',
+                pin,
+            )
 
-        const issues = nestedCompositions(manifest.layout).flatMap(node =>
-            validateNesting(
-                manifest,
-                this.manifests.get(compositionPinKey(node.pin))!,
-                node,
-            ))
+        const issues = nestedCompositions(manifest.layout).flatMap(
+            node =>
+                validateNesting(
+                    manifest,
+                    this.manifests.get(
+                        compositionPinKey(node.pin),
+                    )!,
+                    node,
+                ),
+        )
 
         if (issues.length)
-            throw new CompositionError('invalid', 'Invalid nested composition', pin, issues)
+            throw new CompositionError(
+                'invalid',
+                'Invalid nested composition',
+                pin,
+                issues,
+            )
 
         this.heights.set(key, height)
         this.sizes.set(key, size)
@@ -288,14 +371,21 @@ type CompositionScope = {
     inputs: Record<string, unknown>
 }
 
-const readValue = (scope: CompositionScope, value: CompositionValue | undefined): unknown => {
+const readValue = (
+    scope: CompositionScope,
+    value: CompositionValue | undefined,
+): unknown => {
     if (!isCompositionBinding(value))
         return value
 
     let current: unknown = value.bind === 'configuration' ? scope.configuration : scope.inputs
 
     for (const key of [value.name, ...(value.path ?? [])]) {
-        if (typeof current !== 'object' || current === null || !Object.hasOwn(current, key))
+        if (
+            typeof current !== 'object'
+            || current === null
+            || !Object.hasOwn(current, key)
+        )
             return undefined
 
         current = (current as Record<string, unknown>)[key]
@@ -304,18 +394,25 @@ const readValue = (scope: CompositionScope, value: CompositionValue | undefined)
     return current
 }
 
-const readText = (scope: CompositionScope, value: CompositionValue | undefined): CompositionTextValue | undefined => {
+const readText = (
+    scope: CompositionScope,
+    value: CompositionValue | undefined,
+): CompositionTextValue | undefined => {
     const text = readValue(scope, value)
 
     if (typeof text === 'number')
         return String(text)
 
-    return (text as CompositionTextValue | undefined)?.length ? text as CompositionTextValue : undefined
+    return (text as CompositionTextValue | undefined)?.length ? (text as CompositionTextValue) : undefined
 }
 
-const readEntries = (scope: CompositionScope, values: Record<string, CompositionValue>): Record<string, unknown> =>
+const readEntries = (
+    scope: CompositionScope,
+    values: Record<string, CompositionValue>,
+): Record<string, unknown> =>
     Object.fromEntries(
-        Object.entries(values)
+        Object
+            .entries(values)
             .map(([key, value]) => [key, readValue(scope, value)])
             .filter(([, value]) => value !== undefined),
     )
@@ -328,7 +425,12 @@ const createScope = (
     const issues = validateCompositionInputs(manifest, inputs)
 
     if (issues.length)
-        throw new CompositionError('invalid', 'Invalid composition input', manifest.pin, issues)
+        throw new CompositionError(
+            'invalid',
+            'Invalid composition input',
+            manifest.pin,
+            issues,
+        )
 
     return {
         manifest,
@@ -346,10 +448,19 @@ const materialize = (
 
     switch (layout.type) {
         case 'stack': {
-            const children = layout.children.flatMap(child => materialize(graph, scope, child) ?? [])
+            const children = layout.children.flatMap(
+                child => materialize(
+                    graph,
+                    scope,
+                    child,
+                ) ?? [],
+            )
 
             // An empty body or header should not leave padding behind.
-            if (!children.length && layout.surface !== 'card')
+            if (
+                !children.length
+                && layout.surface !== 'card'
+            )
                 return undefined
 
             return {
@@ -366,29 +477,53 @@ const materialize = (
         case 'text': {
             const value = readText(scope, layout.value)
 
-            return value && { type: 'text', role: layout.role, value }
+            return (
+                value && {
+                    type: 'text',
+                    role: layout.role,
+                    value,
+                }
+            )
         }
         case 'artwork': {
             const value = readValue(scope, layout.value) as CompositionArtworkValue | undefined
 
-            return value && { type: 'artwork', value, label: readText(scope, layout.label) }
+            return (
+                value && {
+                    type: 'artwork',
+                    value,
+                    label: readText(scope, layout.label),
+                }
+            )
         }
         case 'facts': {
             const value = readValue(scope, layout.value) as CompositionFact[] | undefined
 
-            return value?.length ? { type: 'facts', value } : undefined
+            return value?.length ? {
+                type: 'facts',
+                value,
+            } : undefined
         }
         case 'status': {
             const value = readText(scope, layout.value)
 
-            return value && { type: 'status', value, tone: layout.tone ?? 'neutral' }
+            return (
+                value && {
+                    type: 'status',
+                    value,
+                    tone: layout.tone ?? 'neutral',
+                }
+            )
         }
         case 'progress': {
             const value = readValue(scope, layout.value) as number | undefined
 
             return value === undefined ? undefined : {
                 type: 'progress',
-                value: Math.min(layout.maximum, Math.max(0, value)),
+                value: Math.min(
+                    layout.maximum,
+                    Math.max(0, value),
+                ),
                 maximum: layout.maximum,
                 label: readText(scope, layout.label) ?? manifest.name,
             }
@@ -422,21 +557,38 @@ const materialize = (
                 inputs: scope.inputs,
             }
         case 'composition': {
-            const child = graph.manifests.get(compositionPinKey(layout.pin))
+            const child = graph.manifests.get(
+                compositionPinKey(layout.pin),
+            )
 
             if (!child)
-                throw new CompositionError('unavailable', 'Composition is unavailable', layout.pin)
+                throw new CompositionError(
+                    'unavailable',
+                    'Composition is unavailable',
+                    layout.pin,
+                )
 
             const configuration = Object.fromEntries(
-                Object.entries(readEntries(scope, layout.configuration)).map(([key, value]) => [
-                    key,
-                    child.configuration[key]?.type === 'text' && typeof value === 'number' ? String(value) : value,
-                ]),
+                Object.entries(
+                    readEntries(scope, layout.configuration),
+                ).map(
+                    ([key, value]) => [
+                        key,
+                        child.configuration[key]?.type === 'text'
+                            && typeof value === 'number'
+                            ? String(value)
+                            : value,
+                    ],
+                ),
             )
 
             return materialize(
                 graph,
-                createScope(child, configuration, readEntries(scope, layout.inputs ?? {})),
+                createScope(
+                    child,
+                    configuration,
+                    readEntries(scope, layout.inputs ?? {}),
+                ),
                 child.layout,
             )
         }
@@ -452,14 +604,27 @@ export const materializeComposition = (
         pin,
         configuration,
     } = parseCompositionInstance(instance)
-    const manifest = graph.manifests.get(compositionPinKey(pin))
+    const manifest = graph.manifests.get(
+        compositionPinKey(pin),
+    )
 
-    if (!manifest || compositionPinKey(graph.root) !== compositionPinKey(pin))
-        throw new CompositionError('unavailable', 'Composition is unavailable', pin)
+    if (
+        !manifest
+        || compositionPinKey(graph.root) !== compositionPinKey(pin)
+    )
+        throw new CompositionError(
+            'unavailable',
+            'Composition is unavailable',
+            pin,
+        )
 
     return materialize(
         graph,
-        createScope(manifest, configuration, inputs),
+        createScope(
+            manifest,
+            configuration,
+            inputs,
+        ),
         manifest.layout,
     )
 }

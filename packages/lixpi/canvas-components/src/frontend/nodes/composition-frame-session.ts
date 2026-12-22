@@ -145,7 +145,9 @@ export class CompositionFrameSession {
         ))
             throw new Error('The inputs for this interface are too large or are not plain data.')
 
-        this.capabilities = new Set(options.grants.filter(grant => hello.capabilities.includes(grant)))
+        this.capabilities = new Set(
+            options.grants.filter(grant => hello.capabilities.includes(grant)),
+        )
         this.welcome = {
             protocol: COMPOSITION_FRAME_PROTOCOL,
             type: 'welcome',
@@ -287,7 +289,10 @@ export class CompositionFrameSession {
                 break
             case 'resize':
                 this.options.onResize?.(
-                    Math.min(Math.ceil(message.height), this.limits.maxHeight),
+                    Math.min(
+                        Math.ceil(message.height),
+                        this.limits.maxHeight,
+                    ),
                 )
 
                 break
@@ -306,7 +311,9 @@ export class CompositionFrameSession {
 
                 break
             case 'error':
-                this.options.onError?.(message.message.slice(0, 1000))
+                this.options.onError?.(
+                    message.message.slice(0, 1000),
+                )
         }
     }
 
@@ -335,7 +342,7 @@ export class CompositionFrameSession {
         this.usedRequests.add(requestId)
 
         const fail = (error: string): void =>
-            this.send({
+            void this.send({
                 type: 'result',
                 requestId,
                 ok: false,
@@ -363,12 +370,16 @@ export class CompositionFrameSession {
         this.operations.set(requestId, controller)
 
         try {
-            const aborted = new Promise<never>((_, reject) =>
-                controller.signal.addEventListener(
-                    'abort',
-                    () => reject(new Error('aborted')),
-                    { once: true },
-                ))
+            const aborted = new Promise<never>(
+                (_, reject) =>
+                    controller.signal.addEventListener(
+                        'abort',
+                        () => reject(
+                            new Error('aborted'),
+                        ),
+                        { once: true },
+                    ),
+            )
             const value = await Promise.race([
                 onOperation(
                     {

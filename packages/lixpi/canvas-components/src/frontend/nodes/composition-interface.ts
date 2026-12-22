@@ -76,8 +76,11 @@ export const compositionInterfaceGrants = (
     ...(declared.capabilities.includes('outputs')
         ? manifest.ports.filter(port => port.direction === 'output').map(port => `output:${port.id}` as const)
         : []),
-    ...(declared.capabilities.includes('operations') && host.invoke
-        ? (manifest.operations ?? []).filter(operation => host.operations?.includes(operation.id)).map(operation => `operation:${operation.id}` as const)
+    ...(declared.capabilities.includes('operations')
+        && host.invoke
+        ? (manifest.operations ?? []).filter(operation => host.operations?.includes(operation.id)).map(
+            operation => `operation:${operation.id}` as const,
+        )
         : []),
 ]
 
@@ -282,7 +285,9 @@ export class CompositionInterfaceView {
         if (changed)
             this.frame?.setConfiguration(configuration)
 
-        for (const [portId, value] of Object.entries(this.portInputs()))
+        for (const [portId, value] of Object.entries(
+            this.portInputs(),
+        ))
             if (JSON.stringify(value) !== JSON.stringify(previous[portId]))
                 this.frame?.setInput(portId, value)
     }

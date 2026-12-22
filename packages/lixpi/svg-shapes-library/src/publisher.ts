@@ -70,15 +70,24 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
     const entries = new Map<string, CompositionManifest[]>()
 
     for (const path of (await walkFiles(revisionsRoot)).filter(file => file.endsWith('.json'))) {
-        const bytes = await readFile(join(revisionsRoot, path))
-        const manifest = parseCompositionManifest(JSON.parse(bytes.toString('utf8')))
+        const bytes = await readFile(
+            join(revisionsRoot, path),
+        )
+        const manifest = parseCompositionManifest(
+            JSON.parse(
+                bytes.toString('utf8'),
+            ),
+        )
 
         if (path !== `${manifest.pin.entryId}/${manifest.pin.revision}.json`)
             throw new Error(`Invalid composition path: ${path}`)
 
         const key = compositionPinKey(manifest.pin)
         manifests.set(key, manifest)
-        digests.set(key, sha256(bytes))
+        digests.set(
+            key,
+            sha256(bytes),
+        )
         entries.set(
             manifest.pin.entryId,
             [...(entries.get(manifest.pin.entryId) ?? []), manifest].sort((a, b) => a.pin.revision - b.pin.revision),
@@ -88,9 +97,15 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
     await mkdir(entriesRoot, { recursive: true })
 
     for (const path of (await walkFiles(entriesRoot)).filter(file => file.endsWith('.json'))) {
-        const history: unknown = JSON.parse(await readFile(join(entriesRoot, path), 'utf8'))
+        const history: unknown = JSON.parse(await readFile(
+            join(entriesRoot, path),
+            'utf8',
+        ))
 
-        if (!isCompositionHistory(history) || path !== `${history.entryId}.json`)
+        if (
+            !isCompositionHistory(history)
+            || path !== `${history.entryId}.json`
+        )
             throw new Error(`Invalid composition history: ${path}`)
 
         for (const entry of history.revisions) {
@@ -102,7 +117,10 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
             if (!digests.has(key))
                 throw new Error(`Published composition is missing: ${key}`)
 
-            if (entry.sha256 && entry.sha256 !== digests.get(key))
+            if (
+                entry.sha256
+                && entry.sha256 !== digests.get(key)
+            )
                 throw new Error(`Published composition changed: ${key}`)
         }
     }
@@ -111,7 +129,9 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
         await resolveCompositionGraph(
             manifest.pin,
             async pin => {
-                const dependency = manifests.get(compositionPinKey(pin))
+                const dependency = manifests.get(
+                    compositionPinKey(pin),
+                )
 
                 if (!dependency)
                     throw new Error(`Missing composition dependency: ${key} requires ${compositionPinKey(pin)}`)
@@ -121,9 +141,14 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
         )
 
         for (const artifact of manifest.artifacts ?? []) {
-            const bytes = await readFile(join(root, artifact.path))
+            const bytes = await readFile(
+                join(root, artifact.path),
+            )
 
-            if (bytes.length !== artifact.bytes || sha256(bytes) !== artifact.sha256)
+            if (
+                bytes.length !== artifact.bytes
+                || sha256(bytes) !== artifact.sha256
+            )
                 throw new Error(`Composition artifact does not match its pin: ${key} requires ${artifact.path}`)
         }
     }
@@ -134,12 +159,19 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
         const history: CompositionHistory = {
             schemaVersion: 1,
             entryId,
-            revisions: revisions.map(manifest => ({
-                revision: manifest.pin.revision,
-                sha256: digests.get(compositionPinKey(manifest.pin)),
-            })),
+            revisions: revisions.map(
+                manifest => ({
+                    revision: manifest.pin.revision,
+                    sha256: digests.get(
+                        compositionPinKey(manifest.pin),
+                    ),
+                }),
+            ),
         }
-        await writeJson(join(entriesRoot, `${entryId}.json`), history)
+        await writeJson(
+            join(entriesRoot, `${entryId}.json`),
+            history,
+        )
     }
 
     const summaries = sorted.map(([, revisions]) => summarizeComposition(revisions.at(-1)!))
@@ -159,16 +191,23 @@ export const publishCompositions = async (root: string): Promise<CompositionInde
 
     const index: CompositionIndex = {
         schemaVersion: 1,
-        revision: sha256(JSON.stringify([...digests].sort(([a], [b]) => a.localeCompare(b)))),
+        revision: sha256(
+            JSON.stringify(
+                [...digests].sort(([a], [b]) => a.localeCompare(b)),
+            ),
+        ),
         count: summaries.length,
         pages,
     }
-    await writeJson(join(root, 'compositions/index.json'), index)
+    await writeJson(
+        join(root, 'compositions/index.json'),
+        index,
+    )
 
     return index
 }
 
-export const publishCatalog =async (root: string): Promise<ShapeCatalog> => {
+export const publishCatalog = async (root: string): Promise<ShapeCatalog> => {
     const recordsRoot = join(root, 'registry/shapes')
     const groups = new Map<string, ShapeRecord[]>()
 
@@ -195,7 +234,13 @@ export const publishCatalog =async (root: string): Promise<ShapeCatalog> => {
     const collections: ShapeCollection[] = []
 
     for (const [id, shapes] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-        shapes.sort((a, b) => Number(Boolean(b.categoryDirectories)) - Number(Boolean(a.categoryDirectories)) || a.id.localeCompare(b.id))
+        shapes.sort(
+            (a, b) => Number(
+                Boolean(b.categoryDirectories),
+            ) - Number(
+                Boolean(a.categoryDirectories),
+            ) || a.id.localeCompare(b.id),
+        )
         const pages: string[] = []
 
         for (let offset = 0; offset < shapes.length; offset += 64) {
@@ -212,11 +257,13 @@ export const publishCatalog =async (root: string): Promise<ShapeCatalog> => {
             pages.push(path)
         }
 
-        const categoryShapes = Object.fromEntries(shapes.flatMap(shape =>
-            (shape.categoryDirectories ?? []).map(directory => [directory, shape.id]),
-        ))
+        const categoryShapes = Object.fromEntries(
+            shapes.flatMap(shape => (shape.categoryDirectories ?? []).map(directory => [directory, shape.id])),
+        )
         collections.push({
-            directories: [...new Set(shapes.flatMap(shapeDirectories))].sort(),
+            directories: [...new Set(
+                shapes.flatMap(shapeDirectories),
+            )].sort(),
             ...(Object.keys(categoryShapes).length ? { categoryShapes } : {}),
             id,
             name: id.split('/').slice(2).join(' / ').replaceAll('-', ' '),

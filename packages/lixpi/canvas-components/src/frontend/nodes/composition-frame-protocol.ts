@@ -90,8 +90,7 @@ export type CompositionGuestMessage = Envelope & (
 
 const maxDepth = 32
 
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-    Object.prototype.toString.call(value) === '[object Object]'
+export const isRecord = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]'
 
 // Structured clone can carry blobs, buffers, cycles and very large sparse
 // arrays. Accept JSON data only and stop counting as soon as it is too large.

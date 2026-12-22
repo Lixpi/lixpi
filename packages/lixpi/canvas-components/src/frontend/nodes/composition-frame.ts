@@ -31,26 +31,30 @@ const escapeAttribute = (value: string): string => value.replaceAll('&', '&amp;'
 
 // Nothing loads from the network. Workers can start from blobs the bundle
 // creates and inherit the same policy.
-const contentPolicy = (nonce: string): string => [
-    "default-src 'none'",
-    `script-src 'nonce-${nonce}'`,
-    "style-src 'unsafe-inline'",
-    'img-src data: blob:',
-    'media-src data: blob:',
-    'font-src data:',
-    'worker-src blob:',
-    "connect-src 'none'",
-    "frame-src 'none'",
-    "form-action 'none'",
-    "base-uri 'none'",
-    "webrtc 'block'",
-].join('; ')
+const contentPolicy = (nonce: string): string =>
+    [
+        "default-src 'none'",
+        `script-src 'nonce-${nonce}'`,
+        "style-src 'unsafe-inline'",
+        'img-src data: blob:',
+        'media-src data: blob:',
+        'font-src data:',
+        'worker-src blob:',
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+        "webrtc 'block'",
+    ].join('; ')
 
 const page = (
     nonce: string,
     head: string,
     body: string,
-): string => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttribute(contentPolicy(nonce))}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer">${head}</head><body>${body}</body></html>`
+): string =>
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttribute(
+        contentPolicy(nonce),
+    )}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer">${head}</head><body>${body}</body></html>`
 
 // The interface runs in the inner frame. The outer frame holds no script, and
 // its frame-src policy stops the interface from navigating itself to a URL that
@@ -83,9 +87,15 @@ export const compositionFrameDocument = (
 }
 
 const digest = async (source: string): Promise<string> => {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
+    const bytes = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(source),
+    )
 
-    return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+    return Array.from(
+        new Uint8Array(bytes),
+        byte => byte.toString(16).padStart(2, '0'),
+    ).join('')
 }
 
 export class CompositionFrame {
@@ -140,7 +150,10 @@ export class CompositionFrame {
             }
 
             if (!this.closed)
-                this.frame.srcdoc = compositionFrameDocument(source, crypto.randomUUID())
+                this.frame.srcdoc = compositionFrameDocument(
+                    source,
+                    crypto.randomUUID(),
+                )
         } catch {
             this.close('The interface could not be verified.')
         }

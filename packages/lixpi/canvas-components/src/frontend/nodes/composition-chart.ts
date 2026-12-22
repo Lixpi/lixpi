@@ -27,15 +27,17 @@ export const compositionChartGeometry = (points: readonly CompositionSeriesPoint
     const bottom = Math.min(0, ...values)
     const span = top - bottom || 1
     const step = width / Math.max(points.length, 1)
-    const position = (value: number): number => inset + (top - value) / span * height
+    const position = (value: number): number => inset + ((top - value) / span) * height
 
     return {
         baseline: position(0),
         barWidth: step * 0.7,
-        points: points.map((point, index) => ({
-            x: inset + step * (index + 0.5),
-            y: position(point.value),
-        })),
+        points: points.map(
+            (point, index) => ({
+                x: inset + step * (index + 0.5),
+                y: position(point.value),
+            }),
+        ),
     }
 }
 
@@ -71,7 +73,10 @@ export const drawCompositionChart = (
         svg
             .append('polyline')
             .attr('class', 'ui-composition-chart-line')
-            .attr('points', points.map(point => `${point.x},${point.y}`).join(' '))
+            .attr(
+                'points',
+                points.map(point => `${point.x},${point.y}`).join(' '),
+            )
 
         return
     }
@@ -81,7 +86,13 @@ export const drawCompositionChart = (
             .append('rect')
             .attr('class', 'ui-composition-chart-bar')
             .attr('x', point.x - barWidth / 2)
-            .attr('y', Math.min(point.y, baseline))
+            .attr(
+                'y',
+                Math.min(point.y, baseline),
+            )
             .attr('width', barWidth)
-            .attr('height', Math.abs(baseline - point.y))
+            .attr(
+                'height',
+                Math.abs(baseline - point.y),
+            )
 }

@@ -24,7 +24,10 @@ export class CompositionGuest {
     readonly version: number
     private readonly granted: ReadonlySet<string>
     private readonly values: Record<string, unknown>
-    private readonly inputListeners = new Set<(portId: string, value: unknown) => void>()
+    private readonly inputListeners = new Set<(
+        portId: string,
+        value: unknown,
+    ) => void>()
     private readonly configurationListeners = new Set<(configuration: Record<string, unknown>) => void>()
     private readonly disposers = new Set<() => void>()
     private readonly pending = new Map<string, PendingOperation>()
@@ -70,7 +73,10 @@ export class CompositionGuest {
         return this.granted.has(capability)
     }
 
-    onInput(listener: (portId: string, value: unknown) => void): () => void {
+    onInput(listener: (
+        portId: string,
+        value: unknown,
+    ) => void): () => void {
         this.inputListeners.add(listener)
 
         return () => void this.inputListeners.delete(listener)
@@ -139,15 +145,19 @@ export class CompositionGuest {
         if (this.disposed)
             throw new Error('The session has ended')
 
-        const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-')
-        const result = new Promise<unknown>((resolve, reject) =>
-            void this.pending.set(
-                requestId,
-                {
-                    resolve,
-                    reject,
-                },
-            ))
+        const requestId = crypto.getRandomValues(
+            new Uint32Array(4),
+        ).join('-')
+        const result = new Promise<unknown>(
+            (resolve, reject) =>
+                void this.pending.set(
+                    requestId,
+                    {
+                        resolve,
+                        reject,
+                    },
+                ),
+        )
         this.send({
             type: 'operation',
             requestId,
@@ -208,7 +218,9 @@ export class CompositionGuest {
                 if (message.ok)
                     operation?.resolve(message.value)
                 else
-                    operation?.reject(new Error(message.error))
+                    operation?.reject(
+                        new Error(message.error),
+                    )
 
                 break
             }
@@ -222,7 +234,9 @@ export class CompositionGuest {
         this.port.close()
 
         for (const operation of this.pending.values())
-            operation.reject(new Error('The session has ended'))
+            operation.reject(
+                new Error('The session has ended'),
+            )
 
         this.pending.clear()
 
@@ -255,7 +269,9 @@ export const connectComposition = (options: CompositionConnectionOptions = {}): 
                 return
 
             window.removeEventListener('message', accept)
-            resolve(new CompositionGuest(port, data as CompositionFrameWelcome))
+            resolve(
+                new CompositionGuest(port, data as CompositionFrameWelcome),
+            )
         }
         window.addEventListener('message', accept)
         host.postMessage(

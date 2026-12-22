@@ -354,23 +354,27 @@ const appearanceColors = [
     'dividerColor',
 ]
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const isText = (value: unknown, maximum = 2000): value is string =>
-    typeof value === 'string' && value.trim().length > 0 && value.length <= maximum
+const isText = (
+    value: unknown,
+    maximum = 2000,
+): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= maximum
 
-const hasOnly = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
-    Object.keys(value).every(key => keys.includes(key))
+const hasOnly = (
+    value: Record<string, unknown>,
+    keys: readonly string[],
+): boolean => Object.keys(value).every(key => keys.includes(key))
 
-const own = (value: Record<string, unknown>, key: string): unknown =>
-    Object.hasOwn(value, key) ? value[key] : undefined
+const own = (
+    value: Record<string, unknown>,
+    key: string,
+): unknown => (Object.hasOwn(value, key) ? value[key] : undefined)
 
 export const isCompositionEntryId = (value: unknown): value is string =>
     typeof value === 'string' && value.length <= 200 && /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(value)
 
-export const isCompositionPin = (value: unknown): value is CompositionPin =>
-    isObject(value)
+export const isCompositionPin = (value: unknown): value is CompositionPin => isObject(value)
     && hasOnly(value, ['entryId', 'revision'])
     && isCompositionEntryId(value.entryId)
     && Number.isSafeInteger(value.revision)
@@ -380,11 +384,11 @@ export const compositionPinKey = (pin: CompositionPin): string => `${pin.entryId
 
 export const isCompositionBinding = (value: unknown): value is CompositionBinding =>
     isObject(value)
-    && hasOnly(value, ['bind', 'name', 'path'])
-    && (value.bind === 'configuration' || value.bind === 'input')
-    && typeof value.name === 'string'
-    && identifier.test(value.name)
-    && (
+        && hasOnly(value, ['bind', 'name', 'path'])
+        && (value.bind === 'configuration' || value.bind === 'input')
+        && typeof value.name === 'string'
+        && identifier.test(value.name)
+        && (
         value.path === undefined
         || (Array.isArray(value.path)
             && value.path.length > 0
@@ -393,15 +397,28 @@ export const isCompositionBinding = (value: unknown): value is CompositionBindin
     )
 
 // The value budget also stops cyclic in-memory objects before serialization.
-const isBoundedJson = (value: unknown, maximumBytes: number): boolean => {
+const isBoundedJson = (
+    value: unknown,
+    maximumBytes: number,
+): boolean => {
     let remaining: number = compositionLimits.jsonValues
-    const visit = (current: unknown, depth: number): boolean => {
+    const visit = (
+        current: unknown,
+        depth: number,
+    ): boolean => {
         remaining--
 
-        if (remaining < 0 || depth > compositionLimits.jsonDepth)
+        if (
+            remaining < 0
+            || depth > compositionLimits.jsonDepth
+        )
             return false
 
-        if (current === null || typeof current === 'string' || typeof current === 'boolean')
+        if (
+            current === null
+            || typeof current === 'string'
+            || typeof current === 'boolean'
+        )
             return true
 
         if (typeof current === 'number')
@@ -413,14 +430,22 @@ const isBoundedJson = (value: unknown, maximumBytes: number): boolean => {
         return isObject(current) && Object.values(current).every(item => visit(item, depth + 1))
     }
 
-    return visit(value, 0) && new TextEncoder().encode(JSON.stringify(value)).length <= maximumBytes
+    return visit(value, 0) && new TextEncoder().encode(
+        JSON.stringify(value),
+    ).length <= maximumBytes
 }
 
 const isArtwork = (value: unknown): boolean => {
-    if (!isObject(value) || !hasOnly(value, ['shapeId', 'url', 'svg', 'label']))
+    if (
+        !isObject(value)
+        || !hasOnly(value, ['shapeId', 'url', 'svg', 'label'])
+    )
         return false
 
-    if (value.label !== undefined && !isText(value.label, 200))
+    if (
+        value.label !== undefined
+        && !isText(value.label, 200)
+    )
         return false
 
     const sources = ['shapeId', 'url', 'svg'].filter(key => Object.hasOwn(value, key))
@@ -432,7 +457,10 @@ const isArtwork = (value: unknown): boolean => {
         return value.shapeId.length <= 512 && shapePattern.test(value.shapeId)
 
     if (typeof value.url === 'string') {
-        if (value.url.length > 2048 || /[\s\\]/.test(value.url))
+        if (
+            value.url.length > 2048
+            || /[\s\\]/.test(value.url)
+        )
             return false
 
         return /^\/(?!\/)/.test(value.url) || /^https?:\/\/[^/]/i.test(value.url)
@@ -443,13 +471,18 @@ const isArtwork = (value: unknown): boolean => {
 
 const isAppearance = (value: unknown): boolean =>
     isObject(value)
-    && hasOnly(value, [...appearanceSizes, ...appearanceColors])
-    && Object.entries(value).every(([key, entry]) =>
-        appearanceSizes.includes(key)
-            ? typeof entry === 'number' && Number.isFinite(entry) && entry > 0 && entry <= 512
-            : typeof entry === 'string' && entry.length <= 200 && /^[#a-zA-Z0-9 (),.%/_-]+$/.test(entry) && !/url\s*\(/i.test(entry))
+        && hasOnly(value, [...appearanceSizes, ...appearanceColors])
+        && Object.entries(value).every(
+            ([key, entry]) =>
+            appearanceSizes.includes(key)
+                ? typeof entry === 'number' && Number.isFinite(entry) && entry > 0 && entry <= 512
+                : typeof entry === 'string' && entry.length <= 200 && /^[#a-zA-Z0-9 (),.%/_-]+$/.test(entry) && !/url\s*\(/i.test(entry),
+        )
 
-const semanticValue = (type: CompositionField['type'], value: unknown): boolean => {
+const semanticValue = (
+    type: CompositionField['type'],
+    value: unknown,
+): boolean => {
     switch (type) {
         case 'string':
             return typeof value === 'string'
@@ -464,20 +497,24 @@ const semanticValue = (type: CompositionField['type'], value: unknown): boolean 
         case 'object':
             return isObject(value)
         case 'text':
-            return typeof value === 'string' || (Array.isArray(value) && value.every(part =>
-                typeof part === 'string' || (isObject(part) && hasOnly(part, ['strong']) && typeof part.strong === 'string')))
+            return typeof value === 'string' || (Array.isArray(value) && value.every(
+                part => typeof part === 'string' || (isObject(part) && hasOnly(part, ['strong']) && typeof part.strong === 'string'),
+            ))
         case 'artwork':
             return isArtwork(value)
         case 'facts':
-            return Array.isArray(value) && value.every(fact =>
-                isObject(fact) && hasOnly(fact, ['label', 'value']) && isText(fact.label, 200) && typeof fact.value === 'string')
+            return Array.isArray(value) && value.every(
+                fact => isObject(fact) && hasOnly(fact, ['label', 'value']) && isText(fact.label, 200) && typeof fact.value === 'string',
+            )
         case 'series':
-            return Array.isArray(value) && value.length <= 1000 && value.every(point =>
-                isObject(point)
-                && hasOnly(point, ['label', 'value'])
-                && isText(point.label, 200)
-                && typeof point.value === 'number'
-                && Number.isFinite(point.value))
+            return Array.isArray(value) && value.length <= 1000 && value.every(
+                point =>
+                    isObject(point)
+                    && hasOnly(point, ['label', 'value'])
+                    && isText(point.label, 200)
+                    && typeof point.value === 'number'
+                    && Number.isFinite(point.value),
+            )
         case 'appearance':
             return isAppearance(value)
         default:
@@ -491,30 +528,71 @@ export const validateCompositionValue = (
     path = '$',
 ): CompositionIssue[] => {
     if (!semanticValue(field.type, value))
-        return [{ path, message: `Expected ${field.type}` }]
+        return [{
+            path,
+            message: `Expected ${field.type}`,
+        }]
 
     const issues: CompositionIssue[] = []
 
-    if (field.enum && !field.enum.includes(value as string | number))
-        issues.push({ path, message: 'Value is not in the allowed set' })
+    if (
+        field.enum
+        && !field.enum.includes(value as string | number)
+    )
+        issues.push({
+            path,
+            message: 'Value is not in the allowed set',
+        })
 
     if (typeof value === 'number') {
-        if (field.minimum !== undefined && value < field.minimum)
-            issues.push({ path, message: `Value is below ${field.minimum}` })
+        if (
+            field.minimum !== undefined
+            && value < field.minimum
+        )
+            issues.push({
+                path,
+                message: `Value is below ${field.minimum}`,
+            })
 
-        if (field.maximum !== undefined && value > field.maximum)
-            issues.push({ path, message: `Value is above ${field.maximum}` })
+        if (
+            field.maximum !== undefined
+            && value > field.maximum
+        )
+            issues.push({
+                path,
+                message: `Value is above ${field.maximum}`,
+            })
     }
 
-    if (field.maxLength !== undefined && (typeof value === 'string' || Array.isArray(value)) && value.length > field.maxLength)
-        issues.push({ path, message: `Value is longer than ${field.maxLength}` })
+    if (
+        field.maxLength !== undefined
+        && (typeof value === 'string' || Array.isArray(value))
+        && value.length > field.maxLength
+    )
+        issues.push({
+            path,
+            message: `Value is longer than ${field.maxLength}`,
+        })
 
-    if (field.type === 'array' && field.items)
-        for (const [index, item] of (value as unknown[]).entries())
-            issues.push(...validateCompositionValue(field.items, item, `${path}[${index}]`))
+    if (
+        field.type === 'array'
+        && field.items
+    ) for (const [index, item] of (value as unknown[]).entries())
+        issues.push(...validateCompositionValue(
+            field.items,
+            item,
+            `${path}[${index}]`,
+        ))
 
-    if (field.type === 'object' && field.properties)
-        issues.push(...validateCompositionConfiguration(field.properties, value, path))
+    if (
+        field.type === 'object'
+        && field.properties
+    )
+        issues.push(...validateCompositionConfiguration(
+            field.properties,
+            value,
+            path,
+        ))
 
     return issues
 }
@@ -526,19 +604,35 @@ export const validateCompositionConfiguration = (
     path = '$.configuration',
 ): CompositionIssue[] => {
     if (!isObject(value))
-        return [{ path, message: 'Expected object' }]
+        return [{
+            path,
+            message: 'Expected object',
+        }]
 
     const issues: CompositionIssue[] = []
 
     for (const key of Object.keys(value))
         if (!Object.hasOwn(fields, key))
-            issues.push({ path: `${path}.${key}`, message: 'Unknown field' })
+            issues.push({
+                path: `${path}.${key}`,
+                message: 'Unknown field',
+            })
 
     for (const [key, field] of Object.entries(fields)) {
         if (Object.hasOwn(value, key))
-            issues.push(...validateCompositionValue(field, value[key], `${path}.${key}`))
-        else if (field.required && field.default === undefined)
-            issues.push({ path: `${path}.${key}`, message: 'Required field is missing' })
+            issues.push(...validateCompositionValue(
+                field,
+                value[key],
+                `${path}.${key}`,
+            ))
+        else if (
+            field.required
+            && field.default === undefined
+        )
+            issues.push({
+                path: `${path}.${key}`,
+                message: 'Required field is missing',
+            })
     }
 
     return issues
@@ -551,12 +645,21 @@ export const resolveCompositionConfiguration = (
     const issues = validateCompositionConfiguration(manifest.configuration, configuration)
 
     if (!isBoundedJson(configuration, compositionLimits.configurationBytes))
-        issues.push({ path: '$.configuration', message: 'Configuration exceeds the supported size or is not JSON' })
+        issues.push({
+            path: '$.configuration',
+            message: 'Configuration exceeds the supported size or is not JSON',
+        })
 
     if (issues.length)
-        throw new CompositionError('invalid', 'Invalid composition configuration', manifest.pin, issues)
+        throw new CompositionError(
+            'invalid',
+            'Invalid composition configuration',
+            manifest.pin,
+            issues,
+        )
 
-    const defaults = Object.entries(manifest.configuration)
+    const defaults = Object
+        .entries(manifest.configuration)
         .filter(([, field]) => field.default !== undefined)
         .map(([key, field]) => [key, field.default])
 
@@ -597,8 +700,7 @@ const layoutKeys: Record<CompositionPrimitive, string[]> = {
 export const compositionFieldAccepts = (
     target: CompositionField['type'],
     source: CompositionField['type'],
-): boolean =>
-    target === source
+): boolean => target === source
     || (target === 'number' && source === 'integer')
     || (target === 'text' && ['string', 'number', 'integer'].includes(source))
 
@@ -612,7 +714,7 @@ export const compositionBindingField = (
         field = own(manifest.configuration, binding.name) as CompositionField | undefined
     else {
         const port = manifest.ports.find(candidate => candidate.id === binding.name && candidate.direction === 'input')
-        field = port && own(manifest.dataTypes ?? {}, port.dataType) as CompositionField | undefined
+        field = port && (own(manifest.dataTypes ?? {}, port.dataType) as CompositionField | undefined)
     }
 
     for (const part of binding.path ?? [])
@@ -636,15 +738,30 @@ class ManifestValidator {
         this.manifest = value as CompositionManifest
     }
 
-    private check(valid: boolean, path: string, message: string): boolean {
+    private check(
+        valid: boolean,
+        path: string,
+        message: string,
+    ): boolean {
         if (!valid)
-            this.issues.push({ path, message })
+            this.issues.push({
+                path,
+                message,
+            })
 
         return valid
     }
 
-    private list(value: unknown, path: string, maximum: number, optional = false): unknown[] {
-        if (value === undefined && optional)
+    private list(
+        value: unknown,
+        path: string,
+        maximum: number,
+        optional = false,
+    ): unknown[] {
+        if (
+            value === undefined
+            && optional
+        )
             return []
 
         return this.check(
@@ -654,21 +771,59 @@ class ManifestValidator {
         ) ? value as unknown[] : []
     }
 
-    private unique(values: unknown[], path: string): void {
-        this.check(new Set(values).size === values.length, path, 'Values must be unique')
+    private unique(
+        values: unknown[],
+        path: string,
+    ): void {
+        this.check(
+            new Set(values).size === values.length,
+            path,
+            'Values must be unique',
+        )
     }
 
-    private names(value: unknown, path: string, pattern: RegExp, optional = false): string[] {
-        const values = this.list(value, path, 128, optional)
-        this.check(values.every(item => typeof item === 'string' && pattern.test(item)), path, 'Contains an invalid name')
+    private names(
+        value: unknown,
+        path: string,
+        pattern: RegExp,
+        optional = false,
+    ): string[] {
+        const values = this.list(
+            value,
+            path,
+            128,
+            optional,
+        )
+        this.check(
+            values.every(item => typeof item === 'string' && pattern.test(item)),
+            path,
+            'Contains an invalid name',
+        )
         this.unique(values, path)
 
         return values as string[]
     }
 
-    private objects(value: unknown, path: string, maximum: number, keys: string[], optional = false): Record<string, unknown>[] {
-        const result = this.list(value, path, maximum, optional).filter((item, index) =>
-            this.check(isObject(item) && hasOnly(item, keys), `${path}[${index}]`, 'Expected a supported object')) as Record<string, unknown>[]
+    private objects(
+        value: unknown,
+        path: string,
+        maximum: number,
+        keys: string[],
+        optional = false,
+    ): Record<string, unknown>[] {
+        const result = this.list(
+            value,
+            path,
+            maximum,
+            optional,
+        ).filter(
+            (item, index) =>
+                this.check(
+                    isObject(item) && hasOnly(item, keys),
+                    `${path}[${index}]`,
+                    'Expected a supported object',
+                ),
+        ) as Record<string, unknown>[]
 
         if (keys.includes('id')) {
             this.check(
@@ -676,28 +831,50 @@ class ManifestValidator {
                 path,
                 'Contains an invalid ID',
             )
-            this.unique(result.map(item => item.id), path)
+            this.unique(
+                result.map(item => item.id),
+                path,
+            )
         }
 
         return result
     }
 
-    private fields(value: unknown, path: string, pattern = identifier): boolean {
-        if (!this.check(isObject(value), path, 'Expected field definitions'))
+    private fields(
+        value: unknown,
+        path: string,
+        pattern = identifier,
+    ): boolean {
+        if (!this.check(
+            isObject(value),
+            path,
+            'Expected field definitions',
+        ))
             return false
 
         const entries = Object.entries(value as Record<string, unknown>)
-        let valid = this.check(entries.length <= compositionLimits.fields, path, 'Too many fields')
+        let valid = this.check(
+            entries.length <= compositionLimits.fields,
+            path,
+            'Too many fields',
+        )
 
         for (const [key, field] of entries) {
-            valid = this.check(pattern.test(key), `${path}.${key}`, 'Invalid field name') && valid
+            valid = this.check(
+                pattern.test(key),
+                `${path}.${key}`,
+                'Invalid field name',
+            ) && valid
             valid = this.field(field, `${path}.${key}`) && valid
         }
 
         return valid
     }
 
-    private field(value: unknown, path: string): boolean {
+    private field(
+        value: unknown,
+        path: string,
+    ): boolean {
         if (!this.check(
             isObject(value) && hasOnly(value, fieldKeys) && fieldTypes.includes(value.type as string),
             path,
@@ -735,15 +912,32 @@ class ManifestValidator {
         ) && valid
 
         if (field.items !== undefined)
-            valid = this.check(field.type === 'array', path, 'Only arrays can define items') && this.field(field.items, `${path}.items`) && valid
+            valid = this.check(
+                field.type === 'array',
+                path,
+                'Only arrays can define items',
+            )
+                && this.field(field.items, `${path}.items`)
+                && valid
 
         if (field.properties !== undefined)
-            valid = this.check(field.type === 'object', path, 'Only objects can define properties')
+            valid = this.check(
+                field.type === 'object',
+                path,
+                'Only objects can define properties',
+            )
                 && this.fields(field.properties, `${path}.properties`)
                 && valid
 
-        if (valid && Object.hasOwn(field, 'default')) {
-            const issues = validateCompositionValue(field, field.default, `${path}.default`)
+        if (
+            valid
+            && Object.hasOwn(field, 'default')
+        ) {
+            const issues = validateCompositionValue(
+                field,
+                field.default,
+                `${path}.default`,
+            )
             this.issues.push(...issues)
             valid = issues.length === 0
         }
@@ -751,31 +945,68 @@ class ManifestValidator {
         return valid
     }
 
-    private slot(value: unknown, type: CompositionField['type'], path: string): void {
-        if (isObject(value) && Object.hasOwn(value, 'bind')) {
-            if (!this.check(isCompositionBinding(value), path, 'Invalid binding'))
+    private slot(
+        value: unknown,
+        type: CompositionField['type'],
+        path: string,
+    ): void {
+        if (
+            isObject(value)
+            && Object.hasOwn(value, 'bind')
+        ) {
+            if (!this.check(
+                isCompositionBinding(value),
+                path,
+                'Invalid binding',
+            ))
                 return
 
             const field = compositionBindingField(this.manifest, value as CompositionBinding)
 
-            if (this.check(field !== undefined, path, 'Unknown binding'))
-                this.check(compositionFieldAccepts(type, field!.type), path, `Expected a ${type} binding`)
+            if (this.check(
+                field !== undefined,
+                path,
+                'Unknown binding',
+            ))
+                this.check(
+                    compositionFieldAccepts(type, field!.type),
+                    path,
+                    `Expected a ${type} binding`,
+                )
 
             return
         }
 
-        this.issues.push(...validateCompositionValue({ type }, value, path))
+        this.issues.push(...validateCompositionValue(
+            { type },
+            value,
+            path,
+        ))
     }
 
     // Child schemas are checked during graph resolution. Local references are checked here.
-    private references(value: unknown, path: string): void {
-        if (!this.check(isObject(value), path, 'Expected an object'))
+    private references(
+        value: unknown,
+        path: string,
+    ): void {
+        if (!this.check(
+            isObject(value),
+            path,
+            'Expected an object',
+        ))
             return
 
         for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-            this.check(identifier.test(key), `${path}.${key}`, 'Invalid name')
+            this.check(
+                identifier.test(key),
+                `${path}.${key}`,
+                'Invalid name',
+            )
 
-            if (isObject(entry) && Object.hasOwn(entry, 'bind'))
+            if (
+                isObject(entry)
+                && Object.hasOwn(entry, 'bind')
+            )
                 this.check(
                     isCompositionBinding(entry) && compositionBindingField(this.manifest, entry) !== undefined,
                     `${path}.${key}`,
@@ -784,7 +1015,11 @@ class ManifestValidator {
         }
     }
 
-    private layout(value: unknown, path: string, depth: number): void {
+    private layout(
+        value: unknown,
+        path: string,
+        depth: number,
+    ): void {
         this.nodes++
 
         if (!this.check(
@@ -803,7 +1038,11 @@ class ManifestValidator {
 
         const node = value as CompositionLayout
         this.primitives.add(node.type)
-        this.check(hasOnly(value as Record<string, unknown>, layoutKeys[node.type]), path, 'Unknown layout property')
+        this.check(
+            hasOnly(value as Record<string, unknown>, layoutKeys[node.type]),
+            path,
+            'Unknown layout property',
+        )
 
         switch (node.type) {
             case 'stack':
@@ -816,57 +1055,135 @@ class ManifestValidator {
                 )
 
                 if (node.label !== undefined)
-                    this.slot(node.label, 'text', `${path}.label`)
+                    this.slot(
+                        node.label,
+                        'text',
+                        `${path}.label`,
+                    )
 
                 if (node.description !== undefined)
-                    this.slot(node.description, 'text', `${path}.description`)
+                    this.slot(
+                        node.description,
+                        'text',
+                        `${path}.description`,
+                    )
 
                 if (node.appearance !== undefined)
-                    this.slot(node.appearance, 'appearance', `${path}.appearance`)
+                    this.slot(
+                        node.appearance,
+                        'appearance',
+                        `${path}.appearance`,
+                    )
 
-                for (const [index, child] of this.list(node.children, `${path}.children`, compositionLimits.layoutNodes).entries())
-                    this.layout(child, `${path}.children[${index}]`, depth + 1)
+                for (const [index, child] of this.list(
+                    node.children,
+                    `${path}.children`,
+                    compositionLimits.layoutNodes,
+                ).entries())
+                    this.layout(
+                        child,
+                        `${path}.children[${index}]`,
+                        depth + 1,
+                    )
 
                 break
             case 'text':
-                this.check(['title', 'subtitle', 'body', 'caption', 'value'].includes(node.role), path, 'Invalid text role')
-                this.slot(node.value, 'text', `${path}.value`)
+                this.check(
+                    ['title', 'subtitle', 'body', 'caption', 'value'].includes(node.role),
+                    path,
+                    'Invalid text role',
+                )
+                this.slot(
+                    node.value,
+                    'text',
+                    `${path}.value`,
+                )
+
                 break
             case 'artwork':
-                this.slot(node.value, 'artwork', `${path}.value`)
+                this.slot(
+                    node.value,
+                    'artwork',
+                    `${path}.value`,
+                )
 
                 if (node.label !== undefined)
-                    this.slot(node.label, 'text', `${path}.label`)
+                    this.slot(
+                        node.label,
+                        'text',
+                        `${path}.label`,
+                    )
 
                 break
             case 'facts':
-                this.slot(node.value, 'facts', `${path}.value`)
+                this.slot(
+                    node.value,
+                    'facts',
+                    `${path}.value`,
+                )
+
                 break
             case 'status':
-                this.slot(node.value, 'text', `${path}.value`)
+                this.slot(
+                    node.value,
+                    'text',
+                    `${path}.value`,
+                )
                 this.check(
                     node.tone === undefined || ['neutral', 'positive', 'warning', 'negative'].includes(node.tone),
                     path,
                     'Invalid status tone',
                 )
+
                 break
             case 'progress':
-                this.slot(node.value, 'number', `${path}.value`)
-                this.slot(node.label, 'text', `${path}.label`)
-                this.check(Number.isFinite(node.maximum) && node.maximum > 0, path, 'Invalid progress maximum')
+                this.slot(
+                    node.value,
+                    'number',
+                    `${path}.value`,
+                )
+                this.slot(
+                    node.label,
+                    'text',
+                    `${path}.label`,
+                )
+                this.check(
+                    Number.isFinite(node.maximum) && node.maximum > 0,
+                    path,
+                    'Invalid progress maximum',
+                )
+
                 break
             case 'chart':
-                this.slot(node.value, 'series', `${path}.value`)
-                this.slot(node.label, 'text', `${path}.label`)
-                this.check(['bar', 'line'].includes(node.kind), path, 'Invalid chart kind')
+                this.slot(
+                    node.value,
+                    'series',
+                    `${path}.value`,
+                )
+                this.slot(
+                    node.label,
+                    'text',
+                    `${path}.label`,
+                )
+                this.check(
+                    ['bar', 'line'].includes(node.kind),
+                    path,
+                    'Invalid chart kind',
+                )
+
                 break
             case 'action':
                 this.action(node, path)
+
                 break
             case 'composition': {
                 const dependencies = Array.isArray(this.value.dependencies) ? this.value.dependencies : []
 
-                if (this.check(isCompositionPin(node.pin), path, 'Nested compositions require an exact pin'))
+                if (this.check(
+                    isCompositionPin(node.pin),
+                    path,
+                    'Nested compositions require an exact pin',
+                ))
                     this.check(
                         dependencies.some(pin => isCompositionPin(pin) && compositionPinKey(pin) === compositionPinKey(node.pin)),
                         path,
@@ -887,18 +1204,37 @@ class ManifestValidator {
                     path,
                     'Unknown custom interface',
                 )
-                this.check(Number.isFinite(node.height) && node.height > 0 && node.height <= 4096, path, 'Invalid frame height')
-                this.check(isText(node.label, 200), path, 'Frame label is required')
+                this.check(
+                    Number.isFinite(node.height) && node.height > 0 && node.height <= 4096,
+                    path,
+                    'Invalid frame height',
+                )
+                this.check(
+                    isText(node.label, 200),
+                    path,
+                    'Frame label is required',
+                )
         }
     }
 
-    private action(node: Extract<CompositionLayout, { type: 'action' }>, path: string): void {
-        this.slot(node.label, 'text', `${path}.label`)
+    private action(
+        node: Extract<CompositionLayout, { type: 'action' }>,
+        path: string,
+    ): void {
+        this.slot(
+            node.label,
+            'text',
+            `${path}.label`,
+        )
         const operation = Array.isArray(this.value.operations)
             ? this.value.operations.find(entry => isObject(entry) && entry.id === node.operation) as CompositionOperation | undefined
             : undefined
 
-        if (!this.check(operation !== undefined && isObject(operation.input), path, 'Unknown operation'))
+        if (!this.check(
+            operation !== undefined && isObject(operation.input),
+            path,
+            'Unknown operation',
+        ))
             return
 
         const input = node.input ?? {}
@@ -910,8 +1246,16 @@ class ManifestValidator {
         for (const [key, value] of Object.entries(input)) {
             const field = own(operation!.input, key) as CompositionField | undefined
 
-            if (this.check(field !== undefined, `${path}.input.${key}`, 'Unknown operation input'))
-                this.nested(value, field!, `${path}.input.${key}`)
+            if (this.check(
+                field !== undefined,
+                `${path}.input.${key}`,
+                'Unknown operation input',
+            ))
+                this.nested(
+                    value,
+                    field!,
+                    `${path}.input.${key}`,
+                )
         }
 
         for (const [key, field] of Object.entries(operation!.input))
@@ -922,14 +1266,26 @@ class ManifestValidator {
             )
     }
 
-    private nested(value: unknown, target: CompositionField, path: string): void {
+    private nested(
+        value: unknown,
+        target: CompositionField,
+        path: string,
+    ): void {
         if (isCompositionBinding(value)) {
             const field = compositionBindingField(this.manifest, value)
 
             if (field)
-                this.check(compositionFieldAccepts(target.type, field.type), path, `Expected a ${target.type} binding`)
+                this.check(
+                    compositionFieldAccepts(target.type, field.type),
+                    path,
+                    `Expected a ${target.type} binding`,
+                )
         } else
-            this.issues.push(...validateCompositionValue(target, value, path))
+            this.issues.push(...validateCompositionValue(
+                target,
+                value,
+                path,
+            ))
     }
 
     private contracts(): boolean {
@@ -944,19 +1300,30 @@ class ManifestValidator {
         valid = this.check(
             Array.isArray(value.ports)
             && ports.length === value.ports.length
-            && ports.every(port =>
-                ['input', 'output'].includes(port.direction as string)
-                && typeof port.dataType === 'string'
-                && dataTypePattern.test(port.dataType)
-                && (port.multiple === undefined || typeof port.multiple === 'boolean')),
+            && ports.every(
+                port =>
+                    ['input', 'output'].includes(port.direction as string)
+                    && typeof port.dataType === 'string'
+                    && dataTypePattern.test(port.dataType)
+                    && (port.multiple === undefined || typeof port.multiple === 'boolean'),
+            ),
             '$.ports',
             'Contains an invalid port',
         ) && valid
 
         if (value.dataTypes !== undefined)
-            valid = this.fields(value.dataTypes, '$.dataTypes', dataTypePattern) && valid
+            valid = this.fields(
+                value.dataTypes,
+                '$.dataTypes',
+                dataTypePattern,
+            ) && valid
 
-        for (const id of this.names(value.requiredInputs, '$.requiredInputs', identifier, true))
+        for (const id of this.names(
+            value.requiredInputs,
+            '$.requiredInputs',
+            identifier,
+            true,
+        ))
             this.check(
                 ports.some(port => port.id === id && port.direction === 'input'),
                 '$.requiredInputs',
@@ -971,11 +1338,23 @@ class ManifestValidator {
             true,
         ).entries()) {
             const path = `$.operations[${index}]`
-            this.check(isText(operation.description), path, 'Operation description is required')
+            this.check(
+                isText(operation.description),
+                path,
+                'Operation description is required',
+            )
             valid = this.fields(operation.input, `${path}.input`) && valid
             valid = this.fields(operation.output, `${path}.output`) && valid
-            this.names(operation.errors, `${path}.errors`, identifier)
-            this.names(operation.permissions, `${path}.permissions`, capabilityPattern)
+            this.names(
+                operation.errors,
+                `${path}.errors`,
+                identifier,
+            )
+            this.names(
+                operation.permissions,
+                `${path}.permissions`,
+                capabilityPattern,
+            )
         }
 
         return valid
@@ -990,7 +1369,10 @@ class ManifestValidator {
             ['path', 'mediaType', 'sha256', 'bytes', 'origin', 'rights'],
             true,
         )
-        this.unique(artifacts.map(artifact => artifact.path), '$.artifacts')
+        this.unique(
+            artifacts.map(artifact => artifact.path),
+            '$.artifacts',
+        )
 
         for (const [index, artifact] of artifacts.entries())
             this.check(
@@ -1015,8 +1397,16 @@ class ManifestValidator {
             ['id', 'entry', 'capabilities'],
             true,
         ).entries()) {
-            this.check(artifacts.some(artifact => artifact.path === entry.entry), `$.interfaces[${index}]`, 'Interface entry is not pinned')
-            this.names(entry.capabilities, `$.interfaces[${index}].capabilities`, capabilityPattern)
+            this.check(
+                artifacts.some(artifact => artifact.path === entry.entry),
+                `$.interfaces[${index}]`,
+                'Interface entry is not pinned',
+            )
+            this.names(
+                entry.capabilities,
+                `$.interfaces[${index}].capabilities`,
+                capabilityPattern,
+            )
         }
 
         for (const [index, workload] of this.objects(
@@ -1049,7 +1439,10 @@ class ManifestValidator {
             )
     }
 
-    private workload(workload: Record<string, unknown>, path: string): void {
+    private workload(
+        workload: Record<string, unknown>,
+        path: string,
+    ): void {
         const source = isObject(workload.source) ? workload.source : {}
         const image = source.kind === 'image'
             && hasOnly(source, ['kind', 'repository', 'digest'])
@@ -1066,12 +1459,32 @@ class ManifestValidator {
             && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(source.commit)
             && typeof source.buildFile === 'string'
             && artifactPattern.test(source.buildFile)
-        this.check(image || repository, `${path}.source`, 'Workloads require an image digest or source commit')
-        this.check(['job', 'service'].includes(workload.lifecycle as string), path, 'Invalid workload lifecycle')
-        const architectures = this.names(workload.architectures, `${path}.architectures`, /^(?:amd64|arm64)$/)
-        this.check(architectures.length > 0, path, 'A workload architecture is required')
+        this.check(
+            image || repository,
+            `${path}.source`,
+            'Workloads require an image digest or source commit',
+        )
+        this.check(
+            ['job', 'service'].includes(workload.lifecycle as string),
+            path,
+            'Invalid workload lifecycle',
+        )
+        const architectures = this.names(
+            workload.architectures,
+            `${path}.architectures`,
+            /^(?:amd64|arm64)$/,
+        )
+        this.check(
+            architectures.length > 0,
+            path,
+            'A workload architecture is required',
+        )
 
-        for (const id of this.names(workload.operations, `${path}.operations`, identifier))
+        for (const id of this.names(
+            workload.operations,
+            `${path}.operations`,
+            identifier,
+        ))
             this.check(
                 Array.isArray(this.value.operations) && this.value.operations.some(operation => isObject(operation) && operation.id === id),
                 `${path}.operations`,
@@ -1107,39 +1520,81 @@ class ManifestValidator {
 
     run(): CompositionIssue[] {
         const { value } = this
-        this.check(hasOnly(value, [
-            'schemaVersion',
-            'pin',
-            'name',
-            'description',
-            'tags',
-            'requires',
-            'configuration',
-            'ports',
-            'requiredInputs',
-            'dataTypes',
-            'operations',
-            'dependencies',
-            'layout',
-            'interfaces',
-            'workloads',
-            'artifacts',
-            'examples',
-            'provenance',
-        ]), '$', 'Unknown manifest property')
-        this.check(value.schemaVersion === compositionManifestVersion, '$.schemaVersion', 'Unsupported manifest version')
-        this.check(isCompositionPin(value.pin), '$.pin', 'Invalid composition pin')
-        this.check(isText(value.name, 120), '$.name', 'Name is required')
-        this.check(isText(value.description), '$.description', 'Description is required')
-        this.names(value.tags, '$.tags', /^[a-z0-9][a-z0-9-]{0,63}$/, true)
+        this.check(
+            hasOnly(
+                value,
+                [
+                    'schemaVersion',
+                    'pin',
+                    'name',
+                    'description',
+                    'tags',
+                    'requires',
+                    'configuration',
+                    'ports',
+                    'requiredInputs',
+                    'dataTypes',
+                    'operations',
+                    'dependencies',
+                    'layout',
+                    'interfaces',
+                    'workloads',
+                    'artifacts',
+                    'examples',
+                    'provenance',
+                ],
+            ),
+            '$',
+            'Unknown manifest property',
+        )
+        this.check(
+            value.schemaVersion === compositionManifestVersion,
+            '$.schemaVersion',
+            'Unsupported manifest version',
+        )
+        this.check(
+            isCompositionPin(value.pin),
+            '$.pin',
+            'Invalid composition pin',
+        )
+        this.check(
+            isText(value.name, 120),
+            '$.name',
+            'Name is required',
+        )
+        this.check(
+            isText(value.description),
+            '$.description',
+            'Description is required',
+        )
+        this.names(
+            value.tags,
+            '$.tags',
+            /^[a-z0-9][a-z0-9-]{0,63}$/,
+            true,
+        )
 
-        const dependencies = this.list(value.dependencies, '$.dependencies', compositionLimits.dependencies)
-        this.check(dependencies.every(isCompositionPin), '$.dependencies', 'Dependencies require exact pins')
+        const dependencies = this.list(
+            value.dependencies,
+            '$.dependencies',
+            compositionLimits.dependencies,
+        )
+        this.check(
+            dependencies.every(isCompositionPin),
+            '$.dependencies',
+            'Dependencies require exact pins',
+        )
         const dependencyKeys = dependencies.filter(isCompositionPin).map(compositionPinKey)
         this.unique(dependencyKeys, '$.dependencies')
 
         if (isCompositionPin(value.pin))
-            this.check(!dependencyKeys.includes(compositionPinKey(value.pin)), '$.dependencies', 'A composition cannot depend on itself')
+            this.check(
+                !dependencyKeys.includes(
+                    compositionPinKey(value.pin),
+                ),
+                '$.dependencies',
+                'A composition cannot depend on itself',
+            )
 
         if (value.provenance !== undefined)
             this.check(
@@ -1156,7 +1611,11 @@ class ManifestValidator {
 
         // Binding and example checks need valid schemas; otherwise they would obscure the cause.
         if (this.contracts()) {
-            this.layout(value.layout, '$.layout', 0)
+            this.layout(
+                value.layout,
+                '$.layout',
+                0,
+            )
             this.examples()
         }
 
@@ -1176,11 +1635,23 @@ class ManifestValidator {
             return
 
         const contract = requires as Record<string, unknown>
-        const primitives = this.names(contract.primitives, '$.requires.primitives', /^[a-z][a-z-]*$/)
-        const capabilities = this.names(contract.capabilities, '$.requires.capabilities', capabilityPattern)
+        const primitives = this.names(
+            contract.primitives,
+            '$.requires.primitives',
+            /^[a-z][a-z-]*$/,
+        )
+        const capabilities = this.names(
+            contract.capabilities,
+            '$.requires.capabilities',
+            capabilityPattern,
+        )
 
         for (const primitive of this.primitives)
-            this.check(primitives.includes(primitive), '$.requires.primitives', `Undeclared primitive ${primitive}`)
+            this.check(
+                primitives.includes(primitive),
+                '$.requires.primitives',
+                `Undeclared primitive ${primitive}`,
+            )
 
         const interfaces = Array.isArray(this.value.interfaces) ? this.value.interfaces.filter(isObject) : []
         this.check(
@@ -1206,7 +1677,10 @@ export const validateCompositionInputs = (
     path = '$.inputs',
 ): CompositionIssue[] => {
     if (!isObject(inputs))
-        return [{ path, message: 'Expected object' }]
+        return [{
+            path,
+            message: 'Expected object',
+        }]
 
     const issues: CompositionIssue[] = []
 
@@ -1214,14 +1688,22 @@ export const validateCompositionInputs = (
         const port = manifest.ports.find(candidate => candidate.id === id && candidate.direction === 'input')
 
         if (!port) {
-            issues.push({ path: `${path}.${id}`, message: 'Unknown input port' })
+            issues.push({
+                path: `${path}.${id}`,
+                message: 'Unknown input port',
+            })
+
             continue
         }
 
         const field = own(manifest.dataTypes ?? {}, port.dataType) as CompositionField | undefined
 
         if (field)
-            issues.push(...validateCompositionValue(field, value, `${path}.${id}`))
+            issues.push(...validateCompositionValue(
+                field,
+                value,
+                `${path}.${id}`,
+            ))
     }
 
     return issues
@@ -1229,28 +1711,46 @@ export const validateCompositionInputs = (
 
 export const validateCompositionManifest = (value: unknown): CompositionIssue[] => {
     if (!isObject(value))
-        return [{ path: '$', message: 'Expected a composition manifest' }]
+        return [{
+            path: '$',
+            message: 'Expected a composition manifest',
+        }]
 
     if (!isBoundedJson(value, compositionLimits.manifestBytes))
-        return [{ path: '$', message: 'Manifest exceeds the supported size or is not JSON' }]
+        return [{
+            path: '$',
+            message: 'Manifest exceeds the supported size or is not JSON',
+        }]
 
     return new ManifestValidator(value).run()
 }
 
 export const parseCompositionManifest = (value: unknown): CompositionManifest => {
-    const pin = isObject(value) && isCompositionPin(value.pin) ? value.pin : undefined
+    const pin = isObject(value)
+        && isCompositionPin(value.pin)
+        ? value.pin
+        : undefined
 
     if (
         isObject(value)
         && Number.isSafeInteger(value.schemaVersion)
         && value.schemaVersion !== compositionManifestVersion
     )
-        throw new CompositionError('unsupported', 'Unsupported composition manifest version', pin)
+        throw new CompositionError(
+            'unsupported',
+            'Unsupported composition manifest version',
+            pin,
+        )
 
     const issues = validateCompositionManifest(value)
 
     if (issues.length)
-        throw new CompositionError('invalid', 'Invalid composition manifest', pin, issues)
+        throw new CompositionError(
+            'invalid',
+            'Invalid composition manifest',
+            pin,
+            issues,
+        )
 
     return value as CompositionManifest
 }
@@ -1271,13 +1771,13 @@ export const parseCompositionInstance = (value: unknown): CompositionInstance =>
 
 export const isCompositionPort = (value: unknown): value is CompositionPort =>
     isObject(value)
-    && hasOnly(value, ['id', 'direction', 'dataType', 'multiple'])
-    && typeof value.id === 'string'
-    && identifier.test(value.id)
-    && ['input', 'output'].includes(value.direction as string)
-    && typeof value.dataType === 'string'
-    && dataTypePattern.test(value.dataType)
-    && (value.multiple === undefined || typeof value.multiple === 'boolean')
+        && hasOnly(value, ['id', 'direction', 'dataType', 'multiple'])
+        && typeof value.id === 'string'
+        && identifier.test(value.id)
+        && ['input', 'output'].includes(value.direction as string)
+        && typeof value.dataType === 'string'
+        && dataTypePattern.test(value.dataType)
+        && (value.multiple === undefined || typeof value.multiple === 'boolean')
 
 // Counts exclude the proposed connection. Matching types never grant data access.
 export const validateCompositionConnection = (options: {
@@ -1289,44 +1789,65 @@ export const validateCompositionConnection = (options: {
     const issues: CompositionIssue[] = []
 
     if (options.source.direction !== 'output')
-        issues.push({ path: '$.source', message: 'A connection must start at an output port' })
+        issues.push({
+            path: '$.source',
+            message: 'A connection must start at an output port',
+        })
 
     if (options.target.direction !== 'input')
-        issues.push({ path: '$.target', message: 'A connection must end at an input port' })
+        issues.push({
+            path: '$.target',
+            message: 'A connection must end at an input port',
+        })
 
     if (options.source.dataType !== options.target.dataType)
-        issues.push({ path: '$.target', message: `Expected ${options.target.dataType}, received ${options.source.dataType}` })
+        issues.push({
+            path: '$.target',
+            message: `Expected ${options.target.dataType}, received ${options.source.dataType}`,
+        })
 
-    if (!options.source.multiple && options.sourceConnections > 0)
-        issues.push({ path: '$.source', message: 'The output port already has a connection' })
+    if (
+        !options.source.multiple
+        && options.sourceConnections > 0
+    )
+        issues.push({
+            path: '$.source',
+            message: 'The output port already has a connection',
+        })
 
-    if (!options.target.multiple && options.targetConnections > 0)
-        issues.push({ path: '$.target', message: 'The input port already has a connection' })
+    if (
+        !options.target.multiple
+        && options.targetConnections > 0
+    )
+        issues.push({
+            path: '$.target',
+            message: 'The input port already has a connection',
+        })
 
     return issues
 }
 
 export const isCompositionSummary = (value: unknown): value is CompositionSummary =>
     isObject(value)
-    && isCompositionPin(value.pin)
-    && isText(value.name, 120)
-    && isText(value.description)
-    && ['tags', 'operations', 'capabilities', 'lifecycles'].every(key =>
-        Array.isArray(value[key]) && (value[key] as unknown[]).every(item => typeof item === 'string'))
-    && Array.isArray(value.ports)
-    && value.ports.every(isCompositionPort)
+        && isCompositionPin(value.pin)
+        && isText(value.name, 120)
+        && isText(value.description)
+        && ['tags', 'operations', 'capabilities', 'lifecycles'].every(
+            key => Array.isArray(value[key]) && (value[key] as unknown[]).every(item => typeof item === 'string'),
+        )
+        && Array.isArray(value.ports)
+        && value.ports.every(isCompositionPort)
 
 export const isCompositionIndex = (value: unknown): value is CompositionIndex =>
     isObject(value)
-    && value.schemaVersion === 1
-    && isText(value.revision, 128)
-    && Number.isSafeInteger(value.count)
-    && (value.count as number) >= 0
-    && Array.isArray(value.pages)
-    && value.pages.every((path, index) => path === `compositions/pages/page-${index + 1}.json`)
+        && value.schemaVersion === 1
+        && isText(value.revision, 128)
+        && Number.isSafeInteger(value.count)
+        && (value.count as number) >= 0
+        && Array.isArray(value.pages)
+        && value.pages.every((path, index) => path === `compositions/pages/page-${index + 1}.json`)
 
-export const isCompositionPage = (value: unknown): value is CompositionPage =>
-    isObject(value)
+export const isCompositionPage = (value: unknown): value is CompositionPage => isObject(value)
     && value.schemaVersion === 1
     && Array.isArray(value.entries)
     && value.entries.length <= 64
@@ -1334,17 +1855,23 @@ export const isCompositionPage = (value: unknown): value is CompositionPage =>
 
 export const isCompositionHistory = (value: unknown): value is CompositionHistory =>
     isObject(value)
-    && value.schemaVersion === 1
-    && isCompositionEntryId(value.entryId)
-    && Array.isArray(value.revisions)
-    && value.revisions.length > 0
-    && value.revisions.every((entry, index, revisions) =>
-        isObject(entry)
-        && Number.isSafeInteger(entry.revision)
-        && (entry.revision as number) > (index ? revisions[index - 1].revision : 0)
-        && (entry.sha256 === undefined || (typeof entry.sha256 === 'string' && digestPattern.test(entry.sha256))))
+        && value.schemaVersion === 1
+        && isCompositionEntryId(value.entryId)
+        && Array.isArray(value.revisions)
+        && value.revisions.length > 0
+        && value.revisions.every(
+            (
+                entry,
+                index,
+                revisions,
+            ) =>
+            isObject(entry)
+            && Number.isSafeInteger(entry.revision)
+            && (entry.revision as number) > (index ? revisions[index - 1].revision : 0)
+            && (entry.sha256 === undefined || (typeof entry.sha256 === 'string' && digestPattern.test(entry.sha256))),
+        )
 
-export const summarizeComposition =(manifest: CompositionManifest): CompositionSummary => ({
+export const summarizeComposition = (manifest: CompositionManifest): CompositionSummary => ({
     pin: manifest.pin,
     name: manifest.name,
     description: manifest.description,
@@ -1352,5 +1879,7 @@ export const summarizeComposition =(manifest: CompositionManifest): CompositionS
     ports: manifest.ports,
     operations: (manifest.operations ?? []).map(operation => operation.id),
     capabilities: manifest.requires.capabilities,
-    lifecycles: [...new Set((manifest.workloads ?? []).map(workload => workload.lifecycle))],
+    lifecycles: [...new Set(
+        (manifest.workloads ?? []).map(workload => workload.lifecycle),
+    )],
 })
