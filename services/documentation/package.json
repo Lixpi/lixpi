@@ -26,6 +26,7 @@
         "@lixpi/ui-primitives": "workspace:*",
         "@lixpi/web-client-service-factory": "workspace:*",
         "d3-selection": "3.0.0",
+        "echarts": "6.1.0",
         "prosemirror-model": "1.25.12",
         "prosemirror-state": "1.4.4",
         "prosemirror-view": "1.42.8",

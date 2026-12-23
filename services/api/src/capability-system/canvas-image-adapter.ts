@@ -1,9 +1,13 @@
 import NatsService from '@lixpi/nats-service'
 import {
+    ChartRegistryClient,
     type Asset,
     type AssetDocumentRole,
     type AssetRenditionName,
+    type ChartDefinitionPin,
+    type ChartTemplateDefinition,
 } from '@lixpi/constants'
+import { warn } from '@lixpi/debug-tools'
 import {
     type CanvasImageCaptureAccess,
 } from '@lixpi/capability-system/backend'
@@ -48,6 +52,19 @@ const rasterTypes = new Set([
     'image/gif',
 ])
 const maxDocumentBytes = 2 * 1024 * 1024
+const chartRequestTimeoutMs = 5000
+
+const createChartRegistry = (): ChartRegistryClient =>
+    new ChartRegistryClient({
+        baseUrl: new URL(process.env.COMPOSITION_CATALOG_URL ?? 'http://lixpi-svg-shapes:3004/'),
+        fetch: async (input, init) => await fetch(
+            input,
+            {
+                ...init,
+                signal: AbortSignal.timeout(chartRequestTimeoutMs),
+            },
+        ),
+    })
 
 const getRendition = (asset: Asset) => {
     const media = asset.media
@@ -66,6 +83,9 @@ const getRendition = (asset: Asset) => {
 }
 
 export class CanvasImageAdapter {
+    // Published revisions never change, so captures share the loaded ones.
+    private charts?: Pick<ChartRegistryClient, 'template'>
+
     constructor(private readonly renderer = new CanvasRendererClient()) {}
 
     readonly access: CanvasImageCaptureAccess = async context => {
@@ -238,6 +258,11 @@ export class CanvasImageAdapter {
 
                 return assets
             },
+            readCharts: async pins => {
+                await assertCurrent()
+
+                return await this.readCharts(pins)
+            },
             render: async input => await this.renderer.render(input, signal),
             publish: async (image, assets) => {
                 const [workspace, user] = await Promise.all([readWorkspace(), User.get(job.userId)])
@@ -330,6 +355,28 @@ export class CanvasImageAdapter {
                 }
             },
         }
+    }
+
+    // Leaves out a definition that cannot be loaded. The renderer decides whether
+    // a chart it draws needs that one.
+    private async readCharts(pins: readonly ChartDefinitionPin[]): Promise<ChartTemplateDefinition[]> {
+        const registry = (this.charts ??= createChartRegistry())
+        const definitions = await Promise.all(
+            pins.map(async ({
+                id,
+                revision,
+            }) => {
+                try {
+                    return [await registry.template(id, revision)]
+                } catch (error) {
+                    warn(`Chart definition ${id} revision ${revision} is unavailable for canvas rendering`, error)
+
+                    return []
+                }
+            }),
+        )
+
+        return definitions.flat()
     }
 
     private async readMedia(

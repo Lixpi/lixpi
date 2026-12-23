@@ -19,6 +19,10 @@ import {
 } from './handoff-tools.ts'
 import { createCanvasComposerAgentTools } from './canvas-composer-tools.ts'
 import {
+    createChartCatalogTool,
+    type ChartRegistrySource,
+} from './chart-agent-catalog.ts'
+import {
     type CanvasComposerAccess,
 } from './canvas-composer-ports.ts'
 import {
@@ -60,6 +64,7 @@ export const createWorkspaceCanvasModule = (
     capture?: CanvasImageCaptureAccess,
     compositions?: CompositionAccess,
     runtime?: CompositionRuntimeAccess,
+    charts?: ChartRegistrySource,
 ): CapabilityModuleDefinition => ({
     extensions: {
         runtime: (ports: CompositionRuntimePorts) => createRuntime(ports),
@@ -97,6 +102,7 @@ export const createWorkspaceCanvasModule = (
     tools: [],
     skills: [createWorkspaceCanvasSkillPackage(storage)],
     agentEntries: [
+        createChartCatalogTool(charts),
         ...createCanvasAgentTools(compositions ? withCompositionUpgrades(access, compositions) : access),
         ...compositions ? createCompositionTools(compositions) : [],
         ...runtime ? createRuntimeTools(runtime) : [],

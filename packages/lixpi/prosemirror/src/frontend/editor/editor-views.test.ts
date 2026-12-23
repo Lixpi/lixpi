@@ -38,7 +38,7 @@ const richFeatures = [
     'prompt-reference-node-view',
     'input-rules',
 ]
-const editingFeatures = ['rich-keymap', 'base-keymap', 'drop-cursor', 'gap-cursor', 'history', 'code-block']
+const editingFeatures = ['rich-keymap', 'base-keymap', 'drop-cursor', 'gap-cursor', 'history', 'code-block', 'chart']
 
 describe('editor document views', () => {
     it('runs the same features in the same order for content, title and metadata', () => {

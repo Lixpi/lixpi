@@ -96,6 +96,7 @@
         "cors": "2.8.6",
         "crelt": "1.0.7",
         "d3-ease": "3.0.1",
+        "echarts": "6.1.0",
         "d3-selection": "3.0.0",
         "d3-transition": "3.0.1",
         "decimal.js": "10.6.0",

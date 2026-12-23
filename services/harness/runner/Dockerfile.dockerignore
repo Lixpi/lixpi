@@ -23,6 +23,9 @@
 !packages/lixpi/test-utils/**
 !packages/lixpi/constants/*.json
 !packages/lixpi/constants/ts/*.ts
+!packages/lixpi/constants/ts/chart-example-details/*.ts
+!packages/lixpi/constants/ts/chart-examples.json
+!packages/lixpi/constants/ts/ECHARTS-EXAMPLES-LICENSE
 !packages/lixpi/constants/ts/package.json
 !packages/lixpi/debug-tools/ts/*.ts
 !packages/lixpi/debug-tools/ts/package.json

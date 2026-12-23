@@ -275,6 +275,65 @@ describe('API canvas image snapshots', () => {
         })
     })
 
+    it('loads exact chart revisions from the trusted catalog and leaves out unavailable ones', async () => {
+        const definition = {
+            id: 'brand-trend',
+            revision: 2,
+            kind: 'line',
+            name: 'Brand trend',
+            description: 'Shows changes over time.',
+            data: 'A date and one numeric series.',
+            sample: {
+                kind: 'line',
+                title: 'Orders',
+                columns: ['Month', 'Orders'],
+                rows: [['Jan', 2]],
+            },
+            instructions: 'Draw a line chart of orders by month.',
+            useCases: ['Follow orders.'],
+            interpretation: 'Follow the line from left to right.',
+            style: { smooth: true },
+        }
+        const definitionUrl = 'http://charts.example/compositions/charts/templates/brand-trend/2.json'
+        const request = vi.fn<typeof fetch>(async input => String(input) === definitionUrl
+            ? Response.json({
+                ...definition,
+                script: 'alert(1)',
+            })
+            : new Response(null, { status: 404 }))
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+        vi.stubEnv('COMPOSITION_CATALOG_URL', 'http://charts.example/')
+        vi.stubGlobal('fetch', request)
+
+        try {
+            await CanvasToolScope.run(scope(), async () => {
+                const session = await new CanvasImageAdapter(
+                    new CanvasRendererClient('/tmp/test-canvas-renderer.sock'),
+                ).access(context)
+
+                await expect(session.readCharts([
+                    {
+                        id: 'brand-trend',
+                        revision: 2,
+                    },
+                    {
+                        id: 'missing',
+                        revision: 1,
+                    },
+                ])).resolves.toEqual([definition])
+            })
+            expect(request.mock.calls.map(([input]) => String(input))).toEqual([
+                definitionUrl,
+                'http://charts.example/compositions/charts/templates/missing/1.json',
+            ])
+            expect(warning).toHaveBeenCalledOnce()
+        } finally {
+            warning.mockRestore()
+            vi.unstubAllEnvs()
+            vi.unstubAllGlobals()
+        }
+    })
+
     it('rejects a text-only reasoning model before reading the canvas or any source', async () => {
         await CanvasToolScope.run(scope({ modelAcceptsImageInput: false }), async () => {
             await expect(adapter.access(context)).rejects.toThrow('AGENT_MODEL_IMAGE_UNSUPPORTED')

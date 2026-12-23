@@ -28,6 +28,21 @@
     }
 }
 
+// A chart spans the text column. It grows when its title needs more lines, so
+// the title stays complete and the plot keeps a readable height.
+.prosemirror-chart {
+    --chart-title-max-height: none;
+    --chart-plot-min-height: 240px;
+
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 320px;
+    margin: 12px 0;
+}
+
 // Safari cannot place the cursor in an empty paragraph without this.
 @supports (background: -webkit-named-image(i)) {
     .empty-node-placeholder:has(> br.ProseMirror-trailingBreak:only-child),

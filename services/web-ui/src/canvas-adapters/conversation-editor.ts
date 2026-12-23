@@ -32,7 +32,10 @@ import AiInteractionService from '$src/services/ai-interaction-service.ts'
 import {
     type WebUiEditorEnvironment,
 } from '$src/editor/web-ui-editor.ts'
-import { toEditorPromptReferencePreview } from '$src/editor/editor-services.ts'
+import {
+    toEditorPromptReferencePreview,
+    workspaceChartSources,
+} from '$src/editor/editor-services.ts'
 
 export type CanvasConversationEditorIntegration = {
     environment: WebUiEditorEnvironment
@@ -88,7 +91,10 @@ class CanvasConversationEditorAdapter implements CanvasConversationEditor {
             },
             onInvalidDocument: error => console.warn('Invalid conversation content; showing an empty thread:', error),
             context: {
-                services: environment.services,
+                services: {
+                    ...environment.services,
+                    chartSources: workspaceChartSources(request.workspaceId),
+                },
                 promptReferences: { previewRenderer: toEditorPromptReferencePreview(integration.promptReferencePreviewRenderer) },
                 chat: {
                     threadId: request.thread.threadId,

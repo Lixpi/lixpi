@@ -1,6 +1,7 @@
 import {
     type AiModel,
     type CapabilityJsonValue,
+    type ChartSpec,
     type MediaGenerationConfigMatrix,
 } from '@lixpi/constants'
 import {
@@ -63,10 +64,16 @@ export type EditorCapabilityArtifacts = {
     ensureStyles: (document: Document) => void
 }
 
+export type EditorChartSources = {
+    resolve: (spec: ChartSpec) => ChartSpec | null
+    subscribe: (listener: () => void) => () => void
+}
+
 // Everything the editor features need from the application. The host builds
 // one and passes it in each view's context.
 export type EditorServices = {
     media: EditorMedia
+    chartSources?: EditorChartSources
     settings: EditorAppearanceSettings
     previews: EditorPreviewPorts
     promptControls: EditorPromptControlsPorts

@@ -15,6 +15,8 @@ import {
 } from '@lixpi/dynamodb-service'
 
 import {
+    assertCanvasChartSources,
+    isChartCanvasNode,
     isCompositionCanvasNode,
     isShapeCanvasNode,
 } from '../services/canvas-collaboration-input.ts'
@@ -294,7 +296,10 @@ const LEGACY_CANVAS_STORAGE_FIELDS = new Set([
     'aiChatThreadId',
 ])
 
-const assertRevision2CanvasStorage = (canvasState: CanvasState): void => {
+const assertRevision2CanvasStorage = (
+    canvasState: CanvasState,
+    previousState?: CanvasState,
+): void => {
     for (const node of canvasState.nodes as Array<Record<string, unknown>>) {
         if (node.type === 'uploadPlaceholder')
             throw new Error('LEGACY_UPLOAD_PLACEHOLDER_REJECTED')
@@ -333,7 +338,15 @@ const assertRevision2CanvasStorage = (canvasState: CanvasState): void => {
             && !isCompositionCanvasNode(node)
         )
             throw new Error('INVALID_COMPOSITION_NODE')
+
+        if (
+            node.type === 'chart'
+            && !isChartCanvasNode(node)
+        )
+            throw new Error('INVALID_CHART_NODE')
     }
+
+    assertCanvasChartSources(canvasState.nodes, previousState?.nodes)
 }
 
 export default {
@@ -439,7 +452,7 @@ export default {
                 ? rawIncomingCanvasState
                 : preserveServerManagedMediaGenerationState(currentCanvasState, rawIncomingCanvasState)
             const currentDate = getNextCanvasStateUpdatedAt(currentWorkspace)
-            assertRevision2CanvasStorage(incomingCanvasState)
+            assertRevision2CanvasStorage(incomingCanvasState, currentCanvasState)
             const currentAssetMembership = getAssetMembershipEntries(currentCanvasState)
             const incomingAssetMembership = getAssetMembershipEntries(incomingCanvasState)
 
@@ -613,7 +626,7 @@ export default {
                 }
 
             const nextCanvasState = normalizeCanvasState(result.canvasState)
-            assertRevision2CanvasStorage(nextCanvasState)
+            assertRevision2CanvasStorage(nextCanvasState, currentCanvasState)
 
             if (getAssetMembershipSignature(currentCanvasState, allowUnboundGeneratedMediaReservationMutation) !== getAssetMembershipSignature(
                 nextCanvasState,

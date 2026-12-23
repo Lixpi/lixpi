@@ -1,0 +1,2618 @@
+[
+  {
+    "id": "bar-histogram",
+    "name": "Histogram with Custom Series",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-histogram"
+  },
+  {
+    "id": "bar-simple",
+    "name": "Basic Bar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-simple"
+  },
+  {
+    "id": "bar-tick-align",
+    "name": "Axis Align with Tick",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-tick-align"
+  },
+  {
+    "id": "calendar-simple",
+    "name": "Simple Calendar",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-simple"
+  },
+  {
+    "id": "candlestick-simple",
+    "name": "Basic Candlestick",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-simple"
+  },
+  {
+    "id": "chord-simple",
+    "name": "Basic Chord",
+    "category": "chord",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=chord-simple"
+  },
+  {
+    "id": "data-transform-sort-bar",
+    "name": "Sort Data in Bar Chart",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=data-transform-sort-bar"
+  },
+  {
+    "id": "heatmap-cartesian",
+    "name": "Heatmap on Cartesian",
+    "category": "heatmap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=heatmap-cartesian"
+  },
+  {
+    "id": "line-simple",
+    "name": "Basic Line Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-simple"
+  },
+  {
+    "id": "line-smooth",
+    "name": "Smoothed Line Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-smooth"
+  },
+  {
+    "id": "pie-simple",
+    "name": "Referer of a Website",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-simple"
+  },
+  {
+    "id": "radar",
+    "name": "Basic Radar Chart",
+    "category": "radar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=radar"
+  },
+  {
+    "id": "sankey-simple",
+    "name": "Basic Sankey",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-simple"
+  },
+  {
+    "id": "scatter-simple",
+    "name": "Basic Scatter Chart",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-simple"
+  },
+  {
+    "id": "area-basic",
+    "name": "Basic area chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-basic"
+  },
+  {
+    "id": "bar-background",
+    "name": "Bar with Background",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-background"
+  },
+  {
+    "id": "bar-data-color",
+    "name": "Set Style of Single Bar.",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-data-color"
+  },
+  {
+    "id": "bar-waterfall",
+    "name": "Waterfall Chart",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-waterfall"
+  },
+  {
+    "id": "calendar-heatmap",
+    "name": "Calendar Heatmap",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-heatmap"
+  },
+  {
+    "id": "calendar-vertical",
+    "name": "Calendar Heatmap Vertical",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-vertical"
+  },
+  {
+    "id": "chord-minAngle",
+    "name": "Chord minAngle",
+    "category": "chord",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=chord-minAngle"
+  },
+  {
+    "id": "custom-ohlc",
+    "name": "OHLC Chart",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-ohlc"
+  },
+  {
+    "id": "custom-profit",
+    "name": "Profit",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-profit"
+  },
+  {
+    "id": "dataset-encode0",
+    "name": "Simple Encode",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-encode0"
+  },
+  {
+    "id": "gauge",
+    "name": "Gauge Basic chart",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge"
+  },
+  {
+    "id": "gauge-simple",
+    "name": "Simple Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-simple"
+  },
+  {
+    "id": "graph-force2",
+    "name": "Force Layout",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-force2"
+  },
+  {
+    "id": "line-stack",
+    "name": "Stacked Line Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-stack"
+  },
+  {
+    "id": "matrix-simple",
+    "name": "Simple Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-simple"
+  },
+  {
+    "id": "parallel-simple",
+    "name": "Basic Parallel",
+    "category": "parallel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=parallel-simple"
+  },
+  {
+    "id": "pie-borderRadius",
+    "name": "Doughnut Chart with Rounded Corner",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-borderRadius"
+  },
+  {
+    "id": "pie-doughnut",
+    "name": "Doughnut Chart",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-doughnut"
+  },
+  {
+    "id": "pie-half-donut",
+    "name": "Half Doughnut Chart",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-half-donut"
+  },
+  {
+    "id": "pie-padAngle",
+    "name": "Pie with padAngle",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-padAngle"
+  },
+  {
+    "id": "radar-aqi",
+    "name": "AQI - Radar Chart",
+    "category": "radar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=radar-aqi"
+  },
+  {
+    "id": "sankey-vertical",
+    "name": "Sankey Orient Vertical",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-vertical"
+  },
+  {
+    "id": "scatter-anscombe-quartet",
+    "name": "Anscomb's quartet",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-anscombe-quartet"
+  },
+  {
+    "id": "scatter-clustering",
+    "name": "Clustering Process",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-clustering"
+  },
+  {
+    "id": "scatter-clustering-process",
+    "name": "Clustering Process",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-clustering-process"
+  },
+  {
+    "id": "scatter-exponential-regression",
+    "name": "Exponential Regression",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-exponential-regression"
+  },
+  {
+    "id": "sunburst-simple",
+    "name": "Basic Sunburst",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-simple"
+  },
+  {
+    "id": "area-stack",
+    "name": "Stacked Area Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-stack"
+  },
+  {
+    "id": "area-stack-gradient",
+    "name": "Gradient Stacked Area Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-stack-gradient"
+  },
+  {
+    "id": "bar-negative2",
+    "name": "Bar Chart with Negative Value",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-negative2"
+  },
+  {
+    "id": "bar-polar-label-radial",
+    "name": "Radial Polar Bar Label Position",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-polar-label-radial"
+  },
+  {
+    "id": "bar-polar-label-tangential",
+    "name": "Tangential Polar Bar Label Position",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-polar-label-tangential"
+  },
+  {
+    "id": "bar-y-category",
+    "name": "World Population",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-y-category"
+  },
+  {
+    "id": "bump-chart",
+    "name": "Bump Chart (Ranking)",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bump-chart"
+  },
+  {
+    "id": "calendar-horizontal",
+    "name": "Calendar Heatmap Horizontal",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-horizontal"
+  },
+  {
+    "id": "candlestick-sh",
+    "name": "ShangHai Index",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-sh"
+  },
+  {
+    "id": "custom-error-scatter",
+    "name": "Error Scatter on Catesian",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-error-scatter"
+  },
+  {
+    "id": "gauge-speed",
+    "name": "Speed Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-speed"
+  },
+  {
+    "id": "graph-grid",
+    "name": "Graph on Cartesian",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-grid"
+  },
+  {
+    "id": "graph-simple",
+    "name": "Simple Graph",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-simple"
+  },
+  {
+    "id": "heatmap-large",
+    "name": "Heatmap - 20K data",
+    "category": "heatmap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=heatmap-large"
+  },
+  {
+    "id": "heatmap-large-piecewise",
+    "name": "Heatmap - Discrete Mapping of Color",
+    "category": "heatmap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=heatmap-large-piecewise"
+  },
+  {
+    "id": "line-marker",
+    "name": "Temperature Change in the Coming Week",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-marker"
+  },
+  {
+    "id": "matrix-correlation-heatmap",
+    "name": "Correlation Matrix (Heatmap)",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-correlation-heatmap"
+  },
+  {
+    "id": "matrix-correlation-scatter",
+    "name": "Correlation Matrix (Scatter)",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-correlation-scatter"
+  },
+  {
+    "id": "matrix-covariance",
+    "name": "Covariance Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-covariance"
+  },
+  {
+    "id": "matrix-graph",
+    "name": "Graph Chart in Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-graph"
+  },
+  {
+    "id": "matrix-pie",
+    "name": "Pie Charts in Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-pie"
+  },
+  {
+    "id": "parallel-aqi",
+    "name": "Parallel Aqi",
+    "category": "parallel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=parallel-aqi"
+  },
+  {
+    "id": "pie-custom",
+    "name": "Customized Pie",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-custom"
+  },
+  {
+    "id": "pie-pattern",
+    "name": "Texture on Pie Chart",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-pattern"
+  },
+  {
+    "id": "pie-roseType",
+    "name": "Nightingale Chart",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-roseType"
+  },
+  {
+    "id": "pie-roseType-simple",
+    "name": "Nightingale Chart",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-roseType-simple"
+  },
+  {
+    "id": "polar-endAngle",
+    "name": "Polar endAngle",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=polar-endAngle"
+  },
+  {
+    "id": "radar-custom",
+    "name": "Customized Radar Chart",
+    "category": "radar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=radar-custom"
+  },
+  {
+    "id": "sankey-itemstyle",
+    "name": "Specify ItemStyle for Each Node in Sankey",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-itemstyle"
+  },
+  {
+    "id": "sankey-levels",
+    "name": "Sankey with Levels Setting",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-levels"
+  },
+  {
+    "id": "scatter-effect",
+    "name": "Effect Scatter Chart",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-effect"
+  },
+  {
+    "id": "scatter-linear-regression",
+    "name": "Linear Regression",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-linear-regression"
+  },
+  {
+    "id": "scatter-polynomial-regression",
+    "name": "Polynomial Regression",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-polynomial-regression"
+  },
+  {
+    "id": "sunburst-borderRadius",
+    "name": "Sunburst with Rounded Corner",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-borderRadius"
+  },
+  {
+    "id": "sunburst-label-rotate",
+    "name": "Sunburst Label Rotate",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-label-rotate"
+  },
+  {
+    "id": "area-pieces",
+    "name": "Area Pieces",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-pieces"
+  },
+  {
+    "id": "bar-breaks-simple",
+    "name": "Bar Chart with Axis Breaks",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-breaks-simple"
+  },
+  {
+    "id": "bar-gradient",
+    "name": "Clickable Column Chart with Gradient",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-gradient"
+  },
+  {
+    "id": "bar-label-rotation",
+    "name": "Bar Label Rotation",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-label-rotation"
+  },
+  {
+    "id": "bar-stack",
+    "name": "Stacked Column Chart",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-stack"
+  },
+  {
+    "id": "bar-stack-borderRadius",
+    "name": "Stacked Bar with borderRadius",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-stack-borderRadius"
+  },
+  {
+    "id": "bar-stack-normalization",
+    "name": "Stacked Bar Normalization",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-stack-normalization"
+  },
+  {
+    "id": "bar-stack-normalization-and-variation",
+    "name": "Stacked Bar Normalization and Variation",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-stack-normalization-and-variation"
+  },
+  {
+    "id": "bar-waterfall2",
+    "name": "Waterfall Chart",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-waterfall2"
+  },
+  {
+    "id": "bar-y-category-stack",
+    "name": "Stacked Horizontal Bar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-y-category-stack"
+  },
+  {
+    "id": "candlestick-large",
+    "name": "Large Scale Candlestick",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-large"
+  },
+  {
+    "id": "chord-lineStyle-color",
+    "name": "Chord lineStyle.color",
+    "category": "chord",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=chord-lineStyle-color"
+  },
+  {
+    "id": "custom-bar-trend",
+    "name": "Custom Bar Trend",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-bar-trend"
+  },
+  {
+    "id": "custom-cartesian-polygon",
+    "name": "Custom Cartesian Polygon",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-cartesian-polygon"
+  },
+  {
+    "id": "custom-error-bar",
+    "name": "Error Bar on Catesian",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-error-bar"
+  },
+  {
+    "id": "custom-profile",
+    "name": "Profile",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-profile"
+  },
+  {
+    "id": "cycle-plot",
+    "name": "Cycle Plot",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=cycle-plot"
+  },
+  {
+    "id": "data-transform-filter",
+    "name": "Data Transform Filter",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=data-transform-filter"
+  },
+  {
+    "id": "data-transform-multiple-pie",
+    "name": "Partition Data to Pies",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=data-transform-multiple-pie"
+  },
+  {
+    "id": "dataset-default",
+    "name": "Default arrangement",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-default"
+  },
+  {
+    "id": "dataset-encode1",
+    "name": "Encode and Matrix",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-encode1"
+  },
+  {
+    "id": "gauge-progress",
+    "name": "Progress Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-progress"
+  },
+  {
+    "id": "gauge-stage",
+    "name": "Stage Speed Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-stage"
+  },
+  {
+    "id": "geo-graph",
+    "name": "Geo Graph",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-graph"
+  },
+  {
+    "id": "graph-force",
+    "name": "Force Layout",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-force"
+  },
+  {
+    "id": "graph-label-overlap",
+    "name": "Hide Overlapped Label",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-label-overlap"
+  },
+  {
+    "id": "line-gradient",
+    "name": "Line Gradient",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-gradient"
+  },
+  {
+    "id": "line-sections",
+    "name": "Distribution of Electricity",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-sections"
+  },
+  {
+    "id": "matrix-confusion",
+    "name": "Confusion Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-confusion"
+  },
+  {
+    "id": "matrix-grid-layout",
+    "name": "Responsive grid layout based on matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-grid-layout"
+  },
+  {
+    "id": "matrix-stock",
+    "name": "Matrix Stock Application",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-stock"
+  },
+  {
+    "id": "pie-alignTo",
+    "name": "Pie Label Align",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-alignTo"
+  },
+  {
+    "id": "pie-labelLine-adjust",
+    "name": "Label Line Adjust",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-labelLine-adjust"
+  },
+  {
+    "id": "radar2",
+    "name": "Proportion of Browsers",
+    "category": "radar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=radar2"
+  },
+  {
+    "id": "sankey-energy",
+    "name": "Gradient Edge",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-energy"
+  },
+  {
+    "id": "sankey-nodeAlign-left",
+    "name": "Node Align Left in Sankey",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-nodeAlign-left"
+  },
+  {
+    "id": "sankey-nodeAlign-right",
+    "name": "Node Align Right in Sankey",
+    "category": "sankey",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sankey-nodeAlign-right"
+  },
+  {
+    "id": "scatter-jitter",
+    "name": "Scatter with Jittering",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-jitter"
+  },
+  {
+    "id": "scatter-punchCard",
+    "name": "Punch Card of Github",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-punchCard"
+  },
+  {
+    "id": "scatter-single-axis",
+    "name": "Scatter on Single Axis",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-single-axis"
+  },
+  {
+    "id": "scatter-weight",
+    "name": "Distribution of Height and Weight",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-weight"
+  },
+  {
+    "id": "sunburst-monochrome",
+    "name": "Monochrome Sunburst",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-monochrome"
+  },
+  {
+    "id": "area-simple",
+    "name": "Large scale area chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-simple"
+  },
+  {
+    "id": "bar-brush",
+    "name": "Brush Select on Column Chart",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-brush"
+  },
+  {
+    "id": "bar-negative",
+    "name": "Bar Chart with Negative Value",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-negative"
+  },
+  {
+    "id": "bar1",
+    "name": "Rainfall and Evaporation",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar1"
+  },
+  {
+    "id": "calendar-graph",
+    "name": "Calendar Graph",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-graph"
+  },
+  {
+    "id": "calendar-lunar",
+    "name": "Calendar Lunar",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-lunar"
+  },
+  {
+    "id": "candlestick-touch",
+    "name": "Axis Pointer Link and Touch",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-touch"
+  },
+  {
+    "id": "confidence-band",
+    "name": "Confidence Band",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=confidence-band"
+  },
+  {
+    "id": "custom-gantt-flight",
+    "name": "Gantt Chart of Airport Flights",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-gantt-flight"
+  },
+  {
+    "id": "custom-polar-heatmap",
+    "name": "Polar Heatmap",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-polar-heatmap"
+  },
+  {
+    "id": "data-transform-aggregate",
+    "name": "Data Transform Simple Aggregate",
+    "category": "boxplot",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=data-transform-aggregate"
+  },
+  {
+    "id": "flame-graph",
+    "name": "Flame graph",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=flame-graph"
+  },
+  {
+    "id": "gauge-grade",
+    "name": "Grade Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-grade"
+  },
+  {
+    "id": "gauge-multi-title",
+    "name": "Multi Title Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-multi-title"
+  },
+  {
+    "id": "gauge-temperature",
+    "name": "Temperature Gauge chart",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-temperature"
+  },
+  {
+    "id": "graph",
+    "name": "Les Miserables",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph"
+  },
+  {
+    "id": "grid-multiple",
+    "name": "Rainfall vs Evaporation",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=grid-multiple"
+  },
+  {
+    "id": "intraday-breaks-1",
+    "name": "Intraday Chart with Breaks",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=intraday-breaks-1"
+  },
+  {
+    "id": "intraday-breaks-2",
+    "name": "Intraday Chart with Breaks (II)",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=intraday-breaks-2"
+  },
+  {
+    "id": "line-aqi",
+    "name": "Beijing AQI",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-aqi"
+  },
+  {
+    "id": "mix-line-bar",
+    "name": "Mixed Line and Bar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=mix-line-bar"
+  },
+  {
+    "id": "mix-zoom-on-value",
+    "name": "Mix Zoom On Value",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=mix-zoom-on-value"
+  },
+  {
+    "id": "multiple-x-axis",
+    "name": "Multiple X Axes",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=multiple-x-axis"
+  },
+  {
+    "id": "multiple-y-axis",
+    "name": "Multiple Y Axes",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=multiple-y-axis"
+  },
+  {
+    "id": "parallel-nutrients",
+    "name": "Parallel Nutrients",
+    "category": "parallel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=parallel-nutrients"
+  },
+  {
+    "id": "pictorialBar-bar-transition",
+    "name": "Transition between pictorialBar and bar",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-bar-transition"
+  },
+  {
+    "id": "pie-legend",
+    "name": "Pie with Scrollable Legend",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-legend"
+  },
+  {
+    "id": "pie-rich-text",
+    "name": "Pie Special Label",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-rich-text"
+  },
+  {
+    "id": "scatter-aggregate-bar",
+    "name": "Aggregate Scatter to Bar",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-aggregate-bar"
+  },
+  {
+    "id": "scatter-label-align-right",
+    "name": "Align Label on the Top",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-label-align-right"
+  },
+  {
+    "id": "scatter-label-align-top",
+    "name": "Align Label on the Top",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-label-align-top"
+  },
+  {
+    "id": "scatter-symbol-morph",
+    "name": "Symbol Shape Morph",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-symbol-morph"
+  },
+  {
+    "id": "sunburst-visualMap",
+    "name": "Sunburst VisualMap",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-visualMap"
+  },
+  {
+    "id": "treemap-sunburst-transition",
+    "name": "Transition between Treemap and Sunburst",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-sunburst-transition"
+  },
+  {
+    "id": "area-rainfall",
+    "name": "Rainfall",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-rainfall"
+  },
+  {
+    "id": "area-time-axis",
+    "name": "Area Chart with Time Axis",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=area-time-axis"
+  },
+  {
+    "id": "bar-animation-delay",
+    "name": "Animation Delay",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-animation-delay"
+  },
+  {
+    "id": "bar-drilldown",
+    "name": "Bar Chart Drilldown Animation",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-drilldown"
+  },
+  {
+    "id": "bar-large",
+    "name": "Large Scale Bar Chart",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-large"
+  },
+  {
+    "id": "bar-race",
+    "name": "Bar Race",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-race"
+  },
+  {
+    "id": "dataset-link",
+    "name": "Share Dataset",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-link"
+  },
+  {
+    "id": "dataset-series-layout-by",
+    "name": "Series Layout By Column or Row",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-series-layout-by"
+  },
+  {
+    "id": "dataset-simple0",
+    "name": "Simple Example of Dataset",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-simple0"
+  },
+  {
+    "id": "dataset-simple1",
+    "name": "Dataset in Object Array",
+    "category": "dataset",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dataset-simple1"
+  },
+  {
+    "id": "dynamic-data2",
+    "name": "Dynamic Data + Time Axis",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dynamic-data2"
+  },
+  {
+    "id": "gauge-ring",
+    "name": "Ring Gauge",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-ring"
+  },
+  {
+    "id": "geo-choropleth-scatter",
+    "name": "Geo Choropleth and Scatter",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-choropleth-scatter"
+  },
+  {
+    "id": "graph-circular-layout",
+    "name": "Les Miserables",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-circular-layout"
+  },
+  {
+    "id": "graphic-stroke-animation",
+    "name": "Stroke Animation",
+    "category": "graphic",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphic-stroke-animation"
+  },
+  {
+    "id": "line-function",
+    "name": "Function Plot",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-function"
+  },
+  {
+    "id": "line-race",
+    "name": "Line Race",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-race"
+  },
+  {
+    "id": "map-iceland-pie",
+    "name": "Pie Charts on GEO Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-iceland-pie"
+  },
+  {
+    "id": "matrix-sparkline",
+    "name": "Mini Line Charts (Sparkline) in Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-sparkline"
+  },
+  {
+    "id": "pie-nest",
+    "name": "Nested Pies",
+    "category": "pie",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-nest"
+  },
+  {
+    "id": "scatter-large",
+    "name": "Large Scatter",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-large"
+  },
+  {
+    "id": "scatter-nebula",
+    "name": "Scatter Nebula",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-nebula"
+  },
+  {
+    "id": "scatter-stream-visual",
+    "name": "Visual interaction with stream",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-stream-visual"
+  },
+  {
+    "id": "sunburst-drink",
+    "name": "Drink Flavors",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-drink"
+  },
+  {
+    "id": "wind-barb",
+    "name": "Wind Barb",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=wind-barb"
+  },
+  {
+    "id": "bar-multi-drilldown",
+    "name": "Bar Chart Multi-level Drilldown Animation",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-multi-drilldown"
+  },
+  {
+    "id": "bar-race-country",
+    "name": "Bar Race",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-race-country"
+  },
+  {
+    "id": "bar-rich-text",
+    "name": "Weather Statistics",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-rich-text"
+  },
+  {
+    "id": "bubble-gradient",
+    "name": "Bubble Chart",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bubble-gradient"
+  },
+  {
+    "id": "calendar-pie",
+    "name": "Calendar Pie",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-pie"
+  },
+  {
+    "id": "custom-hexbin",
+    "name": "Hexagonal Binning",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-hexbin"
+  },
+  {
+    "id": "dynamic-data",
+    "name": "Dynamic Data",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=dynamic-data"
+  },
+  {
+    "id": "gauge-barometer",
+    "name": "Gauge Barometer chart",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-barometer"
+  },
+  {
+    "id": "graph-force-dynamic",
+    "name": "Graph Dynamic",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-force-dynamic"
+  },
+  {
+    "id": "graphic-loading",
+    "name": "Customized Loading Animation",
+    "category": "graphic",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphic-loading"
+  },
+  {
+    "id": "line-markline",
+    "name": "Line with Marklines",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-markline"
+  },
+  {
+    "id": "line-style",
+    "name": "Line Style and Item Style",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-style"
+  },
+  {
+    "id": "matrix-mini-bar-geo",
+    "name": "Mini Bars and Geo in Matrix",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-mini-bar-geo"
+  },
+  {
+    "id": "mix-timeline-finance",
+    "name": "Finance Indices 2002",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=mix-timeline-finance"
+  },
+  {
+    "id": "sunburst-book",
+    "name": "Book Records",
+    "category": "sunburst",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sunburst-book"
+  },
+  {
+    "id": "watermark",
+    "name": "Watermark - ECharts Download",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=watermark"
+  },
+  {
+    "id": "bar-polar-real-estate",
+    "name": "Bar Chart on Polar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-polar-real-estate"
+  },
+  {
+    "id": "bar-polar-stack",
+    "name": "Stacked Bar Chart on Polar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-polar-stack"
+  },
+  {
+    "id": "bar-polar-stack-radial",
+    "name": "Stacked Bar Chart on Polar(Radial)",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-polar-stack-radial"
+  },
+  {
+    "id": "custom-calendar-icon",
+    "name": "Custom Calendar Icon",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-calendar-icon"
+  },
+  {
+    "id": "custom-wind",
+    "name": "Use custom series to draw wind vectors",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-wind"
+  },
+  {
+    "id": "gauge-clock",
+    "name": "Clock",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-clock"
+  },
+  {
+    "id": "graph-life-expectancy",
+    "name": "Graph Life Expectancy",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-life-expectancy"
+  },
+  {
+    "id": "line-in-cartesian-coordinate-system",
+    "name": "Line Chart in Cartesian Coordinate System",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-in-cartesian-coordinate-system"
+  },
+  {
+    "id": "line-log",
+    "name": "Log Axis",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-log"
+  },
+  {
+    "id": "line-step",
+    "name": "Step Line",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-step"
+  },
+  {
+    "id": "polar-roundCap",
+    "name": "Rounded Bar on Polar",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=polar-roundCap"
+  },
+  {
+    "id": "scatter-aqi-color",
+    "name": "Scatter Aqi Color",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-aqi-color"
+  },
+  {
+    "id": "scatter-nutrients",
+    "name": "Scatter Nutrients",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-nutrients"
+  },
+  {
+    "id": "scatter-nutrients-matrix",
+    "name": "Scatter Nutrients Matrix",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-nutrients-matrix"
+  },
+  {
+    "id": "bar-breaks-brush",
+    "name": "Bar Chart with Axis Breaks (Brush-enabled)",
+    "category": "bar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar-breaks-brush"
+  },
+  {
+    "id": "gauge-car",
+    "name": "Gauge Car",
+    "category": "gauge",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=gauge-car"
+  },
+  {
+    "id": "graph-webkit-dep",
+    "name": "Graph Webkit Dep",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-webkit-dep"
+  },
+  {
+    "id": "line-easing",
+    "name": "Line Easing Visualizing",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-easing"
+  },
+  {
+    "id": "line-fisheye-lens",
+    "name": "Fisheye Lens on Line Chart",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-fisheye-lens"
+  },
+  {
+    "id": "line-y-category",
+    "name": "Line Y Category",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-y-category"
+  },
+  {
+    "id": "scatter-polar-punchCard",
+    "name": "Punch Card of Github",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-polar-punchCard"
+  },
+  {
+    "id": "custom-gauge",
+    "name": "Custom Gauge",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-gauge"
+  },
+  {
+    "id": "graph-npm",
+    "name": "NPM Dependencies",
+    "category": "graph",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graph-npm"
+  },
+  {
+    "id": "line-graphic",
+    "name": "Custom Graphic Component",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-graphic"
+  },
+  {
+    "id": "line-pen",
+    "name": "Click to Add Points",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-pen"
+  },
+  {
+    "id": "scatter-life-expectancy-timeline",
+    "name": "Life Expectancy and GDP",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-life-expectancy-timeline"
+  },
+  {
+    "id": "scatter-painter-choice",
+    "name": "Master Painter Color Choices Throughout History",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-painter-choice"
+  },
+  {
+    "id": "boxplot-light-velocity",
+    "name": "Boxplot Light Velocity",
+    "category": "boxplot",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=boxplot-light-velocity"
+  },
+  {
+    "id": "boxplot-light-velocity2",
+    "name": "Boxplot Light Velocity2",
+    "category": "boxplot",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=boxplot-light-velocity2"
+  },
+  {
+    "id": "boxplot-multi",
+    "name": "Multiple Categories",
+    "category": "boxplot",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=boxplot-multi"
+  },
+  {
+    "id": "calendar-effectscatter",
+    "name": "calendar-effectscatter",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-effectscatter"
+  },
+  {
+    "id": "candlestick-brush",
+    "name": "Candlestick Brush",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-brush"
+  },
+  {
+    "id": "candlestick-sh-2015",
+    "name": "ShangHai Index, 2015",
+    "category": "candlestick",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=candlestick-sh-2015"
+  },
+  {
+    "id": "chord-style",
+    "name": "Chord Style",
+    "category": "chord",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=chord-style"
+  },
+  {
+    "id": "effectScatter-bmap",
+    "name": "Air Quality - Baidu Map",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=effectScatter-bmap"
+  },
+  {
+    "id": "funnel",
+    "name": "Funnel Chart",
+    "category": "funnel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=funnel"
+  },
+  {
+    "id": "funnel-align",
+    "name": "Funnel Compare",
+    "category": "funnel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=funnel-align"
+  },
+  {
+    "id": "funnel-customize",
+    "name": "Customized Funnel",
+    "category": "funnel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=funnel-customize"
+  },
+  {
+    "id": "funnel-mutiple",
+    "name": "Multiple Funnels",
+    "category": "funnel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=funnel-mutiple"
+  },
+  {
+    "id": "geo-beef-cuts",
+    "name": "GEO Beef Cuts",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-beef-cuts"
+  },
+  {
+    "id": "geo-organ",
+    "name": "Organ Data with SVG",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-organ"
+  },
+  {
+    "id": "geo-seatmap-flight",
+    "name": "Flight Seatmap with SVG",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-seatmap-flight"
+  },
+  {
+    "id": "geo-svg-custom-effect",
+    "name": "GEO SVG with Customized Effect",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-svg-custom-effect"
+  },
+  {
+    "id": "geo-svg-lines",
+    "name": "GEO SVG Lines",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-svg-lines"
+  },
+  {
+    "id": "geo-svg-map",
+    "name": "GEO SVG Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-svg-map"
+  },
+  {
+    "id": "geo-svg-scatter-simple",
+    "name": "GEO SVG Scatter",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-svg-scatter-simple"
+  },
+  {
+    "id": "geo-svg-traffic",
+    "name": "GEO SVG Traffic",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-svg-traffic"
+  },
+  {
+    "id": "graphic-wave-animation",
+    "name": "Wave Animation",
+    "category": "graphic",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphic-wave-animation"
+  },
+  {
+    "id": "line-polar",
+    "name": "Two Value-Axes in Polar",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-polar"
+  },
+  {
+    "id": "line-polar2",
+    "name": "Two Value-Axes in Polar",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-polar2"
+  },
+  {
+    "id": "line-tooltip-touch",
+    "name": "Tooltip and DataZoom on Mobile",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-tooltip-touch"
+  },
+  {
+    "id": "lines-airline",
+    "name": "65k+ Airline",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines-airline"
+  },
+  {
+    "id": "lines-ny",
+    "name": "Use lines to draw 1 million New York streets",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines-ny"
+  },
+  {
+    "id": "map-bar-morph",
+    "name": "Morphing between Map and Bar",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-bar-morph"
+  },
+  {
+    "id": "map-HK",
+    "name": "Population Density of HongKong (2011)",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-HK"
+  },
+  {
+    "id": "map-usa",
+    "name": "USA Population Estimates (2012)",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-usa"
+  },
+  {
+    "id": "map-usa-projection",
+    "name": "USA Choropleth Map with Projection",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-usa-projection"
+  },
+  {
+    "id": "matrix-periodic-table",
+    "name": "Periodic Table",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-periodic-table"
+  },
+  {
+    "id": "pictorialBar-body-fill",
+    "name": "Water Content",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-body-fill"
+  },
+  {
+    "id": "pictorialBar-dotted",
+    "name": "Dotted bar",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-dotted"
+  },
+  {
+    "id": "pictorialBar-forest",
+    "name": "Expansion of forest",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-forest"
+  },
+  {
+    "id": "pictorialBar-hill",
+    "name": "Wish List and Mountain Height",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-hill"
+  },
+  {
+    "id": "pictorialBar-spirit",
+    "name": "Spirits",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-spirit"
+  },
+  {
+    "id": "pictorialBar-vehicle",
+    "name": "Vehicles",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-vehicle"
+  },
+  {
+    "id": "pictorialBar-velocity",
+    "name": "Velocity of Christmas Reindeers",
+    "category": "pictorialBar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pictorialBar-velocity"
+  },
+  {
+    "id": "pie-parliament-transition",
+    "name": "Transition of Parliament and Pie Chart",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=pie-parliament-transition"
+  },
+  {
+    "id": "radar-multiple",
+    "name": "Multiple Radar",
+    "category": "radar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=radar-multiple"
+  },
+  {
+    "id": "scatter-matrix",
+    "name": "Scatter Matrix",
+    "category": "parallel",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-matrix"
+  },
+  {
+    "id": "scatter-world-population",
+    "name": "World Population (2011)",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-world-population"
+  },
+  {
+    "id": "themeRiver-basic",
+    "name": "ThemeRiver",
+    "category": "themeRiver",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=themeRiver-basic"
+  },
+  {
+    "id": "themeRiver-lastfm",
+    "name": "ThemeRiver Lastfm",
+    "category": "themeRiver",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=themeRiver-lastfm"
+  },
+  {
+    "id": "tree-basic",
+    "name": "From Left to Right Tree",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-basic"
+  },
+  {
+    "id": "tree-legend",
+    "name": "Multiple Trees",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-legend"
+  },
+  {
+    "id": "tree-orient-bottom-top",
+    "name": "From Bottom to Top Tree",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-orient-bottom-top"
+  },
+  {
+    "id": "tree-orient-right-left",
+    "name": "From Right to Left Tree",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-orient-right-left"
+  },
+  {
+    "id": "tree-polyline",
+    "name": "Tree with Polyline Edge",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-polyline"
+  },
+  {
+    "id": "tree-radial",
+    "name": "Radial Tree",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-radial"
+  },
+  {
+    "id": "tree-vertical",
+    "name": "From Top to Bottom Tree",
+    "category": "tree",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=tree-vertical"
+  },
+  {
+    "id": "treemap-disk",
+    "name": "Disk Usage",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-disk"
+  },
+  {
+    "id": "treemap-drill-down",
+    "name": "ECharts Option Query",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-drill-down"
+  },
+  {
+    "id": "treemap-obama",
+    "name": "How $3.7 Trillion is Spent",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-obama"
+  },
+  {
+    "id": "treemap-show-parent",
+    "name": "Show Parent Labels",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-show-parent"
+  },
+  {
+    "id": "treemap-simple",
+    "name": "Basic Treemap",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-simple"
+  },
+  {
+    "id": "treemap-visual",
+    "name": "Gradient Mapping",
+    "category": "treemap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=treemap-visual"
+  },
+  {
+    "id": "calendar-charts",
+    "name": "Calendar Charts",
+    "category": "calendar",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=calendar-charts"
+  },
+  {
+    "id": "circle-packing-with-d3",
+    "name": "Circle Packing with d3",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=circle-packing-with-d3"
+  },
+  {
+    "id": "custom-spiral-race",
+    "name": "Custom Spiral Race",
+    "category": "custom",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=custom-spiral-race"
+  },
+  {
+    "id": "matrix-mbti",
+    "name": "MBTI Partner Compatibility",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-mbti"
+  },
+  {
+    "id": "line-draggable",
+    "name": "Draggable Points",
+    "category": "line",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line-draggable"
+  },
+  {
+    "id": "scatter-logarithmic-regression",
+    "name": "Logarithmic Regression",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-logarithmic-regression"
+  },
+  {
+    "id": "effectScatter-map",
+    "name": "Air Quality",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=effectScatter-map"
+  },
+  {
+    "id": "heatmap-bmap",
+    "name": "Heatmap on Baidu Map Extension",
+    "category": "heatmap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=heatmap-bmap"
+  },
+  {
+    "id": "heatmap-map",
+    "name": "Air Qulity",
+    "category": "heatmap",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=heatmap-map"
+  },
+  {
+    "id": "matrix-mini-bar-data-collection",
+    "name": "Matrix Header Data Collection (Mini Bar)",
+    "category": "matrix",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=matrix-mini-bar-data-collection"
+  },
+  {
+    "id": "doc-example/aria-decal",
+    "name": "doc-example/aria-decal",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/aria-decal"
+  },
+  {
+    "id": "doc-example/aria-decal-newspaper",
+    "name": "doc-example/aria-decal-newspaper",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/aria-decal-newspaper"
+  },
+  {
+    "id": "doc-example/aria-decal-simple",
+    "name": "doc-example/aria-decal-simple",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/aria-decal-simple"
+  },
+  {
+    "id": "doc-example/aria-pie",
+    "name": "doc-example/aria-pie",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/aria-pie"
+  },
+  {
+    "id": "doc-example/axis-label-align-min-max",
+    "name": "doc-example/axis-label-align-min-max",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/axis-label-align-min-max"
+  },
+  {
+    "id": "doc-example/axisPointer-handle-image",
+    "name": "doc-example/axisPointer-handle-image",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/axisPointer-handle-image"
+  },
+  {
+    "id": "doc-example/bar-dataZoom-filterMode",
+    "name": "doc-example/bar-dataZoom-filterMode",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/bar-dataZoom-filterMode"
+  },
+  {
+    "id": "doc-example/bar-large",
+    "name": "doc-example/bar-large",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/bar-large"
+  },
+  {
+    "id": "doc-example/bar-media-timeline",
+    "name": "doc-example/bar-media-timeline",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/bar-media-timeline"
+  },
+  {
+    "id": "doc-example/barGrid-barGap",
+    "name": "doc-example/barGrid-barGap",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/barGrid-barGap"
+  },
+  {
+    "id": "doc-example/candlestick-axisPointer",
+    "name": "doc-example/candlestick-axisPointer",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/candlestick-axisPointer"
+  },
+  {
+    "id": "doc-example/canvas-vs-svg",
+    "name": "doc-example/canvas-vs-svg",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/canvas-vs-svg"
+  },
+  {
+    "id": "doc-example/canvas-vs-svg-en",
+    "name": "doc-example/canvas-vs-svg-en",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/canvas-vs-svg-en"
+  },
+  {
+    "id": "doc-example/custom-transition-simple",
+    "name": "doc-example/custom-transition-simple",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/custom-transition-simple"
+  },
+  {
+    "id": "doc-example/data-transform-multiple-sort-bar",
+    "name": "doc-example/data-transform-multiple-sort-bar",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/data-transform-multiple-sort-bar"
+  },
+  {
+    "id": "doc-example/dataset-encode-simple0",
+    "name": "doc-example/dataset-encode-simple0",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/dataset-encode-simple0"
+  },
+  {
+    "id": "doc-example/geo-roam-indicator",
+    "name": "geo roam indicator demo",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/geo-roam-indicator"
+  },
+  {
+    "id": "doc-example/geo-svg-label-basic",
+    "name": "doc-example/geo-svg-label-basic",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/geo-svg-label-basic"
+  },
+  {
+    "id": "doc-example/geo-svg-layout-basic",
+    "name": "doc-example/geo-svg-layout-basic",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/geo-svg-layout-basic"
+  },
+  {
+    "id": "doc-example/geo-svg-named-basic",
+    "name": "doc-example/geo-svg-named-basic",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/geo-svg-named-basic"
+  },
+  {
+    "id": "doc-example/getting-started",
+    "name": "doc-example/getting-started",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/getting-started"
+  },
+  {
+    "id": "doc-example/graph-roam-indicator",
+    "name": "graph roam indicator demo",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/graph-roam-indicator"
+  },
+  {
+    "id": "doc-example/graphic-bounding",
+    "name": "doc-example/graphic-bounding",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/graphic-bounding"
+  },
+  {
+    "id": "doc-example/grid-outerBounds",
+    "name": "grid outerBounds example",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/grid-outerBounds"
+  },
+  {
+    "id": "doc-example/label-position",
+    "name": "doc-example/label-position",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/label-position"
+  },
+  {
+    "id": "doc-example/line-stack-tiled",
+    "name": "doc-example/line-stack-tiled",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/line-stack-tiled"
+  },
+  {
+    "id": "doc-example/map-example",
+    "name": "doc-example/map-example",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/map-example"
+  },
+  {
+    "id": "doc-example/map-visualMap-continuous",
+    "name": "doc-example/map-visualMap-continuous",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/map-visualMap-continuous"
+  },
+  {
+    "id": "doc-example/map-visualMap-continuous-text",
+    "name": "doc-example/map-visualMap-continuous-text",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/map-visualMap-continuous-text"
+  },
+  {
+    "id": "doc-example/map-visualMap-pieces",
+    "name": "doc-example/map-visualMap-pieces",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/map-visualMap-pieces"
+  },
+  {
+    "id": "doc-example/map-visualMap-piecewise-text",
+    "name": "doc-example/map-visualMap-piecewise-text",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/map-visualMap-piecewise-text"
+  },
+  {
+    "id": "doc-example/matrix-graph-box",
+    "name": "doc-example/matrix-graph-box",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/matrix-graph-box"
+  },
+  {
+    "id": "doc-example/mix-timeline-all",
+    "name": "doc-example/mix-timeline-all",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/mix-timeline-all"
+  },
+  {
+    "id": "doc-example/parallel-all",
+    "name": "doc-example/parallel-all",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/parallel-all"
+  },
+  {
+    "id": "doc-example/pictorialBar-clip",
+    "name": "doc-example/pictorialBar-clip",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-clip"
+  },
+  {
+    "id": "doc-example/pictorialBar-graphicType",
+    "name": "doc-example/pictorialBar-graphicType",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-graphicType"
+  },
+  {
+    "id": "doc-example/pictorialBar-patternSize",
+    "name": "doc-example/pictorialBar-patternSize",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-patternSize"
+  },
+  {
+    "id": "doc-example/pictorialBar-position",
+    "name": "doc-example/pictorialBar-position",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-position"
+  },
+  {
+    "id": "doc-example/pictorialBar-repeat",
+    "name": "doc-example/pictorialBar-repeat",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-repeat"
+  },
+  {
+    "id": "doc-example/pictorialBar-repeatDirection",
+    "name": "doc-example/pictorialBar-repeatDirection",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-repeatDirection"
+  },
+  {
+    "id": "doc-example/pictorialBar-repeatLayout",
+    "name": "doc-example/pictorialBar-repeatLayout",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-repeatLayout"
+  },
+  {
+    "id": "doc-example/pictorialBar-symbolBoundingDataArray",
+    "name": "doc-example/pictorialBar-symbolBoundingDataArray",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-symbolBoundingDataArray"
+  },
+  {
+    "id": "doc-example/pictorialBar-symbolSize",
+    "name": "doc-example/pictorialBar-symbolSize",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pictorialBar-symbolSize"
+  },
+  {
+    "id": "doc-example/pie-highlight",
+    "name": "doc-example/pie-highlight",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pie-highlight"
+  },
+  {
+    "id": "doc-example/pie-label-bleedMargin",
+    "name": "doc-example/pie-label-bleedMargin",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pie-label-bleedMargin"
+  },
+  {
+    "id": "doc-example/pie-label-distanceToLabelLine",
+    "name": "doc-example/pie-label-distanceToLabelLine",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pie-label-distanceToLabelLine"
+  },
+  {
+    "id": "doc-example/pie-label-margin",
+    "name": "doc-example/pie-label-margin",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pie-label-margin"
+  },
+  {
+    "id": "doc-example/pie-media",
+    "name": "doc-example/pie-media",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/pie-media"
+  },
+  {
+    "id": "doc-example/polar-anticlockwise",
+    "name": "doc-example/polar-anticlockwise",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/polar-anticlockwise"
+  },
+  {
+    "id": "doc-example/polar-end-angle",
+    "name": "doc-example/polar-end-angle",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/polar-end-angle"
+  },
+  {
+    "id": "doc-example/polar-start-angle",
+    "name": "doc-example/polar-start-angle",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/polar-start-angle"
+  },
+  {
+    "id": "doc-example/radar",
+    "name": "doc-example/radar",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/radar"
+  },
+  {
+    "id": "doc-example/scatter-dataZoom-all",
+    "name": "doc-example/scatter-dataZoom-all",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-dataZoom-all"
+  },
+  {
+    "id": "doc-example/scatter-jitter-avoidOverlap",
+    "name": "doc-example/scatter-jitter-avoidOverlap",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-jitter-avoidOverlap"
+  },
+  {
+    "id": "doc-example/scatter-tutorial-dataZoom-1",
+    "name": "doc-example/scatter-tutorial-dataZoom-1",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-tutorial-dataZoom-1"
+  },
+  {
+    "id": "doc-example/scatter-tutorial-dataZoom-2",
+    "name": "doc-example/scatter-tutorial-dataZoom-2",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-tutorial-dataZoom-2"
+  },
+  {
+    "id": "doc-example/scatter-tutorial-dataZoom-3",
+    "name": "doc-example/scatter-tutorial-dataZoom-3",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-tutorial-dataZoom-3"
+  },
+  {
+    "id": "doc-example/scatter-visualMap-categories",
+    "name": "doc-example/scatter-visualMap-categories",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-visualMap-categories"
+  },
+  {
+    "id": "doc-example/scatter-visualMap-piecewise",
+    "name": "doc-example/scatter-visualMap-piecewise",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/scatter-visualMap-piecewise"
+  },
+  {
+    "id": "doc-example/sunburst-color",
+    "name": "doc-example/sunburst-color",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/sunburst-color"
+  },
+  {
+    "id": "doc-example/sunburst-highlight-ancestor",
+    "name": "doc-example/sunburst-highlight-ancestor",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/sunburst-highlight-ancestor"
+  },
+  {
+    "id": "doc-example/sunburst-highlight-descendant",
+    "name": "doc-example/sunburst-highlight-descendant",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/sunburst-highlight-descendant"
+  },
+  {
+    "id": "doc-example/sunburst-label-align",
+    "name": "doc-example/sunburst-label-align",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/sunburst-label-align"
+  },
+  {
+    "id": "doc-example/sunburst-simple",
+    "name": "doc-example/sunburst-simple",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/sunburst-simple"
+  },
+  {
+    "id": "doc-example/text-block-fragment",
+    "name": "doc-example/text-block-fragment",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/text-block-fragment"
+  },
+  {
+    "id": "doc-example/text-fregment-align",
+    "name": "doc-example/text-fregment-align",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/text-fregment-align"
+  },
+  {
+    "id": "doc-example/text-options",
+    "name": "doc-example/text-options",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/text-options"
+  },
+  {
+    "id": "doc-example/timeline-dynamic-series",
+    "name": "doc-example/timeline-dynamic-series",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/timeline-dynamic-series"
+  },
+  {
+    "id": "doc-example/title-block",
+    "name": "doc-example/title-block",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/title-block"
+  },
+  {
+    "id": "doc-example/treemap-borderColor",
+    "name": "doc-example/treemap-borderColor",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/treemap-borderColor"
+  },
+  {
+    "id": "doc-example/tutorial-async",
+    "name": "doc-example/tutorial-async",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-async"
+  },
+  {
+    "id": "doc-example/tutorial-dynamic-data",
+    "name": "doc-example/tutorial-dynamic-data",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-dynamic-data"
+  },
+  {
+    "id": "doc-example/tutorial-loading",
+    "name": "doc-example/tutorial-loading",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-loading"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step0",
+    "name": "doc-example/tutorial-styling-step0",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step0"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step1",
+    "name": "doc-example/tutorial-styling-step1",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step1"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step2",
+    "name": "doc-example/tutorial-styling-step2",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step2"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step3",
+    "name": "doc-example/tutorial-styling-step3",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step3"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step4",
+    "name": "doc-example/tutorial-styling-step4",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step4"
+  },
+  {
+    "id": "doc-example/tutorial-styling-step5",
+    "name": "doc-example/tutorial-styling-step5",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/tutorial-styling-step5"
+  },
+  {
+    "id": "doc-example/value-animation-simple",
+    "name": "doc-example/value-animation-simple",
+    "category": "other",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=doc-example/value-animation-simple"
+  },
+  {
+    "id": "geo-lines",
+    "name": "Migration",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-lines"
+  },
+  {
+    "id": "geo-map-scatter",
+    "name": "map and scatter share a geo",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo-map-scatter"
+  },
+  {
+    "id": "lines-bmap",
+    "name": "A Hiking Trail in Hangzhou - Baidu Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines-bmap"
+  },
+  {
+    "id": "lines-bmap-bus",
+    "name": "Bus Lines of Beijing - Baidu Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines-bmap-bus"
+  },
+  {
+    "id": "lines-bmap-effect",
+    "name": "Bus Lines of Beijing - Line Effect",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines-bmap-effect"
+  },
+  {
+    "id": "map-bin",
+    "name": "Binning on Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-bin"
+  },
+  {
+    "id": "map-polygon",
+    "name": "Draw Polygon on Map",
+    "category": "map",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map-polygon"
+  },
+  {
+    "id": "scatter-map",
+    "name": "Air Quality",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-map"
+  },
+  {
+    "id": "scatter-map-brush",
+    "name": "Scatter Map Brush",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-map-brush"
+  },
+  {
+    "id": "scatter-weibo",
+    "name": "Sign in of weibo",
+    "category": "scatter",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter-weibo"
+  },
+  {
+    "id": "globe-echarts-gl-hello-world",
+    "name": "ECharts-GL Hello World",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-echarts-gl-hello-world"
+  },
+  {
+    "id": "globe-atmosphere",
+    "name": "Globe with Atmosphere",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-atmosphere"
+  },
+  {
+    "id": "globe-layers",
+    "name": "Globe Layers",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-layers"
+  },
+  {
+    "id": "animating-contour-on-globe",
+    "name": "Animating Contour on Globe",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=animating-contour-on-globe"
+  },
+  {
+    "id": "bar3d-dataset",
+    "name": "3D Bar with Dataset",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-dataset"
+  },
+  {
+    "id": "bar3d-global-population",
+    "name": "Bar3D - Global Population",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-global-population"
+  },
+  {
+    "id": "bar3d-myth",
+    "name": "Bar3D - Myth",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-myth"
+  },
+  {
+    "id": "bar3d-noise-modified-from-marpi-demo",
+    "name": "Noise modified from marpi's demo",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-noise-modified-from-marpi-demo"
+  },
+  {
+    "id": "bar3d-punch-card",
+    "name": "Bar3D - Punch Card",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-punch-card"
+  },
+  {
+    "id": "bar3d-simplex-noise",
+    "name": "Bar3D - Simplex Noise",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-simplex-noise"
+  },
+  {
+    "id": "bar3d-voxelize-image",
+    "name": "Voxelize image",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=bar3d-voxelize-image"
+  },
+  {
+    "id": "flowGL-noise",
+    "name": "Flow on the cartesian",
+    "category": "flowGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=flowGL-noise"
+  },
+  {
+    "id": "geo3d",
+    "name": "Geo3D",
+    "category": "geo3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo3d"
+  },
+  {
+    "id": "geo3d-with-different-height",
+    "name": "Geo3D with Different Height",
+    "category": "geo3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=geo3d-with-different-height"
+  },
+  {
+    "id": "global-population-bar3d-on-globe",
+    "name": "Global Population - Bar3D on Globe",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=global-population-bar3d-on-globe"
+  },
+  {
+    "id": "global-wind-visualization",
+    "name": "Global wind visualization",
+    "category": "flowGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=global-wind-visualization"
+  },
+  {
+    "id": "global-wind-visualization-2",
+    "name": "Global Wind Visualization 2",
+    "category": "flowGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=global-wind-visualization-2"
+  },
+  {
+    "id": "globe-contour-paint",
+    "name": "Contour Paint",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-contour-paint"
+  },
+  {
+    "id": "globe-country-carousel",
+    "name": "Country Carousel",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-country-carousel"
+  },
+  {
+    "id": "globe-displacement",
+    "name": "Globe Displacement",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-displacement"
+  },
+  {
+    "id": "globe-moon",
+    "name": "Moon",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-moon"
+  },
+  {
+    "id": "globe-with-echarts-surface",
+    "name": "Globe with ECharts Surface",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=globe-with-echarts-surface"
+  },
+  {
+    "id": "graphgl-gpu-layout",
+    "name": "GraphGL - GPU Layout",
+    "category": "graphGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphgl-gpu-layout"
+  },
+  {
+    "id": "graphgl-large-internet",
+    "name": "GraphGL - Large Internet",
+    "category": "graphGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphgl-large-internet"
+  },
+  {
+    "id": "graphgl-npm-dep",
+    "name": "NPM Dependencies with graphGL",
+    "category": "graphGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=graphgl-npm-dep"
+  },
+  {
+    "id": "image-surface-sushuang",
+    "name": "Image Surface Sushuang",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=image-surface-sushuang"
+  },
+  {
+    "id": "image-to-bar3d",
+    "name": "Image to Bar3D",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=image-to-bar3d"
+  },
+  {
+    "id": "iron-globe",
+    "name": "Iron globe",
+    "category": "globe",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=iron-globe"
+  },
+  {
+    "id": "line3d-orthographic",
+    "name": "Line3D - Orthographic Projection",
+    "category": "line3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=line3d-orthographic"
+  },
+  {
+    "id": "lines3d-airline-on-globe",
+    "name": "Airline on Globe",
+    "category": "lines3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines3d-airline-on-globe"
+  },
+  {
+    "id": "lines3d-flights",
+    "name": "Flights",
+    "category": "lines3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines3d-flights"
+  },
+  {
+    "id": "lines3d-flights-gl",
+    "name": "Flights GL",
+    "category": "lines3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines3d-flights-gl"
+  },
+  {
+    "id": "lines3d-flights-on-geo3d",
+    "name": "Flights on Geo3D",
+    "category": "lines3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=lines3d-flights-on-geo3d"
+  },
+  {
+    "id": "linesGL-ny",
+    "name": "Use linesGL to draw 1 million New York streets",
+    "category": "linesGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=linesGL-ny"
+  },
+  {
+    "id": "map3d-alcohol-consumption",
+    "name": "Map3D - Alcohol Consumption",
+    "category": "map3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map3d-alcohol-consumption"
+  },
+  {
+    "id": "map3d-buildings",
+    "name": "Buildings",
+    "category": "map3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map3d-buildings"
+  },
+  {
+    "id": "map3d-wood-city",
+    "name": "Wood City",
+    "category": "map3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map3d-wood-city"
+  },
+  {
+    "id": "map3d-wood-map",
+    "name": "木质世界地图",
+    "category": "map3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=map3d-wood-map"
+  },
+  {
+    "id": "metal-bar3d",
+    "name": "Metal Bar3D",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=metal-bar3d"
+  },
+  {
+    "id": "metal-surface",
+    "name": "Metal Surface",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=metal-surface"
+  },
+  {
+    "id": "parametric-surface-rose",
+    "name": "Parametric Surface Rose",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=parametric-surface-rose"
+  },
+  {
+    "id": "scatter3d",
+    "name": "Scatter3D",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3d"
+  },
+  {
+    "id": "scatter3D-dataset",
+    "name": "3D Scatter with Dataset",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3D-dataset"
+  },
+  {
+    "id": "scatter3d-globe-population",
+    "name": "Scatter3D - Global Population",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3d-globe-population"
+  },
+  {
+    "id": "scatter3d-orthographic",
+    "name": "Scatter3D - Orthographic",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3d-orthographic"
+  },
+  {
+    "id": "scatter3d-scatter",
+    "name": "3D Scatter with Scatter Matrix",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3d-scatter"
+  },
+  {
+    "id": "scatter3d-simplex-noise",
+    "name": "Scatter3D - Simplex Noise",
+    "category": "scatter3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatter3d-simplex-noise"
+  },
+  {
+    "id": "scatterGL-gps",
+    "name": "10 million Bulk GPS points",
+    "category": "scatterGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scatterGL-gps"
+  },
+  {
+    "id": "scattergl-weibo",
+    "name": "微博签到数据点亮中国",
+    "category": "scatterGL",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=scattergl-weibo"
+  },
+  {
+    "id": "simple-surface",
+    "name": "Simple Surface",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=simple-surface"
+  },
+  {
+    "id": "sphere-parametric-surface",
+    "name": "Sphere Parametric Surface",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=sphere-parametric-surface"
+  },
+  {
+    "id": "stacked-bar3d",
+    "name": "Stacked Bar3D",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=stacked-bar3d"
+  },
+  {
+    "id": "surface-breather",
+    "name": "Breather",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-breather"
+  },
+  {
+    "id": "surface-golden-rose",
+    "name": "Golden Rose",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-golden-rose"
+  },
+  {
+    "id": "surface-leather",
+    "name": "Leather Material",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-leather"
+  },
+  {
+    "id": "surface-mollusc-shell",
+    "name": "Mollusc Shell",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-mollusc-shell"
+  },
+  {
+    "id": "surface-theme-roses",
+    "name": "Theme Roses",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-theme-roses"
+  },
+  {
+    "id": "surface-wave",
+    "name": "Surface Wave",
+    "category": "surface",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=surface-wave"
+  },
+  {
+    "id": "transparent-bar3d",
+    "name": "Transparent Bar3D",
+    "category": "bar3D",
+    "url": "https://echarts.apache.org/examples/en/editor.html?c=transparent-bar3d"
+  }
+]

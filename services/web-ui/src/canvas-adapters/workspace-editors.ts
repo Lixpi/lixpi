@@ -18,6 +18,7 @@ import { createWebUiEditorEnvironment } from '$src/editor/web-ui-editor.ts'
 import {
     toEditorContextPreview,
     toEditorPromptReferencePreview,
+    workspaceChartSources,
 } from '$src/editor/editor-services.ts'
 import {
     type AssetService,
@@ -95,7 +96,10 @@ export const createWorkspaceCanvasEditors = ({
                 }
                 : undefined,
             context: {
-                services: environment.services,
+                services: {
+                    ...environment.services,
+                    chartSources: workspaceChartSources(request.authority?.workspaceId),
+                },
                 promptReferences: {},
             },
         }),
@@ -126,7 +130,10 @@ export const createWorkspaceCanvasEditors = ({
                     onChange(value)
             },
             context: {
-                services: environment.services,
+                services: {
+                    ...environment.services,
+                    chartSources: workspaceChartSources(workspaceId),
+                },
                 promptReferences: {},
             },
         }),
@@ -182,7 +189,10 @@ export const createWorkspaceCanvasEditors = ({
             contextPreview: toEditorContextPreview(request.contextPreview),
             promptReferencePreviewRenderer: toEditorPromptReferencePreview(request.promptReferencePreviewRenderer),
             registry: environment.registry,
-            services: environment.services,
+            services: {
+                ...environment.services,
+                chartSources: workspaceChartSources(request.workspaceId),
+            },
         }),
     }
 }

@@ -376,6 +376,7 @@ export class AiChatProseMirrorStreamAssembler {
     private parser: ParserInstance | null = null
     private parserInstanceId = ''
     private unsubscribeParser: (() => void) | undefined
+    private pendingChart: MarkdownParsedSegment | undefined
     private subjectSeq: number | undefined
     private lastStreamSeq: number | undefined
     private activeProvider: ProviderName
@@ -547,6 +548,7 @@ export class AiChatProseMirrorStreamAssembler {
 
         this.isTextPhaseEnded = true
         this.parser?.stopParsing()
+        this.queuePendingChart()
 
         return this.enqueue(async () => void (await this.endCollapsibleInQueue()))
     }
@@ -650,14 +652,48 @@ export class AiChatProseMirrorStreamAssembler {
             const segment = parsedToken.segment
 
             if (segment)
-                this.enqueue(async () => void (await this.applyParsedSegment(segment)))
+                this.queueParsedSegment(segment)
 
-            if (parsedToken.status === STREAM_STATUS.END_STREAM)
+            if (parsedToken.status === STREAM_STATUS.END_STREAM) {
+                this.queuePendingChart()
                 unsubscribe()
+            }
         })
     }
 
+    private queueParsedSegment(segment: MarkdownParsedSegment): void {
+        if (
+            segment.type === 'codeBlock'
+            && segment.language === 'chart'
+        ) {
+            if (segment.isBlockDefining)
+                this.queuePendingChart()
+
+            if (this.pendingChart)
+                this.pendingChart.segment += segment.segment
+            else
+                this.pendingChart = {
+                    ...segment,
+                    isBlockDefining: true,
+                }
+
+            return
+        }
+
+        this.queuePendingChart()
+        this.enqueue(async () => void (await this.applyParsedSegment(segment)))
+    }
+
+    private queuePendingChart(): void {
+        const segment = this.pendingChart
+        this.pendingChart = undefined
+
+        if (segment)
+            this.enqueue(async () => void (await this.applyParsedSegment(segment)))
+    }
+
     private destroyParser(): void {
+        this.pendingChart = undefined
         this.unsubscribeParser?.()
         this.unsubscribeParser = undefined
 

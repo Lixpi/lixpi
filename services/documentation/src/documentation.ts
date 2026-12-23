@@ -51,6 +51,10 @@ import {
     collapsibleEntryIds,
     navigationEntriesToExpand,
 } from './catalog/navigation-document.ts'
+import {
+    getDocumentationSection,
+    type DocumentationInspectorMode,
+} from './catalog/sections.ts'
 
 type MountedExample = Awaited<ReturnType<typeof mountDocumentationExample>>
 type ExampleOption = DropdownOption & { value: string }
@@ -59,10 +63,15 @@ type InspectorView = 'parameters' | 'code' | 'theme'
 // Inspector tabs before the canvas theme gives the control height.
 const INSPECTOR_TABS_HEIGHT = 28
 
+// The page `/` opens.
+const HOME_EXAMPLE_ID = 'echarts'
+
+const inspectorMode = (domain: DocumentationDomain): DocumentationInspectorMode => getDocumentationSection(domain.section)?.inspector ?? 'open'
+
 // The documentation is the web UI's shell around a stage: the shared
 // ApplicationPanel holds the navigation on the left and the inspector on the
 // right, both pushed beside the stage, so they look and behave exactly like the
-// web UI's panels.
+// web UI's panels. Pages without an inspector have no right panel at all.
 export class Documentation {
     readonly el: HTMLElement
     private readonly navigation: HTMLElement
@@ -79,6 +88,8 @@ export class Documentation {
     private readonly resetButton: ButtonInstance
     private navigationPanel: ApplicationPanelInstance | null = null
     private inspectorPanel: ApplicationPanelInstance | null = null
+    // The width the reader chose, kept while a page without an inspector is open.
+    private inspectorWidth: number | null = null
     private readonly resizeObserver: ResizeObserver
     private readonly selectedExamples = new Map<string, string>()
     private readonly expandedEntries = new Set<string>()
@@ -197,16 +208,6 @@ export class Documentation {
             open: true,
         })
         this.navigationPanel.body.append(this.navigation)
-        this.inspectorPanel = createApplicationPanel({
-            container: this.el,
-            content: this.stage,
-            side: 'right',
-            label: 'Inspector',
-            open: true,
-            body: 'content',
-            onResize: this.resizeInspectorTabs,
-        })
-        this.inspectorPanel.body.append(this.inspector)
         this.navigationList = mountNestedList({
             container: this.navigation,
             document: buildDocumentationNavigationDocument(),
@@ -221,8 +222,40 @@ export class Documentation {
             },
         })
         this.resizeObserver.observe(this.tabsHost)
-        this.resizeInspectorTabs()
         this.unsubscribeRouter = this.router.subscribe(this.onRouteChange)
+    }
+
+    // The inspector's content outlives its panel, so its tab and theme edits
+    // are still there when a page with an inspector opens again.
+    private reflectInspector(mode: DocumentationInspectorMode): void {
+        if (mode === 'none') {
+            this.inspectorPanel?.destroy()
+            this.inspectorPanel = null
+
+            return
+        }
+
+        const open = mode === 'open'
+
+        if (this.inspectorPanel) {
+            void this.inspectorPanel.setOpen(open, { animate: false })
+
+            return
+        }
+
+        this.inspectorPanel = createApplicationPanel({
+            container: this.el,
+            content: this.stage,
+            side: 'right',
+            label: 'Inspector',
+            open,
+            body: 'content',
+            loadState: () => ({ width: this.inspectorWidth }),
+            persistState: ({ width }) => void (this.inspectorWidth = width),
+            onResize: this.resizeInspectorTabs,
+        })
+        this.inspectorPanel.body.append(this.inspector)
+        this.resizeInspectorTabs()
     }
 
     // The tabs fill the inspector's width at the canvas control height.
@@ -284,12 +317,7 @@ export class Documentation {
             // A package row opens its first page. On the package already open,
             // it folds or unfolds the package instead.
             if (this.activeDomain?.section === sectionId) {
-                if (this.expandedEntries.has(entryId))
-                    this.expandedEntries.delete(entryId)
-                else
-                    this.expandedEntries.add(entryId)
-
-                this.renderNavigation()
+                this.toggleEntry(entryId)
 
                 return
             }
@@ -308,6 +336,13 @@ export class Documentation {
             if (!domain)
                 return
 
+            // A branch without a page only folds and unfolds.
+            if (!domain.examples.length) {
+                this.toggleEntry(entryId)
+
+                return
+            }
+
             if (
                 event instanceof MouseEvent
                 && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -323,6 +358,17 @@ export class Documentation {
                     '_blank',
                     'noopener,noreferrer',
                 )
+
+                return
+            }
+
+            // Galleries open details in place, so choosing the open page's row
+            // again returns to its list.
+            if (
+                domain === this.activeDomain
+                && inspectorMode(domain) === 'none'
+            ) {
+                this.resetExample()
 
                 return
             }
@@ -362,6 +408,15 @@ export class Documentation {
         )
     }
 
+    private toggleEntry(entryId: string): void {
+        if (this.expandedEntries.has(entryId))
+            this.expandedEntries.delete(entryId)
+        else
+            this.expandedEntries.add(entryId)
+
+        this.renderNavigation()
+    }
+
     private renderNavigation = (): void => {
         if (!this.navigationList)
             return
@@ -379,12 +434,17 @@ export class Documentation {
         )
     }
 
+    // A direct link can select a row far down the navigation.
+    private revealActiveEntry(): void {
+        this.navigation.querySelector('.nested-list-active > .nested-list-item-content > p')?.scrollIntoView({ block: 'nearest' })
+    }
+
     private onRouteChange = (route: CurrentRoute): void => {
         if (!route.path)
             return
 
         if (route.path === '/') {
-            this.navigateDomain(documentationDomains[0])
+            this.navigateDomain(getDocumentationDomain(HOME_EXAMPLE_ID)!)
 
             return
         }
@@ -403,6 +463,14 @@ export class Documentation {
             || !domain.examples.includes(example.id)
         ) {
             this.releaseExample()
+
+            if (domain)
+                this.reflectInspector(
+                    inspectorMode(domain),
+                )
+            else if (!this.inspectorPanel)
+                this.reflectInspector('open')
+
             this.activeExample = null
             this.activeDomain = null
             this.exampleDropdown?.destroy()
@@ -433,12 +501,19 @@ export class Documentation {
 
         this.activeDomain = domain
         this.activeExample = example
-        void this.inspectorPanel?.setOpen(!['product', 'svg-shapes-library'].includes(domain.section), { animate: false })
-        this.selectedExamples.set(domain.id, example.id)
+        this.reflectInspector(
+            inspectorMode(domain),
+        )
+
+        // A page with one example keeps its short address when revisited.
+        if (domain.examples.length > 1)
+            this.selectedExamples.set(domain.id, example.id)
+
         this.title.textContent = canvasNodeExamples.some(candidate => candidate.id === example.id) ? example.title : domain.title
         this.stage.ariaLabel = `${domain.title}: ${example.title}`
         document.title = `${domain.title} | Documentation`
         this.renderNavigation()
+        this.revealActiveEntry()
 
         this.renderExampleSelector(domain, example)
 
@@ -521,19 +596,10 @@ export class Documentation {
             }
 
             this.mountedExample = instance
-            const reference = html`<section className="documentation-reference"></section>` as HTMLElement
-            this.referenceEditor = FixtureEditor.readOnly(
-                reference,
-                html`
-                    <section>
-                        ${example.components?.length ? html`<h3>Components</h3><p>${example.components.join(", ")}</p>` : null}
-                        ${example.nodes?.length ? html`<h3>Node types</h3><p>${example.nodes.join(', ')}</p>` : null}
-                        <h3>Source</h3>
-                        <p><code>${example.source}</code></p>
-                    </section>
-                ` as HTMLElement,
-            )
-            this.exampleInspector.replaceChildren(...instance.frames.map(frame => frame.inspector), reference)
+
+            if (this.inspectorPanel)
+                this.renderInspector(example, instance)
+
             this.stage.removeAttribute('aria-busy')
         } catch (error) {
             if (
@@ -559,6 +625,25 @@ export class Documentation {
                 ` as HTMLElement,
             )
         }
+    }
+
+    private renderInspector(
+        example: DocumentationExample,
+        instance: MountedExample,
+    ): void {
+        const reference = html`<section className="documentation-reference"></section>` as HTMLElement
+        this.referenceEditor = FixtureEditor.readOnly(
+            reference,
+            html`
+                <section>
+                    ${example.components?.length ? html`<h3>Components</h3><p>${example.components.join(", ")}</p>` : null}
+                    ${example.nodes?.length ? html`<h3>Node types</h3><p>${example.nodes.join(', ')}</p>` : null}
+                    <h3>Source</h3>
+                    <p><code>${example.source}</code></p>
+                </section>
+            ` as HTMLElement,
+        )
+        this.exampleInspector.replaceChildren(...instance.frames.map(frame => frame.inspector), reference)
     }
 
     private resetExample = (): void => {

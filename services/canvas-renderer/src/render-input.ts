@@ -106,6 +106,9 @@ export const parseCanvasRenderInput = (body: Buffer): CanvasRenderWireInput | un
         || input.width * input.height > canvasRenderLimits.maxPixels
         || !Array.isArray(input.assets)
         || input.assets.length > canvasRenderLimits.maxAssets
+        || !Array.isArray(input.charts)
+        || input.charts.length > canvasRenderLimits.maxCharts
+        || !input.charts.every(isRecord)
     )
         return undefined
 
@@ -130,5 +133,6 @@ export const parseCanvasRenderInput = (body: Buffer): CanvasRenderWireInput | un
 
     // The API owns the canonical document, asset and Canvas schemas. This boundary
     // validates the envelope and browser resource limits before loading the job.
+    // The page checks each chart definition when it preloads them.
     return input as CanvasRenderWireInput
 }

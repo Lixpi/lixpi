@@ -5,6 +5,10 @@ import {
     type ConversationFailure,
 } from '@lixpi/constants'
 import {
+    chartNodeSpec,
+    chartNodeType,
+} from './chart.ts'
+import {
     getAiLineageEventLabel,
     normalizeAiLineageEventKind,
     normalizeAiLineageProjectionScope,
@@ -81,6 +85,7 @@ export const customNodeSpecs = {
     [documentTitleNodeType]: documentTitleNodeSpec,
     [taskRowNodeType]: taskRowNodeSpec,
     [codeBlockNodeType]: codeBlockNodeSpec,
+    [chartNodeType]: chartNodeSpec,
 }
 
 export const aiChatThreadNodeType = 'aiChatThread'

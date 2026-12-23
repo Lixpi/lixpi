@@ -42,6 +42,7 @@ const input: CanvasRenderInput = {
     height: 1,
     models: [],
     assets: [],
+    charts: [],
 }
 
 const withRenderer = async (listener: RequestListener, exercise: (client: CanvasRendererClient) => Promise<unknown>) => {

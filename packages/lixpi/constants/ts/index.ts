@@ -1,3 +1,7 @@
+export * from './canvas-chart.ts'
+export * from './chart.ts'
+export * from './chart-example-details/registry.ts'
+export { type ChartExampleDetail } from './chart-example-details/detail.ts'
 export * from './types.ts'
 export * from './asset-types.ts'
 export * from './aws-resources.ts'

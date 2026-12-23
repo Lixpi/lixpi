@@ -8,13 +8,22 @@ import {
 } from 'vitest'
 import {
     type CanvasNode,
+    type ChartCanvasNode,
     type OperationStatusCanvasNode,
     type ShapeCanvasNode,
 } from '@lixpi/constants'
+import { mountChart } from '@lixpi/ui-kit/components/chart'
 import { WorkspaceDomNodes } from './workspace-dom-nodes.ts'
 import { WorkspaceNodeShells } from './workspace-node-shells.ts'
 
-afterEach(() => document.body.replaceChildren())
+vi.mock('@lixpi/ui-kit/components/chart', () => ({
+    mountChart: vi.fn(() => ({ destroy: vi.fn() })),
+}))
+
+afterEach(() => {
+    document.body.replaceChildren()
+    vi.clearAllMocks()
+})
 
 const node = (type: CanvasNode['type']): CanvasNode => {
     return {
@@ -34,7 +43,7 @@ const node = (type: CanvasNode['type']): CanvasNode => {
     } as CanvasNode
 }
 
-const fixture = () => {
+const fixture = (readNodes?: () => readonly CanvasNode[]) => {
     const disposed: string[] = []
     const select = vi.fn()
     const shells = new WorkspaceNodeShells({
@@ -73,6 +82,7 @@ const fixture = () => {
     const updateBranch = vi.fn()
     const dom = new WorkspaceDomNodes({
         shells,
+        readNodes,
         document: mount,
         capability: mount,
         operation: mount,
@@ -261,5 +271,107 @@ describe('WorkspaceDomNodes', () => {
         partial!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
         expect(test.select).not.toHaveBeenCalled()
         test.shells.destroy()
+    })
+})
+
+describe('Workspace chart node content', () => {
+    it('keeps the shell mounted while live chart data changes and disposes old plots', () => {
+        const source: ChartCanvasNode = {
+            nodeId: 'source',
+            type: 'chart',
+            chart: {
+                kind: 'line',
+                title: 'Source chart',
+                columns: ['Date', 'Count'],
+                rows: [['Dec 1', 1]],
+            },
+            position: {
+                x: 10,
+                y: 20,
+            },
+            dimensions: {
+                width: 400,
+                height: 300,
+            },
+        }
+        const live: ChartCanvasNode = {
+            ...source,
+            nodeId: 'live',
+            chart: {
+                ...source.chart,
+                kind: 'bar',
+                title: 'Live chart',
+                definition: {
+                    id: 'bar-soft',
+                    revision: 3,
+                },
+                source: { nodeId: source.nodeId },
+            },
+        }
+        let nodes = [source, live]
+        const test = fixture(() => nodes)
+        const view = test.dom.mount(live)
+        document.body.append(view.element)
+        const first = vi.mocked(mountChart).mock.results[0]!.value
+        expect(vi.mocked(mountChart)).toHaveBeenCalledWith(
+            view.element.querySelector('.workspace-chart-content'),
+            live.chart,
+        )
+
+        nodes = [{
+            ...source,
+            chart: {
+                ...source.chart,
+                rows: [['Dec 2', 2]],
+            },
+        }, live]
+        view.update(live)
+
+        expect(first.destroy).toHaveBeenCalledOnce()
+        expect(vi.mocked(mountChart)).toHaveBeenLastCalledWith(
+            view.element.querySelector('.workspace-chart-content'),
+            {
+                ...live.chart,
+                rows: nodes[0]!.chart.rows,
+            },
+        )
+
+        const latest = vi.mocked(mountChart).mock.results[1]!.value
+        view.update(live)
+        expect(latest.destroy).not.toHaveBeenCalled()
+
+        nodes = [live]
+        view.update(live)
+        expect(latest.destroy).toHaveBeenCalledOnce()
+        expect(view.element.textContent).toContain('Live chart data unavailable')
+        expect(vi.mocked(mountChart)).toHaveBeenCalledTimes(2)
+
+        nodes = [source, live]
+        view.update(live)
+        const restored = vi.mocked(mountChart).mock.results[2]!.value
+        expect(view.element.textContent).not.toContain('Live chart data unavailable')
+
+        // A new pin redraws the chart even though its data is the same.
+        const repinned: ChartCanvasNode = {
+            ...live,
+            chart: {
+                ...live.chart,
+                definition: {
+                    id: 'bar-soft',
+                    revision: 4,
+                },
+            },
+        }
+        nodes = [source, repinned]
+        view.update(repinned)
+        expect(restored.destroy).toHaveBeenCalledOnce()
+        expect(vi.mocked(mountChart)).toHaveBeenLastCalledWith(
+            view.element.querySelector('.workspace-chart-content'),
+            repinned.chart,
+        )
+
+        const pinned = vi.mocked(mountChart).mock.results[3]!.value
+        view.destroy()
+        expect(pinned.destroy).toHaveBeenCalledOnce()
     })
 })

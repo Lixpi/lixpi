@@ -3,6 +3,10 @@ import {
 } from '@lixpi/constants'
 
 import {
+    chartNodeType,
+    formatChartMarkdown,
+} from './chart.ts'
+import {
     LEGACY_CAPABILITY_REFERENCE_NODE_TYPE,
     normalizeLegacyCapabilityReferenceAttrs,
     normalizePromptReferenceAttrs,
@@ -66,6 +70,9 @@ export const collectProseMirrorText = (
 
     if (node.type === 'aiGeneratedImage')
         return typeof node.attrs?.revisedPrompt === 'string' ? node.attrs.revisedPrompt : ''
+
+    if (node.type === chartNodeType)
+        return formatChartMarkdown(node.attrs?.spec)
 
     return node.content?.map(child => collectProseMirrorText(child, options)).join('') ?? ''
 }

@@ -96,6 +96,7 @@ export class CompositionBrowser {
     private readonly back = createButton({
         label: 'Back to all blocks',
         variant: 'secondary',
+        size: 'x-small',
     }).element
     private origin?: HTMLButtonElement
     private readonly lifetime = new AbortController()
@@ -139,6 +140,7 @@ export class CompositionBrowser {
     private readonly more = createButton({
         label: 'More results',
         variant: 'secondary',
+        size: 'x-medium',
     }).element
     private request?: AbortController
     private detailRequest?: AbortController
@@ -168,7 +170,7 @@ export class CompositionBrowser {
         this.element = html`
             <section className="composition-browser">
                 <h1>Building Blocks</h1>
-                <p>Browse canvas nodes, interfaces and workflows. Open a block to try an example and see what it connects to or runs.</p>
+                <p>Canvas nodes, interfaces and workflows. Open one to try it and see what it connects to or runs.</p>
                 <div className="composition-browser-controls">
                     <label>Search blocks ${this.search.element}</label>
                     <div>Included workload ${this.lifecycle.element}</div>
@@ -302,6 +304,7 @@ export class CompositionBrowser {
             label: 'View block',
             ariaLabel: `View block ${entry.name}`,
             variant: 'secondary',
+            size: 'x-small',
             onClick: () => {
                 this.origin = button
                 this.gallery.hidden = true

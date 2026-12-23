@@ -49,7 +49,8 @@ const getEdgeStructureKey = (edges: WorkspaceEdge[]): string => {
     ).join('|')
 }
 
-const getNodeStructureSignature = (node: CanvasNode): string => [node.type, node.parentId ?? ''].join(':')
+const getNodeStructureSignature = (node: CanvasNode): string =>
+    [node.type, node.parentId ?? '', node.type === 'chart' ? JSON.stringify(node.chart) : ''].join(':')
 
 const getEdgeStructureSignature = (edge: WorkspaceEdge): string => {
     return [
@@ -180,7 +181,11 @@ export const getCanvasVisualStructureKey = (canvasState: CanvasStateVisualFields
     return `${getNodeStructureKey(canvasState)}::${getEdgeStructureKey(canvasState.edges)}`
 }
 
-const getNodeDescriptorSyncKey = (node: CanvasNode): string => ('assetId' in node ? (node.assetId ?? '') : '')
+const getNodeDescriptorSyncKey = (node: CanvasNode): string => node.type === 'chart'
+    ? JSON.stringify(node.chart)
+    : 'assetId' in node
+        ? (node.assetId ?? '')
+        : ''
 
 export const getCanvasVisualSyncKey = (canvasState: CanvasStateVisualFields | null): string => {
     if (!canvasState)

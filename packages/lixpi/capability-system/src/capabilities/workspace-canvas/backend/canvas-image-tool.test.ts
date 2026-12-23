@@ -1,5 +1,8 @@
 import {
+    type CanvasNode,
     type CanvasState,
+    type ChartSpec,
+    type ChartTemplateDefinition,
     type DocumentCanvasNode,
 } from '@lixpi/constants'
 import {
@@ -49,7 +52,21 @@ const document = (id: string, x: number, y: number): DocumentCanvasNode => ({
     },
 })
 
-const fixture = (nodes = [document('one', 12, 30), document('two', 640, 100)]) => {
+const chartSpec = (overrides: Partial<ChartSpec> = {}): ChartSpec => ({
+    kind: 'line',
+    title: 'Orders',
+    columns: ['Month', 'Orders'],
+    rows: [['Jan', 2], ['Feb', 4]],
+    ...overrides,
+})
+
+const chartNode = (id: string, x: number, chart: ChartSpec): CanvasNode => ({
+    ...document(id, x, 30),
+    type: 'chart',
+    chart,
+} as CanvasNode)
+
+const fixture = (nodes: CanvasNode[] = [document('one', 12, 30), document('two', 640, 100)]) => {
     const canvasState: CanvasState = {
         viewport: {
             x: 0,
@@ -74,6 +91,7 @@ const fixture = (nodes = [document('one', 12, 30), document('two', 640, 100)]) =
         }])),
     })
     const readAssets = vi.fn<Session['readAssets']>().mockResolvedValue([])
+    const readCharts = vi.fn<Session['readCharts']>().mockResolvedValue([])
     const render = vi.fn<Session['render']>(async input => ({
         status: 'rendered',
         bytes: Uint8Array.of(42, 19),
@@ -101,6 +119,7 @@ const fixture = (nodes = [document('one', 12, 30), document('two', 640, 100)]) =
         workspaceId: 'workspace',
         readGraph,
         readAssets,
+        readCharts,
         render,
         publish,
     })
@@ -115,6 +134,7 @@ const fixture = (nodes = [document('one', 12, 30), document('two', 640, 100)]) =
         canvasState,
         readGraph,
         readAssets,
+        readCharts,
         render,
         publish,
     }
@@ -244,6 +264,92 @@ describe('view_canvas capture selection', () => {
         })
         expect(readAssets).not.toHaveBeenCalled()
         expect(render).not.toHaveBeenCalled()
+    })
+
+    it('loads each definition used by captured nodes and documents once', async () => {
+        const pin = {
+            id: 'brand-trend',
+            revision: 2,
+        }
+        const pinned = chartSpec({ definition: pin })
+        const {
+            tool,
+            readAssets,
+            readCharts,
+            render,
+        } = fixture([
+            document('one', 12, 30),
+            chartNode('pinned', 60, pinned),
+            // Its data comes from a chart outside the region, its look does not.
+            chartNode('live', 100, chartSpec({
+                kind: 'bar',
+                source: { nodeId: 'node-outside' },
+            })),
+            chartNode('outside', 900, chartSpec({
+                definition: {
+                    id: 'outside',
+                    revision: 1,
+                },
+            })),
+        ])
+        readAssets.mockResolvedValue([{
+            asset: { assetId: 'asset-one' },
+            documents: { content: {
+                version: 1,
+                doc: {
+                    type: 'doc',
+                    content: [{
+                        type: 'blockquote',
+                        content: [pinned, chartSpec({
+                            definition: {
+                                id: 'document-trend',
+                                revision: 3,
+                            },
+                        })].map(spec => ({
+                            type: 'chart',
+                            attrs: { spec },
+                        })),
+                    }, {
+                        type: 'chart',
+                        attrs: { spec: null },
+                    }],
+                },
+            } },
+        }] as unknown as Awaited<ReturnType<Session['readAssets']>>)
+        const loaded = [{ ...pin }] as ChartTemplateDefinition[]
+        readCharts.mockResolvedValue(loaded)
+
+        await expect(tool.execute({ region: {
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 100,
+        } }, context)).resolves.toMatchObject({ status: 'completed' })
+
+        expect(readCharts).toHaveBeenCalledExactlyOnceWith([
+            pin,
+            {
+                id: 'bar',
+                revision: 1,
+            },
+            {
+                id: 'document-trend',
+                revision: 3,
+            },
+        ])
+        expect(render.mock.calls[0][0].charts).toBe(loaded)
+    })
+
+    it('does not contact the registry when nothing captured has a chart', async () => {
+        const {
+            tool,
+            readCharts,
+            render,
+        } = fixture()
+
+        await tool.execute({}, context)
+        expect(readCharts).not.toHaveBeenCalled()
+        expect(render.mock.calls[0][0].charts).toEqual([])
     })
 
     it('returns route diagnostics and the attachment identifier in a compact receipt', async () => {

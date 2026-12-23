@@ -12,6 +12,7 @@ import {
     documentationGroups,
     documentationSections,
     type DocumentationBlock,
+    type DocumentationSection,
 } from './sections.ts'
 
 const text = (value: string): NestedListDocumentJson[] =>
@@ -62,10 +63,21 @@ export const collapsibleEntryIds: readonly string[] = [
     ...Array.from(parentDomains, domainEntryId),
 ]
 
+const ancestorEntryIds = (domain: DocumentationDomain): string[] => {
+    const parent = documentationDomains.find(candidate => candidate.id === domain.parentId)
+
+    return parent
+        ? [
+            ...ancestorEntryIds(parent),
+            domainEntryId(parent.id),
+        ]
+        : []
+}
+
 // Direct links must reveal the selected page even when the sidebar starts collapsed.
 export const navigationEntriesToExpand = (domain: DocumentationDomain): string[] => [
     sectionEntryId(domain.section),
-    ...(domain.parentId ? [domainEntryId(domain.parentId)] : []),
+    ...ancestorEntryIds(domain),
     ...(parentDomains.has(domain.id) ? [domainEntryId(domain.id)] : []),
 ]
 
@@ -90,26 +102,42 @@ const heading = (
     content: text(title),
 })
 
-// A block is a level-two heading over the package sections that have a
-// matching page.
-const blockContent = (block: DocumentationBlock): NestedListDocumentJson[] => [
-    heading(
-        `block:${block.id}`,
-        2,
-        block.title,
-    ),
-    {
+const sectionPages = (section: DocumentationSection): NestedListDocumentJson[] => documentationDomains.filter(
+    domain => domain.section === section.id && !domain.parentId,
+).map(domainItem)
+
+// A titled block is a level-two heading over its package sections. An untitled
+// block lists the pages of its sections directly under the group heading.
+const blockContent = (block: DocumentationBlock): NestedListDocumentJson[] => {
+    const sections = documentationSections.filter(section => section.block === block.id)
+    const list = (content: NestedListDocumentJson[]): NestedListDocumentJson => ({
         type: 'bullet_list',
         attrs: { entryId: `block:${block.id}:items` },
-        content: documentationSections.filter(section => section.block === block.id).map(
-            section => item(
-                sectionEntryId(section.id),
-                section.title,
-                documentationDomains.filter(domain => domain.section === section.id && !domain.parentId).map(domainItem),
+        content,
+    })
+
+    if (!block.title)
+        return [list(
+            sections.flatMap(sectionPages),
+        )]
+
+    return [
+        heading(
+            `block:${block.id}`,
+            2,
+            block.title,
+        ),
+        list(
+            sections.map(
+                section => item(
+                    sectionEntryId(section.id),
+                    section.title,
+                    sectionPages(section),
+                ),
             ),
         ),
-    },
-]
+    ]
+}
 
 export const buildDocumentationNavigationDocument = (): NestedListDocumentJson => ({
     type: 'doc',

@@ -275,6 +275,7 @@ export class WorkspaceGeneratedOutputDetails {
             mountEditor: request =>
                 this.ports.editors.mountHistory({
                     ...request,
+                    workspaceId: this.ports.createAssetViewPorts().workspaceId,
                     contextPreview: this.ports.context.getAiUserMessagePreviewRenderer({ inlinePopover: true }),
                     promptReferencePreviewRenderer: this.ports.context.getPromptReferencePreviewRenderer({ inlinePopover: true }),
                 }),

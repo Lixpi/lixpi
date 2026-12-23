@@ -253,3 +253,41 @@ describe('AiChatProseMirrorStreamAssembler Capability generation history', () =>
         )).toBeUndefined()
     })
 })
+
+
+describe('AiChatProseMirrorStreamAssembler chart blocks', () => {
+    it('assembles chart data split across streaming tokens and preserves surrounding content', async () => {
+        const assembler = new AiChatProseMirrorStreamAssembler({
+            organizationId: 'organization-1',
+            workspaceId: 'workspace-1',
+            aiChatThreadId: 'thread-1',
+            leaseId: 'lease-1',
+            leaseHolderId: 'holder-1',
+            provider: 'Google',
+            projectionOnly: true,
+        })
+        const spec = {
+            kind: 'bar',
+            title: 'Run totals',
+            columns: ['Run', 'Cost'],
+            rows: [['First', 23], ['Second', 47]],
+        }
+        const text = `Before\n\n\`\`\`chart\n${  JSON.stringify(spec, null, 2)  }\n\`\`\`\n\nAfter\n\n\`\`\`chart\n{}\n\`\`\``
+
+        for (const character of text)
+            assembler.parseToken(character)
+
+        await assembler.end()
+
+        const snapshot = assembler.snapshotForProjection() as JsonNode
+        const response = findNode(snapshot, node => node.type === 'aiResponseMessage')
+        const chart = findNode(snapshot, node => node.type === 'chart')
+        const invalid = findNode(snapshot, node => node.type === 'code_block')
+
+        expect(chart?.attrs?.spec).toEqual(spec)
+        expect(invalid?.content?.[0]?.text?.trim()).toBe('{}')
+        expect(response?.content?.map(node => node.type)).toEqual(['paragraph', 'chart', 'paragraph', 'code_block'])
+        expect(JSON.stringify(response)).toContain('Before')
+        expect(JSON.stringify(response)).toContain('After')
+    })
+})

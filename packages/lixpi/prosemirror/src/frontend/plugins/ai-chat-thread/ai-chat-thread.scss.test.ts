@@ -105,6 +105,15 @@ describe('ai-chat-thread.scss', () => {
         expect(getPropertyValue(css, '.ai-response-message-wrapper .ai-response-message.is-failed {', 'background')).toContain('--canvas-danger')
     })
 
+    it('aligns chart titles with reply text and preserves the figure margins', () => {
+        const selector = '.ai-response-message-content .prosemirror-chart {'
+
+        expect(getPropertyValue(css, selector, '--chart-title-align')).toBe('left')
+        // Space only below the title, so it stays level with the reply text.
+        expect(getPropertyValue(css, selector, '--chart-title-padding')).toMatch(/^0 0 [1-9]\d*px$/)
+        expect(getPropertyValue(css, selector, '--chart-plot-inset')).toBe('0')
+    })
+
     it('keeps materialized lineage icons free of canvas-node shadows', () => void expect(getPropertyValue(css, '.ai-lineage-event-icon {', 'box-shadow')).toBe('none'))
 
     it('shares the generation-prompt surface style with the prompt timeline item', () => {

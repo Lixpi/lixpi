@@ -60,6 +60,11 @@ services:
             - ../../../../packages/lixpi/canvas-components/examples:/usr/src/repository/packages/lixpi/canvas-components/examples:cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/repository/packages/lixpi/constants/ts/asset-types.ts:cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/repository/packages/lixpi/constants/ts/aws-resources.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/repository/packages/lixpi/constants/ts/chart-guidance.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/repository/packages/lixpi/constants/ts/chart.ts:cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/repository/packages/lixpi/constants/ts/canvas-chart.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/repository/packages/lixpi/constants/ts/chart-examples.json:cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/repository/packages/lixpi/constants/ts/chart-example-details:cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/repository/packages/lixpi/constants/ts/index.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/repository/packages/lixpi/constants/ts/account-admission.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/repository/packages/lixpi/constants/ts/account-preferences.ts:cached

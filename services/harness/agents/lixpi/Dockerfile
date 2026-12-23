@@ -20,6 +20,7 @@ packages:
   - "packages/lixpi/ui-kit"
   - "packages/lixpi/ui-primitives"
   - "packages/lixpi/svg-primitives"
+  - "packages/lixpi/svg-shapes-library"
   - "packages/lixpi/test-utils"
   - "packages/lixpi/constants/ts"
   - "packages/lixpi/debug-tools/ts"
@@ -32,6 +33,9 @@ allowBuilds:
 
 overrides:
   prosemirror-model: 1.25.12
+  prosemirror-state: 1.4.4
+  prosemirror-transform: 1.12.4
+  prosemirror-view: 1.42.8
 EOF
 COPY services/harness/agents/lixpi/package.json ./package.json
 COPY packages/lixpi/capability-system ./packages/lixpi/capability-system
@@ -42,6 +46,8 @@ COPY packages/lixpi/themes ./packages/lixpi/themes
 COPY packages/lixpi/ui-kit ./packages/lixpi/ui-kit
 COPY packages/lixpi/ui-primitives ./packages/lixpi/ui-primitives
 COPY packages/lixpi/svg-primitives ./packages/lixpi/svg-primitives
+COPY packages/lixpi/svg-shapes-library/package.json ./packages/lixpi/svg-shapes-library/package.json
+COPY packages/lixpi/svg-shapes-library/src ./packages/lixpi/svg-shapes-library/src
 COPY packages/lixpi/test-utils ./packages/lixpi/test-utils
 COPY packages/lixpi/constants ./packages/lixpi/constants
 COPY packages/lixpi/debug-tools/ts ./packages/lixpi/debug-tools/ts

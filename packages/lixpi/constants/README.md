@@ -4,6 +4,14 @@ TypeScript dependency declarations are generated from [the version registry](../
 
 Shared runtime contracts for TypeScript services and the browser.
 
+Applications load chart templates and examples from the registry when they need them, so the collection can grow without a new build. `ChartRegistryClient` takes the base URL of the shape library. `index()` returns short summaries and checks for new publications on every call. `template(id, revision)` and `example(id, revision)` return one full definition. The client keeps loaded revisions, shares requests already in progress and forgets failures so the next call can try again. Failed requests throw `ChartRegistryError`, with `status` set when the registry answered with an HTTP error. In a browser, `browserChartRegistry()` returns the page's shared client. It uses `window.LIXPI_SHAPES_BASE_URL`, or `/shape-library/` when that is absent. A page without network access, such as the canvas renderer, calls `preload(definitions)` with template definitions loaded elsewhere. They are validated like a response and then returned without a request. `chartDefinitionPin(spec)` returns the definition a chart uses, which is revision 1 of the template named after its kind when the chart has no pin.
+
+Search the index with `matchesChartSearch(chartSearchText(entry), query)`, as the documentation gallery and the agent tool do. Every word of the query must appear in the summary or its optional `keywords`, in any order, and common words such as "of" are ignored when the query has other words. The publisher creates the keywords with `chartSearchKeywords`. An index without them can still be searched by its summaries.
+
+`parseChartSpec` validates up to 32 columns, 5,000 rows and 64 KiB of UTF-8 JSON per chart. `chartKinds` lists the kinds the renderer can draw. A template with its own ID can restyle one of those kinds, and a chart records the template it uses in the optional `definition` field as an ID and revision. The parser checks the form of that reference without contacting the registry. `resolveCanvasChart` follows live references only within the authorized canvas supplied by the caller.
+
+Tests and the registry generator use the seed data. Import `chartCatalog` and `chartExamples` from `@lixpi/constants/chart-catalog` and `chartExampleDetails` from `@lixpi/constants/chart-example-details` in tests. Application code must not import their values, because that would put the whole collection back into its bundle. Lixpi writes the example text and its illustrative samples in `ts/chart-example-details/`, grouped by family. The instructions say whether a supported chart kind accepts the sample table as written and what that chart leaves out, or how to reshape the data when none does. A refreshed Apache index needs an entry for every added ID and the removal of entries for dropped ones. The package test checks that both lists match and parses each table with the chart kind its instructions name. After changing this data, [publish it to the registry](../svg-shapes-library/docs/LIBRARY.md#chart-templates-and-examples). See also [Charts](../../../services/documentation/documentation/DOCUMENTATION.md#charts).
+
 Account agent orchestration preferences resolve each configured field from a participant override, its enrolled runner profile, or the account default in that order. A participant override and helper launch grant include the organization, workspace, conversation and session generation. A helper grant also identifies its parent participant, placement profile, purpose and launch limit. Preference updates carry the base revision so the server can reject stale authorizations.
 
 `User.conversationLocalModels` contains the public `AgentLocalModelDescriptor` entries returned on request to the authenticated workspace composer. The conversation stores the selected canonical model ID. Endpoint configuration stays in runner storage.
@@ -66,6 +74,8 @@ packages/lixpi/constants/
     ├── asset-types.ts
     ├── aws-resources.ts
     ├── canvas-shape.ts
+    ├── chart.ts
+    ├── chart-example-details/
     ├── media-generation-layout-settings.ts
     ├── media-generation-progress.ts
     ├── workspace-persistence-settings.ts

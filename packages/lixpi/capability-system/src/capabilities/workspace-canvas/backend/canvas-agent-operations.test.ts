@@ -1,4 +1,5 @@
 import {
+    afterEach,
     describe,
     expect,
     it,
@@ -6,12 +7,20 @@ import {
 } from 'vitest'
 import {
     CANVAS_NODE_TYPES,
+    parseChartSpec,
     type CanvasCollaborationPresence,
     type CanvasCollaborationSnapshot,
     type CanvasState,
+    type ChartExampleDefinition,
+    type ChartTemplateDefinition,
     type ShapeCanvasNode,
     type CompositionCanvasNode,
 } from '@lixpi/constants'
+import {
+    chartCatalog,
+    chartExamples,
+} from '@lixpi/constants/chart-catalog'
+import { chartExampleDetails } from '@lixpi/constants/chart-example-details'
 import {
     type CompositionManifest,
 } from '@lixpi/svg-shapes-library/compositions'
@@ -21,18 +30,31 @@ import {
     createCoreDocumentKindRegistry,
 } from '@lixpi/prosemirror'
 import { validateJsonSchemaValue } from '../../../shared/capability-json-schema.ts'
+import { CapabilityModuleCatalog } from '../../../backend/capability-module.ts'
+import { createWorkspaceCanvasModule } from './index.ts'
 import {
     CanvasAgentOperations,
     validateCanvasCompositionChanges,
 } from './canvas-agent-operations.ts'
 import { createCanvasAgentTools } from './canvas-agent-tools.ts'
 import {
+    createChartCatalogTool,
+    searchChartCatalog,
+    type ChartRegistrySource,
+} from './chart-agent-catalog.ts'
+import {
     createCanvasDocumentContent,
     prepareCanvasDocumentStep,
+    validateDocumentChartSources,
 } from './canvas-agent-documents.ts'
 import {
     type CanvasAgentSession,
 } from './canvas-agent-ports.ts'
+
+vi.mock('@lixpi/debug-tools', async importOriginal => ({
+    ...await importOriginal<typeof import('@lixpi/debug-tools')>(),
+    warn: vi.fn(),
+}))
 
 const fixture = () => {
     const signal = new AbortController().signal
@@ -1013,7 +1035,7 @@ describe('canvas agent shape nodes', () => {
             y: 0,
         }
 
-        expect(schema.properties.kind!.enum).toEqual(['document', 'shape', 'asset', 'duplicate', 'composition'])
+        expect(schema.properties.kind!.enum).toEqual(['document', 'shape', 'asset', 'duplicate', 'chart', 'composition'])
         expect(schema.properties.title!.description).toBe('Only for kind document.')
         expect(schema.properties.text!.description).toMatch(/^Only for kind shape\./)
         expect(schema.properties.textColor!.description).toContain('top level alongside text and style')
@@ -1669,6 +1691,452 @@ describe('canvas agent layout safeguards', () => {
     })
 })
 
+// A registry holding the generated definitions plus one preset that exists only
+// in the registry, at two revisions.
+const chartRegistry = () => {
+    const base = chartCatalog[0]!
+    const template = (
+        id: string,
+        revision: number,
+        entry: typeof base,
+    ): ChartTemplateDefinition => ({
+        ...entry,
+        id,
+        revision,
+        instructions: `Instructions for ${id}`,
+        useCases: [entry.description],
+        interpretation: `Read ${id} from left to right.`,
+    })
+    const preset = {
+        ...base,
+        name: 'Quarterly forecast',
+        description: 'Compare a forecast with actual results.',
+    }
+    const current = [
+        ...chartCatalog.map(entry => template(entry.kind, 1, entry)),
+        {
+            ...template('forecast-line', 2, preset),
+            style: { smooth: true },
+        },
+    ]
+    const templates = [...current, template('forecast-line', 1, preset)]
+    const examples: ChartExampleDefinition[] = chartExamples.map(entry => ({
+        ...entry,
+        ...chartExampleDetails[entry.id]!,
+        revision: 1,
+        interpretation: `Read ${entry.id} by category.`,
+    }))
+    const find = <Entry extends {
+        id: string
+        revision: number
+    }>(
+        entries: readonly Entry[],
+        id: string,
+        revision: number,
+    ): Entry => {
+        const entry = entries.find(item => item.id === id && item.revision === revision)
+
+        if (!entry)
+            throw new Error('Not found')
+
+        return structuredClone(entry)
+    }
+
+    return {
+        index: vi.fn<ChartRegistrySource['index']>(async () => ({
+            templates: current.map(entry => ({
+                id: entry.id,
+                revision: entry.revision,
+                kind: entry.kind,
+                name: entry.name,
+                description: entry.description,
+            })),
+            examples: examples.map(entry => ({
+                id: entry.id,
+                name: entry.name,
+                category: entry.category,
+                revision: entry.revision,
+                guidance: entry.guidance,
+                url: entry.url,
+            })),
+        })),
+        template: vi.fn<ChartRegistrySource['template']>(async (id, revision) => find(templates, id, revision)),
+        example: vi.fn<ChartRegistrySource['example']>(async (id, revision) => find(examples, id, revision)),
+    }
+}
+
+const chartTool = (registry?: ChartRegistrySource) => {
+    const tool = createChartCatalogTool(registry)
+
+    if (
+        tool.kind !== 'tool'
+        || !('execute' in tool)
+    )
+        throw new Error('Expected executable chart tool')
+
+    return {
+        schema: tool.schema,
+        read: async (input: Record<string, unknown>) => await tool.execute(input, {} as never),
+    }
+}
+
+describe('canvas agent chart tools', () => {
+    const chart = chartCatalog[0]!.sample
+
+    afterEach(() => {
+        vi.unstubAllEnvs()
+        vi.unstubAllGlobals()
+    })
+
+    it('publishes an inspect-only chart catalog tool for built-in and native agent sessions', async () => {
+        const { session } = fixture()
+        const catalog = new CapabilityModuleCatalog()
+        catalog.registerModule(
+            createWorkspaceCanvasModule(
+                async () => session,
+                {
+                    storeResource: vi.fn(),
+                    seedBuiltInCapability: vi.fn(),
+                },
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                chartRegistry(),
+            ),
+        )
+        const entry = catalog.createAgentRegistry().get('search_chart_catalog')
+
+        expect(entry).toMatchObject({
+            kind: 'tool',
+            externalSession: true,
+            intent: 'inspect',
+            operationFamilies: [],
+            owner: {
+                kind: 'module',
+                moduleId: 'workspace-canvas',
+            },
+        })
+
+        if (
+            entry?.kind !== 'tool'
+            || !('execute' in entry)
+        )
+            throw new Error('Expected executable chart tool')
+
+        expect(await entry.execute({
+            query: 'line',
+            limit: 1,
+        }, {} as never)).toMatchObject({
+            status: 'completed',
+            data: {
+                templates: expect.arrayContaining([expect.objectContaining({ id: 'line' })]),
+                examples: expect.any(Array),
+            },
+        })
+        expect(session.inspect).not.toHaveBeenCalled()
+    })
+
+    it('searches templates and pages examples from the registry index alone', async () => {
+        const registry = chartRegistry()
+        const index = await registry.index()
+        const first = searchChartCatalog(index, '', 0, 1)
+        const second = searchChartCatalog(index, '', first.nextOffset!, 1)
+
+        expect(first.templates).toEqual(index.templates)
+        expect(first.totalExamples).toBe(index.examples.length)
+        expect(first.examples[0]!.id).not.toBe(second.examples[0]!.id)
+        expect(searchChartCatalog(index, 'histogram', 0, 1).examples[0]!.id).toBe('bar-histogram')
+
+        await chartTool(registry).read({ query: 'line' })
+        expect(registry.template).not.toHaveBeenCalled()
+        expect(registry.example).not.toHaveBeenCalled()
+    })
+
+    it('finds an example by its published keywords and leaves them out of the results', async () => {
+        const index = await chartRegistry().index()
+        const example = index.examples.find(entry => entry.id === 'boxplot-light-velocity')!
+        const published = {
+            ...index,
+            examples: index.examples.map(entry => entry === example ? {
+                ...entry,
+                keywords: 'michelson experiment',
+            } : entry),
+        }
+
+        expect(searchChartCatalog(index, 'Michelson', 0, 10).totalExamples).toBe(0)
+        const [found] = searchChartCatalog(published, 'the Michelson experiment', 0, 10).examples
+        expect(found).toStrictEqual(example)
+    })
+
+    it('reads the live index on every search', async () => {
+        const registry = chartRegistry()
+        const tool = chartTool(registry)
+        const index = await registry.index()
+        const added = {
+            ...index.templates[0]!,
+            id: 'published-later',
+            name: 'Published later',
+        }
+
+        expect(await tool.read({ query: 'published-later' })).toMatchObject({ data: { templates: [] } })
+        registry.index.mockResolvedValue({
+            ...index,
+            templates: [...index.templates, added],
+        })
+        expect(await tool.read({ query: 'published-later' })).toMatchObject({ data: { templates: [added] } })
+    })
+
+    it('returns one example in full by ID', async () => {
+        const registry = chartRegistry()
+        const tool = chartTool(registry)
+
+        expect(validateJsonSchemaValue(tool.schema, { exampleId: 'bar-histogram' }).valid).toBe(true)
+        expect(await tool.read({ exampleId: 'bar-histogram' })).toEqual({
+            status: 'completed',
+            data: { example: await registry.example('bar-histogram', 1) },
+        })
+    })
+
+    it('pins the current or requested template revision in the returned sample', async () => {
+        const tool = chartTool(chartRegistry())
+
+        expect(validateJsonSchemaValue(tool.schema, {
+            templateId: 'forecast-line',
+            revision: 1,
+        }).valid).toBe(true)
+
+        for (const [input, revision] of [
+            [{ templateId: 'forecast-line' }, 2],
+            [{
+                templateId: 'forecast-line',
+                revision: 1,
+            }, 1],
+        ] as const)
+            expect(await tool.read(input)).toMatchObject({
+                status: 'completed',
+                data: { template: {
+                    id: 'forecast-line',
+                    revision,
+                    instructions: 'Instructions for forecast-line',
+                    sample: {
+                        kind: chart.kind,
+                        definition: {
+                            id: 'forecast-line',
+                            revision,
+                        },
+                    },
+                } },
+            })
+    })
+
+    it('reports unknown IDs and registry failures as recoverable errors', async () => {
+        const registry = chartRegistry()
+        const tool = chartTool(registry)
+        const expectError = async (
+            input: Record<string, unknown>,
+            code: string,
+        ) => expect(await tool.read(input)).toMatchObject({
+            status: 'error',
+            error: {
+                code,
+                recoverable: true,
+            },
+        })
+
+        for (const id of ['missing', 'constructor']) {
+            await expectError({ exampleId: id }, 'CHART_EXAMPLE_NOT_FOUND')
+            await expectError({ templateId: id }, 'CHART_TEMPLATE_NOT_FOUND')
+        }
+
+        await expectError({
+            templateId: 'forecast-line',
+            revision: 9,
+        }, 'CHART_REGISTRY_UNAVAILABLE')
+        registry.index.mockRejectedValue(new Error('offline'))
+        await expectError({ query: 'line' }, 'CHART_REGISTRY_UNAVAILABLE')
+    })
+
+    it('requests the configured registry when none is injected', async () => {
+        const request = vi.fn(async (
+            _input: string | URL | Request,
+            _init?: RequestInit,
+        ) => new Response(null, { status: 503 }))
+        vi.stubEnv('COMPOSITION_CATALOG_URL', 'http://charts.example/')
+        vi.stubGlobal('fetch', request)
+
+        expect(await chartTool().read({ query: 'line' })).toMatchObject({
+            status: 'error',
+            error: { code: 'CHART_REGISTRY_UNAVAILABLE' },
+        })
+        expect(request).toHaveBeenCalled()
+        const [input, init] = request.mock.calls[0]!
+        const url = input instanceof Request ? input.url : input.toString()
+
+        expect(url.startsWith('http://charts.example/compositions/charts/')).toBe(true)
+        expect(init?.signal).toBeInstanceOf(AbortSignal)
+    })
+
+    it('uses a retrieved template with new data on the canvas, in a document and in a reply', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const result = await chartTool(chartRegistry()).read({ templateId: 'forecast-line' }) as {
+            data: { template: ChartTemplateDefinition }
+        }
+        const spec = {
+            ...result.data.template.sample,
+            title: 'Actual revenue',
+            columns: ['Quarter', 'Revenue'],
+            rows: [['Q1', 12], ['Q2', 18]],
+        }
+        const tools = createCanvasAgentTools(async () => session)
+        const schemaOf = (name: string) => tools.find(tool => tool.name === name)!.schema
+
+        expect(spec.definition).toEqual({
+            id: 'forecast-line',
+            revision: 2,
+        })
+        expect(validateJsonSchemaValue(schemaOf('create_canvas_node'), {
+            kind: 'chart',
+            chart: spec,
+        }).valid).toBe(true)
+        expect(validateJsonSchemaValue(schemaOf('configure_canvas_node'), {
+            nodeId: 'chart',
+            chart: spec,
+        }).valid).toBe(true)
+        expect(validateJsonSchemaValue(schemaOf('edit_canvas_document'), {
+            nodeId: 'a',
+            role: 'content',
+            expectedVersion: 2,
+            edit: {
+                chart: spec,
+                position: 0,
+            },
+        }).valid).toBe(true)
+
+        const created = await operations.place(
+            { position: {
+                x: 800,
+                y: 800,
+            } },
+            { chart: spec },
+        )
+
+        expect(created).toMatchObject({ node: { chart: spec } })
+
+        const engine = new HeadlessProseMirrorEngine({
+            registry: createCoreDocumentKindRegistry(),
+            kindId: DOCUMENT_TYPE.ASSET_CONTENT,
+            doc: createCanvasDocumentContent('alpha'),
+            version: 2,
+        })
+        const prepared = prepareCanvasDocumentStep(
+            engine,
+            {
+                chart: spec,
+                position: engine.doc.content.size,
+            },
+        )
+
+        expect(prepared?.after).toMatchObject({ content: [{ type: 'paragraph' }, {
+            type: 'chart',
+            attrs: { spec },
+        }] })
+        // Conversation replies store the fenced JSON through the same parser.
+        const reply = JSON.stringify(spec)
+        expect(parseChartSpec(JSON.parse(reply))).toEqual(spec)
+    })
+
+    it('rejects a malformed definition pin', () => {
+        const create = createCanvasAgentTools(async () => fixture().session).find(tool => tool.name === 'create_canvas_node')!
+
+        for (const definition of [{ id: 'line' }, {
+            id: 'line',
+            revision: 0,
+        }, {
+            id: 'line',
+            revision: 1,
+            url: 'https://example.com',
+        }])
+            expect(validateJsonSchemaValue(create.schema, {
+                kind: 'chart',
+                chart: {
+                    ...chart,
+                    definition,
+                },
+            }).valid).toBe(false)
+    })
+
+    it('creates and configures a chart through graph commits', async () => {
+        const {
+            operations,
+            session,
+            snapshot,
+        } = fixture()
+        const created = await operations.place(
+            { position: {
+                x: 800,
+                y: 800,
+            } },
+            { chart },
+        ) as { node: CanvasState['nodes'][number] }
+
+        expect(created.node).toMatchObject({
+            type: 'chart',
+            chart,
+        })
+        expect(session.commit).toHaveBeenCalledExactlyOnceWith(
+            12,
+            { nodes: [created.node] },
+            expect.any(Array),
+        )
+        expect(session.createDocument).not.toHaveBeenCalled()
+        snapshot.canvasState!.nodes.push(created.node)
+
+        const updated = {
+            ...chart,
+            title: 'Updated',
+        }
+        await operations.configure(
+            created.node.nodeId,
+            { chart: updated },
+        )
+
+        expect(session.commit).toHaveBeenLastCalledWith(
+            12,
+            { nodes: [expect.objectContaining({
+                type: 'chart',
+                chart: updated,
+            })] },
+            expect.any(Array),
+        )
+    })
+
+    it('checks chart schema and rejects invalid data before committing', async () => {
+        const {
+            operations,
+            session,
+        } = fixture()
+        const create = createCanvasAgentTools(async () => session).find(tool => tool.name === 'create_canvas_node')!
+
+        expect(validateJsonSchemaValue(create.schema, {
+            kind: 'chart',
+            chart,
+        }).valid).toBe(true)
+
+        await expect(operations.place({}, { chart: {
+            ...chart,
+            columns: ['Invalid'],
+        } })).rejects.toThrow('CANVAS_CHART_INVALID')
+        expect(session.commit).not.toHaveBeenCalled()
+    })
+})
+
 describe('canvas agent rich-text edits', () => {
     const document = () => new HeadlessProseMirrorEngine({
         registry: createCoreDocumentKindRegistry(),
@@ -1688,6 +2156,67 @@ describe('canvas agent rich-text edits', () => {
         expect(prepared?.after).toEqual(createCanvasDocumentContent('beta'))
         expect(engine.applyStepJson(prepared!.step).version).toBe(3)
         expect(engine.snapshot()).toEqual(prepared?.after)
+    })
+
+    it('inserts a chart at the document block boundary', () => {
+        const engine = document()
+        const chart = chartCatalog[0]!.sample
+        const prepared = prepareCanvasDocumentStep(
+            engine,
+            {
+                chart,
+                position: engine.doc.content.size,
+            },
+        )
+
+        expect(prepared?.after).toEqual({
+            type: 'doc',
+            content: [
+                {
+                    type: 'paragraph',
+                    content: [{
+                        type: 'text',
+                        text: 'alpha',
+                    }],
+                },
+                {
+                    type: 'chart',
+                    attrs: { spec: chart },
+                },
+            ],
+        })
+        expect(engine.applyStepJson(prepared!.step).version).toBe(3)
+        expect(engine.snapshot()).toEqual(prepared?.after)
+    })
+
+    it('requires new live document sources to resolve on the current canvas', () => {
+        const engine = document()
+        const chart = chartCatalog[0]!.sample
+        const prepared = prepareCanvasDocumentStep(
+            engine,
+            {
+                chart: {
+                    ...chart,
+                    source: { nodeId: 'chart-source' },
+                },
+                position: engine.doc.content.size,
+            },
+        )!
+
+        expect(() => validateDocumentChartSources(prepared, [])).toThrow('CANVAS_CHART_SOURCE_NOT_FOUND')
+        expect(() => validateDocumentChartSources(prepared, [{
+            nodeId: 'chart-source',
+            type: 'chart',
+            chart,
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 480,
+                height: 320,
+            },
+        }])).not.toThrow()
     })
 
     it('rejects an invalid document range before producing a step', () => {

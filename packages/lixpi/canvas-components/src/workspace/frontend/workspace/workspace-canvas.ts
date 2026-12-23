@@ -727,6 +727,7 @@ export class LixpiWorkspaceCanvas {
             this.connectorIcon = createArrowRightMarker()
             this.domNodes = new WorkspaceDomNodes({
                 shells: this.nodeShells,
+                readNodes: () => this.currentCanvasState?.nodes ?? [],
                 resolveComposition: this.host.resolveComposition ? (pin, signal) => this.host.resolveComposition!(
                     this.options.workspaceId,
                     pin,

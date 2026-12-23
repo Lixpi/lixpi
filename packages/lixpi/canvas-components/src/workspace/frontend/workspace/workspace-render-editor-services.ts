@@ -1,5 +1,7 @@
 import {
+    resolveCanvasChart,
     type AiModel,
+    type CanvasNode,
 } from '@lixpi/constants'
 import {
     registerCapabilityArtifactDocumentKinds,
@@ -26,6 +28,7 @@ import {
 export type WorkspaceRenderEditorOptions = {
     document: Document
     assets: CanvasRenderAsset[]
+    chartNodes?: readonly CanvasNode[]
     settings: WorkspaceCanvasHost['settings'] & EditorServices['settings']
     models: readonly AiModel[]
     capabilities: {
@@ -69,6 +72,10 @@ export class WorkspaceRenderEditorEnvironment {
         }
 
         this.services = {
+            chartSources: {
+                resolve: spec => resolveCanvasChart(spec, options.chartNodes ?? []),
+                subscribe: () => () => {},
+            },
             media: {
                 resolveUrl: async (url, options) => this.resolveUrl(url, options?.base64MimeType),
                 renditionPath: assetId => this.mediaUrl(assetId),

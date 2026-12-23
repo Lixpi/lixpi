@@ -10,5 +10,7 @@ test -d /usr/src/canvas-renderer-packages
 mkdir -p "$documentation_workspace/packages/lixpi"
 cp "$documentation_source/package.json" "$documentation_source/pnpm-workspace.yaml" "$documentation_source/vitest.config.ts" "$documentation_workspace/"
 cp -R "$documentation_source/src" "$documentation_workspace/"
+mkdir -p "$documentation_workspace/public"
+cp -R "$documentation_source/public/chart-examples" "$documentation_workspace/public/"
 tar -C /usr/src/canvas-renderer-packages --exclude=node_modules --exclude=.DS_Store --exclude=./svg-shapes-library/library -cf - . | tar -C "$documentation_workspace/packages/lixpi" -xf -
 exec sh /usr/src/service/run-tests.sh documentation "$@"

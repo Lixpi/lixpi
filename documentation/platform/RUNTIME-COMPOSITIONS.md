@@ -27,6 +27,8 @@ In a workspace, open **Compositions** and select **Training workflow**. Review i
 
 Anonymous documentation reads bundled artifacts and the public HTTP catalog at `/api/public/compositions`. The API checks anonymous access on every read, including exact files. Register the [workspace subjects](../../packages/lixpi/nats-subject-registry/README.md) for authenticated delivery. Previewing a manifest never allocates compute or authorizes data movement. An operation needs an authorized deployment or external connection. A transfer separately identifies the source revision, selected data, destination and purpose.
 
+The Web UI loads chart templates when it draws a chart that names one. A production build is static files, so it reads them from the API at `/api/public/shape-library/`, and the desktop app does the same because it opens that build. The API answers with `CHART_REGISTRY_UNAVAILABLE` until `COMPOSITION_CATALOG_URL` points to a registry it can reach. In development the Vite server proxies `/shape-library/compositions/charts/` to the asset container. A host page can set `window.LIXPI_SHAPES_BASE_URL` before the application starts to use another registry.
+
 A backend entry declares a digest-pinned `runtime.json` artifact with `schemaVersion` 1, `workloads` and `externalOperations`. Each workload uses the [runtime contract](../../packages/lixpi/capability-system/src/capabilities/workspace-canvas/backend/runtime/runtime-contracts.ts). Its identity, lifecycle, operations, architectures and image digest or source commit must match the manifest. An isolated source build records the recipe, lockfile digest and dedicated execution boundary. A service requires a health check. Persistent mounts survive stops and compute suspension. A job releases temporary resources when it finishes.
 
 ## Provision the execution host
@@ -35,7 +37,7 @@ The API's [runtime client](../../services/api/src/services/composition-runtime-h
 
 | Setting | Operator responsibility |
 | --- | --- |
-| `COMPOSITION_CATALOG_URL` | Set the trusted bundled registry origin reachable from the API. The Docker development default is `http://lixpi-svg-shapes:3004/`. |
+| `COMPOSITION_CATALOG_URL` | Set the trusted bundled registry origin reachable from the API. The Docker development default is `http://lixpi-svg-shapes:3004/`. Chart templates and examples always come from this origin, including when a catalog organization is set. |
 | `COMPOSITION_CATALOG_ORGANIZATION_ID` | Set only for an authorized catalog installation. Maintenance imports all reserved published history and artifacts into this organization's storage and makes the installed examples public. The API then reads those pins exclusively from storage. Leave unset to read bundled entries directly. |
 | `COMPOSITION_RUNTIME_HOST` | Supply a trusted HTTPS origin. Requests use fixed paths under `/v1/`. Redirects are rejected. |
 | `COMPOSITION_RUNTIME_TOKEN_FILE` | Mount the runtime service credential read-only outside the checkout and provide its path inside the API container. Guests must never receive it. |

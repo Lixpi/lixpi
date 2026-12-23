@@ -24,6 +24,8 @@ export const createShapeAssetServer = (root: string) =>
         const shapeRecord = /^registry\/shapes\/(?:[a-z0-9][a-z0-9._-]*\/){3,}[a-z0-9][a-z0-9._-]*\.json$/.test(path)
         const composition = /^compositions\/(?:index|pages\/page-[1-9][0-9]*|entries\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|revisions\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*\/[1-9][0-9]*)\.json$/.test(path)
         const compositionArtifact = /^compositions\/artifacts\/[a-f0-9]{64}\.bundle$/.test(path)
+        const chartIndex = path === 'compositions/charts/index.json'
+        const chartRevision = /^compositions\/charts\/(?:templates\/|examples\/(?:[a-zA-Z0-9][a-zA-Z0-9_-]*\/)?)[a-zA-Z0-9][a-zA-Z0-9_-]*\/[1-9][0-9]*\.json$/.test(path)
         const compositionSource = /^compositions\/sources\/(?:[a-zA-Z0-9][a-zA-Z0-9._-]*\/)+[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:ts|txt|md)$/.test(path)
 
         if (
@@ -31,6 +33,8 @@ export const createShapeAssetServer = (root: string) =>
             && !composition
             && !compositionArtifact
             && !compositionSource
+            && !chartIndex
+            && !chartRevision
             && !asset
             && !collectionPage
             && !shapeRecord
@@ -52,7 +56,8 @@ export const createShapeAssetServer = (root: string) =>
 
             const etag = `"${info.size}-${info.mtimeMs}"`
             response.setHeader('ETag', etag)
-            response.setHeader('Cache-Control', 'public, no-cache')
+            // The publisher refuses to change a published chart revision.
+            response.setHeader('Cache-Control', chartRevision ? 'public, max-age=31536000, immutable' : 'public, no-cache')
 
             if (request.headers['if-none-match'] === etag) {
                 response.writeHead(304).end()

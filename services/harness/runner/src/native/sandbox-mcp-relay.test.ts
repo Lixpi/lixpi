@@ -247,7 +247,10 @@ describe('sandbox MCP relay', () => {
             firstPeer.send(rpc(5, 'initialize'))
             expect(await firstPeer.receive()).toMatchObject({
                 id: 5,
-                result: { serverInfo: { name: 'lixpi' } },
+                result: {
+                    serverInfo: { name: 'lixpi' },
+                    instructions: expect.stringMatching(/search_chart_catalog.*templateId.*definition/),
+                },
             })
             secondPeer.send(rpc(5, 'ping'))
             expect(await secondPeer.receive()).toEqual({

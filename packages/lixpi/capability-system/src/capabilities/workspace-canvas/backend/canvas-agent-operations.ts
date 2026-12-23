@@ -15,6 +15,8 @@ import {
     type CanvasShapeConfiguration,
     type CanvasShapeStyle,
     type CanvasState,
+    type ChartCanvasNode,
+    type ChartSpec,
     type CompositionCanvasNode,
     type ShapeCanvasNode,
     type WorkspaceEdge,
@@ -37,7 +39,9 @@ import {
 import {
     createCanvasDocumentContent,
     prepareCanvasDocumentStep,
+    validateDocumentChartSources,
 } from './canvas-agent-documents.ts'
+import { readAgentChart } from './chart-agent-catalog.ts'
 import {
     CanvasAgentLayoutConflict,
     CanvasAgentLayoutPreviewError,
@@ -976,7 +980,7 @@ export class CanvasAgentOperations {
         source: {
             title: string
             content?: string
-        } | { assetId: string } | { sourceNodeId: string } | { shape: CanvasShapeConfiguration } | { imported: CanvasAgentPreparedImport } | { composition: CompositionInstance },
+        } | { assetId: string } | { sourceNodeId: string } | { shape: CanvasShapeConfiguration } | { imported: CanvasAgentPreparedImport } | { composition: CompositionInstance } | { chart: ChartSpec },
     ): Promise<object> {
         const nodeId = `node-${uuidv5(`node:${this.session.requestId}`, uuidv5.URL)}`
 
@@ -993,6 +997,7 @@ export class CanvasAgentOperations {
                         nodeId,
                         ...(existing.type === 'shape'
                             || existing.type === 'composition'
+                            || existing.type === 'chart'
                             ? { node: existing }
                             : { assetId: assetOf(existing) }),
                         revision: snapshot.canvasRevision,
@@ -1000,6 +1005,28 @@ export class CanvasAgentOperations {
                     }
 
                 const sourceNode = 'sourceNodeId' in source ? nodeById(state, source.sourceNodeId) : undefined
+                const chart = 'chart' in source
+                    ? readAgentChart(source.chart)
+                    : sourceNode?.type === 'chart'
+                        ? sourceNode.chart
+                        : undefined
+
+                if (chart)
+                    return await this.placeGraphNode(
+                        nodeId,
+                        {
+                            type: 'chart',
+                            chart,
+                        },
+                        placement,
+                        placement.dimensions ?? sourceNode?.dimensions ?? {
+                            width: 480,
+                            height: 320,
+                        },
+                        snapshot,
+                        leases,
+                    )
+
                 const composition = 'composition' in source
                     ? source.composition
                     : sourceNode?.type === 'composition'
@@ -1148,11 +1175,11 @@ export class CanvasAgentOperations {
         }
     }
 
-    // A shape lives entirely in the canvas, so placing it is one graph commit
+    // A native node lives entirely in the canvas, so placing it is one graph commit
     // with no Asset write.
     private async placeGraphNode(
         nodeId: string,
-        content: ({ type: 'shape' } & CanvasShapeConfiguration) | Pick<CompositionCanvasNode, 'type' | 'composition'>,
+        content: ({ type: 'shape' } & CanvasShapeConfiguration) | Pick<CompositionCanvasNode, 'type' | 'composition'> | Pick<ChartCanvasNode, 'type' | 'chart'>,
         placement: CanvasPlacement,
         dimensions: CanvasNodeDimensions,
         initialSnapshot: CanvasCollaborationSnapshot,
@@ -1173,7 +1200,7 @@ export class CanvasAgentOperations {
                 }
 
             const center = this.placementCenter(snapshot, placement.parentId)
-            const node: ShapeCanvasNode | CompositionCanvasNode = {
+            const node: ShapeCanvasNode | CompositionCanvasNode | ChartCanvasNode = {
                 nodeId,
                 ...content,
                 position: placement.position ?? {
@@ -1230,6 +1257,7 @@ export class CanvasAgentOperations {
     async configure(
         nodeId: string,
         patch: CanvasShapePatch & {
+            chart?: ChartSpec
             configuration?: Record<string, unknown>
             pin?: CompositionPin
             deploymentId?: string | null
@@ -1249,12 +1277,26 @@ export class CanvasAgentOperations {
                 if (
                     node.type !== 'shape'
                     && node.type !== 'composition'
+                    && node.type !== 'chart'
                 )
                     throw new Error('CANVAS_NODE_NOT_CONFIGURABLE')
 
-                let configured: ShapeCanvasNode | CompositionCanvasNode
+                let configured: ShapeCanvasNode | CompositionCanvasNode | ChartCanvasNode
 
-                if (node.type === 'composition') {
+                if (node.type === 'chart') {
+                    if (
+                        !patch.chart
+                        || patch.repair
+                    )
+                        throw new Error('CANVAS_CHART_INVALID')
+
+                    configured = {
+                        ...node,
+                        chart: readAgentChart(patch.chart),
+                    }
+                } else if (patch.chart)
+                    throw new Error('CANVAS_NODE_NOT_CONFIGURABLE')
+                else if (node.type === 'composition') {
                     if (
                         patch.repair
                         && (!patch.pin || !patch.configuration)
@@ -1553,14 +1595,25 @@ export class CanvasAgentOperations {
             this.session,
             [assetTarget(assetId)],
             async leases => {
-                if (await this.nodeAssetId(nodeId) !== assetId)
+                const state = graph(await this.session.inspect())
+
+                if (assetOf(
+                    nodeById(state, nodeId),
+                ) !== assetId)
                     throw new Error('CANVAS_NODE_ASSET_CHANGED')
 
                 const result = await this.session.editDocument(
                     assetId,
                     role,
                     expectedVersion,
-                    engine => prepareCanvasDocumentStep(engine, edit),
+                    engine => {
+                        const prepared = prepareCanvasDocumentStep(engine, edit)
+
+                        if (prepared)
+                            validateDocumentChartSources(prepared, state.nodes)
+
+                        return prepared
+                    },
                     leases[0]!,
                 )
 

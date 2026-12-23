@@ -13,6 +13,11 @@ import {
     type Step,
 } from 'prosemirror-transform'
 
+import {
+    chartNodeType,
+    parseChartJson,
+} from './chart.ts'
+
 export type StreamingSegmentTarget = {
     endOfNodePos: number
     childCount: number
@@ -61,6 +66,27 @@ export const applyStreamingSegmentToTransaction = (
     target: StreamingSegmentTarget,
 ): void => {
     const marks = createStreamingMarks(tr.doc.type.schema, segment.styles)
+
+    if (
+        segment.isBlockDefining
+        && segment.type === 'codeBlock'
+        && segment.language === 'chart'
+    ) {
+        const chartType = tr.doc.type.schema.nodes[chartNodeType]
+        const spec = parseChartJson(segment.segment)
+
+        if (
+            chartType
+            && spec
+        ) {
+            tr.insert(
+                target.endOfNodePos - 1,
+                chartType.create({ spec }),
+            )
+
+            return
+        }
+    }
 
     if (segment.isBlockDefining) {
         applyStreamingBlockContentToTransaction(
@@ -154,7 +180,7 @@ export const applyStreamingBlockContentToTransaction = (
             break
         }
         case 'codeBlock': {
-            const codeText = tr.doc.type.schema.text(content)
+            const codeText = content ? tr.doc.type.schema.text(content) : undefined
             const codeBlock = tr.doc.type.schema.nodes.code_block.createAndFill(null, codeText)
 
             if (codeBlock)
