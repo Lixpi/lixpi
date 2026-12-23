@@ -316,6 +316,28 @@ describe('workspace navigation client', () => {
 })
 
 describe('workspace navigation adapter', () => {
+    it('keeps the workspace until Delete is confirmed in the sidebar', async () => {
+        const server = createServer([snapshot('org-a', [{ id: 'one' }])])
+        const { navigation } = await mount(server, { confirm: undefined })
+        const prompt = () => document.querySelector<HTMLElement>('.workspace-navigation-status[role="group"]')!
+        const pending = navigation.deleteEntry('one')
+        expect(prompt().textContent).toContain('Delete "one"?')
+        expect(document.activeElement?.textContent).toBe('Cancel')
+        prompt().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await pending
+        expect(prompt()).toBeNull()
+        expect(findNestedListEntry(navigation.list.view.state.doc, 'one')).toBeDefined()
+        expect(saves(server)).toHaveLength(0)
+
+        const deleting = navigation.deleteEntry('one')
+        const buttons = prompt().querySelectorAll('button')
+        expect(buttons[1].textContent).toBe('Delete')
+        buttons[1].click()
+        await deleting
+        expect(prompt()).toBeNull()
+        expect(findNestedListEntry(navigation.list.view.state.doc, 'one')).toBeUndefined()
+    })
+
     it('expands the hidden single-organization wrapper while retaining workspace and plain-group collapse', async () => {
         const current = snapshot('org-a', [{
             id: 'one',
@@ -366,14 +388,12 @@ describe('workspace navigation adapter', () => {
 
     it('shows a body-mounted trigger popup above the sidebar with readable inherited menu text', async () => {
         const packages = resolve(import.meta.dirname, '../../../../packages/lixpi')
-        const [bubbleCss, sidebarCss, navigationCss] = await Promise.all([
-            compileThemedStylesheet(resolve(packages, 'ui-kit/src/components/bubbleMenu/bubbleMenu.scss')),
+        const [sidebarCss, navigationCss] = await Promise.all([
             compileThemedStylesheet(resolve(packages, 'ui-kit/styles/application-panel.scss')),
             compileThemedStylesheet(resolve(import.meta.dirname, 'workspace-navigation.scss')),
         ])
         const stylesheet = document.createElement('style')
-        stylesheet.textContent = `${bubbleCss}
-${sidebarCss}
+        stylesheet.textContent = `${sidebarCss}
 ${navigationCss}`
         document.head.appendChild(stylesheet)
         const previousColor = document.body.style.color
@@ -392,10 +412,10 @@ ${navigationCss}`
             row.querySelector('p')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
             trigger.click()
             const popup = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
-            const rootOption = popup.querySelector<HTMLButtonElement>('.nested-list-block-toolbar [aria-label="More"]')!
+            const rootOption = popup.querySelector<HTMLButtonElement>('[aria-label="Insert below"]')!
             const popupColor = getComputedStyle(popup).color
 
-            expect(popup.classList.contains('is-visible')).toBe(true)
+            expect(popup.hidden).toBe(false)
             expect(popup.parentElement).toBe(document.body)
             expect(popup.style.zIndex).toBe('')
             expect(Number(getComputedStyle(sidebar).zIndex)).toBeGreaterThan(0)
@@ -404,7 +424,7 @@ ${navigationCss}`
             expect(popupColor).not.toBe(getComputedStyle(document.body).color)
             expect(getComputedStyle(rootOption).color).toBe(popupColor)
             rootOption.click()
-            const submenuOption = popup.querySelector<HTMLButtonElement>('.nested-list-block-panel .bubble-menu-text-item')!
+            const submenuOption = popup.querySelector<HTMLButtonElement>('[aria-label="Workspace"]')!
             expect(getComputedStyle(submenuOption).color).toBe(popupColor)
         } finally {
             stylesheet.remove()
@@ -683,15 +703,20 @@ ${navigationCss}`
         const option = (label: string): HTMLButtonElement =>
             [...document.querySelectorAll<HTMLButtonElement>('.nested-list-block-bubble button')]
                 .find(button => button.getAttribute('aria-label') === label)!
-        option('More').click()
-        const actions = document.querySelector<HTMLElement>('.nested-list-block-panel')!
-        expect(actions.classList.contains('bubble-menu-vertical')).toBe(true)
+        const actions = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
+        expect(actions.hidden).toBe(false)
+        expect(actions.querySelector('[aria-label="More"]')).toBeNull()
         expect(option('Tags').textContent).toBe('Tags')
-        option('Insert new block').click()
+        option('Insert below').click()
         const panel = document.querySelector<HTMLElement>('.nested-list-block-panel')!
-        expect(panel.classList.contains('bubble-menu-vertical')).toBe(true)
-        expect(panel.querySelector('.bubble-menu-text-item')).toBeNull()
-        expect(panel.querySelectorAll('.bubble-menu-dropdown-item')).toHaveLength(5)
+        expect([...panel.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+            'Back',
+            'Text',
+            'Heading 1',
+            'Heading 2',
+            'Heading 3',
+            'Workspace',
+        ])
         expect(panel.querySelector('[aria-label="Bulleted list"]')).toBeNull()
         expect(option('Workspace').querySelector('svg')).not.toBeNull()
         option('Workspace').click()
@@ -707,6 +732,78 @@ ${navigationCss}`
 
         await autosave()
         expect(saves(server)[0]?.createdWorkspaceIds).toEqual([sibling.attrs.entryId])
+    })
+
+    it('appends a workspace using the New block footer in its organization section', async () => {
+        const server = createServer([
+            snapshot('org-a', [{ id: 'one' }]),
+            snapshot('org-b', [{ id: 'two' }]),
+        ])
+        const {
+            navigation,
+            container,
+        } = await mount(server)
+        const section = container.querySelector<HTMLElement>('[data-entry-id="navigation-organization:org-b"]')!
+        const footer = section.querySelector<HTMLButtonElement>(':scope > .nested-list-add')!
+        expect(footer.textContent).toBe('New block')
+        footer.click()
+        const menu = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
+        expect(menu.hidden).toBe(false)
+        menu.querySelector<HTMLButtonElement>('[aria-label="Workspace"]')!.click()
+
+        const existing = findNestedListEntry(navigation.list.view.state.doc, 'two')!
+        const at = navigation.list.view.state.doc.resolve(existing.pos)
+        const sibling = at.parent.child(at.index() + 1)
+        expect(sibling.attrs.itemType).toBe('workspace')
+        expect(sibling.firstChild?.textContent).toBe('New Workspace')
+        await autosave()
+        expect(saves(server)).toHaveLength(1)
+        expect(saves(server)[0]?.organizationId).toBe('org-b')
+        expect(saves(server)[0]?.createdWorkspaceIds).toEqual([sibling.attrs.entryId])
+    })
+
+    it('inserts a workspace from the gap before the first row of an organization', async () => {
+        const server = createServer([snapshot('org-a', [{ id: 'one' }, { id: 'two' }])])
+        const {
+            navigation,
+            container,
+        } = await mount(server)
+        const row = container.querySelector<HTMLElement>('[data-entry-id="one"]')!
+        const label = row.querySelector('p')!
+        vi.spyOn(label, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 50, 200, 30))
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 50, 200, 30))
+        row.parentElement!.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true,
+            clientY: 48,
+        }))
+        const gap = container.querySelector<HTMLButtonElement>('.nested-list-insert')!
+        expect(gap.hidden).toBe(false)
+        gap.click()
+        document.querySelector<HTMLButtonElement>('.nested-list-block-bubble [aria-label="Workspace"]')!.click()
+
+        const existing = findNestedListEntry(navigation.list.view.state.doc, 'one')!
+        const at = navigation.list.view.state.doc.resolve(existing.pos)
+        expect(at.index()).toBe(1)
+        const inserted = at.parent.firstChild!
+        expect(inserted.attrs.itemType).toBe('workspace')
+        expect(inserted.firstChild?.textContent).toBe('New Workspace')
+        expect(at.parent.lastChild?.attrs.entryId).toBe('two')
+        await autosave()
+        expect(saves(server)[0]?.createdWorkspaceIds).toEqual([inserted.attrs.entryId])
+    })
+
+    it('creates the first workspace from the footer of an empty organization', async () => {
+        const server = createServer([snapshot('org-a', [])])
+        const { container } = await mount(server)
+        const footer = container.querySelector<HTMLButtonElement>('.nested-list-add')!
+        footer.click()
+        const menu = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
+        expect(menu.hidden).toBe(false)
+        menu.querySelector<HTMLButtonElement>('[aria-label="Workspace"]')!.click()
+        const newRow = container.querySelector<HTMLElement>('[data-item-type="workspace"]')!
+        expect(newRow.querySelector('p')?.textContent).toBe('New Workspace')
+        await autosave()
+        expect(saves(server)[0]?.createdWorkspaceIds).toEqual([newRow.dataset.entryId])
     })
 
     it('reuses a fresh empty-body ID and mutation ID when autosave retries', async () => {

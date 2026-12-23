@@ -3,6 +3,7 @@ import {
     type Node as ProseMirrorNode,
 } from 'prosemirror-model'
 import {
+    PluginKey,
     TextSelection,
     type Command,
     type Transaction,
@@ -65,34 +66,68 @@ const selectInserted = (
     )
 }
 
-export const insertNestedListBlockAfter = (
+const listSplitTransactionKey = new PluginKey('nestedListSplit')
+
+// Lets the boundary guard tell a requested list split from an accidental one.
+export const isNestedListSplitTransaction = (transaction: Transaction): boolean => transaction.getMeta(listSplitTransactionKey) === true
+
+export const nestedListInsertionPoint = (
+    doc: ProseMirrorNode,
     entryId: string,
-    style: NestedListBlockStyle,
-): Command =>
-(state, dispatch) => {
-    const entry = findNestedListEntry(state.doc, entryId)
+    before = false,
+) => {
+    const entry = findNestedListEntry(doc, entryId)
 
     if (!entry)
-        return false
+        return undefined
 
-    const at = state.doc.resolve(entry.pos)
+    const at = doc.resolve(entry.pos)
     const isItem = entry.node.type.name === 'list_item'
-    const isText = entry.node.type.name === 'paragraph' || entry.node.type.name === 'heading'
 
     if (
         !isItem
-        && !isText
+        && !['paragraph', 'heading'].includes(entry.node.type.name)
     )
-        return false
+        return undefined
 
+    // An empty section can append its first body block after the title.
     if (
-        isText
-        && ['list_item', 'section'].includes(at.parent.type.name)
+        ['list_item', 'section'].includes(at.parent.type.name)
         && at.index() === 0
+        && (at.parent.type.name !== 'section' || before || at.parent.childCount > 1)
     )
+        return undefined
+
+    return {
+        at,
+        isItem,
+        index: at.index() + (before ? 0 : 1),
+        boundary: before ? entry.pos : entry.pos + entry.node.nodeSize,
+    }
+}
+
+// Text between rows splits the list into two groups of siblings.
+export const insertNestedListBlockAfter = (
+    entryId: string,
+    style: NestedListBlockStyle,
+    before = false,
+): Command =>
+(state, dispatch) => {
+    const point = nestedListInsertionPoint(
+        state.doc,
+        entryId,
+        before,
+    )
+
+    if (!point)
         return false
 
-    const after = entry.pos + entry.node.nodeSize
+    const {
+        at,
+        isItem,
+        index,
+        boundary,
+    } = point
 
     if (
         !isItem
@@ -102,24 +137,18 @@ export const insertNestedListBlockAfter = (
             ? newPlainItem(state)
             : newBlock(state, style)
 
-        if (
-            isItem
-            && at.parent.type.name !== 'bullet_list'
-        )
-            return false
-
         if (!at.parent.canReplace(
-            at.index() + 1,
-            at.index() + 1,
+            index,
+            index,
             Fragment.from(inserted),
         ))
             return false
 
         if (dispatch) {
-            const tr = state.tr.insert(after, inserted)
+            const tr = state.tr.insert(boundary, inserted)
             selectInserted(
                 tr,
-                after,
+                boundary,
                 inserted.type.name,
             )
             dispatch(
@@ -130,34 +159,55 @@ export const insertNestedListBlockAfter = (
         return true
     }
 
-    if (at.parent.type.name !== 'bullet_list')
-        return false
-
     const list = at.parent
-    const index = at.index()
-
-    if (
-        index !== list.childCount - 1
-        || !['doc', 'section'].includes(at.node(-1).type.name)
-    )
-        return false
-
+    const container = at.node(-1)
+    const listIndex = at.index(-1)
     const inserted = newBlock(state, style)
-    const listEnd = at.after()
-    const parent = at.node(-1)
+    const splits = index > 0 && index < list.childCount
 
-    if (!parent.canReplace(
-        at.index(-1) + 1,
-        at.index(-1) + 1,
-        Fragment.from(inserted),
-    ))
-        return false
+    if (splits) {
+        if (!container.canReplace(
+            listIndex,
+            listIndex + 1,
+            Fragment.fromArray([list, inserted, list]),
+        ))
+            return false
+    } else {
+        const insertIndex = listIndex + (index === 0 ? 0 : 1)
+
+        if (!container.canReplace(
+            insertIndex,
+            insertIndex,
+            Fragment.from(inserted),
+        ))
+            return false
+    }
 
     if (dispatch) {
-        const tr = state.tr.insert(listEnd, inserted)
+        const tr = state.tr
+        let pos = index === 0 ? at.before() : at.after()
+
+        if (splits) {
+            // The leading list keeps its ID and every row keeps its own.
+            tr.split(
+                boundary,
+                1,
+                [{
+                    type: list.type,
+                    attrs: {
+                        ...list.attrs,
+                        entryId: crypto.randomUUID(),
+                    },
+                }],
+            )
+            tr.setMeta(listSplitTransactionKey, true)
+            pos = boundary + 1
+        }
+
+        tr.insert(pos, inserted)
         selectInserted(
             tr,
-            listEnd,
+            pos,
             inserted.type.name,
         )
         dispatch(

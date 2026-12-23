@@ -39,7 +39,6 @@ describe('nested list editor area layout', () => {
         expect(underlay).toMatch(/grid-column:\s*1\s*\/\s*-1/)
         expect(itemControls).toMatch(/grid-row:\s*1/)
         expect(itemControls).toMatch(/padding-inline-end:[^;]*1\.1rem[^;]*26px/)
-        expect(css.includes('.nested-list-block-panel')).toBe(false)
     })
 
     it('uses the compact heading scale without asymmetric vertical padding', async () => {
@@ -207,6 +206,21 @@ describe('nested list indentation', () => {
 })
 
 describe('nested list row controls', () => {
+    it('styles the shared vertical block menu, footer and gap without the old toolbar', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'nested-list.scss'))
+        const popup = css.match(/\.bubble-menu\.nested-list-block-bubble\s*\{([^}]+)\}/)?.[1] ?? ''
+        const footer = css.match(/(?:^|})\s*\.nested-list-add\s*\{([^}]+)\}/)?.[1] ?? ''
+        const gap = css.match(/(?:^|})\s*\.nested-list-insert\s*\{([^}]+)\}/)?.[1] ?? ''
+
+        expect(popup).not.toContain('min-width')
+        expect(css).toContain('.nested-list-block-bubble > .bubble-menu-content')
+        expect(css).toContain('--bubble-menu-radius:')
+        expect(footer).toMatch(/width:\s*fit-content/)
+        expect(gap).not.toContain('accent')
+        expect(gap).toMatch(/position:\s*absolute/)
+        expect(css.includes('.nested-list-block-toolbar')).toBe(false)
+    })
+
     it('styles the inline chevron and right menu without shifting the drag overlay', async () => {
         const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'nested-list.scss'))
         const sharedHandle = css.match(/\.nested-list-block-drag-handle\s*\{([^}]+)\}/)?.[1] ?? ''

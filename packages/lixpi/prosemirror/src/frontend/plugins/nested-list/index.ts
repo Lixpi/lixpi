@@ -28,6 +28,7 @@ export { moveNestedListBlock } from './block-move.ts'
 export {
     changeNestedListBlockStyle,
     insertNestedListBlockAfter,
+    nestedListInsertionPoint,
     toggleNestedListBlockBold,
     type NestedListBlockStyle,
 } from './block-commands.ts'

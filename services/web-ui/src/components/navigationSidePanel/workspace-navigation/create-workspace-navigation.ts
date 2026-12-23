@@ -55,7 +55,7 @@ export type WorkspaceNavigationPorts = {
     request: WorkspaceTreeRequestPort
     navigate: (workspaceId: string) => void
     buildHref?: (workspaceId: string) => string
-    confirm: (message: string) => Promise<boolean>
+    confirm?: (message: string) => Promise<boolean>
     reportError: (
         message: string,
         error: unknown,
@@ -157,6 +157,7 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
     readonly list: NestedListHandle
     private readonly unsubscribe: () => void
     private readonly status: HTMLElement
+    private cancelConfirmation?: () => void
     private latestSnapshots = new Map<string, WorkspaceNavigationSnapshot>()
     private organizationOrder: string[] = []
     private latestEntries = new Map<string, WorkspaceNavigationEntry>()
@@ -934,9 +935,60 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
         this.scheduleSave(organizationId, 0)
     }
 
+    private confirm(
+        message: string,
+        action: 'Delete' | 'Reload',
+    ): Promise<boolean> {
+        if (this.ports.confirm)
+            return this.ports.confirm(message)
+
+        this.cancelConfirmation?.()
+
+        return new Promise(resolve => {
+            const panel = html`
+                <div
+                    className="workspace-navigation-status"
+                    role="group"
+                    aria-label=${message}
+                ></div>
+            ` as HTMLElement
+            const prompt = html`<span className="workspace-navigation-status-message"></span>` as HTMLElement
+            prompt.textContent = message
+            const actions = html`<div className="workspace-navigation-status-row"></div>` as HTMLElement
+            const finish = (accepted: boolean): void => {
+                this.cancelConfirmation = undefined
+                cancel.destroy()
+                accept.destroy()
+                panel.remove()
+                resolve(accepted)
+            }
+            const cancel = createButton({
+                label: 'Cancel',
+                onClick: () => finish(false),
+            })
+            const accept = createButton({
+                label: action,
+                onClick: () => finish(true),
+            })
+            this.cancelConfirmation = () => finish(false)
+            panel.addEventListener('keydown', event => {
+                if (event.key !== 'Escape')
+                    return
+
+                event.preventDefault()
+                event.stopPropagation()
+                finish(false)
+            })
+            actions.append(cancel.element, accept.element)
+            panel.append(prompt, actions)
+            this.status.before(panel)
+            cancel.element.focus()
+        })
+    }
+
     private async offerReload(organizationId: string): Promise<void> {
         const generation = this.stateFor(organizationId).generation
-        const confirmed = await this.ports.confirm('The navigation changed elsewhere. Reload this organization and discard its local edits?')
+        const confirmed = await this.confirm('The navigation changed elsewhere. Reload this organization and discard its local edits?', 'Reload')
 
         if (
             !confirmed
@@ -1151,6 +1203,7 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
             target.entryId,
             workspaceId,
             name,
+            target.insertBefore,
         )) {
             this.authorizedCreates.delete(workspaceId)
             this.localEntries.delete(workspaceId)
@@ -1270,10 +1323,11 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
             return
 
         const name = found.node.firstChild?.textContent ?? entry.name
-        const confirmed = await this.ports.confirm(
+        const confirmed = await this.confirm(
             ids.length > 1
                 ? `Delete "${name}" and the ${ids.length - 1} workspaces inside it? This removes ${ids.length} workspaces.`
                 : `Delete "${name}"?`,
+            'Delete',
         )
 
         if (
@@ -1367,6 +1421,7 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
 
     destroy = (): void => {
         this.destroyed = true
+        this.cancelConfirmation?.()
         this.unsubscribe()
 
         for (const finish of this.flushWaiters)
