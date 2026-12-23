@@ -301,15 +301,24 @@ describe('floating block menu', () => {
         const trigger = document.querySelector<HTMLButtonElement>('.nested-list-block-trigger')!
         expect(trigger).not.toBeNull()
         const bubble = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
-        expect(trigger.closest('.bubble-menu')).toBeNull()
-        expect(bubble.classList.contains('is-visible')).toBe(false)
+        expect(bubble.hidden).toBe(true)
         trigger.click()
-        expect(bubble.classList.contains('is-visible')).toBe(true)
-        expect(menuItem('Insert new block').querySelector('svg')).not.toBeNull()
+        expect(bubble.hidden).toBe(false)
+        expect(bubble.getAttribute('role')).toBe('menu')
+        expect(bubble.querySelector('.nested-list-block-toolbar')).toBeNull()
+        expect(bubble.matches('.bubble-menu.bubble-menu-vertical')).toBe(true)
+        expect(menuItem('Insert below').querySelector('svg')).toBeNull()
+        expect(menuItem('Insert below').textContent).toBe('Insert below')
         expect(bubble.querySelector('[aria-label="Bold"]')).toBeNull()
-        menuItem('Insert new block').click()
+        menuItem('Insert below').click()
         const panel = document.querySelector<HTMLElement>('.nested-list-block-panel')!
-        expect(panel.querySelectorAll('.bubble-menu-dropdown-item')).toHaveLength(4)
+        expect([...panel.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+            'Back',
+            'Text',
+            'Heading 1',
+            'Heading 2',
+            'Heading 3',
+        ])
         expect(panel.querySelector('[aria-label="Bulleted list"]')).toBeNull()
         menuItem('Heading 2').click()
         expect(handle.mode).toBe('edit')
@@ -343,9 +352,9 @@ describe('floating block menu', () => {
         expect(document.activeElement).not.toBe(handle.view.dom)
         expect(focus).not.toHaveBeenCalled()
 
-        menuItem('Change current style').click()
-        const styleMenu = document.querySelector('.nested-list-block-toolbar .bubble-menu-vertical')
-        expect(styleMenu?.classList.contains('is-visible')).toBe(true)
+        menuItem('Text style').click()
+        const styleMenu = document.querySelector<HTMLElement>('.nested-list-block-panel')!
+        expect(styleMenu.hidden).toBe(false)
         expect(handle.mode).toBe('view')
         expect(handle.view.state.doc.eq(original)).toBe(true)
         expect(focus).not.toHaveBeenCalled()
@@ -367,14 +376,14 @@ describe('floating block menu', () => {
 
         const bubble = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
         expect(handle.mode).toBe('edit')
-        expect(document.activeElement).toBe(bubble)
+        expect(bubble.contains(document.activeElement)).toBe(true)
         expect(handle.view.hasFocus()).toBe(false)
         expect(handle.view.state.selection.eq(selection)).toBe(true)
         expect(handle.view.state.doc.eq(original)).toBe(true)
 
-        menuItem('Change current style').click()
+        menuItem('Text style').click()
         expect(handle.mode).toBe('edit')
-        expect(document.activeElement).toBe(bubble)
+        expect(bubble.contains(document.activeElement)).toBe(true)
         trigger.click()
         expect(document.activeElement).toBe(trigger)
     })
@@ -383,34 +392,36 @@ describe('floating block menu', () => {
         const handle = mount()
         rows(handle)[0].querySelector('p')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
         document.querySelector<HTMLButtonElement>('.nested-list-block-trigger')!.click()
-        expect(document.querySelector('.nested-list-block-toolbar .bubble-menu-dropdown')).toBeNull()
+        expect(document.querySelector('.nested-list-block-bubble [aria-label="Text style"]')).toBeNull()
         expect(document.querySelector('.nested-list-block-bubble [aria-label="Bold"]')).toBeNull()
         expect(handle.mode).toBe('view')
         expect(findNestedListEntry(handle.view.state.doc, 'a')!.node.firstChild?.attrs.bold).toBe(false)
     })
 
-    it('uses the vertical icon style selector for an ordinary heading', () => {
+    it('offers labeled text styles and marks the current heading style', () => {
         const handle = mount()
         const original = handle.view.state.doc.lastChild!
         const heading = handle.view.dom.querySelector('h2')!
         heading.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
         document.querySelector<HTMLButtonElement>('.nested-list-block-trigger')!.click()
 
-        const toggle = menuItem('Change current style')
-        expect(toggle.querySelector('.dropdown-label svg')).not.toBeNull()
-        expect(toggle.getAttribute('aria-expanded')).toBe('false')
+        const toggle = menuItem('Text style')
+        expect(toggle.textContent).toBe('Text style')
+        expect(toggle.getAttribute('aria-haspopup')).toBe('menu')
         toggle.click()
-        const selector = document.querySelector<HTMLElement>('.nested-list-block-toolbar .bubble-menu-vertical')!
-        expect(selector.classList.contains('is-visible')).toBe(true)
-        expect([...selector.querySelectorAll<HTMLButtonElement>('.bubble-menu-dropdown-item')]
+        const selector = document.querySelector<HTMLElement>('.nested-list-block-panel')!
+        expect(selector.hidden).toBe(false)
+        expect([...selector.querySelectorAll<HTMLButtonElement>('button')]
             .map(button => button.getAttribute('aria-label'))).toEqual([
+            'Back',
             'Text',
             'Heading 1',
             'Heading 2',
             'Heading 3',
         ])
         expect(selector.querySelector('[aria-label="Bulleted list"]')).toBeNull()
-        expect(selector.querySelector('[aria-label="Heading 2"]')?.classList.contains('is-active')).toBe(true)
+        expect(menuItem('Heading 2').textContent).toBe('✓ Heading 2')
+        expect(menuItem('Text').querySelector('svg')).not.toBeNull()
         selector.querySelector<HTMLButtonElement>('[aria-label="Text"]')!.click()
         expect(handle.mode).toBe('edit')
         expect(handle.view.state.doc.lastChild?.type.name).toBe('paragraph')
@@ -434,30 +445,92 @@ describe('floating block menu', () => {
         }))
 
         expect(handle.mode).toBe('view')
-        expect(document.querySelector('.nested-list-block-panel')).toBeNull()
+        expect(document.querySelector<HTMLElement>('.nested-list-block-bubble')!.hidden).toBe(true)
         expect(findNestedListEntry(handle.view.state.doc, 'b')!.node.textContent).toContain('draft ')
         expect(changed).toHaveBeenCalledOnce()
     })
 
-    it('flips the action panel above a row near the scroll viewport bottom', () => {
+    it('keeps a menu inside the viewport when the trigger is near its right and bottom edges', () => {
         const handle = mount()
-        const host = handle.view.dom.closest('.nested-list')!.parentElement as HTMLElement
-        host.style.overflowY = 'auto'
-        vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 280, 200))
         const bubble = document.querySelector<HTMLElement>('.nested-list-block-bubble')!
-        vi.spyOn(bubble, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 170, 40, 28))
+        rows(handle)[0].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+        const trigger = document.querySelector<HTMLButtonElement>('.nested-list-block-trigger')!
+        vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(window.innerWidth - 24, window.innerHeight - 24, 20, 20))
+        vi.spyOn(bubble, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 150, 180))
+        trigger.click()
+        menuItem('Insert below').click()
+
+        expect(bubble.style.left).toBe(`${window.innerWidth - 178}px`)
+        expect(bubble.style.top).toBe(`${window.innerHeight - 184}px`)
+    })
+
+    it('shows extension actions directly at the root and returns to them from a submenu', () => {
+        const action = vi.fn()
+        const handle = mount({
+            blockMenu: () => ({ actions: [{
+                label: 'Export',
+                entersEdit: false,
+                onSelect: action,
+            }] }),
+        })
         rows(handle)[0].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
         document.querySelector<HTMLButtonElement>('.nested-list-block-trigger')!.click()
-        menuItem('Insert new block').click()
-        const panel = document.querySelector<HTMLElement>('.nested-list-block-panel')!
-        const content = panel.firstElementChild as HTMLElement
-        Object.defineProperty(content, 'scrollHeight', { value: 200 })
-        Object.defineProperty(panel, 'offsetHeight', { value: 166 })
-        document.dispatchEvent(new Event('scroll', { bubbles: true }))
+        expect(menuItem('Export').textContent).toBe('Export')
+        expect(document.querySelector('.nested-list-block-panel')).toBeNull()
+        menuItem('Insert below').click()
+        expect(document.querySelector('.nested-list-block-panel')).not.toBeNull()
+        menuItem('Back').click()
+        expect(document.querySelector('.nested-list-block-panel')).toBeNull()
+        menuItem('Export').click()
+        expect(action).toHaveBeenCalledOnce()
+        expect(handle.mode).toBe('view')
+        expect(document.querySelector<HTMLElement>('.nested-list-block-bubble')!.hidden).toBe(true)
+    })
 
-        expect(panel.classList.contains('bubble-menu-vertical')).toBe(true)
-        expect(content.style.getPropertyValue('--bubble-menu-available-height')).toBe('166px')
-        expect(panel.style.top).toBe('-170px')
+    it('opens the insertion choices from the permanent New block footer', () => {
+        const handle = mount()
+        const footer = document.querySelector<HTMLButtonElement>('.nested-list-add')!
+        expect(footer.textContent).toBe('New block')
+        expect(footer.hidden).toBe(false)
+        footer.click()
+        expect(menuItem('Heading 3').textContent).toBe('Heading 3')
+        expect(document.querySelector('.nested-list-block-bubble [aria-label="Insert below"]')).toBeNull()
+        menuItem('Heading 3').click()
+        expect(handle.mode).toBe('edit')
+        expect(handle.view.state.doc.lastChild?.type.name).toBe('heading')
+        expect(handle.view.state.doc.lastChild?.attrs.level).toBe(3)
+        expect(handle.view.state.doc.lastChild?.textContent).toBe('')
+    })
+
+    it('inserts a block from the gap directly before the hovered row', () => {
+        const handle = mount()
+        const row = rows(handle)[1]
+        const paragraph = row.querySelector('p')!
+        vi.spyOn(paragraph, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 50, 200, 30))
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 50, 200, 30))
+        paragraph.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true,
+            clientY: 65,
+        }))
+        const gap = document.querySelector<HTMLButtonElement>('.nested-list-insert')!
+        expect(gap.hidden).toBe(true)
+        paragraph.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true,
+            clientY: 51,
+        }))
+        expect(gap.hidden).toBe(true)
+        row.parentElement!.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true,
+            clientY: 48,
+        }))
+        expect(gap.hidden).toBe(false)
+        gap.click()
+        menuItem('Text').click()
+
+        const doc = handle.view.state.doc
+        expect(doc.child(1).firstChild?.attrs.entryId).toBe('a')
+        expect(doc.child(2).type.name).toBe('paragraph')
+        expect(doc.child(3).firstChild?.attrs.entryId).toBe('b')
     })
 
     it('opens the same menu from a focused row with Shift+F10', () => {
@@ -469,7 +542,7 @@ describe('floating block menu', () => {
             shiftKey: true,
             bubbles: true,
         }))
-        expect(document.querySelector<HTMLElement>('.nested-list-block-bubble')?.classList.contains('is-visible')).toBe(true)
+        expect(document.querySelector<HTMLElement>('.nested-list-block-bubble')!.hidden).toBe(false)
         expect(handle.mode).toBe('view')
     })
 
@@ -477,6 +550,8 @@ describe('floating block menu', () => {
         const handle = mount({ readOnly: true })
         rows(handle)[0].querySelector('p')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
         expect(document.querySelector('.nested-list-block-trigger')).toBeNull()
+        expect(document.querySelector('.nested-list-add')).toBeNull()
+        expect(document.querySelector('.nested-list-insert')).toBeNull()
     })
 })
 
@@ -722,7 +797,7 @@ describe('editing and synchronization', () => {
         expect(findNestedListEntry(handle.view.state.doc, 'b')!.node.textContent).toContain('local ')
 
         if (fromMenu)
-            expect(target.classList.contains('is-visible')).toBe(false)
+            expect(target.hidden).toBe(true)
     })
 
     it('keeps editing while interacting with its portaled block menu', () => {
@@ -1164,14 +1239,19 @@ describe('complete list boundaries', () => {
         expect(() => parseNestedListDocument(documentJson(item('a', 'A', 'text', [item('child')])))).not.toThrow()
     })
 
-    it('rejects block insertion between rows and inside a nested group', () => {
+    it('inserts a paragraph between sibling rows and retains each row identity and descendants', () => {
         const handle = mount({ document: documentJson(item('a', 'A', 'bound', [item('child')]), item('b')) })
         handle.enterEdit()
-        const original = handle.view.state.doc
-        expect(insertNestedListBlockAfter('a', { type: 'paragraph' })(handle.view.state, handle.view.dispatch)).toBe(false)
-        expect(insertNestedListBlockBefore('b', { type: 'heading' })(handle.view.state, handle.view.dispatch)).toBe(false)
+        expect(insertNestedListBlockAfter('a', { type: 'paragraph' })(handle.view.state, handle.view.dispatch)).toBe(true)
+        const doc = handle.view.state.doc
+        expect(doc.child(1).type.name).toBe('bullet_list')
+        expect(doc.child(1).firstChild?.attrs.entryId).toBe('a')
+        expect(doc.child(2).type.name).toBe('paragraph')
+        expect(doc.child(3).type.name).toBe('bullet_list')
+        expect(doc.child(3).firstChild?.attrs.entryId).toBe('b')
+        expect(findNestedListEntry(doc, 'child')?.node.textContent).toBe('child')
         expect(insertNestedListBlockAfter('child', { type: 'paragraph' })(handle.view.state, handle.view.dispatch)).toBe(false)
-        expect(handle.view.state.doc.eq(original)).toBe(true)
+        expect(handle.view.state.doc.eq(doc)).toBe(true)
     })
 
     it('keeps pasted paragraphs in list structure and prevents standalone headings inside titles', () => {

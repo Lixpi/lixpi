@@ -156,7 +156,6 @@ class NavigationSidePanel implements NavigationSidePanelInstance {
                 ),
                 navigate: workspaceId => this.handleWorkspaceClick(workspaceId),
                 buildHref: workspaceId => `/workspace/${workspaceId}`,
-                confirm: async message => window.confirm(message),
                 reportError: (message, error) => console.error(message, error),
                 importWorkspace: workspaceId => this.onWorkspaceImportHandler(workspaceId),
                 exportWorkspace: workspaceId => void this.onWorkspaceExportHandler(workspaceId),

@@ -32,6 +32,7 @@ export type NestedListMove = {
     placement: 'before' | 'after' | 'inside'
 }
 export type NestedListBlockContext = {
+    insertBefore?: boolean
     entryId: string
     node: ProseMirrorNode
     label: ProseMirrorNode

@@ -6,7 +6,10 @@ import { TextSelection } from 'prosemirror-state'
 import {
     type EditorView,
 } from 'prosemirror-view'
-import { findNestedListEntry } from '@lixpi/prosemirror/frontend/nested-list'
+import {
+    findNestedListEntry,
+    nestedListInsertionPoint,
+} from '@lixpi/prosemirror/frontend/nested-list'
 
 const selectText = (
     view: EditorView,
@@ -86,22 +89,11 @@ export const insertWorkspaceItemAfter = (
     targetEntryId: string,
     workspaceId: string,
     name: string,
+    insertBefore = false,
 ): boolean => {
-    const target = findNestedListEntry(view.state.doc, targetEntryId)
+    const point = nestedListInsertionPoint(view.state.doc, targetEntryId, insertBefore)
 
-    if (
-        !target
-        || !['list_item', 'paragraph', 'heading'].includes(target.node.type.name)
-    )
-        return false
-
-    const at = view.state.doc.resolve(target.pos)
-
-    if (
-        target.node.type.name !== 'list_item'
-        && at.parent.type.name === 'list_item'
-        && at.index() === 0
-    )
+    if (!point)
         return false
 
     const schema = view.state.schema
@@ -115,21 +107,20 @@ export const insertWorkspaceItemAfter = (
         },
         title,
     )
-    const insertion = target.node.type.name === 'list_item'
+    const insertion = point.isItem
         ? item
         : schema.nodes.bullet_list.create({ entryId: crypto.randomUUID() }, item)
-    const position = target.pos + target.node.nodeSize
 
-    if (!at.parent.canReplace(
-        at.index() + 1,
-        at.index() + 1,
+    if (!point.at.parent.canReplace(
+        point.index,
+        point.index,
         Fragment.from(insertion),
     ))
         return false
 
     const before = view.state.doc
     view.dispatch(
-        view.state.tr.insert(position, insertion),
+        view.state.tr.insert(point.boundary, insertion),
     )
 
     if (view.state.doc.eq(before))

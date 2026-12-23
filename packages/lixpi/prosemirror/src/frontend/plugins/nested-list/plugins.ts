@@ -53,6 +53,7 @@ import {
     resolveNestedListBlockTarget,
     type NestedListBlockTarget,
 } from './block-controls.ts'
+import { isNestedListSplitTransaction } from './block-commands.ts'
 import {
     findNestedListEntry,
     identifyNestedListTransaction,
@@ -1123,6 +1124,7 @@ class NestedListPlugin {
 
                 if (
                     !isNestedListMoveTransaction(transaction)
+                    && !isNestedListSplitTransaction(transaction)
                     && !isHistoryTransaction(transaction)
                     && !preservesNestedListBoundaries(state.doc, transaction.doc)
                 )
