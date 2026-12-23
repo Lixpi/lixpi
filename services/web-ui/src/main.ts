@@ -24,10 +24,7 @@ if (
     })()
 }
 
-configureShapeLibraryEndpoint(
-    window,
-    import.meta.env,
-)
+configureShapeLibraryEndpoint(window, import.meta.env)
 
 // The sign-in and loading screens appear before the workspace service starts,
 // so the page holds its own scrollbar lease for its whole lifetime.
