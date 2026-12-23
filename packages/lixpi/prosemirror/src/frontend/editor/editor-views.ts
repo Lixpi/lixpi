@@ -50,6 +50,7 @@ import {
     createAiPromptInputPlugin,
     type AiPromptInputPluginOptions,
 } from '../plugins/ai-prompt-input/ai-prompt-input-plugin.ts'
+import { chartFeature } from '../plugins/chart/chart.ts'
 import {
     richEditingPortsFrom,
     type EditorServices,
@@ -213,6 +214,7 @@ const trailingFeatures: DocumentViewFeature<EditorViewContext>[] = [
     gapCursorFeature,
     historyFeature,
     codeBlockFeature,
+    chartFeature,
 ]
 
 const richDocumentView = (kindId: string): DocumentViewDefinition<EditorViewContext> => ({

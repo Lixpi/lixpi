@@ -79,6 +79,11 @@ services:
             - ../../../../packages/lixpi/constants/ts/package.json:/usr/src/service/agent-runner/packages/lixpi/constants/ts/package.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/asset-types.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/agent-runner/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/agent-runner/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/agent-runner/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -153,6 +158,11 @@ services:
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/api/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/api/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/api/packages/lixpi/constants/ts/asset-types.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/api/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/api/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/api/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/api/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/api/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/api/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/api/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/api/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -238,6 +248,11 @@ services:
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/web-ui/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/asset-types.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/web-ui/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/web-ui/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/web-ui/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -326,6 +341,11 @@ services:
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/asset-types.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/web-ui-user-portal/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -399,6 +419,11 @@ services:
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/ai-model-registry/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/asset-types.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/ai-model-registry/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -478,6 +503,11 @@ services:
             - ../../../../packages/lixpi/constants/nats-subjects.json:/usr/src/service/nex/packages/lixpi/constants/nats-subjects.json:ro,cached
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/nex/packages/lixpi/constants/ts/aws-resources.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/nex/packages/lixpi/constants/ts/asset-types.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/nex/packages/lixpi/constants/ts/chart-guidance.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/nex/packages/lixpi/constants/ts/chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/nex/packages/lixpi/constants/ts/canvas-chart.ts:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/nex/packages/lixpi/constants/ts/chart-examples.json:ro,cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/nex/packages/lixpi/constants/ts/chart-example-details:ro,cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/nex/packages/lixpi/constants/ts/index.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/nex/packages/lixpi/constants/ts/account-admission.ts:ro,cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/nex/packages/lixpi/constants/ts/account-preferences.ts:ro,cached
@@ -574,6 +604,11 @@ services:
             - ../../../../packages/lixpi/constants/ts/aws-resources.ts:/usr/src/service/shared/constants/ts/aws-resources.ts:cached
             - ../../../../packages/lixpi/constants/ts/asset-types.test.ts:/usr/src/service/shared/constants/ts/asset-types.test.ts:cached
             - ../../../../packages/lixpi/constants/ts/asset-types.ts:/usr/src/service/shared/constants/ts/asset-types.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart-guidance.ts:/usr/src/service/shared/constants/ts/chart-guidance.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart.ts:/usr/src/service/shared/constants/ts/chart.ts:cached
+            - ../../../../packages/lixpi/constants/ts/canvas-chart.ts:/usr/src/service/shared/constants/ts/canvas-chart.ts:cached
+            - ../../../../packages/lixpi/constants/ts/chart-examples.json:/usr/src/service/shared/constants/ts/chart-examples.json:cached
+            - ../../../../packages/lixpi/constants/ts/chart-example-details:/usr/src/service/shared/constants/ts/chart-example-details:cached
             - ../../../../packages/lixpi/constants/ts/index.ts:/usr/src/service/shared/constants/ts/index.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-admission.ts:/usr/src/service/shared/constants/ts/account-admission.ts:cached
             - ../../../../packages/lixpi/constants/ts/account-preferences.ts:/usr/src/service/shared/constants/ts/account-preferences.ts:cached

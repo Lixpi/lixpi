@@ -193,6 +193,7 @@ export class WorkspaceCanvasAssets {
                     content: content as never,
                     threadId: asset.lineage?.sourceConversationAssetId ?? asset.assetId,
                     documentType: 'assetProvenance',
+                    workspaceId: this.ports.getWorkspaceId(),
                     contextPreview: this.ports.context.getAiUserMessagePreviewRenderer(),
                     promptReferencePreviewRenderer: this.ports.context.getPromptReferencePreviewRenderer(),
                     mediaGenerationProgress: ({

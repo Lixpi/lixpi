@@ -12,4 +12,14 @@ export default createWebClientViteConfig({
         '@lixpi/ui-primitives',
         '@lixpi/svg-primitives',
     ],
+    overrides: {
+        server: {
+            proxy: {
+                '/shape-library/compositions/charts/': {
+                    target: 'http://lixpi-svg-shapes:3004',
+                    rewrite: path => path.slice('/shape-library'.length),
+                },
+            },
+        },
+    },
 })

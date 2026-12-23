@@ -10,6 +10,7 @@ import {
 } from './nodes.ts'
 import { uiExamples } from './ui-examples.ts'
 import { html } from '@lixpi/ui-primitives/dom'
+import { chartFamilies } from '../charts/families.ts'
 import { productPages } from '../product/catalog.ts'
 
 export type DocumentationExample = {
@@ -23,6 +24,13 @@ export type DocumentationExample = {
 }
 
 const coreExamples: readonly DocumentationExample[] = [
+    {
+        id: 'echarts',
+        title: 'All charts',
+        group: 'Charts',
+        summary: 'Choose a visualization by task and data shape.',
+        source: 'Apache ECharts',
+    },
     {
         id: 'building-blocks',
         title: 'Building Blocks',
@@ -151,6 +159,14 @@ export const documentationExamples: readonly DocumentationExample[] = [...produc
         group: 'Product',
         summary: 'Lixpi product documentation with interactive architecture diagrams.',
         source: `src/product/content/${page.slug}.md`,
+    }),
+), ...chartFamilies.map(
+    family => ({
+        id: family.id,
+        title: `${family.title} charts`,
+        group: 'Charts',
+        summary: 'Apache ECharts examples and editable templates of one type.',
+        source: 'Apache ECharts',
     }),
 ), ...coreExamples.map(
     example => ({
@@ -281,6 +297,15 @@ export const mountDocumentationExample = async (
     host: HTMLElement,
     id: string,
 ): Promise<DocumentationExampleInstance> => {
+    if (
+        id === 'echarts'
+        || chartFamilies.some(family => family.id === id)
+    ) {
+        const { mountCharts } = await import('../charts/browser.ts')
+
+        return mountCharts(host, id)
+    }
+
     if (id === 'building-blocks') {
         const { mountBuildingBlocks } = await import('../building-blocks/browser.ts')
 

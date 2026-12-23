@@ -1,13 +1,16 @@
 import { ECDH } from 'node:crypto'
 import {
     isCanvasNodeType,
+    parseChartSpec,
     readCanvasShapeConfiguration,
+    resolveCanvasChart,
     type CanvasCollaborationChanges,
     type CanvasCollaborationComposerReader,
     type CanvasCollaborationPoint,
     type CanvasCollaborationPresence,
     type CanvasNode,
     type CanvasState,
+    type ChartCanvasNode,
     type CompositionCanvasNode,
     type ShapeCanvasNode,
     type WorkspaceEdge,
@@ -382,13 +385,90 @@ export const isShapeCanvasNode = (value: unknown): value is ShapeCanvasNode => {
     }
 }
 
+export const isChartCanvasNode = (value: unknown): value is ChartCanvasNode => {
+    if (
+        !isObject(value)
+        || value.type !== 'chart'
+        || !hasNodeGeometry(value)
+        || Object.keys(value).some(key => !(shapeNodeFields.has(key) && !['shape', 'style', 'text', 'textColor'].includes(key)) && key !== 'chart')
+        || (value.parentId !== undefined && !isCanvasId(value.parentId))
+        || (value.extent !== undefined && !isExtent(value.extent))
+        || (value.expandParent !== undefined && typeof value.expandParent !== 'boolean')
+    )
+        return false
+
+    try {
+        const chart = parseChartSpec(value.chart)
+
+        return isDeepStrictEqual(chart, value.chart) && (chart.source === undefined || isCanvasId(chart.source.nodeId))
+    } catch {
+        return false
+    }
+}
+
+// Both maps represent the authorized workspace. Existing references can remain
+// dangling when their source is deleted; new bindings must reference a chart
+// in this canvas and have resolvable, compatible data.
+export const assertCanvasChartSources = (
+    nodes: readonly CanvasNode[],
+    previousNodes: readonly CanvasNode[] = [],
+): void => {
+    const byId = new Map(
+        nodes.map(node => [node.nodeId, node]),
+    )
+    const previous = new Map(
+        previousNodes.map(node => [node.nodeId, node]),
+    )
+
+    for (const node of nodes) {
+        if (
+            node.type !== 'chart'
+            || !node.chart.source
+        )
+            continue
+
+        const old = previous.get(node.nodeId)
+        const sourceId = node.chart.source.nodeId
+        const retained = old?.type === 'chart' && old.chart.source?.nodeId === sourceId
+        const source = byId.get(sourceId)
+
+        if (
+            source?.type !== 'chart'
+            && !(retained && source === undefined)
+        )
+            throw new Error('CANVAS_CHART_SOURCE_NOT_FOUND')
+
+        const visited = new Set([node.nodeId])
+        let current = source
+
+        while (
+            current?.type === 'chart'
+            && current.chart.source
+        ) {
+            if (visited.has(current.nodeId))
+                throw new Error('CANVAS_CHART_SOURCE_CYCLE')
+
+            visited.add(current.nodeId)
+            current = byId.get(current.chart.source.nodeId)
+        }
+
+        if (
+            !retained
+            && !resolveCanvasChart(node.chart, nodes)
+        )
+            throw new Error('CANVAS_CHART_SOURCE_INCOMPATIBLE')
+    }
+}
+
 const isNode = (value: unknown): value is CanvasNode => isObject(value)
     && isCanvasNodeType(value.type)
     && (value.type === 'shape'
         ? isShapeCanvasNode(value)
         : value.type === 'composition'
             ? isCompositionCanvasNode(value)
-            : hasNodeGeometry(value))
+            : value.type === 'chart'
+                ? isChartCanvasNode(value)
+                : hasNodeGeometry(value))
 
 export const isCompositionCanvasNode = (value: unknown): value is CompositionCanvasNode => {
     if (
@@ -465,6 +545,8 @@ export const applyCanvasChanges = (
 
     for (const node of nodes)
         nodeMap.set(node.nodeId, node)
+
+    assertCanvasChartSources([...nodeMap.values()], state.nodes)
 
     for (const edgeId of removedEdgeIds)
         edgeMap.delete(edgeId)

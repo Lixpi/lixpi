@@ -5,7 +5,9 @@ import {
     type CanvasCollaborationPresence,
     type CanvasShapeKind,
     type CanvasShapeStyle,
+    type ChartSpec,
 } from '@lixpi/constants'
+import { chartSpecSchema } from './chart-agent-catalog.ts'
 import { CanvasAgentOperations } from './canvas-agent-operations.ts'
 import {
     CanvasAgentLayoutConflict,
@@ -285,6 +287,10 @@ const failureGuidance: Record<string, string> = {
     ASSET_ATTACH_CONFLICT: 'The Asset or its placement changed. Inspect the canvas before retrying.',
     SCOPE_DENIES_WORKSPACE: 'The Asset is outside the current workspace scope.',
     TITLE_REQUIRED: 'Use a nonempty title.',
+    CANVAS_CHART_SOURCE_NOT_FOUND: 'Inspect the current workspace canvas and choose an available chart as the live data source.',
+    CANVAS_CHART_SOURCE_CYCLE: 'Choose a chart source that does not introduce a circular reference.',
+    CANVAS_CHART_SOURCE_INCOMPATIBLE: 'Use a chart kind that accepts the selected source data.',
+    CANVAS_CHART_INVALID: 'Use search_chart_catalog with a templateId to read a template, copy its kind and definition, and provide its required data fields.',
     INVALID_CANVAS_SHAPE: 'The shape configuration has a missing, unknown or out-of-range field. Use list_canvas_node_types for the accepted fields.',
     CANVAS_NODE_NOT_CONFIGURABLE: 'This node type has no configuration. Use list_canvas_node_types to find configurable node types.',
     CANVAS_COMPOSITIONS_UNAVAILABLE: 'Composition registry access is unavailable for this workspace.',
@@ -584,7 +590,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         run: async (operations, input) => await operations.editConnection(input as CanvasConnectionEdit),
     },
     create_canvas_node: {
-        description: 'Create a workspace document, draw a native shape, place an available Asset or composition revision, or duplicate an existing node. A composition takes an exact authorized pin and configuration and can reference an existing authorized deployment. Placement does not allocate compute. Use this tool when the person asks for a canvas result or the active workflow needs a shared placement. Otherwise deliver requested content in the conversation reply. A document takes a title. Shapes take their text, textColor and style. Supply exact world coordinates or a position relative to a parent. An overlapping position is rejected with layout feedback. Omit position to find a free position near your camera center.',
+        description: 'Create a workspace document, draw a native shape or chart, place an available Asset or composition revision, or duplicate an existing node. A chart takes the sample chart spec of a template read with search_chart_catalog, keeping its kind and definition and populated with the user\'s data. A composition takes an exact authorized pin and configuration and can reference an existing authorized deployment. Placement does not allocate compute. Use this tool when the person asks for a canvas result or the active workflow needs a shared placement. Otherwise deliver requested content in the conversation reply. A document takes a title. Shapes take their text, textColor and style. Supply exact world coordinates or a position relative to a parent. An overlapping position is rejected with layout feedback. Omit position to find a free position near your camera center.',
         schema: union([
             object(
                 {
@@ -622,6 +628,14 @@ const toolDefinitions: Record<string, ToolDefinition> = {
             object(
                 {
                     ...placement,
+                    kind: { const: 'chart' },
+                    chart: chartSpecSchema,
+                },
+                ['kind', 'chart'],
+            ),
+            object(
+                {
+                    ...placement,
                     kind: { const: 'composition' },
                     pin,
                     configuration,
@@ -645,23 +659,26 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                         ...(input.text === undefined ? {} : { text: input.text as string }),
                         ...(input.textColor === undefined ? {} : { textColor: input.textColor as string }),
                     } }
-                    : input.kind === 'composition'
-                        ? { composition: {
-                            pin: input.pin as CompositionPin,
-                            configuration: input.configuration as CompositionInstance['configuration'],
-                            ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId as string }),
-                        } }
-                        : input.kind === 'asset'
-                            ? { assetId: input.assetId as string }
-                            : { sourceNodeId: input.sourceNodeId as string },
+                    : input.kind === 'chart'
+                        ? { chart: input.chart as ChartSpec }
+                        : input.kind === 'composition'
+                            ? { composition: {
+                                pin: input.pin as CompositionPin,
+                                configuration: input.configuration as CompositionInstance['configuration'],
+                                ...(input.deploymentId === undefined ? {} : { deploymentId: input.deploymentId as string }),
+                            } }
+                            : input.kind === 'asset'
+                                ? { assetId: input.assetId as string }
+                                : { sourceNodeId: input.sourceNodeId as string },
         ),
     },
     configure_canvas_node: {
-        description: 'Change a canvas node\'s configuration. For a composition, supply changed configuration fields and an exact pin only when the user requests a revision upgrade. To explicitly repair a missing or inaccessible pin, set repair true, supply the user-selected replacement pin and complete replacement configuration. Repair requires human approval and checks all saved bindings. Set deploymentId to null only to remove the visual deployment reference when requested. For shapes, change the shape kind, style or text. Omitted fields keep their current value. Set fill, border, shadow, text or textColor to null to remove them. Use list_canvas_node_types for the configurable types and accepted values.',
+        description: 'Change a canvas node\'s configuration. For a chart, supply the complete replacement chart spec. Include its current definition unless the chart changes to another template or revision. For a composition, supply changed configuration fields and an exact pin only when the user requests a revision upgrade. To explicitly repair a missing or inaccessible pin, set repair true, supply the user-selected replacement pin and complete replacement configuration. Repair requires human approval and checks all saved bindings. Set deploymentId to null only to remove the visual deployment reference when requested. For shapes, change the shape kind, style or text. Omitted fields keep their current value. Set fill, border, shadow, text or textColor to null to remove them. Use list_canvas_node_types for the configurable types and accepted values.',
         schema: object(
             {
                 nodeId: identifier,
                 ...CANVAS_SHAPE_PATCH_PROPERTIES,
+                chart: chartSpecSchema,
                 configuration,
                 pin,
                 deploymentId: nullable(identifier),
@@ -679,6 +696,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
             return await operations.configure(
                 nodeId as string,
                 patch as CanvasShapePatch & {
+                    chart?: ChartSpec
                     configuration?: Record<string, unknown>
                     pin?: CompositionPin
                     deploymentId?: string | null
@@ -759,7 +777,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
         ),
     },
     edit_canvas_document: {
-        description: 'Edit the shared document behind a canvas node at its current version. Provide one ProseMirror step for rich editing, a text replacement with absolute ProseMirror from/to positions, or a serialized JSON array of top-level nodes for a deliberate full replacement. Supply raw steps as serialized JSON. Call read_canvas_document before editing.',
+        description: 'Edit the shared document behind a canvas node at its current version. Provide one ProseMirror step for rich editing, a text replacement with absolute ProseMirror from/to positions, a chart spec and absolute block boundary position to insert a chart, or a serialized JSON array of top-level nodes for a deliberate full replacement. Supply raw steps as serialized JSON. Call read_canvas_document before editing. Read a template with search_chart_catalog before inserting a chart, keep its kind and definition, and include actual data.',
         schema: object(
             {
                 nodeId: identifier,
@@ -781,6 +799,13 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                             to: version,
                         },
                         ['text', 'from', 'to'],
+                    ),
+                    object(
+                        {
+                            chart: chartSpecSchema,
+                            position: version,
+                        },
+                        ['chart', 'position'],
                     ),
                     object(
                         { contentJson: {

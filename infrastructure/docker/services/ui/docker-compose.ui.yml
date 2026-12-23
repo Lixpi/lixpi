@@ -53,6 +53,7 @@ services:
 
         networks:
             - nats
+            - default
 
         working_dir: /usr/src/service
         # making sure we install the packages before running the dev server

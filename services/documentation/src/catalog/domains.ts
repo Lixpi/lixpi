@@ -1,4 +1,5 @@
 import { canvasNodeExamples } from './nodes.ts'
+import { chartFamilies } from '../charts/families.ts'
 import { productPages } from '../product/catalog.ts'
 
 export type DocumentationDomain = {
@@ -16,6 +17,29 @@ export const documentationDomains: readonly DocumentationDomain[] = [
         section: 'building-blocks',
         examples: ['building-blocks'],
     },
+    // A navigation branch without a page of its own.
+    {
+        id: 'data-visualization',
+        title: 'Data Visualization',
+        section: 'building-blocks',
+        examples: [],
+    },
+    {
+        id: 'charts',
+        parentId: 'data-visualization',
+        title: 'Apache ECharts',
+        section: 'building-blocks',
+        examples: ['echarts'],
+    },
+    ...chartFamilies.map(
+        family => ({
+            id: family.id,
+            parentId: 'charts',
+            title: family.title,
+            section: 'building-blocks',
+            examples: [family.id],
+        }),
+    ),
     {
         id: 'svg-shapes',
         title: 'Browse shapes',

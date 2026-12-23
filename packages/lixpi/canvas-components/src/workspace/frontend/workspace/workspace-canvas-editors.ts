@@ -86,6 +86,7 @@ export type WorkspaceCanvasEditors = {
             & Partial<Omit<WorkspaceHistoryEditorRequest, 'mount' | 'content' | 'threadId'>>
             & {
                 documentType?: 'assetConversation' | 'assetProvenance'
+                workspaceId: string
                 contextPreview: WorkspaceContextPreview
                 promptReferencePreviewRenderer: PromptReferencePreviewRenderer
             },

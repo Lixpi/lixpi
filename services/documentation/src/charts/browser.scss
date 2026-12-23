@@ -1,0 +1,333 @@
+.chart-browser {
+    position: relative;
+    height: 100%;
+}
+
+// The gallery and an opened chart are separate scrollers with the same frame.
+.chart-gallery {
+    box-sizing: border-box;
+    height: 100%;
+    overflow: auto;
+    // The top inset keeps the heading clear of the navigation toggle.
+    padding: 48px clamp(16px, 3vw, 40px) 32px;
+    container-type: inline-size;
+    color: var(--theme-text);
+    font-size: var(--web-client-font-small, 14px);
+}
+
+// Behind an opened chart the gallery is invisible but keeps its layout. Without
+// a layout box it would lose its scroll position.
+.chart-gallery[inert] {
+    visibility: hidden;
+}
+
+.chart-gallery-opened {
+    position: absolute;
+    inset: 0;
+}
+
+// Let wheel events over clipped previews and fields scroll the gallery.
+.chart-gallery * {
+    overscroll-behavior-y: auto;
+}
+
+// The layout rules below must not override the hidden attribute.
+.chart-gallery [hidden] {
+    display: none;
+}
+
+.chart-gallery-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 24px;
+    padding-block-end: 16px;
+    border-block-end: 1px solid var(--theme-border);
+}
+
+.chart-gallery-heading {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.chart-gallery-search {
+    flex: 0 1 240px;
+    min-width: min(100%, 180px);
+}
+
+.chart-gallery-title {
+    margin: 0 0 4px;
+    font-size: 22px;
+}
+
+.chart-gallery-note {
+    margin: 0;
+    max-width: 74ch;
+    color: var(--theme-text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.chart-gallery-attribution {
+    margin-block-start: 32px;
+}
+
+.chart-section {
+    margin-block-start: 24px;
+}
+
+.chart-section-title {
+    margin: 0 0 10px;
+    font-size: 15px;
+}
+
+.chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 164px), 1fr));
+    gap: 18px 14px;
+}
+
+// A tile is one button: the preview carries the frame, and the name sits under
+// it without a card around both.
+.chart-tile {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    line-height: 1.35;
+    text-align: start;
+    cursor: pointer;
+}
+
+.chart-tile:focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: 3px;
+}
+
+.chart-tile:is(:hover, :focus-visible) .chart-tile-preview {
+    border-color: var(--theme-accent);
+}
+
+// Charts and Apache thumbnails are drawn for a white page in every theme.
+.chart-tile-preview {
+    position: relative;
+    display: block;
+    aspect-ratio: 4 / 3;
+    margin-block-end: 6px;
+    overflow: clip;
+    border: 1px solid var(--theme-border);
+    border-radius: 6px;
+    background: white;
+}
+
+.chart-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+// The frame behind this text is white in every theme.
+.chart-image-missing {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    padding: 8px;
+    box-sizing: border-box;
+    color: dimgray;
+    font-size: 12px;
+    text-align: center;
+}
+
+// The gallery sets the scale from the tile's width.
+.chart-tile-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    width: 440px;
+    height: 330px;
+    transform: scale(var(--chart-thumbnail-scale, 0.37));
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+.chart-tile-name {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.chart-tile-family {
+    color: var(--theme-text-muted);
+    font-size: 12px;
+}
+
+.chart-gallery-retry {
+    margin-block-start: 16px;
+}
+
+// The empty status takes no room above the opened chart.
+.chart-opened-status:not(:empty) {
+    margin-block: 14px;
+}
+
+.chart-editor-header {
+    padding-block-end: 16px;
+    border-block-end: 1px solid var(--theme-border);
+}
+
+.chart-editor-header .chart-gallery-title {
+    margin-block-start: 14px;
+}
+
+.chart-editor-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 24px;
+    margin-block-start: 20px;
+}
+
+.chart-editor-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.chart-editor-pane .chart-section-title {
+    margin: 0;
+}
+
+.chart-editor-preview {
+    box-sizing: border-box;
+    height: clamp(260px, 48vh, 400px);
+    min-width: 0;
+    overflow: clip;
+    border: 1px solid var(--theme-border);
+    border-radius: 6px;
+    background: white;
+}
+
+.chart-editor-pane .chart-editor-data {
+    font-family: var(--theme-font-mono, monospace);
+    font-size: 12px;
+}
+
+.chart-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.chart-editor-feedback {
+    min-height: 1.5em;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.chart-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.chart-guide-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.chart-guide-section .chart-section-title {
+    margin: 0;
+}
+
+.chart-guide-text {
+    margin: 0;
+    max-width: 74ch;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.chart-editor-header .chart-guide-text {
+    margin-block-start: 8px;
+}
+
+.chart-guide-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    line-height: 1.55;
+}
+
+.chart-guide-instructions {
+    padding: 10px 12px;
+    border: 1px solid var(--theme-border);
+    border-radius: 6px;
+    white-space: pre-line;
+}
+
+// Wide or long tables scroll inside their frame, which takes keyboard focus.
+.chart-data {
+    max-height: 340px;
+    overflow: auto;
+    border: 1px solid var(--theme-border);
+    border-radius: 6px;
+}
+
+.chart-data:focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: 2px;
+}
+
+.chart-data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.chart-data-heading,
+.chart-data-cell {
+    max-width: 32ch;
+    padding: 6px 10px;
+    border-block-end: 1px solid var(--theme-border);
+    overflow-wrap: break-word;
+    text-align: start;
+    vertical-align: top;
+}
+
+.chart-data-heading {
+    position: sticky;
+    top: 0;
+    background: var(--theme-background);
+}
+
+.chart-data-number {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+@container (max-width: 760px) {
+    .chart-editor-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@container (max-width: 380px) {
+    .chart-grid {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr));
+        gap: 14px 10px;
+    }
+}

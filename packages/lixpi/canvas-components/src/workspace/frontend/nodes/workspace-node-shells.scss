@@ -240,6 +240,56 @@
     border-radius: inherit;
 }
 
+.workspace-chart-node {
+    min-width: 0;
+    min-height: 0;
+}
+
+.workspace-chart-header {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    height: 24px;
+    flex: 0 0 24px;
+    box-sizing: border-box;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--canvas-text-muted, #64748b);
+}
+
+.chart-drag-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 24px;
+    z-index: 15;
+    cursor: move;
+    background: transparent;
+}
+
+.workspace-chart-content {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.workspace-chart-unavailable {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    box-sizing: border-box;
+    text-align: center;
+    font-size: var(--canvas-font-size, 14px);
+    overflow-wrap: anywhere;
+}
+
 .workspace-shape-node-text {
     max-width: 100%;
     padding: 8px 12px;

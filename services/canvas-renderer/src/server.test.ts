@@ -54,6 +54,7 @@ const input: CanvasRenderWireInput = {
         }],
     },
     assets: [],
+    charts: [],
 }
 
 const successfulImage = {
@@ -164,6 +165,44 @@ describe('private Canvas render server', () => {
             code: 'CANVAS_RENDER_INPUT_UNAVAILABLE',
         })
         expect(render).not.toHaveBeenCalled()
+    })
+
+    it('hands chart definitions to the render driver and rejects too many of them', async () => {
+        const render = vi.fn<CanvasRenderDriver['render']>(async () => successfulImage)
+        await start(render)
+        const definition: CanvasRenderWireInput['charts'][number] = {
+            id: 'brand-trend',
+            revision: 2,
+            kind: 'line',
+            name: 'Brand trend',
+            description: 'Shows changes over time.',
+            data: 'A date and one numeric series.',
+            sample: {
+                kind: 'line',
+                title: 'Orders',
+                columns: ['Month', 'Orders'],
+                rows: [['Jan', 2]],
+            },
+            instructions: 'Draw a line chart of orders by month.',
+            useCases: ['Follow orders.'],
+            interpretation: 'Follow the line from left to right.',
+            style: { smooth: true },
+        }
+
+        await expect(post({
+            ...input,
+            charts: [definition],
+        })).resolves.toMatchObject({ status: 'rendered' })
+        expect(render.mock.calls[0]![0].charts).toEqual([definition])
+
+        await expect(post({
+            ...input,
+            charts: Array(canvasRenderLimits.maxCharts + 1).fill(definition),
+        })).resolves.toEqual({
+            status: 'error',
+            code: 'CANVAS_RENDER_INPUT_UNAVAILABLE',
+        })
+        expect(render).toHaveBeenCalledOnce()
     })
 
     it('rejects a PNG with dimensions different from the requested export', async () => {

@@ -16,4 +16,9 @@ describe('Workspace conversation stylesheet integration', () => {
         expect(transcript.includes('background: transparent'), 'the authoritative editor must use the single conversation surface').toBe(true)
         expect(css.includes('@media (prefers-reduced-transparency: reduce)'), 'the glass surface must support reduced transparency').toBe(true)
     })
+
+    it('leaves reply charts within the shared document text column', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, './workspace-conversation-panel.scss'))
+        expect(css).not.toContain('.workspace-conversation-messages .ai-response-message-content .prosemirror-chart')
+    })
 })

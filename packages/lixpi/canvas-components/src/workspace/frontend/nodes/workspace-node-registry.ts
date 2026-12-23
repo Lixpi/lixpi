@@ -152,7 +152,10 @@ class WorkspaceRegisteredNodeView implements NodeView<WorkspaceRegisteredNodeDat
 
         this.media?.update(node as EngineNode<WorkspaceMediaNodeData>)
 
-        if (this.node !== node.data.node) {
+        if (
+            this.node !== node.data.node
+            || node.data.node.type === 'chart'
+        ) {
             this.node = node.data.node
             this.dom.update(this.node)
         }

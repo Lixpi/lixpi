@@ -5,6 +5,7 @@ import '$src/sass/styles.scss'
 import '@lixpi/ui-kit/styles/auth-panel'
 import '@lixpi/canvas-components/styles/loading-overlay'
 import { mountDesktopReloadFrame } from './desktop-reload-frame.ts'
+import { configureShapeLibraryEndpoint } from './shape-library-endpoint.ts'
 import { WebUiStartup } from './startup.ts'
 import { mountWindowTitleBar } from '$src/components/windowTitleBar/windowTitleBar.ts'
 
@@ -22,6 +23,11 @@ if (
         hot.dispose(() => panelScenario.destroy())
     })()
 }
+
+configureShapeLibraryEndpoint(
+    window,
+    import.meta.env,
+)
 
 // The sign-in and loading screens appear before the workspace service starts,
 // so the page holds its own scrollbar lease for its whole lifetime.

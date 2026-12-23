@@ -65,6 +65,8 @@ The registration measures the natural height of each mounted card at its current
 
 The registration updates content and appearance together and releases the composition on disposal. For standalone content, use `CompositionView.update({ manifest, configuration })` and `destroy()` as the view changes. Omitted appearance fields revert to the defaults.
 
+A workspace chart is a native canvas node with a stored `ChartSpec` from `@lixpi/constants`. The chart renderer uses the inline columns and rows by default. A chart with `source.nodeId` draws the current data from that chart in the same workspace, while retaining its own chart type and title. The API checks new bindings against the authorized canvas and rejects cycles. If the source is removed or its data becomes incompatible, the node displays an unavailable state and retains its binding. Chart data and source references survive ordinary workspace saves and reloads.
+
 Workspace edges with automatic attachments use facing sides when the route and arrowhead fit. In crowded layouts the projection can choose other sides with a clear route and room for the arrowhead, then spread shared endpoints. It bases this choice on the workspace geometry and the largest configured world-space marker so zooming keeps the chosen sides stable. Stored attachment sides and fractions still take precedence.
 
 `measureWorkspaceLayoutRoutes` uses the same registered port projection, endpoint offsets and orthogonal point solver as the workspace drawing. It evaluates native shape diagrams at the reference zooms and reports blocked routes, crossings and bend counts. Mixed node kinds can depend on measured content geometry. Their saved route assessment is advisory, and `view_canvas` provides rendered diagnostics for a captured revision.
@@ -104,6 +106,8 @@ The [workspace conversation layout](docs/workspace/README.md) composes the retai
 The workspace composer can select and edit a saved account model profile for new chats through the host's profile menu. The surrounding image and video switches remain available independently of that menu.
 
 The conversation panel displays file grants still held by participants and runner profiles available to the signed-in workspace user. If the runner profile lookup fails, the panel offers a refresh. Pending harness and private scratch sandbox approvals show the operation preview and expiry, including in a conversation with only Lixpi. A decision goes through the authenticated conversation port. Clear removes the previews from the panel and releases its transcript subscription when the server confirms completion. On the local HTTPS stack, **Open Claude Code** in the participant controls opens an interactive browser terminal. This action uses the signed-in Lixpi account's Claude profile and sends no conversation content to the terminal.
+
+Charts in workspace replies follow the width of the surrounding text as the panel resizes. The title, axis labels and plot stay inside the text column.
 
 The Agents tab uses Main's canvas gestures and shows Lixpi, Claude Code and Codex with their system connection status. Selecting a chat adds its lead and model configuration to the graph. Choose Make lead on the Agents canvas to switch leads for that chat. When the chosen agent needs to start, the canvas shows its progress and moves the nodes and connectors when the session confirms the new lead. Reduced-motion preferences apply the layout immediately.
 

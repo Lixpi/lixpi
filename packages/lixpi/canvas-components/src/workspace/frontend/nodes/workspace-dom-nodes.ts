@@ -14,6 +14,7 @@ import {
     type WorkspaceDomNodeView,
 } from './workspace-node-registry.ts'
 import { WorkspaceShapeNode } from './workspace-shape-node.ts'
+import { WorkspaceChartNode } from './workspace-chart-node.ts'
 import {
     WorkspaceCompositionNode,
     type WorkspaceCompositionRuntimePort,
@@ -26,6 +27,7 @@ import {
 type BranchMarker = BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode
 export type WorkspaceDomNodesOptions = {
     shells: WorkspaceNodeShells
+    readNodes?: () => readonly CanvasNode[]
     resolveComposition?: (
         pin: CompositionPin,
         signal?: AbortSignal,
@@ -55,6 +57,7 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
     element: HTMLElement
     private destroyed = false
     private shape: WorkspaceShapeNode | null = null
+    private chart: WorkspaceChartNode | null = null
     private composition: WorkspaceCompositionNode | null = null
 
     constructor(
@@ -93,6 +96,16 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             return this.shape.element
         }
 
+        if (node.type === 'chart') {
+            this.chart = new WorkspaceChartNode(
+                node,
+                this.options.shells,
+                this.options.readNodes ?? (() => []),
+            )
+
+            return this.chart.element
+        }
+
         if (node.type === 'composition') {
             this.composition = new WorkspaceCompositionNode(
                 node,
@@ -125,6 +138,11 @@ class WorkspaceDomNode implements WorkspaceDomNodeView {
             && this.shape
         )
             this.shape.update(node)
+        else if (
+            node.type === 'chart'
+            && this.chart
+        )
+            this.chart.update(node)
         else if (
             node.type === 'composition'
             && this.composition

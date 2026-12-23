@@ -154,6 +154,7 @@ class McpRelayClient {
                             name: 'lixpi',
                             version: '0.1.0',
                         },
+                        instructions: 'When the available tools include search_chart_catalog and the user requests a chart, use it to find a chart template, then call it again with that templateId and build the ChartSpec from the returned sample. Keep the sample kind and definition unchanged, because the definition pins the template revision, and replace the title, columns and rows with the actual data. To show a chart in your reply, return a fenced code block with language chart containing one JSON ChartSpec. Use authorized canvas or document tools for explicitly requested placements or edits, and include the same definition there. When editing a saved chart, keep its definition unless the user asks for another template.',
                     },
                 ),
             )

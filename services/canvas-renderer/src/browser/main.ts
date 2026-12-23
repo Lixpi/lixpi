@@ -42,13 +42,18 @@ import {
     getTheme,
     lixpiLightTheme,
 } from '@lixpi/themes'
+import { browserChartRegistry } from '@lixpi/constants'
 import { configureUiKit } from '@lixpi/ui-kit'
+import { completeCharts } from '@lixpi/ui-kit/components/chart'
 import {
     createArrowRightMarker,
     orderedListIcon,
 } from '@lixpi/ui-kit/svg'
 
 window.renderCanvas = async (job: CanvasRenderInput) => {
+    // Every job gets a new page, so definitions never carry over to another one.
+    // The page blocks registry requests, so a chart can only use these.
+    browserChartRegistry().preload(job.charts)
     const byId = buildNodesById(job.canvasState.nodes)
     const media = new Map(
         job.assets.map(item => [item.asset.assetId, item]),
@@ -132,6 +137,7 @@ window.renderCanvas = async (job: CanvasRenderInput) => {
     const environment = new WorkspaceRenderEditorEnvironment({
         document,
         assets: job.assets,
+        chartNodes: job.canvasState.nodes,
         settings: appearance,
         models: job.models,
         capabilities,
@@ -296,6 +302,14 @@ window.renderCanvas = async (job: CanvasRenderInput) => {
                         throw new Error('CANVAS_RENDER_INPUT_UNAVAILABLE')
                 }),
             )
+
+            // Images can still change the layout, so charts are completed last.
+            try {
+                await completeCharts(pane)
+            } catch (cause) {
+                throw new Error('CANVAS_RENDER_INPUT_UNAVAILABLE', { cause })
+            }
+
             environment.assertReady()
 
             if (

@@ -24,6 +24,9 @@ allowBuilds:
 
 overrides:
   prosemirror-model: 1.25.12
+  prosemirror-state: 1.4.4
+  prosemirror-transform: 1.12.4
+  prosemirror-view: 1.42.8
 
 patchedDependencies:
   '@nats-io/obj@3.4.0': packages/lixpi/nats-service/patches/@nats-io__obj@3.4.0.patch

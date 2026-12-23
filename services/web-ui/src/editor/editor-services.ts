@@ -1,4 +1,5 @@
 import {
+    type EditorChartSources,
     type EditorServices,
     type EditorPromptReferencePreviewRenderer,
     type AiUserMessageContextPreviewRenderer,
@@ -16,6 +17,8 @@ import {
     createPromptModelMenuTrigger,
 } from '@lixpi/canvas-components/workspace/composer'
 import {
+    LoadingStatus,
+    resolveCanvasChart,
     type CanvasNode,
 } from '@lixpi/constants'
 import { renderMediaModelBadge } from '@lixpi/ui-kit/components/media-model-badge'
@@ -43,6 +46,7 @@ import {
 import SegmentsReceiver from '$src/services/segmentsReceiver-service.ts'
 import { settings } from '$src/settings.ts'
 import { aiModelsStore } from '$src/stores/aiModelsStore.ts'
+import { workspaceStore } from '$src/stores/workspaceStore.ts'
 import { downloadImage } from '$src/utils/downloadImage.ts'
 import {
     buildAssetRenditionPath,
@@ -115,6 +119,39 @@ export const createWebUiEditorServices = (auth: AuthTokenProvider): EditorServic
             createMediaGenerationConfigMatrixView,
             getModelOptionsForCapability,
             transformModelsToOptions,
+        },
+    }
+}
+
+// Pin each mounted editor to its workspace. A navigation or failed load makes
+// the source unavailable until that same workspace is loaded again.
+export const workspaceChartSources = (workspaceId: string | undefined): EditorChartSources | undefined => {
+    if (!workspaceId)
+        return undefined
+
+    const readNodes = (): readonly CanvasNode[] | undefined => {
+        const snapshot = workspaceStore.get()
+
+        return snapshot.data.workspaceId === workspaceId
+            && snapshot.meta.loadingStatus === LoadingStatus.success
+            ? snapshot.data.canvasState?.nodes
+            : undefined
+    }
+
+    return {
+        resolve: spec => resolveCanvasChart(spec, readNodes() ?? []),
+        subscribe: listener => {
+            let previous = readNodes()
+
+            return workspaceStore.listen(() => {
+                const current = readNodes()
+
+                if (current === previous)
+                    return
+
+                previous = current
+                listener()
+            })
         },
     }
 }

@@ -12,6 +12,7 @@ import {
     type CanvasShapeStyle,
     type CanvasState,
     type CanvasViewport,
+    type ChartSpec,
     type WorkspaceEdge,
 } from '@lixpi/constants'
 import {
@@ -38,6 +39,10 @@ export type CanvasAgentDocumentEdit =
         text: string
         from: number
         to: number
+    }
+    | {
+        chart: ChartSpec
+        position: number
     }
     | { contentJson: string }
 

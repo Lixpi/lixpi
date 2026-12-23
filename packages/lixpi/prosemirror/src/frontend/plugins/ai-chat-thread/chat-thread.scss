@@ -453,6 +453,12 @@ $aiResponseMessageEmptyNodeMinHeight: 1.5rem;
     }
 }
 
+.ai-response-message-content .prosemirror-chart {
+    --chart-title-align: left;
+    --chart-title-padding: 0 0 12px;
+    --chart-plot-inset: 0;
+}
+
 .ai-response-message-wrapper .ai-response-message .ai-response-message-content .ai-lineage-event[hidden] {
     display: none;
 }

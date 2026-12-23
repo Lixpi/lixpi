@@ -8,6 +8,12 @@ import {
     type CanvasAgentDocumentEdit,
     type CanvasAgentPreparedStep,
 } from './canvas-agent-ports.ts'
+import { readAgentChart } from './chart-agent-catalog.ts'
+import {
+    resolveCanvasChart,
+    type CanvasNode,
+    type ChartSpec,
+} from '@lixpi/constants'
 
 export const createCanvasDocumentContent = (content: string | undefined): object => ({
     type: 'doc',
@@ -62,6 +68,53 @@ const validateNewLinks = (
             throw new Error('CANVAS_DOCUMENT_INVALID_LINK')
 }
 
+// An agent can add a live reference only to a chart whose data it can resolve
+// in the current workspace graph. Already saved dangling references are kept.
+const chartSourceSpecs = (value: unknown): ChartSpec[] => {
+    if (
+        !value
+        || typeof value !== 'object'
+    )
+        return []
+
+    const node = value as {
+        type?: string
+        attrs?: { spec?: unknown }
+        content?: unknown[]
+    }
+
+    if (node.type === 'chart') {
+        const spec = readAgentChart(node.attrs?.spec)
+
+        return spec.source ? [spec] : []
+    }
+
+    return Array.isArray(node.content) ? node.content.flatMap(chartSourceSpecs) : []
+}
+
+export const validateDocumentChartSources = (
+    prepared: CanvasAgentPreparedStep,
+    nodes: readonly CanvasNode[],
+): void => {
+    const references = chartSourceSpecs(prepared.before)
+
+    for (const spec of chartSourceSpecs(prepared.after)) {
+        const previous = references.findIndex(item => item.kind === spec.kind && item.source?.nodeId === spec.source?.nodeId)
+
+        if (previous >= 0) {
+            references.splice(previous, 1)
+
+            continue
+        }
+
+        if (!nodes.some(node => node.type === 'chart' && node.nodeId === spec.source?.nodeId))
+            throw new Error('CANVAS_CHART_SOURCE_NOT_FOUND')
+
+        if (!resolveCanvasChart(spec, nodes))
+            throw new Error('CANVAS_CHART_SOURCE_INCOMPATIBLE')
+    }
+}
+
 export const prepareCanvasDocumentStep = (
     engine: HeadlessProseMirrorEngine,
     edit: CanvasAgentDocumentEdit,
@@ -103,6 +156,26 @@ export const prepareCanvasDocumentStep = (
                 0,
                 engine.doc.content.size,
                 replacement.content,
+            )
+        } else if ('chart' in edit) {
+            const spec = readAgentChart(edit.chart)
+            const position = engine.doc.resolve(edit.position)
+            const chart = engine.schema.nodes.chart
+
+            if (
+                !chart
+                || position.depth !== 0
+                || !position.parent.canReplaceWith(
+                    position.index(),
+                    position.index(),
+                    chart,
+                )
+            )
+                throw new Error('CANVAS_DOCUMENT_STEP_INVALID')
+
+            transaction.insert(
+                edit.position,
+                chart.create({ spec }),
             )
         } else {
             if (

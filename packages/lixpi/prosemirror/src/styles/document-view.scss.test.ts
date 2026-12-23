@@ -7,6 +7,21 @@ import {
 } from 'vitest'
 import { compileThemedStylesheet } from '@lixpi/test-utils/stylesheets'
 
+describe('ProseMirror chart', () => {
+    it('fills the text column and can grow for a wrapped title', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'document-view.scss'))
+        const rule = /\.prosemirror-chart\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+
+        expect(rule).toMatch(/(?:^|[;\s])width:\s*100%/)
+        expect(rule).toMatch(/(?:^|[;\s])min-height:/)
+        expect(rule).not.toMatch(/(?:^|[;\s])height:/)
+        expect(rule).toMatch(/--chart-title-max-height:\s*none/)
+        expect(rule).toMatch(/--chart-plot-min-height:/)
+        // Only charts in chat replies drop their spacing.
+        expect(rule).not.toMatch(/--chart-title-padding|--chart-plot-inset/)
+    })
+})
+
 describe('ProseMirror separator', () => {
     it('keeps zero width when the host sizes ordinary images', async () => {
         const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'document-view.scss'))

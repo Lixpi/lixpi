@@ -30,23 +30,23 @@ const BASE_TAIL = ['paragraph', 'blockquote', 'horizontal_rule', 'heading', 'cod
 const AI_CHAT = ['aiChatThread', 'aiResponseMessage', 'aiUserMessage', 'aiGeneratedImage', 'aiGeneratedVideo', 'aiCollapsibleBlock', 'aiReasoningSection', 'aiLineageEvent', 'aiMediaGenerationProgress']
 const expectedKinds = {
     [DOCUMENT_TYPE.ASSET_CONTENT]: {
-        nodes: ['doc', 'documentTitle', 'taskRow', ...BASE_TAIL],
+        nodes: ['doc', 'documentTitle', 'taskRow', 'chart', ...BASE_TAIL],
         doc: 'block+',
     },
     [DOCUMENT_TYPE.ASSET_TITLE]: {
-        nodes: ['doc', 'documentTitle', 'taskRow', ...BASE_TAIL],
+        nodes: ['doc', 'documentTitle', 'taskRow', 'chart', ...BASE_TAIL],
         doc: 'documentTitle',
     },
     [DOCUMENT_TYPE.ASSET_METADATA]: {
-        nodes: ['doc', 'documentTitle', 'taskRow', ...BASE_TAIL],
+        nodes: ['doc', 'documentTitle', 'taskRow', 'chart', ...BASE_TAIL],
         doc: 'documentTitle paragraph',
     },
     [DOCUMENT_TYPE.ASSET_CONVERSATION]: {
-        nodes: ['doc', 'documentTitle', 'taskRow', ...AI_CHAT, ...BASE_TAIL],
+        nodes: ['doc', 'documentTitle', 'taskRow', 'chart', ...AI_CHAT, ...BASE_TAIL],
         doc: 'aiChatThread+',
     },
     [DOCUMENT_TYPE.ASSET_PROVENANCE]: {
-        nodes: ['doc', 'documentTitle', 'taskRow', ...AI_CHAT, ...BASE_TAIL],
+        nodes: ['doc', 'documentTitle', 'taskRow', 'chart', ...AI_CHAT, ...BASE_TAIL],
         doc: 'aiChatThread+',
     },
     [DOCUMENT_TYPE.AI_PROMPT_INPUT]: {

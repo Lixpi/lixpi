@@ -1,6 +1,6 @@
 services:
     lixpi-svg-shapes:
-        profiles: ["dev"]
+        profiles: ["dev", "main"]
         image: lixpi/svg-shapes
         build:
             context: ../../../..

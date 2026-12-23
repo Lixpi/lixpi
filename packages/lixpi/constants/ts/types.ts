@@ -1,4 +1,7 @@
 import {
+    type ChartSpec,
+} from './chart.ts'
+import {
     type AccountWorkContext,
 } from './account-admission.ts'
 import {
@@ -253,7 +256,7 @@ export const MAX_UPLOAD_FILE_SIZE = 1024 * 1024 * 1024
 // NOTE: 'document' is an editable content-Asset node (server-authoritative ProseMirror).
 // Uploaded documents use the distinct 'mediaDocument' type to avoid colliding
 // with it. 'audio' is the uploaded-audio node.
-export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact' | 'shape' | 'composition'
+export type CanvasNodeType = 'document' | 'mediaDocument' | 'image' | 'video' | 'audio' | 'operationStatus' | 'branchOrigin' | 'branchFork' | 'branchLine' | 'capabilityArtifact' | 'shape' | 'composition' | 'chart'
 
 export type CanvasNodePosition = {
     x: number
@@ -1703,7 +1706,15 @@ export type CompositionCanvasNode = CanvasNodeParentingFields & {
     dimensions: CanvasNodeDimensions
 }
 
-export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode | ShapeCanvasNode | CompositionCanvasNode
+export type ChartCanvasNode = CanvasNodeParentingFields & {
+    nodeId: string
+    type: 'chart'
+    chart: ChartSpec
+    position: CanvasNodePosition
+    dimensions: CanvasNodeDimensions
+}
+
+export type CanvasNode = DocumentCanvasNode | DocumentMediaCanvasNode | ImageCanvasNode | VideoCanvasNode | AudioCanvasNode | OperationStatusCanvasNode | BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode | CapabilityArtifactCanvasNode | ShapeCanvasNode | CompositionCanvasNode | ChartCanvasNode
 
 export type CanvasViewport = {
     x: number

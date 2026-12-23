@@ -4,8 +4,10 @@ import {
     it,
 } from 'vitest'
 import {
+    resolveCanvasChart,
     type CanvasCollaborationPresence,
     type CanvasState,
+    type ChartCanvasNode,
     type ShapeCanvasNode,
 } from '@lixpi/constants'
 import {
@@ -225,6 +227,112 @@ describe('Canvas graph changes — shape nodes', () => {
                 ...shape,
                 type: 'circle',
             } as unknown as ShapeCanvasNode],
+        })).toThrow('INVALID_CANVAS_CHANGES')
+    })
+})
+
+const chartNode = (nodeId: string, sourceId?: string): ChartCanvasNode => ({
+    nodeId,
+    type: 'chart',
+    chart: {
+        kind: 'bar',
+        title: nodeId,
+        columns: ['Month', 'Count'],
+        rows: [['Jan', 1]],
+        ...(sourceId ? { source: { nodeId: sourceId } } : {}),
+    },
+    position: {
+        x: 10,
+        y: 20,
+    },
+    dimensions: {
+        width: 400,
+        height: 300,
+    },
+})
+
+describe('Canvas graph changes with chart nodes', () => {
+    it('persists snapshots and resolves live sources through the authorized canvas graph', () => {
+        const source = chartNode('source')
+        const first = chartNode('first', source.nodeId)
+        const second = chartNode('second', first.nodeId)
+        const initial = applyCanvasChanges(emptyState, { nodes: [source, first, second] })
+        const updated = {
+            ...source,
+            chart: {
+                ...source.chart,
+                rows: [['Feb', 10]],
+            },
+        }
+        const saved = applyCanvasChanges(initial, { nodes: [updated] })
+
+        expect(saved.nodes).toEqual([updated, first, second])
+        expect(resolveCanvasChart(second.chart, saved.nodes)).toEqual({
+            ...second.chart,
+            rows: updated.chart.rows,
+        })
+        expect(resolveCanvasChart(source.chart, saved.nodes)).toEqual(source.chart)
+    })
+
+    it('rejects a new source outside this workspace or a source that is not a chart', () => {
+        const chart = chartNode('chart', 'other-workspace-node')
+
+        expect(() => applyCanvasChanges(emptyState, { nodes: [chart] })).toThrow('CANVAS_CHART_SOURCE_NOT_FOUND')
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [shape, chartNode('chart', shape.nodeId)],
+        })).toThrow('CANVAS_CHART_SOURCE_NOT_FOUND')
+    })
+
+    it('rejects recursive bindings including self references', () => {
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [chartNode('first', 'second'), chartNode('second', 'first')],
+        })).toThrow('CANVAS_CHART_SOURCE_CYCLE')
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [chartNode('first', 'first')],
+        })).toThrow('CANVAS_CHART_SOURCE_CYCLE')
+    })
+
+    it('retains existing references after deleting a source without serving stale chart data', () => {
+        const source = chartNode('source')
+        const bound = chartNode('bound', source.nodeId)
+        const initial = applyCanvasChanges(emptyState, { nodes: [source, bound] })
+        const removed = applyCanvasChanges(initial, { removedNodeIds: [source.nodeId] })
+        const moved = {
+            ...bound,
+            position: {
+                x: 20,
+                y: 20,
+            },
+        }
+
+        expect(removed.nodes).toEqual([bound])
+        expect(resolveCanvasChart(bound.chart, removed.nodes)).toBeNull()
+        expect(applyCanvasChanges(removed, { nodes: [moved] }).nodes).toEqual([moved])
+        expect(() => applyCanvasChanges(removed, {
+            nodes: [chartNode('new-reference', source.nodeId)],
+        })).toThrow('CANVAS_CHART_SOURCE_NOT_FOUND')
+    })
+
+    it('rejects malformed charts and extra executable configuration', () => {
+        const node = chartNode('chart')
+
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [{
+                ...node,
+                chart: {
+                    ...node.chart,
+                    rows: [['Jan', 'invalid']],
+                },
+            }],
+        })).toThrow('INVALID_CANVAS_CHANGES')
+        expect(() => applyCanvasChanges(emptyState, {
+            nodes: [{
+                ...node,
+                chart: {
+                    ...node.chart,
+                    formatter: '() => alert(1)',
+                },
+            } as ChartCanvasNode],
         })).toThrow('INVALID_CANVAS_CHANGES')
     })
 })

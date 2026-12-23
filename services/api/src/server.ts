@@ -104,6 +104,7 @@ import {
 import {
     type CompositionRuntimeFactory,
 } from '@lixpi/capability-system/backend'
+import { publicChartRoutes } from './routes/chart-registry-routes.ts'
 import { publicCompositionRoutes } from './routes/composition-routes.ts'
 import AiModel from './models/ai-model.ts'
 import { ConversationAdapters } from './llm/agent/conversation-adapters.ts'
@@ -673,6 +674,7 @@ app.use('/api/transient-media', transientMediaRoutes)
 app.use('/api/workspaces', workspaceExportRoutes)
 app.use('/api/capabilities', capabilityRoutes)
 app.use('/api/public/compositions', publicCompositionRoutes)
+app.use('/api/public/shape-library/compositions/charts', publicChartRoutes)
 app.use('/api/provider-verification', providerVerificationRoutes)
 
 // Health check endpoint

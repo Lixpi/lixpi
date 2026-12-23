@@ -15,9 +15,12 @@ import {
     type CanvasRenderOutput,
 } from '../shared/canvas-render-contract.ts'
 import {
+    type CanvasNode,
     type CanvasState,
+    type ChartDefinitionPin,
 } from '@lixpi/constants'
 import { WORKSPACE_CANVAS_OPERATION } from './canvas-agent-tools.ts'
+import { collectRenderChartPins } from './canvas-render-charts.ts'
 
 const failureMessages = {
     AGENT_MODEL_IMAGE_UNSUPPORTED: 'The selected reasoning model does not accept image input.',
@@ -42,6 +45,8 @@ type CanvasImageCaptureSession = {
         projectedBounds: ReadonlyMap<string, CanvasImageRegion>
     }>
     readAssets: (assetIds: readonly string[]) => Promise<CanvasRenderAsset[]>
+    // Returns the exact revisions the registry has and leaves out the others.
+    readCharts: (pins: readonly ChartDefinitionPin[]) => Promise<CanvasRenderInput['charts']>
     render: (input: CanvasRenderInput) => Promise<CanvasRenderOutput>
     publish: (
         image: Extract<CanvasRenderOutput, { status: 'rendered' }>,
@@ -148,6 +153,7 @@ const resolveCapture = async (
             2,
         )
         const ids = new Set<string>()
+        const capturedNodes: CanvasNode[] = []
 
         for (const node of canvasState.nodes) {
             const geometry = projectedBounds.get(node.nodeId)
@@ -157,6 +163,8 @@ const resolveCapture = async (
                 || !canvasRenderBoundsOverlap(geometry, bounds)
             )
                 continue
+
+            capturedNodes.push(node)
 
             if (
                 'assetId' in node
@@ -178,6 +186,12 @@ const resolveCapture = async (
             }
 
         const assets = await session.readAssets([...ids])
+        const pins = collectRenderChartPins(
+            capturedNodes,
+            canvasState.nodes,
+            assets,
+        )
+        const charts = pins.length ? await session.readCharts(pins) : []
         const result = await session.render({
             workspaceId: session.workspaceId,
             canvasState,
@@ -194,6 +208,7 @@ const resolveCapture = async (
                 Math.floor(bounds.height * scale),
             ),
             assets,
+            charts,
         })
 
         return result.status === 'rendered'

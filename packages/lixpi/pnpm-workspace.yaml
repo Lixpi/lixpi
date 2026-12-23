@@ -36,10 +36,14 @@ allowBuilds:
 patchedDependencies:
   '@nats-io/obj@3.4.0': nats-service/patches/@nats-io__obj@3.4.0.patch
 
-# Every ProseMirror package must share one prosemirror-model. Without this pin,
-# prosemirror-state and prosemirror-view resolve the newest model release while
-# the workspace pins the registry version, and nodes from one copy fail the
-# other's instanceof checks. Keep it equal to prosemirror-model in
+# Every ProseMirror package must share one copy of these core packages. Without
+# these pins, transitive ranges resolve newer releases beside the registry
+# versions. Nodes from one copy then fail the other's instanceof checks, and a
+# newer prosemirror-state can import exports the pinned prosemirror-model does
+# not have. Keep them equal to the same packages in
 # dev-tools/versions-registry/versions/typescript.json.
 overrides:
   prosemirror-model: 1.25.12
+  prosemirror-state: 1.4.4
+  prosemirror-transform: 1.12.4
+  prosemirror-view: 1.42.8

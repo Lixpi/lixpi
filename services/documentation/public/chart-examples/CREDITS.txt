@@ -1,0 +1,10 @@
+Apache ECharts example thumbnails
+
+The .webp files in this folder are unmodified thumbnails from the Apache ECharts examples.
+Copyright The Apache Software Foundation. Licensed under the Apache License 2.0; see LICENSE.
+
+Source: https://github.com/apache/echarts-examples
+Revision: d28faadbb524af6bc9c267f1ef34479e35fd273f
+Folders: public/data/thumb and public/data-gl/thumb
+
+Apache ECharts and Apache are trademarks of The Apache Software Foundation.

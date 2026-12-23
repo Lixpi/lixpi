@@ -76,6 +76,61 @@ docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/repo/packages/lixpi/
 
 The script refuses to replace the existing revision if the build or source bytes differ. Build a new revision for a changed interface. The public endpoint serves declared source files as plain text and bundled module artifacts as bytes. The client verifies the artifact against the manifest hash before loading it.
 
+## Chart templates and examples
+
+The registry also holds the chart templates and examples used by documentation, editors and agents. Applications read them through `ChartRegistryClient` from [`@lixpi/constants`](../../constants/README.md), so publishing a chart needs no application build. The data is under `library/compositions/charts/`:
+
+- `index.json` lists the latest revision of every template and example with a short summary and search keywords.
+- `templates/<id>/<revision>.json` and `examples/<id>/<revision>.json` each hold one full definition.
+- `digests.json` records the hash of every published revision. Only the publisher uses it, and the server does not expose it.
+
+A chart can save the template ID and revision it was made with, so a published revision must never change or disappear. The publisher compares each one with its recorded hash and stops if it differs or is missing. The server lets browsers keep revisions permanently and makes them revalidate the index.
+
+Searches read only the index, so the publisher derives `keywords` for each entry from its description and use cases. It skips common words and words the summary already contains, and limits the length to keep the index small. Do not write `keywords` in a definition, because the publisher rejects them there. Publishing again adds them to an index that has none and leaves the revisions unchanged.
+
+To add a template, create `library/compositions/charts/templates/<id>/1.json`. This example gives the existing line chart its own colors and rounded lines:
+
+```json
+{
+    "id": "brand-trend",
+    "revision": 1,
+    "kind": "line",
+    "name": "Brand trend",
+    "description": "A line chart in the brand colors.",
+    "data": "An ordered label or date followed by one or more numeric series. Use null for gaps.",
+    "sample": {
+        "kind": "line",
+        "title": "Orders by month",
+        "columns": ["Month", "Orders"],
+        "rows": [["Jan", 23], ["Feb", 35]]
+    },
+    "instructions": "Draw a line chart of orders by month in the brand colors.",
+    "useCases": ["Show a trend in a branded report."],
+    "interpretation": "Follow the line from left to right.",
+    "style": {
+        "colors": ["#0057b8", "#f2a900"],
+        "smooth": true,
+        "showSymbol": false
+    }
+}
+```
+
+`kind` must be one the renderer already supports, and the sample must be valid for that kind. A new kind needs renderer code first. `style` accepts only hex colors and the two switches shown. Definitions contain data only, and the publisher rejects unknown fields, so they cannot carry renderer options, markup or code. To change a published definition, copy it to the next revision number and edit the copy.
+
+Publish the added files from the repository root:
+
+```sh
+docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/repo/packages/lixpi/svg-shapes-library" -v "$PWD/packages/lixpi/constants:/repo/packages/lixpi/constants:ro" --entrypoint node lixpi/documentation /repo/packages/lixpi/svg-shapes-library/scripts/publish-charts.ts /repo/packages/lixpi/svg-shapes-library/library
+```
+
+The built-in templates and the Apache examples are generated from `packages/lixpi/constants/ts/chart-example-details/` and `services/documentation/src/charts/guidance.ts`. Run the generator after changing either source. It writes a new revision only for content that has never been published, keeps separately authored templates, and then publishes:
+
+```sh
+docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/repo/packages/lixpi/svg-shapes-library" -v "$PWD/packages/lixpi/constants:/repo/packages/lixpi/constants:ro" -v "$PWD/services/documentation:/repo/services/documentation:ro" --entrypoint node lixpi/documentation /repo/packages/lixpi/svg-shapes-library/scripts/generate-charts.ts /repo/packages/lixpi/svg-shapes-library/library
+```
+
+Commit the definitions, `digests.json` and `index.json` together. When uploading them to a hosted registry, send the index last so that it never lists a revision that is not there yet. An example dropped from the source stays published until its removal is handled deliberately, because the publisher does not delete revisions.
+
 ## Release recovery checks
 
 Keep an inventory outside the checkout identifying the deployment, database, Blob store, OCI registry and workload volume identities. Record a consistent recovery point, the manifest data and exact revision digests, deletion markers, independently verified Blob hashes and their references, OCI digest and architecture coverage, permission digests, saved view and connection state digests, and deployment identity and volume state. Collect the same inventory from the actual stores before reopening an installation restored or attached to a new checkout. A matching Docker volume name is insufficient evidence of a matching store.

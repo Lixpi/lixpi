@@ -1,5 +1,17 @@
 # UI Kit
 
+The `@lixpi/ui-kit/components/chart` entry mounts an Apache ECharts SVG chart from a validated `ChartSpec`. Call `mountChart(host, spec)` with a sized host and destroy the returned instance before replacing the view. The library loads on demand. [Chart examples and data](../../../services/documentation/documentation/DOCUMENTATION.md#charts) cover the catalog and supported surfaces.
+
+A chart can name the exact registry definition it was made with in `definition: { id, revision }`. `mountChart` reads that definition through the shared `browserChartRegistry()` client the first time the chart has a size, so charts that use the same revision share one cached copy. The definition must have the same `kind` as the chart. Its style can set the color palette, and for line and area charts whether lines are smooth and whether points show symbols. The palette also colors the heatmap scale. Everything else in the drawing comes from the chart data, and colors that are not plain color values are ignored.
+
+If a pinned revision cannot be loaded or has a different kind, the chart keeps its title and shows which definition is unavailable, with a Retry button. It never draws with another revision. Load `@lixpi/ui-kit/styles/button` in the application for that button. A chart without a pin uses revision 1 of the definition named after its kind, and draws with the built-in appearance when the registry fails or does not answer in time.
+
+Charts draw asynchronously, so code that exports a page as an image must call `completeCharts(root)` first. It resolves when every chart inside `root` that has a size is drawn at that size, and rejects when one of them cannot be drawn.
+
+`mountChart` shows the title as page text above the plot so it wraps at any width, and the plot takes the remaining space and redraws when that space changes. Axis labels, axis names and the legend stay inside the plot area. Long names there are shortened. In a host with a fixed height, such as a canvas node, a title taller than half the chart scrolls. A host that can grow, such as a chat message, sets `--chart-title-max-height: none` and gives the plot a height with `--chart-plot-min-height`. `--chart-title-align` sets the title alignment. `--chart-title-padding` and `--chart-plot-inset` replace the default space around the title and the plot. The inset is a pixel length that is read when the chart is first drawn. At zero, the plot still keeps the room its labels, legend and data points need.
+
+Labels, legends and tooltips use the font family the host inherits. The first drawing waits a short time for that font to load, because ECharts measures text only once. Line and area charts run from the first category to the last across the whole plot, always label both ends and add as many evenly spaced labels between them as fit the current width. Labels that are too long are shortened in the drawing only. Bar charts keep half a category of space on each side.
+
 Dependency versions in `package.json` are generated from [the version registry](../../../dev-tools/versions-registry/README.md). Edit the central entry and synchronize before rebuilding a consuming service.
 
 [Video controls](docs/VIDEO-PLAYER-CONTROLS.md) covers native media integration, scrubbing and accessibility. Other component guides stay beside their implementations.

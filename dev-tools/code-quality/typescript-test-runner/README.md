@@ -9,6 +9,8 @@ This directory builds the shared one-shot TypeScript test image. The image conta
 
 The reusable service is defined in [`../runner-compose/typescript-test.base.yml`](../runner-compose/typescript-test.base.yml). The main repository extends it from [`../../../infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml`](../../../infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml). Another repository can extend the same base service with a smaller adapter containing only its own workspaces.
 
+The canvas renderer test workspace copies the SVG registry client source and package manifest. It leaves the published library outside the renderer because the API supplies pinned chart definitions for offline snapshots.
+
 ## Ordinary workspace contract
 
 An ordinary workspace needs these mounts:

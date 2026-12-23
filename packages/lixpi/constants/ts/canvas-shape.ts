@@ -23,6 +23,7 @@ export const CANVAS_NODE_TYPES = [
     'capabilityArtifact',
     'shape',
     'composition',
+    'chart',
 ] as const satisfies readonly CanvasNodeType[]
 
 export const isCanvasNodeType = (value: unknown): value is CanvasNodeType => typeof value === 'string' && CANVAS_NODE_TYPES.some(

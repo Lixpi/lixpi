@@ -1,10 +1,11 @@
-import {
-    type AiModel,
-    type Asset,
-    type AssetDocumentRole,
-    type AssetRenditionName,
-    type CanvasState,
-} from '@lixpi/constants'
+// The renderer runs under Node type stripping. An inline type specifier would
+// leave an empty runtime import of the constants barrel, which contains enums.
+type AiModel = import("@lixpi/constants").AiModel
+type Asset = import("@lixpi/constants").Asset
+type AssetDocumentRole = import("@lixpi/constants").AssetDocumentRole
+type AssetRenditionName = import("@lixpi/constants").AssetRenditionName
+type CanvasState = import("@lixpi/constants").CanvasState
+type ChartTemplateDefinition = import("@lixpi/constants").ChartTemplateDefinition
 
 const maxOutputBytes = 4 * 1024 * 1024
 
@@ -12,6 +13,7 @@ export const canvasRenderLimits = {
     maxEdge: 1280,
     maxPixels: 921_600,
     maxAssets: 32,
+    maxCharts: 64,
     maxAssetBytes: 6 * 1024 * 1024,
     maxMediaBytes: 12 * 1024 * 1024,
     maxRequestBytes: 18 * 1024 * 1024,
@@ -64,6 +66,10 @@ export type CanvasRenderInput = {
     width: number
     height: number
     assets: CanvasRenderAsset[]
+    // The renderer has no network, so this holds every chart definition the API
+    // could load for it. A drawn chart whose pinned definition is missing here
+    // fails the render.
+    charts: ChartTemplateDefinition[]
 }
 
 export type CanvasRenderDiagnostic = {

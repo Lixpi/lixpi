@@ -6,6 +6,7 @@ import {
 import {
     type AiChatThreadCanvasNode,
     type CanvasState,
+    type ChartCanvasNode,
     type ImageCanvasNode,
     type WorkspaceEdge,
 } from '@lixpi/constants'
@@ -360,5 +361,44 @@ describe('workspace render state plan', () => {
         expect(updatedCommit?.state.viewport).toEqual(liveViewport)
         expect(updatedCommit?.visualSyncKey).toBe(pendingCommit.visualSyncKey)
         expect(updatedCommit?.visualSyncKey).toBe(getCanvasVisualSyncKey(committed))
+    })
+})
+
+describe('chart scene reconciliation', () => {
+    it('recognizes chart content updates without a change in geometry', () => {
+        const chart: ChartCanvasNode = {
+            nodeId: 'chart',
+            type: 'chart',
+            chart: {
+                kind: 'bar',
+                title: 'Orders',
+                columns: ['Month', 'Total'],
+                rows: [['January', 12]],
+            },
+            position: {
+                x: 0,
+                y: 0,
+            },
+            dimensions: {
+                width: 400,
+                height: 300,
+            },
+        }
+        const original = makeCanvasState({ nodes: [chart] })
+        const next = makeCanvasState({
+            nodes: [{
+                ...chart,
+                chart: {
+                    ...chart.chart,
+                    rows: [['January', 18]],
+                },
+            }],
+        })
+
+        expect(getCanvasVisualSyncKey(original)).not.toBe(getCanvasVisualSyncKey(next))
+        expect(mergeIncomingCanvasStateWithPendingVisualCommit({
+            incomingState: next,
+            pendingVisualCommit: createPendingCanvasVisualCommit(original),
+        }).state).toEqual(next)
     })
 })

@@ -3,14 +3,26 @@
     "version": "0.0.1",
     "private": true,
     "type": "module",
+    "sideEffects": false,
     "exports": {
         ".": {
             "import": "./index.ts",
             "types": "./index.ts"
+        },
+        "./chart-catalog": {
+            "import": "./chart-example-details/catalog.ts",
+            "types": "./chart-example-details/catalog.ts"
+        },
+        "./chart-example-details": {
+            "import": "./chart-example-details/index.ts",
+            "types": "./chart-example-details/index.ts"
         }
     },
     "files": [
         "*.ts",
+        "chart-example-details",
+        "chart-examples.json",
+        "ECHARTS-EXAMPLES-LICENSE",
         "../nats-subjects.json",
         "../ai-interaction-constants.json"
     ],

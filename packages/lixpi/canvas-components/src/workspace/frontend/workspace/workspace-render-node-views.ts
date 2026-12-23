@@ -122,6 +122,7 @@ export class WorkspaceRenderNodeViews {
         })
         this.nodes = new WorkspaceDomNodes({
             shells: this.shells,
+            readNodes: () => options.state.nodes,
             document: node => {
                 const item = this.requireAsset(node.assetId)
                 const content = item.documents.content

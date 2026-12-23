@@ -6,6 +6,7 @@ import {
     type CanvasNodeType,
     type CanvasShapeKind,
 } from '@lixpi/constants'
+import { chartSpecSchema } from './chart-agent-catalog.ts'
 
 type Schema = Record<string, unknown>
 
@@ -227,6 +228,21 @@ const entries = {
         configuration: {
             tool: 'configure_canvas_node',
             schema: object(CANVAS_SHAPE_PATCH_PROPERTIES),
+        },
+    },
+    chart: {
+        description: 'An editable native chart with structured data. Use search_chart_catalog to choose a chart template and read its data format. Its definition pins that template and revision. A source may reference another chart on this same canvas.',
+        assetBacked: false,
+        creation: [{
+            tool: 'create_canvas_node',
+            kind: 'chart',
+        }, {
+            tool: 'create_canvas_node',
+            kind: 'duplicate',
+        }],
+        configuration: {
+            tool: 'configure_canvas_node',
+            schema: object({ chart: chartSpecSchema }, ['chart']),
         },
     },
     composition: {

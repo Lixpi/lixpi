@@ -121,6 +121,7 @@ Sent user message bubble inserted by `AiPromptInputController`.
 Assistant response node created as the request is submitted, then filled by stream events.
 
 - Content: `(paragraph | block)*`; multi-model media requests store one `aiReasoningSection` child per reasoning run.
+- A fenced `chart` JSON block becomes a shared `chart` atom once its complete data passes ChartSpec validation. The API authors the durable node and the document-view chart feature mounts the chart in live and read-only conversation editors. Invalid JSON stays visible as code. The same chart fence can be pasted into an editable asset content document. If the spec names a canvas chart as its source, the editor resolves updated data from its own workspace and displays an unavailable state when that source is removed. A chart spans the full message width, and its block grows when the title wraps onto more lines. In a reply the title aligns with the text on the left, with 12px between it and the plot. The chart keeps 12px above and below it. Charts in other documents keep their default spacing.
 - Attrs: `id`, `style`, `isInitialRenderAnimation`, `isReceivingAnimation`, `aiProvider`, `conversationRole`, nullable `failure`
 - Request metadata attrs: `generationRequestId`
 - Empty receiving responses show the shell ring loading indicator until the first content arrives; the empty content container keeps only a small bottom pad so the waiting response stays compact without clipping the spinner.
