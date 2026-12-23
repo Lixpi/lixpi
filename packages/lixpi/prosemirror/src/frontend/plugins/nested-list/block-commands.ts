@@ -84,7 +84,10 @@ export const nestedListInsertionPoint = (
     const at = doc.resolve(entry.pos)
     const isItem = entry.node.type.name === 'list_item'
 
-    if (!isItem && !['paragraph', 'heading'].includes(entry.node.type.name))
+    if (
+        !isItem
+        && !['paragraph', 'heading'].includes(entry.node.type.name)
+    )
         return undefined
 
     // An empty section can append its first body block after the title.
@@ -110,12 +113,21 @@ export const insertNestedListBlockAfter = (
     before = false,
 ): Command =>
 (state, dispatch) => {
-    const point = nestedListInsertionPoint(state.doc, entryId, before)
+    const point = nestedListInsertionPoint(
+        state.doc,
+        entryId,
+        before,
+    )
 
     if (!point)
         return false
 
-    const { at, isItem, index, boundary } = point
+    const {
+        at,
+        isItem,
+        index,
+        boundary,
+    } = point
 
     if (
         !isItem
@@ -157,15 +169,10 @@ export const insertNestedListBlockAfter = (
         if (!container.canReplace(
             listIndex,
             listIndex + 1,
-            Fragment.fromArray([
-                list,
-                inserted,
-                list,
-            ]),
+            Fragment.fromArray([list, inserted, list]),
         ))
             return false
-    }
-    else {
+    } else {
         const insertIndex = listIndex + (index === 0 ? 0 : 1)
 
         if (!container.canReplace(

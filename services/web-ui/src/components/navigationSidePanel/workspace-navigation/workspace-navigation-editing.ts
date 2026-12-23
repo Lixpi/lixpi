@@ -91,7 +91,11 @@ export const insertWorkspaceItemAfter = (
     name: string,
     insertBefore = false,
 ): boolean => {
-    const point = nestedListInsertionPoint(view.state.doc, targetEntryId, insertBefore)
+    const point = nestedListInsertionPoint(
+        view.state.doc,
+        targetEntryId,
+        insertBefore,
+    )
 
     if (!point)
         return false

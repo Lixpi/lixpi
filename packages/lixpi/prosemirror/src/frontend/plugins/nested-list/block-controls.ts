@@ -141,7 +141,14 @@ export class NestedListBlockControls {
     private readonly menu: BubbleMenu
     private readonly bubble: HTMLElement
     private readonly rows = html`<div className="nested-list-menu-rows"></div>` as HTMLElement
-    private readonly gap = html`<button type="button" className="nested-list-insert" aria-label="Insert here" hidden></button>` as HTMLButtonElement
+    private readonly gap = html`
+        <button
+            type="button"
+            className="nested-list-insert"
+            aria-label="Insert here"
+            hidden
+        ></button>
+    ` as HTMLButtonElement
     private readonly footers = new Map<HTMLElement, HTMLButtonElement>()
     private opener?: HTMLElement
     private before = false
@@ -179,7 +186,11 @@ export class NestedListBlockControls {
         ` as HTMLElement
         this.dragHandle.innerHTML = dragIcon
         const parent = view.dom.parentElement as HTMLElement
-        parent.append(this.dragHandle, this.trigger, this.gap)
+        parent.append(
+            this.dragHandle,
+            this.trigger,
+            this.gap,
+        )
         this.gap.innerHTML = plusIcon
         this.gap.addEventListener('pointerenter', this.cancelLeave)
         this.gap.addEventListener('pointerleave', () => {
@@ -195,7 +206,10 @@ export class NestedListBlockControls {
             role: 'menu',
             orientation: 'vertical',
             inline: true,
-            items: [{ element: this.rows, context: ['actions'] }],
+            items: [{
+                element: this.rows,
+                context: ['actions'],
+            }],
         })
         this.bubble = this.menu.element
         this.bubble.classList.add('nested-list-block-bubble')
@@ -278,7 +292,14 @@ export class NestedListBlockControls {
             if (this.footers.has(container))
                 continue
 
-            const button = html`<button type="button" className="nested-list-add" contenteditable="false" aria-haspopup="menu">New block</button>` as HTMLButtonElement
+            const button = html`
+                <button
+                    type="button"
+                    className="nested-list-add"
+                    contenteditable="false"
+                    aria-haspopup="menu"
+                >New block</button>
+            ` as HTMLButtonElement
             button.insertAdjacentHTML('afterbegin', plusIcon)
             button.addEventListener('pointerdown', this.preventFocus)
             button.addEventListener('click', event => {
@@ -293,7 +314,10 @@ export class NestedListBlockControls {
 
                 const target = resolveNestedListBlockTarget(this.view, element)
 
-                if (target?.node.type.name === 'section' && target.node.childCount === 1)
+                if (
+                    target?.node.type.name === 'section'
+                    && target.node.childCount === 1
+                )
                     this.showFor({
                         entryId: target.label.attrs.entryId,
                         node: target.label,
@@ -320,10 +344,16 @@ export class NestedListBlockControls {
         const viewport = this.view.dom.ownerDocument.defaultView!
         const right = anchor.right + 4
         const left = right + menu.width <= viewport.innerWidth - 4 ? right : anchor.left - menu.width - 4
-        applyStyle(this.bubble, {
-            left: `${Math.max(4, left)}px`,
-            top: `${Math.max(4, Math.min(anchor.top, viewport.innerHeight - menu.height - 4))}px`,
-        })
+        applyStyle(
+            this.bubble,
+            {
+                left: `${Math.max(4, left)}px`,
+                top: `${Math.max(
+                    4,
+                    Math.min(anchor.top, viewport.innerHeight - menu.height - 4),
+                )}px`,
+            },
+        )
     }
 
     private placeTrigger(): void {
@@ -389,12 +419,21 @@ export class NestedListBlockControls {
     }
 
     private touch = (event: PointerEvent): void => {
-        if (event.pointerType === 'touch' && event.target instanceof Element && !this.open)
-            this.showFor(resolveNestedListBlockTarget(this.view, event.target))
+        if (
+            event.pointerType === 'touch'
+            && event.target instanceof Element
+            && !this.open
+        )
+            this.showFor(
+                resolveNestedListBlockTarget(this.view, event.target),
+            )
     }
 
     private hover = (event: PointerEvent): void => {
-        if (this.open || this.dragging())
+        if (
+            this.open
+            || this.dragging()
+        )
             return
 
         const surface = event.target
@@ -408,27 +447,36 @@ export class NestedListBlockControls {
             return
         }
 
-        if (surface !== this.view.dom && !surface.matches('ul, .nested-list-section')) {
-            this.showFor(resolveNestedListBlockTarget(this.view, surface))
+        if (
+            surface !== this.view.dom
+            && !surface.matches('ul, .nested-list-section')
+        ) {
+            this.showFor(
+                resolveNestedListBlockTarget(this.view, surface),
+            )
 
             return
         }
 
-        const blocks = surface.querySelectorAll<HTMLElement>(
-            ':scope > li, :scope > :is(p,h1,h2,h3), :scope > .nested-list-item-content > :is(p,h1,h2,h3):not(:first-child)',
-        )
+        const blocks = surface.querySelectorAll<HTMLElement>(':scope > li, :scope > :is(p,h1,h2,h3), :scope > .nested-list-item-content > :is(p,h1,h2,h3):not(:first-child)')
 
         for (const block of blocks) {
             const rect = block.getBoundingClientRect()
             const above = rect.top - event.clientY
             const below = event.clientY - rect.bottom
 
-            if (!rect.height || !(above > 0 && above <= 4 || below >= 0 && below < 4))
+            if (
+                !rect.height
+                || !((above > 0 && above <= 4) || (below >= 0 && below < 4))
+            )
                 continue
 
             const target = resolveNestedListBlockTarget(this.view, block)
 
-            if (!target || this.options.blockMenu?.(target) === null)
+            if (
+                !target
+                || this.options.blockMenu?.(target) === null
+            )
                 continue
 
             this.hide()
@@ -475,7 +523,10 @@ export class NestedListBlockControls {
     }
 
     private leave = (): void => {
-        if (this.open || this.trigger === this.view.dom.ownerDocument.activeElement)
+        if (
+            this.open
+            || this.trigger === this.view.dom.ownerDocument.activeElement
+        )
             return
 
         this.cancelLeave()
@@ -514,9 +565,17 @@ export class NestedListBlockControls {
             }) => ({
                 label,
                 icon,
-                disabled: !insertNestedListBlockAfter(target.entryId, style, target.insertBefore)(this.view.state),
+                disabled: !insertNestedListBlockAfter(
+                    target.entryId,
+                    style,
+                    target.insertBefore,
+                )(this.view.state),
                 onSelect: () => {
-                    if (insertNestedListBlockAfter(target.entryId, style, target.insertBefore)(this.view.state, this.view.dispatch))
+                    if (insertNestedListBlockAfter(
+                        target.entryId,
+                        style,
+                        target.insertBefore,
+                    )(this.view.state, this.view.dispatch))
                         this.view.focus()
                 },
             }),
@@ -537,16 +596,26 @@ export class NestedListBlockControls {
         void item.onSelect?.()
     }
 
-    private render(items: NestedListBlockMenuItem[], parent?: () => void): void {
-        const rows = items.map(item => this.button(item, () => {
-            if (item.children)
-                this.render(item.children(), () => this.render(items, parent))
-            else
-                this.select(item)
-        }))
+    private render(
+        items: NestedListBlockMenuItem[],
+        parent?: () => void,
+    ): void {
+        const rows = items.map(
+            item => this.button(item, () => {
+                if (item.children)
+                    this.render(
+                        item.children(),
+                        () => this.render(items, parent),
+                    )
+                else
+                    this.select(item)
+            }),
+        )
 
         if (parent)
-            rows.unshift(this.button({ label: 'Back' }, parent))
+            rows.unshift(
+                this.button({ label: 'Back' }, parent),
+            )
 
         this.bubble.classList.toggle('nested-list-block-panel', Boolean(parent) || this.opener !== this.trigger)
         this.rows.replaceChildren(...rows)
@@ -563,21 +632,30 @@ export class NestedListBlockControls {
         if (this.opener !== this.trigger)
             return insert()
 
-        const items: NestedListBlockMenuItem[] = [{ label: 'Insert below', children: insert }]
+        const items: NestedListBlockMenuItem[] = [{
+            label: 'Insert below',
+            children: insert,
+        }]
 
         if (!target.isListItem)
             items.push({
                 label: 'Text style',
-                children: () => styles.map(({ label, icon, style }) => ({
-                    label,
-                    icon,
-                    checked: style.type === target.label.type.name
-                        && (style.type !== 'heading' || style.level === target.label.attrs.level),
-                    onSelect: () => {
-                        if (changeNestedListBlockStyle(target.entryId, style)(this.view.state, this.view.dispatch))
-                            this.view.focus()
-                    },
-                })),
+                children: () => styles.map(
+                    ({
+                        label,
+                        icon,
+                        style,
+                    }) => ({
+                        label,
+                        icon,
+                        checked: style.type === target.label.type.name
+                            && (style.type !== 'heading' || style.level === target.label.attrs.level),
+                        onSelect: () => {
+                            if (changeNestedListBlockStyle(target.entryId, style)(this.view.state, this.view.dispatch))
+                                this.view.focus()
+                        },
+                    }),
+                ),
             })
 
         return [...items, ...(extension?.actions ?? [])]
@@ -652,10 +730,12 @@ export class NestedListBlockControls {
         this.open = true
         this.opener.setAttribute('aria-expanded', 'true')
         this.reposition()
-        this.render(this.menuItems({
-            ...target,
-            insertBefore: this.opener === this.gap && this.before,
-        }))
+        this.render(
+            this.menuItems({
+                ...target,
+                insertBefore: this.opener === this.gap && this.before,
+            }),
+        )
     }
 
     private reposition = (): void => {
@@ -668,7 +748,10 @@ export class NestedListBlockControls {
             return
         }
 
-        if (!this.gap.hidden || (this.open && this.opener !== this.trigger)) {
+        if (
+            !this.gap.hidden
+            || (this.open && this.opener !== this.trigger)
+        ) {
             this.trigger.hidden = true
             this.dragHandle.hidden = true
         } else {
@@ -715,7 +798,10 @@ export class NestedListBlockControls {
             return
         }
 
-        if (this.open && event.key === 'Tab') {
+        if (
+            this.open
+            && event.key === 'Tab'
+        ) {
             const opener = this.opener
             this.closePopup()
             opener?.focus({ preventScroll: true })
@@ -723,12 +809,19 @@ export class NestedListBlockControls {
             return
         }
 
-        if (this.open && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+        if (
+            this.open
+            && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
+        ) {
             event.preventDefault()
             const rows = [...this.bubble.querySelectorAll<HTMLButtonElement>('button:enabled')]
             const index = rows.indexOf(event.target as HTMLButtonElement)
             const next = index + (event.key === 'ArrowUp' ? -1 : 1)
-            const position = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : (next + rows.length) % rows.length
+            const position = event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                    ? rows.length - 1
+                    : (next + rows.length) % rows.length
             rows[position]?.focus()
 
             return
@@ -771,6 +864,7 @@ export class NestedListBlockControls {
 
         for (const button of this.footers.values())
             button.remove()
+
         this.dragHandle.removeEventListener('pointerdown', this.dragPointerDown)
         this.dragHandle.removeEventListener('pointerenter', this.cancelLeave)
         this.dragHandle.removeEventListener('pointerleave', this.leave)

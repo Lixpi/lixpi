@@ -935,14 +935,23 @@ class WorkspaceNavigation implements WorkspaceNavigationHandle {
         this.scheduleSave(organizationId, 0)
     }
 
-    private confirm(message: string, action: 'Delete' | 'Reload'): Promise<boolean> {
+    private confirm(
+        message: string,
+        action: 'Delete' | 'Reload',
+    ): Promise<boolean> {
         if (this.ports.confirm)
             return this.ports.confirm(message)
 
         this.cancelConfirmation?.()
 
         return new Promise(resolve => {
-            const panel = html`<div className="workspace-navigation-status" role="group" aria-label=${message}></div>` as HTMLElement
+            const panel = html`
+                <div
+                    className="workspace-navigation-status"
+                    role="group"
+                    aria-label=${message}
+                ></div>
+            ` as HTMLElement
             const prompt = html`<span className="workspace-navigation-status-message"></span>` as HTMLElement
             prompt.textContent = message
             const actions = html`<div className="workspace-navigation-status-row"></div>` as HTMLElement
