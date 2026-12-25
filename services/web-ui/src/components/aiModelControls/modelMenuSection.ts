@@ -9,9 +9,7 @@ import {
 } from '@lixpi/ui-kit/components/help-tooltip'
 import { questionMarkCircleIcon } from '@lixpi/ui-kit/svg'
 import { html } from '@lixpi/ui-primitives/dom'
-import {
-    settings,
-} from '$src/settings.ts'
+import { settings } from '$src/settings.ts'
 
 export type AiModelMenuSectionView = {
     dom: HTMLElement

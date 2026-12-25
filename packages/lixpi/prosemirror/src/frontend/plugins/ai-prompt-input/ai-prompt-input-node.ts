@@ -8,7 +8,10 @@ import {
 // @ts-ignore - runtime import
 
 import { html } from '@lixpi/ui-primitives/dom'
-import { renderModelMenuTriggerSummary, type ModelMenuTriggerSummaryItem } from './model-menu-summary.ts'
+import {
+    renderModelMenuTriggerSummary,
+    type ModelMenuTriggerSummaryItem,
+} from './model-menu-summary.ts'
 import { createButton } from '@lixpi/ui-kit/components/button'
 import {
     BubbleMenu,
@@ -757,7 +760,11 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
                 },
                 ...(usesMultipleModels ? [] : controlSummary),
             ]
-            renderModelMenuTriggerSummary(summaryEl, summaryItems, settings)
+            renderModelMenuTriggerSummary(
+                summaryEl,
+                summaryItems,
+                settings,
+            )
         }
         const getModelMenuPosition = () => {
             if (!modelMenuTrigger)

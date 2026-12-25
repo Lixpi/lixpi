@@ -1,5 +1,7 @@
 import { html } from '@lixpi/ui-primitives/dom'
-import { type EditorAppearanceSettings } from '../../editor/editor-host-ports.ts'
+import {
+    type EditorAppearanceSettings,
+} from '../../editor/editor-host-ports.ts'
 
 type SummarySettings = Pick<EditorAppearanceSettings, 'aiModelControls'>
 
@@ -80,7 +82,11 @@ const createModelMenuTriggerSummaryItem = (
     ` as HTMLSpanElement
 }
 
-export const renderModelMenuTriggerSummary = (summaryEl: Element, summaryItems: ModelMenuTriggerSummaryItem[], settings: SummarySettings): void => {
+export const renderModelMenuTriggerSummary = (
+    summaryEl: Element,
+    summaryItems: ModelMenuTriggerSummaryItem[],
+    settings: SummarySettings,
+): void => {
     const summaryNodes: HTMLElement[] = []
 
     for (const [index, item] of summaryItems.entries()) {

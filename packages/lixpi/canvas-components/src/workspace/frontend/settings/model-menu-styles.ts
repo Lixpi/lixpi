@@ -74,8 +74,10 @@ const productModelMenuVariables: Partial<Record<keyof AiPromptInputModelMenuStyl
     controlLabelFontSize: '--canvas-lixpi-menu-label-size',
 }
 
-export const applyAiModelMenuStyleSettings = (element: HTMLElement, modelMenuStyleSettings = settings.aiPromptInput.modelMenu.styles): void => {
-
+export const applyAiModelMenuStyleSettings = (
+    element: HTMLElement,
+    modelMenuStyleSettings = settings.aiPromptInput.modelMenu.styles,
+): void => {
     for (const [propertyName, settingKey] of modelMenuCssVariables) {
         const token = canvasModelMenuVariables[settingKey]
         const fallback = modelMenuStyleSettings[settingKey]

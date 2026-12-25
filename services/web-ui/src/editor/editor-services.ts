@@ -43,7 +43,10 @@ import {
     getCapabilityArtifactIcon,
 } from '$src/installed-capabilities.ts'
 import SegmentsReceiver from '$src/services/segmentsReceiver-service.ts'
-import { applyAiModelMenuStyleSettings, settings } from '$src/settings.ts'
+import {
+    applyAiModelMenuStyleSettings,
+    settings,
+} from '$src/settings.ts'
 import { aiModelsStore } from '$src/stores/aiModelsStore.ts'
 import { workspaceStore } from '$src/stores/workspaceStore.ts'
 import { downloadImage } from '$src/utils/downloadImage.ts'
