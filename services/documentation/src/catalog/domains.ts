@@ -1,3 +1,4 @@
+import { standaloneComponentExamples } from '../examples/workspace/catalog.ts'
 import { canvasNodeExamples } from './nodes.ts'
 import { chartFamilies } from '../charts/families.ts'
 import { productPages } from '../product/catalog.ts'
@@ -115,12 +116,12 @@ export const documentationDomains: readonly DocumentationDomain[] = [
         section: 'canvas-components',
         examples: ['effects-glass', 'effects-outline', 'loading-overlay', 'loading-layer'],
     },
-    {
-        id: 'workspace',
-        title: 'Workspace components',
+    ...standaloneComponentExamples.map(example => ({
+        id: example.id.slice('workspace-'.length),
+        title: example.title,
         section: 'canvas-components',
-        examples: ['workspace-libraries', 'workspace-context', 'workspace-progress-review'],
-    },
+        examples: [example.id],
+    })),
     {
         id: 'input',
         title: 'Input and agentic chat',

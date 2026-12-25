@@ -71,7 +71,7 @@ const panelModeTitles = {
     aiThreads: "Conversations",
 }
 
-class PanelExample {
+export class PanelExample {
     readonly lifetime = new Lifetime()
     readonly frame: ExampleFrame
     readonly fixtures = new WorkspaceFixtures()
@@ -708,7 +708,7 @@ export class ContextExample extends PanelExample {
     }
 }
 
-const progressState = (status: MediaGenerationRunStatus): MediaGenerationProgressState => ({
+export const progressState = (status: MediaGenerationRunStatus): MediaGenerationProgressState => ({
     generationRequestId: 'fixture-progress',
     status,
     message: `Simulated ${status} pipeline state.`,

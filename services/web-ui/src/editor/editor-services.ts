@@ -27,7 +27,6 @@ import {
 } from '@lixpi/auth-client'
 
 import {
-    applyAiModelMenuStyleSettings,
     createAiModelMenuContent,
     createMediaGenerationConfigMatrixView,
     getModelOptionsForCapability,
@@ -44,7 +43,10 @@ import {
     getCapabilityArtifactIcon,
 } from '$src/installed-capabilities.ts'
 import SegmentsReceiver from '$src/services/segmentsReceiver-service.ts'
-import { settings } from '$src/settings.ts'
+import {
+    applyAiModelMenuStyleSettings,
+    settings,
+} from '$src/settings.ts'
 import { aiModelsStore } from '$src/stores/aiModelsStore.ts'
 import { workspaceStore } from '$src/stores/workspaceStore.ts'
 import { downloadImage } from '$src/utils/downloadImage.ts'
@@ -114,7 +116,7 @@ export const createWebUiEditorServices = (auth: AuthTokenProvider): EditorServic
             outputPorts,
         ),
         modelControls: {
-            applyAiModelMenuStyleSettings,
+            applyAiModelMenuStyleSettings: element => applyAiModelMenuStyleSettings(element, settings.aiPromptInput.modelMenu.styles),
             createAiModelMenuContent,
             createMediaGenerationConfigMatrixView,
             getModelOptionsForCapability,

@@ -508,9 +508,13 @@
     display: none;
 }
 
+// Labels only truncate, so they clip instead of scrolling. `overflow: hidden`
+// would make every row a scroll container, and the shared scrollbar styles set
+// overscroll-behavior: none on every element, which ends a wheel scroll at the
+// row under the pointer before it reaches the panel around the list.
 .nested-list[data-mode="view"] .nested-list-item-content > p:first-child {
     min-width: 0;
-    overflow: hidden;
+    overflow: clip;
     white-space: nowrap;
     text-overflow: ellipsis;
 }

@@ -2,18 +2,20 @@
 @import "@lixpi/ui-kit/styles/button";
 @import "@lixpi/ui-kit/styles/text-input";
 
+.workspace-canvas,
+.canvas-example-control-stage {
+    --workspace-canvas-action-panel-size: var(--canvas-control-height, 40px);
+    --workspace-canvas-media-mode-panel-width: calc(2 * var(--canvas-control-height, 40px) - 4px);
+}
+
 .workspace-canvas {
     --workspace-canvas-padding-top: 32px;
     --workspace-canvas-padding-inline: 0px;
     --workspace-canvas-padding-bottom: 0px;
     // Outer height of the bottom-center composer pill.
     --workspace-canvas-composer-pill-height: calc(var(--canvas-control-height, 40px) + 16px);
-    // Action panels are smaller than the composer and vertically centered on it.
-    --workspace-canvas-action-panel-size: var(--canvas-control-height, 40px);
     // Horizontal gap between an action panel and the composer pill.
     --workspace-canvas-action-panel-gap: 20.28px;
-    // Match the native switch's two values and outer inset at every control height.
-    --workspace-canvas-media-mode-panel-width: calc(2 * var(--canvas-control-height, 40px) - 4px);
     // Distance of the composer pill from the canvas bottom edge.
     --workspace-canvas-action-panel-bottom: 24px;
     --side-panel-resize-handle-z-index: 9990;

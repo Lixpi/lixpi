@@ -9,11 +9,12 @@ import {
     serviceDescription,
 } from './document.ts'
 import { productPages } from './catalog.ts'
-import {
-    serviceNodeDimensions,
-    serviceNodePosition,
-} from '@lixpi/canvas-components/nodes/service'
 import { arrangeProductDiagramScene } from './scene.ts'
+import {
+    serviceCardDimensions,
+    serviceCardGap,
+    serviceCardPosition,
+} from './service-layout.ts'
 import {
     PRODUCT_DOCUMENT_KIND,
     productDocumentRegistry,
@@ -251,7 +252,7 @@ describe('Product content', () => {
             expect(engine.dimensions.height).toBe(height)
             expect(neighbor.dimensions.height).toBe(102)
             expect(engine.position.y + height / 2).toBe(neighbor.position.y + neighbor.dimensions.height / 2)
-            expect(next.position.y - engine.position.y - height).toBe(92)
+            expect(next.position.y - engine.position.y - height).toBe(serviceCardGap.row)
             expect(engine.ports.find(port => port.id === 'bottom')?.anchor).toMatchObject({ y: height })
             expect(() => validateScene(scene)).not.toThrow()
 
@@ -332,8 +333,8 @@ describe('Product content', () => {
                         continue
 
                     expect(node.data.dimensions).toBeUndefined()
-                    expect(node.dimensions).toEqual(serviceNodeDimensions)
-                    expect(node.position).toEqual(serviceNodePosition(node.data.grid!))
+                    expect(node.dimensions).toEqual(serviceCardDimensions)
+                    expect(node.position).toEqual(serviceCardPosition(node.data.grid!))
                 }
 
                 if (

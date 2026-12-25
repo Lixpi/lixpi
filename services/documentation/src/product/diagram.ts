@@ -3,8 +3,11 @@ import {
     Lifetime,
     NodeRegistry,
 } from '@lixpi/canvas-engine/frontend/runtime'
+import {
+    type EngineNode,
+} from '@lixpi/canvas-engine/shared'
 import { createBasicNodeRegistration } from '@lixpi/canvas-components/nodes/basic'
-import { createCompositionNodeRegistration } from '@lixpi/canvas-components/nodes/service'
+import { createCompositionNodeRegistration } from '@lixpi/canvas-components/nodes/composition-node'
 import { compositionPinKey } from '@lixpi/svg-shapes-library/compositions'
 import {
     type CompositionGraph,
@@ -38,6 +41,23 @@ import {
     type ProductDiagram,
     type ProductDiagramNode,
 } from './document.ts'
+
+// Every diagram node fills its declared rectangle, so ports, hit testing and
+// drawing share one footprint.
+const measureNode = (node: Pick<EngineNode, 'position' | 'dimensions'>) => {
+    const bounds = {
+        ...node.position,
+        ...node.dimensions,
+    }
+
+    return {
+        visualBounds: bounds,
+        hitBounds: bounds,
+        selectionBounds: bounds,
+        collisionBounds: bounds,
+        connectorBounds: bounds,
+    }
+}
 
 export class ProductDiagramView {
     private readonly lifetime = new Lifetime()
@@ -116,8 +136,19 @@ export class ProductDiagramView {
                 registry: new NodeRegistry().register(
                     createCompositionNodeRegistration<ProductDiagramSceneNode>({
                         type: 'product-service-node',
-                        movable: false,
-                        resizable: false,
+                        geometry: {
+                            measure: measureNode,
+                            movable: false,
+                        },
+                        getAppearance: () => ({
+                            radius: 12,
+                            fill: 'var(--canvas-surface-raised)',
+                            border: {
+                                width: 1,
+                                color: 'var(--canvas-border)',
+                            },
+                            shadow: null,
+                        }),
                         host: documentationCompositionHost(client, () => graph),
                         onHeightsChange: next => {
                             heights = next
@@ -155,20 +186,7 @@ export class ProductDiagramView {
                     createBasicNodeRegistration<ProductDiagramNode>({
                         type: 'product-diagram-node',
                         geometry: {
-                            measure: node => {
-                                const bounds = {
-                                    ...node.position,
-                                    ...node.dimensions,
-                                }
-
-                                return {
-                                    visualBounds: bounds,
-                                    hitBounds: bounds,
-                                    selectionBounds: bounds,
-                                    collisionBounds: bounds,
-                                    connectorBounds: bounds,
-                                }
-                            },
+                            measure: measureNode,
                             movable: false,
                             resize: {
                                 min: {

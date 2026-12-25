@@ -1,5 +1,4 @@
 export const componentCoverage: Record<string, readonly string[]> = {
-    'node-service': ['CompositionView', 'createCompositionNodeRegistration', 'createServiceNodeGeometry'],
     'node-image': ['ImageSurface', 'createImageNodeRegistration', 'ImageDecoder'],
     'node-video': ['NativePlayback', 'createPlaybackNodeRegistration', 'ImageSurface', 'PlaybackControls', 'createVideoControls'],
     'node-audio': ['NativePlayback', 'createPlaybackNodeRegistration', 'PlaybackControls', 'createVideoControls'],
