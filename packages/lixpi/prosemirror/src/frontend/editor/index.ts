@@ -22,3 +22,4 @@ export {
 } from './prompt-composer-handle.ts'
 
 export { PromptInputSurface } from '../plugins/ai-prompt-input/prompt-input-surface.ts'
+export * from '../plugins/ai-prompt-input/model-menu-summary.ts'

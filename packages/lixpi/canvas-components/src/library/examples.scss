@@ -253,3 +253,15 @@
     text-align: center;
     font: var(--canvas-font-size) / var(--canvas-line-height) var(--canvas-font-family);
 }
+
+.canvas-example-control-stage {
+    display: grid;
+    place-items: center;
+}
+
+.canvas-example-control-stage > .workspace-canvas-left-control-rail,
+.canvas-example-control-stage > .workspace-canvas-right-control-rail {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+}

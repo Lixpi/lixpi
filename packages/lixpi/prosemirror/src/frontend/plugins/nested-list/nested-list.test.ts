@@ -546,6 +546,38 @@ describe('floating block menu', () => {
         expect(handle.mode).toBe('view')
     })
 
+    it('lets wheel events over rows and hover controls reach the scrolling host', () => {
+        const handle = mount({
+            document: documentJson(item('a', 'Alpha', 'bound', [item('child')]), item('b')),
+        })
+        const label = rows(handle)[0].querySelector<HTMLElement>('p')!
+        label.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+        const editor = handle.view.dom.parentElement!
+        const host = editor.closest('.nested-list')!.parentElement!
+        const received = vi.fn()
+        host.addEventListener('wheel', received)
+        const surfaces = [
+            label,
+            label.querySelector('.nested-list-collapse')!,
+            editor.querySelector('.nested-list-block-trigger')!,
+            editor.querySelector('.nested-list-block-drag-handle')!,
+            editor.querySelector('.nested-list-insert')!,
+            editor.querySelector('.nested-list-add')!,
+        ]
+
+        for (const surface of surfaces) {
+            const event = new WheelEvent('wheel', {
+                bubbles: true,
+                cancelable: true,
+                deltaY: 40,
+            })
+            surface.dispatchEvent(event)
+            expect(event.defaultPrevented).toBe(false)
+        }
+
+        expect(received).toHaveBeenCalledTimes(surfaces.length)
+    })
+
     it('does not mount mutation controls for a read-only list', () => {
         const handle = mount({ readOnly: true })
         rows(handle)[0].querySelector('p')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))

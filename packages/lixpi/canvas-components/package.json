@@ -29,8 +29,8 @@
         },
         "./connectors": "./src/frontend/connectors/connector-settings.ts",
         "./nodes/basic": "./src/frontend/nodes/basic-node.ts",
-        "./nodes/service": "./src/frontend/nodes/service-node.ts",
         "./nodes/composition": "./src/frontend/nodes/composition-renderer.ts",
+        "./nodes/composition-node": "./src/frontend/nodes/composition-node.ts",
         "./nodes/composition-frame-sdk": "./src/frontend/nodes/composition-frame-sdk.ts",
         "./styles/composition": {
             "types": "./src/styles.d.ts",

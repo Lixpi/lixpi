@@ -90,15 +90,6 @@ const nodeDescriptions: Record<string, string> = {
 
 export const canvasNodeExamples: readonly DocumentationExample[] = [
     {
-        id: 'node-service',
-        title: 'Service',
-        group: 'Nodes',
-        summary: 'Service artwork, identity and metadata with configurable typography and framing, native geometry and connector spacing.',
-        source: '@lixpi/canvas-components/nodes/service',
-        components: componentCoverage['node-service'],
-        nodes: ['service-node'],
-    },
-    {
         id: 'node-basic',
         title: 'Basic node',
         group: 'Nodes',

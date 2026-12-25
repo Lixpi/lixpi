@@ -8,7 +8,6 @@ import {
 } from '@lixpi/canvas-engine/frontend/connectors'
 import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings'
 import { arrowRightMarkerBodyLengthFraction } from '@lixpi/ui-kit/svg'
-import { layoutServiceNodes } from '@lixpi/canvas-components/nodes/service'
 import {
     createCanvasSidePorts,
     layoutCanvasGraph,
@@ -23,6 +22,7 @@ import {
     type CompositionPin,
 } from '@lixpi/svg-shapes-library/compositions'
 import { serviceCardPin } from '../shapes/compositions.ts'
+import { layoutServiceCards } from './service-layout.ts'
 
 export type ProductDiagramSceneNode = ProductDiagramNode & { compositionPin?: CompositionPin }
 
@@ -36,7 +36,7 @@ export const createProductDiagramScene = (
     sceneKey: string,
     heights: ReadonlyMap<string, number> = new Map(),
 ): SceneSnapshot<ProductDiagramSceneNode, ProductEdgeData> => {
-    const frames = layoutServiceNodes(
+    const frames = layoutServiceCards(
         diagram.nodes.filter(node => node.service).map(
             node => ({
                 id: node.id,

@@ -352,22 +352,6 @@ export const mountDocumentationExample = async (
         )
     }
 
-    if (id === 'node-service') {
-        const { ServiceNodeExample } = await import('../examples/service-node-example.ts')
-        const example = new ServiceNodeExample(host)
-
-        try {
-            if (!(await example.canvas.ready))
-                throw new Error('Canvas renderer failed to initialize')
-
-            return ownExample(example)
-        } catch (error) {
-            example.destroy()
-
-            throw error
-        }
-    }
-
     if (id === 'node-basic') {
         const { mountBasicNodeExample } = await import('../examples/node-example-variants.ts')
 

@@ -66,6 +66,8 @@ The public bundled collection uses `library/compositions/revisions/<publisher>/<
 docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/package" --entrypoint node lixpi/documentation /package/scripts/publish-compositions.ts /package/library
 ```
 
+The [service card manifest](../library/compositions/revisions/lixpi/service-card/1.json) is the only definition of that card. It requires a `title` and accepts an optional `subtitle` and `icon` for the header. Use `description` for a short explanation and `metadata` for extra labeled facts in the body. `detail` adds context to the accessible description, and `appearance` changes artwork size, typography and colors. Consumers render it with the generic [composition node](../../canvas-components/README.md#composition-nodes) and supply their own placement.
+
 The public bundled collection is separate from authenticated user-owned publication, where the API allocates revisions and checks audience, approved changes and dependencies. A public preview grants no permission to execute a declared operation.
 
 The interactive counter is prebuilt. Its source is retained alongside its immutable bundle. To reproduce the fixture locally, use the documentation image with the existing Vite and D3 selection dependencies:

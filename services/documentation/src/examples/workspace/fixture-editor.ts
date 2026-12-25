@@ -13,7 +13,8 @@ import {
     type Node as ProseMirrorNode,
 } from 'prosemirror-model'
 import { aiPromptInputNodeType } from '@lixpi/prosemirror'
-import { PromptInputSurface } from '@lixpi/prosemirror/frontend/editor'
+import { PromptInputSurface, renderModelMenuTriggerSummary } from '@lixpi/prosemirror/frontend/editor'
+import { applyAiModelMenuStyleSettings, settings } from '@lixpi/canvas-components/workspace/settings'
 import { documentationDocumentKinds } from './document-kinds.ts'
 import { createCodeBlockPlugin } from '@lixpi/prosemirror/frontend/code-block'
 import {
@@ -287,7 +288,6 @@ export class FixturePromptEditor {
     private readonly menu: BubbleMenu
     private readonly dropdowns = new Map<FixtureModelKind, SlidingDropdownInstance>()
     private readonly sections = new Map<FixtureModelKind, HTMLElement>()
-    private readonly html: ReturnType<typeof createDocumentHtml>
     private disposed = false
 
     constructor(
@@ -297,8 +297,7 @@ export class FixturePromptEditor {
         private readonly report: (message: string) => void = () => {},
     ) {
         theme ??= getExampleTheme(request.host)
-        this.html = createDocumentHtml(request.host.ownerDocument)
-        const html = this.html
+        const html = createDocumentHtml(request.host.ownerDocument)
         const controls = html`
             <div
                 className="ai-prompt-input-controls"
@@ -353,6 +352,7 @@ export class FixturePromptEditor {
                 }
             },
         })
+        applyAiModelMenuStyleSettings(this.modelTrigger.element)
         this.lifetime.own(() => this.modelTrigger.destroy())
         const menuContent = html`<div className="ai-prompt-model-menu-content"></div>` as HTMLDivElement
 
@@ -579,18 +579,14 @@ export class FixturePromptEditor {
         }
 
         const selected = this.selectedModel(mode)
-        const html = this.html
-        this.modelTrigger.summary.replaceChildren(
-            html`
-                <span className="ai-prompt-model-menu-trigger-summary-item">
-                    <span
-                        className="ai-prompt-model-menu-trigger-summary-icon"
-                        innerHTML=${selected.icon}
-                        aria-hidden="true"
-                    ></span>
-                    <span className="ai-prompt-model-menu-trigger-summary-label">${selected.providerTitle}: ${selected.title}</span>
-                </span>
-            ` as HTMLElement,
+        const aspectRatio = mode === 'image' ? '1:1' : '16:9'
+        renderModelMenuTriggerSummary(
+            this.modelTrigger.summary,
+            [
+                { label: selected.title, icon: selected.icon },
+                { label: aspectRatio, aspectRatio },
+            ],
+            settings,
         )
     }
 

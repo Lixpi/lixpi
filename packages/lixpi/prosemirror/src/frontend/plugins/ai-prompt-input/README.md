@@ -143,7 +143,7 @@ The model settings surface keeps its own themed panel appearance and is capped t
 
 Each section has a title, help tooltip, `Add model` action, and one or more removable model rows. The final row's removal control stays disabled.
 
-The web UI projects model-menu trigger, surface, text, layout, divider, and tooltip settings to CSS custom properties on the NodeView root through `applyAiModelMenuStyleSettings()`. BubbleMenu supplies positioning and lifecycle; `settings.aiPromptInput.modelMenu.styles` owns the matrix panel's appearance. Layout rules stay in `@lixpi/prosemirror/styles/editor/native-prompt-controls`.
+The Canvas Components package maps model-menu trigger, surface, text, layout, divider, and tooltip settings to CSS custom properties on the NodeView root through `applyAiModelMenuStyleSettings()`. BubbleMenu supplies positioning and lifecycle; `settings.aiPromptInput.modelMenu.styles` owns the matrix panel's appearance. Layout rules stay in `@lixpi/prosemirror/styles/editor/native-prompt-controls`.
 
 The NodeView hides the model menu on document `mousedown` outside the controls row, model menu, and sliding-dropdown scroll surfaces/SVGs. It removes that listener in `destroy()`.
 

@@ -57,6 +57,28 @@ describe('nested list editor area layout', () => {
     })
 })
 
+describe('nested list wheel scrolling', () => {
+    it('truncates view mode labels without making them scroll containers', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'nested-list.scss'))
+        const label = css.match(/\.nested-list\[data-mode=view\] \.nested-list-item-content > p:first-child\s*\{([^}]+)\}/)?.[1] ?? ''
+
+        expect(label).toMatch(/(?:^|[;\s])overflow:\s*clip/)
+        expect(label).toMatch(/text-overflow:\s*ellipsis/)
+        expect(label).toMatch(/white-space:\s*nowrap/)
+    })
+
+    it('leaves scrolling to the host in every nested list rule', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'nested-list.scss'))
+        // The shared scrollbar styles set overscroll-behavior: none on every
+        // element, so any scroll container inside the list would stop the wheel.
+        const trapping = Array.from(css.matchAll(/([^{}]+)\{([^{}]+)\}/g))
+            .filter(([, , body]) => /(?:^|[;\s])overflow(?:-[a-z]+)?:[^;]*\b(?:auto|hidden|overlay|scroll)\b/.test(body))
+            .map(([, selector]) => selector.trim())
+
+        expect(trapping).toEqual([])
+    })
+})
+
 describe('nested list row feedback', () => {
     it('keeps selected and hovered colors on the owning row', async () => {
         const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'nested-list.scss'))

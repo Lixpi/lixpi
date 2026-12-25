@@ -22,7 +22,6 @@ export {
 } from '$src/components/aiModelControls/modelMultiSelect.ts'
 
 export {
-    applyAiModelMenuStyleSettings,
     createAiModelMenuContent,
     type AiModelMenuSectionView,
 } from '$src/components/aiModelControls/modelMenuSection.ts'
