@@ -15,6 +15,7 @@ import {
 } from './workspace-canvas-host.ts'
 import { WorkspaceConversationController } from './workspace-conversation-controller.ts'
 import { WorkspaceConversationPanel } from './workspace-conversation-panel.ts'
+import { WorkspaceWorkflowSelector } from './workspace-workflow-selector.ts'
 import { WorkspaceConversationLayout } from './workspace-conversation-layout.ts'
 import {
     workspaceCanvasScrollCapture,
@@ -277,6 +278,7 @@ export class LixpiWorkspaceCanvas {
     private globalCanvasComposer: WorkspacePromptComposer | null
     private agentConversation: WorkspaceConversationController | null = null
     private agentConversationPanel: WorkspaceConversationPanel | null = null
+    private workflowSelector?: WorkspaceWorkflowSelector
     private conversationLayout: WorkspaceConversationLayout | null = null
     private contextDraftConversationId = 'new'
     private contextDraftInitialized = false
@@ -2400,7 +2402,11 @@ export class LixpiWorkspaceCanvas {
         )
             return
 
-        if (this.options.composer !== false) {
+        const composerActions = this.options.composer === false
+            ? undefined
+            : this.html`<div className="workspace-composer-actions"></div>` as HTMLElement
+
+        if (composerActions) {
             this.globalCanvasComposer = new WorkspacePromptComposer({
                 document: this.paneEl.ownerDocument,
                 workspaceId: this.workspaceId,
@@ -2421,6 +2427,7 @@ export class LixpiWorkspaceCanvas {
                     gradientColors: this.host.settings.gradient.styles.shiftingColors,
                 },
                 mountEditor: this.editors.createPrompt({
+                    composerActions,
                     submitOnEnter: true,
                     requireReasoningModel: false,
                     listLocalReasoningModels: this.host.conversations.listLocalReasoningModels,
@@ -2433,6 +2440,16 @@ export class LixpiWorkspaceCanvas {
                 onSubmitError: error => this.agentConversation?.reportSubmissionError(error),
             })
             this.paneEl.appendChild(this.globalCanvasComposer.element)
+
+            if (this.host.conversations.agentConfiguration) {
+                this.workflowSelector = new WorkspaceWorkflowSelector(
+                    this.paneEl,
+                    this.workspaceId,
+                    this.host.conversations.agentConfiguration,
+                )
+
+                composerActions.append(this.workflowSelector.element)
+            }
         }
 
         const composer = this.globalCanvasComposer
@@ -2552,6 +2569,7 @@ export class LixpiWorkspaceCanvas {
                     },
                 },
                 conversationAssetId => composer?.clearConversationDraft(conversationAssetId),
+                composerActions,
             )
 
             if (composer)
@@ -2570,13 +2588,21 @@ export class LixpiWorkspaceCanvas {
         }
 
         void controller.initialize(this.currentCanvasState?.lastActiveConversationAssetId)
-        this.canvasMediaLayer?.setGlassTargets([
-            ...(composer ? [{
-                id: "workspace-global-composer",
-                element: composer.input.element,
-            }] : []),
-        ])
+        this.updateComposerRim()
         this.context.refresh()
+    }
+
+    private updateComposerRim = (): void => {
+        const input = this.globalCanvasComposer?.input
+        const enabled = this.host.settings.aiPromptInput.useShiftingGradientBackground
+        input?.setGradient(enabled ? this.host.settings.gradient.styles.shiftingColors : null)
+        this.canvasMediaLayer?.setGlassTargets(input
+            && enabled
+            ? [{
+                id: 'workspace-global-composer',
+                element: input.element,
+            }]
+            : [])
     }
 
     private teardownDetachedCanvasRun = (threadId: string): void => void this.detachedAiChatThreadEditors.teardown(threadId)
@@ -3964,6 +3990,8 @@ export class LixpiWorkspaceCanvas {
         this.contextDraftInitialized = false
         this.conversationLayout?.destroy()
         this.conversationLayout = null
+        this.workflowSelector?.destroy()
+        this.workflowSelector = undefined
 
         if (this.agentConversationPanel)
             this.agentConversationPanel.destroy()
@@ -4134,6 +4162,7 @@ export class LixpiWorkspaceCanvas {
         this.canvasSelectionColors.groupOverlayStroke = this.selectionStyles.overlayBorderColor
         this.canvasSelectionColors.groupOverlayFill = this.selectionStyles.overlayBackgroundColor
         this.canvasMediaLayer?.refreshTheme()
+        this.updateComposerRim()
 
         if (this.loadingLayer) {
             applyCanvasTheme(this.loadingLayer.dom, theme)

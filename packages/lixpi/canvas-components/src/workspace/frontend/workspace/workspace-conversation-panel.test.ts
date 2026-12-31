@@ -7,7 +7,11 @@ import { WorkspaceConversationLayout } from './workspace-conversation-layout.ts'
 import { ViewportController } from '@lixpi/canvas-engine/frontend/viewport'
 import { type CanvasConversationEditorMount, type CanvasConversationThread } from './canvas-conversation-run.ts'
 
-const fixture = (overrides: Partial<ConversationSnapshot> = {}, session?: WorkspaceConversationPorts['session']) => {
+const fixture = (
+    overrides: Partial<ConversationSnapshot> = {},
+    session?: WorkspaceConversationPorts['session'],
+    composerActions?: HTMLElement,
+) => {
     const current: ConversationSnapshot = {
         protocolVersion: 1,
         workspaceId: 'workspace',
@@ -75,10 +79,20 @@ const fixture = (overrides: Partial<ConversationSnapshot> = {}, session?: Worksp
         },
     }))
     const mount = vi.fn((_request: CanvasConversationEditorMount) => editor)
-    const panel = new WorkspaceConversationPanel(controller, document, vi.fn(), undefined, {
-        load,
-        mount,
-    })
+    const panel = new WorkspaceConversationPanel(
+        controller,
+        document,
+        vi.fn(),
+        undefined,
+        {
+            load,
+            mount,
+        },
+        undefined,
+        undefined,
+        undefined,
+        composerActions,
+    )
     document.body.append(panel.element)
 
     return {
@@ -249,6 +263,7 @@ it('shows participant actions only when the attempt advertises them and waits fo
         eventSeq: 2,
     }))
     const readStatus = vi.fn(async () => status)
+    const actions = document.createElement('div')
     const f = fixture({}, {
         status: readStatus,
         participants: async () => ({
@@ -273,12 +288,16 @@ it('shows participant actions only when the attempt advertises them and waits fo
         activity: async () => ({ commands: [] }),
         reports: async () => ({ reports: [] }),
         command,
-    })
+    }, actions)
     const button = (label: string) => [...f.panel.element.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === label)
 
     try {
         await vi.waitFor(() => expect(f.panel.element.querySelector('[aria-label="Message recipient"]')?.textContent).toContain('Assistant'))
-        button('Participants')!.click()
+        const participants = actions.querySelector<HTMLButtonElement>('.workspace-conversation-participants')!
+        expect(participants.hidden).toBe(false)
+        expect(button('Participants')).toBeUndefined()
+        participants.click()
+        expect(participants.ariaExpanded).toBe('true')
         expect(button('Steer')).toBeDefined()
         expect(button('Interrupt')).toBeUndefined()
         expect(f.panel.element.textContent).toContain('File grants in use')
@@ -963,6 +982,25 @@ describe('WorkspaceConversationPanel failure copy', () => {
 })
 
 describe('Conversation history menu', () => {
+    it('lets the composer trigger open and close History without a second trigger in the transcript', () => {
+        const actions = document.createElement('div')
+        document.body.append(actions)
+        const f = fixture({}, undefined, actions)
+
+        try {
+            const trigger = actions.querySelector<HTMLButtonElement>('.workspace-conversation-history')!
+            expect(f.panel.element.querySelector('.workspace-conversation-history')).toBeNull()
+            trigger.click()
+            expect(trigger.ariaExpanded).toBe('true')
+            trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+            trigger.click()
+            expect(trigger.ariaExpanded).toBe('false')
+        } finally {
+            f.panel.destroy()
+            actions.remove()
+        }
+    })
+
     it('keeps management controls in one menu and closes it on Escape or an outside pointer', async () => {
         const f = fixture()
 

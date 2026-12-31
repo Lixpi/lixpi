@@ -210,3 +210,33 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+.block-browser-heading,
+.block-promotion {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.block-browser-heading {
+    justify-content: space-between;
+}
+
+.block-scope {
+    color: var(--theme-text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.block-promotion {
+    margin-block: 14px;
+    padding: 12px;
+    background: var(--wash);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+
+    p {
+        margin: 0;
+    }
+}

@@ -56,6 +56,7 @@ export type WorkspacePromptEditorIntegration = {
     submitOnEnter?: boolean
     requireReasoningModel?: boolean
     listLocalReasoningModels?: () => Promise<AgentLocalModelDescriptor[]>
+    composerActions?: HTMLElement
     mountMediaModeSwitch: (element: HTMLElement) => void
     mountModelMenuControl: (element: HTMLElement) => void
     promptReferenceCatalog: WorkspacePromptCatalog

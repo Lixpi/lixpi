@@ -429,6 +429,7 @@ describe('Mounted chart', () => {
             await vi.waitFor(() => expect(plot.querySelector('svg')).not.toBeNull(), { timeout: 10000 })
             const { grid } = getInstanceByDom(plot)!.getOption() as { grid: { left: number }[] }
             expect(grid[0]).toMatchObject(chartOptions(population, inset).grid as object)
+            expect(plot.querySelector('svg text[fill*="--theme-text-muted"]')).not.toBeNull()
 
             // The shared styles set overscroll-behavior: none on every element,
             // so a scroll container that keeps it would stop the wheel.

@@ -20,6 +20,8 @@ A class-backed factory that creates floating infoBubble UI controls with optiona
 - Appended directly to your controls container
 - Returns `{dom, open, close, toggle, isOpen, destroy}`
 
+Dropdown popovers use the surface from `components.dropdown.menu.defaults` in `@lixpi/themes`. This keeps hover and selected rows distinct from the menu background when the popover mounts on the document body.
+
 The public `@lixpi/ui-kit/styles/info-bubble` Sass entry also exports `infoBubbleTheme` for scoped consumer appearances, for surface colors. Geometry is shared: a single 20px rounded container, subtle border, and a two-layer shadow (18px/44px at 28% opacity plus 4px/12px at 18%). InfoBubble renders no arrow; HelpTooltip owns its independent tooltip treatment.
 
 ## Architecture

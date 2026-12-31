@@ -45,6 +45,7 @@ export type AiPromptComposerInstance = {
     emptyContent: () => object | null
     applyModelPreferences: PromptComposerHandle['applyModelPreferences']
     insertCapabilityReference: PromptComposerHandle['insertCapabilityReference']
+    setGradient: (colors: string[] | null) => void
     triggerGradientAnimation: () => void
     focus: () => void
     restoreContent: (content: object) => void
@@ -56,6 +57,7 @@ class AiPromptComposer implements AiPromptComposerInstance {
     readonly editorContainer: HTMLDivElement
     private readonly lifetime = new Lifetime()
     private editor: PromptComposerEditor | null = null
+    private gradientColors: string[] | null = null
     private gradient: ReturnType<typeof createShiftingGradientBackground> | null = null
 
     constructor(config: AiPromptComposerConfig) {
@@ -68,22 +70,12 @@ class AiPromptComposer implements AiPromptComposerInstance {
         this.element.appendChild(this.editorContainer)
 
         try {
-            if (
-                config.useGradient
-                ?? config.appearance.useShiftingGradientBackground
-            ) {
-                const colors = config.appearance.gradientColors
-
-                if (colors.length !== 4)
-                    throw new Error('Composer gradient requires four colors')
-
-                const gradient = createShiftingGradientBackground(this.element, { colors: [colors[0], colors[1], colors[2], colors[3]] })
-                this.gradient = gradient
-                this.lifetime.own(() => {
-                    this.gradient = null
-                    gradient.destroy()
-                })
-            }
+            this.lifetime.own(() => {
+                this.gradient?.destroy()
+                this.gradient = null
+            })
+            const enabled = config.useGradient ?? config.appearance.useShiftingGradientBackground
+            this.setGradient(enabled ? config.appearance.gradientColors : null)
 
             const editor = config.mountEditor({
                 host: this.editorContainer,
@@ -121,6 +113,32 @@ class AiPromptComposer implements AiPromptComposerInstance {
         void this.editor?.applyModelPreferences(models)
     insertCapabilityReference = (reference: Parameters<PromptComposerHandle['insertCapabilityReference']>[0]): void =>
         void this.editor?.insertCapabilityReference(reference)
+    setGradient = (colors: string[] | null): void => {
+        if (this.lifetime.signal.aborted)
+            return
+
+        if (
+            colors
+            && colors.length !== 4
+        )
+            throw new Error('Composer gradient requires four colors')
+
+        if (
+            colors
+            && colors.every((color, index) => color === this.gradientColors?.[index])
+        )
+            return
+
+        this.gradient?.destroy()
+        this.gradient = null
+        this.gradientColors = null
+
+        if (colors) {
+            this.gradient = createShiftingGradientBackground(this.element, { colors: [colors[0], colors[1], colors[2], colors[3]] })
+            this.gradientColors = [...colors]
+        }
+    }
+
     triggerGradientAnimation = (): void => void this.gradient?.triggerAnimation()
     focus = (): void => void this.editor?.focus()
 

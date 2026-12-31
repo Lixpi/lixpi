@@ -153,6 +153,11 @@ export const resolveWorkspaceCanvasTheme = <Settings extends WorkspaceCanvasAppe
     }
 
     next.dropdown.styles.popoverBoxShadow = 'var(--canvas-shadow)'
+    const rim = theme.properties?.['--canvas-lixpi-prompt-rim']
+
+    if (rim)
+        next.aiPromptInput.useShiftingGradientBackground = rim === 'shifting'
+
     next.gradient.styles.shiftingColors = resolveCanvasThemeColors(
         theme,
         [

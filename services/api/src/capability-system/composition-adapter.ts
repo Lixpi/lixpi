@@ -7,7 +7,13 @@ import {
     type CompositionRuntimeAccess,
     type CompositionRuntimeFactory,
 } from '@lixpi/capability-system/backend'
-import { ShapeRegistryClient } from '@lixpi/svg-shapes-library'
+import {
+    bundled,
+    externalBundle,
+    publicRegistry,
+    searchCompositionCatalog,
+} from '../services/composition-catalog.ts'
+import Organization from '../models/organization.ts'
 import {
     isCompositionEntryId,
     isCompositionPin,
@@ -200,7 +206,27 @@ const workspaceAccess = async ({
 // Even stopped or offline instances keep their references until destruction.
 export const compositionRegistry = () =>
     createCompositionRegistry({
-        access: { resolve: workspaceAccess },
+        access: {
+            resolve: workspaceAccess,
+            isOrganizationMember: async (userId, organizationId) => {
+                try {
+                    await Organization.getSelfMembership({
+                        userId,
+                        organizationId,
+                    })
+
+                    return true
+                } catch (error) {
+                    if (
+                        error instanceof Error
+                        && error.message === 'ORGANIZATION_ACCESS_DENIED'
+                    )
+                        return false
+
+                    throw error
+                }
+            },
+        },
         images: compositionImages,
         runtime: {
             findDependents: async pins => {
@@ -240,12 +266,6 @@ export const compositionRegistry = () =>
         },
     })
 
-const bundled = (id: string) => id.startsWith('lixpi/') || id.startsWith('examples/')
-const externalBundle = (id: string) => bundled(id) && !process.env.COMPOSITION_CATALOG_ORGANIZATION_ID
-const publicRegistry = () =>
-    new ShapeRegistryClient({
-        baseUrl: process.env.COMPOSITION_CATALOG_URL ?? 'http://lixpi-svg-shapes:3004/',
-    })
 const resolve = async (
     scope: CompositionScope,
     pin: CompositionPin,
@@ -294,25 +314,34 @@ export const compositionReader = async (scope: CompositionScope): Promise<NonNul
             throw new Error('COMPOSITION_DEPLOYMENT_MISMATCH')
     },
     list: async () => {
-        const published = await compositionRegistry().search(scope)
-        const catalog = process.env.COMPOSITION_CATALOG_ORGANIZATION_ID ? undefined : await publicRegistry().searchCompositions(
-            {},
-            AbortSignal.timeout(3000),
-        ).catch(() => undefined)
-        const pins = [
-            ...published.items.map(
+        const registry = compositionRegistry()
+        const manifests: CompositionManifest[] = []
+        let cursor: string | undefined
+
+        do {
+            const page = await searchCompositionCatalog(
+                registry,
+                scope,
+                { cursor },
+            )
+            const pins = [...page.items.map(
                 item => ({
                     entryId: item.entryId,
                     revision: item.latestRevision,
                 }),
-            ),
-            ...catalog?.entries.filter(item => bundled(item.pin.entryId)).map(item => item.pin) ?? [],
-        ]
-        const results = await Promise.allSettled(
-            pins.map(pin => resolve(scope, pin)),
-        )
+            ), ...page.bundled.map(item => item.pin)]
+            const results = await Promise.allSettled(
+                pins.map(pin => resolve(scope, pin)),
+            )
 
-        return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+            for (const result of results)
+                if (result.status === 'fulfilled')
+                    manifests.push(result.value)
+
+            cursor = page.cursor
+        } while (cursor)
+
+        return manifests
     },
 })
 
@@ -545,27 +574,17 @@ export const manageCompositions = async (request: WorkspaceRequest) => {
             return { data: await runtimeRequest(scope, request) }
 
         if (action === 'search') {
-            const page = await registry.search(
+            const page = await searchCompositionCatalog(
+                registry,
                 scope,
                 {
                     query: request.query,
                     cursor: request.cursor,
                 },
             )
-            const catalog = request.cursor
-                || process.env.COMPOSITION_CATALOG_ORGANIZATION_ID
-                ? undefined
-                : await publicRegistry().searchCompositions(
-                    { text: request.query },
-                    AbortSignal.timeout(3000),
-                ).catch(() => undefined)
-            const stored = new Set(
-                page.items.map(item => item.entryId),
-            )
-            const examples = catalog?.entries.filter(item => bundled(item.pin.entryId) && !stored.has(item.pin.entryId)) ?? []
 
             return { data: {
-                ...page,
+                cursor: page.cursor,
                 items: [
                     ...page.items.map(
                         item => ({
@@ -573,7 +592,7 @@ export const manageCompositions = async (request: WorkspaceRequest) => {
                             bundled: bundled(item.entryId),
                         }),
                     ),
-                    ...examples.map(
+                    ...page.bundled.map(
                         item => ({
                             entryId: item.pin.entryId,
                             latestRevision: item.pin.revision,
@@ -787,27 +806,14 @@ export const compositionAccess: CompositionAccess = async context => {
             confirm: execution.confirmComposition ?? nativeConfirm,
             review: execution.reviewComposition,
         },
-        search: async (query, cursor) => {
-            const page = await registry.search(
-                scope,
-                {
-                    query,
-                    cursor,
-                },
-            )
-            const catalog = cursor
-                || process.env.COMPOSITION_CATALOG_ORGANIZATION_ID
-                ? undefined
-                : await publicRegistry().searchCompositions(
-                    { text: query },
-                    AbortSignal.timeout(3000),
-                ).catch(() => undefined)
-
-            return {
-                ...page,
-                bundled: catalog?.entries.filter(item => bundled(item.pin.entryId)) ?? [],
-            }
-        },
+        search: (query, cursor) => searchCompositionCatalog(
+            registry,
+            scope,
+            {
+                query,
+                cursor,
+            },
+        ),
         resolve: pin => resolve(scope, pin),
         history: entryId => externalBundle(entryId)
             ? publicRegistry().compositionHistory(

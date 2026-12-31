@@ -6,12 +6,18 @@ import {
     expect,
     it,
 } from 'vitest'
+import {
+    lixpiLightTheme,
+    oneDarkProMarianaTheme,
+} from '@lixpi/themes'
+import { createLixpiUiSettings } from '../settings/ui-settings.ts'
 import { createLixpiCanvasSettings } from '../settings/index.ts'
 import {
     applyWorkspaceCanvasTheme,
 } from '../settings/canvas-theme.ts'
 import {
     createLixpiCanvasTheme,
+    createLixpiCanvasThemeFromPreset,
 } from '../settings/light-theme.ts'
 import {
     createCanvasTheme,
@@ -21,6 +27,7 @@ import {
 } from './workspace-canvas-theme.ts'
 import {
     resolveLixpiCanvasTheme,
+    resolveWorkspaceCanvasTheme,
 } from './workspace-theme.ts'
 
 import {
@@ -49,6 +56,17 @@ const settings = (): WorkspaceCanvasHost['settings'] => ({
 })
 
 describe('workspace canvas theme', () => {
+    it('takes the composer rim and preview colors from the active preset on every switch', () => {
+        const dark = createLixpiCanvasThemeFromPreset(oneDarkProMarianaTheme)
+        const light = createLixpiCanvasThemeFromPreset(lixpiLightTheme)
+        const mariana = resolveWorkspaceCanvasTheme(dark, createLixpiUiSettings(lixpiLightTheme))
+        expect(mariana.aiPromptInput.useShiftingGradientBackground).toBe(false)
+        expect(mariana.aiChatThread.contextPreview.styles.tooltipBackground).toBe(oneDarkProMarianaTheme.surface.inset)
+        const restored = resolveWorkspaceCanvasTheme(light, mariana)
+        expect(restored.aiPromptInput.useShiftingGradientBackground).toBe(true)
+        expect(restored.gradient.styles.shiftingColors).toEqual(lixpiLightTheme.components.shiftingGradient.shiftingColors)
+    })
+
     it('keeps body typography from overriding configured control labels', () => {
         const source = readFileSync(resolve(import.meta.dirname, '../settings/canvas-theme.scss'), 'utf8')
         const rules = Array.from(source.matchAll(/(\[data-canvas-theme\][^{]*)\{([^}]*)\}/g))

@@ -8,6 +8,7 @@ export type CompositionAudience =
         kind: 'selected'
         workspaceIds: string[]
     }
+    | { kind: 'organization' }
     | { kind: 'public' }
 
 export type CompositionPolicy = {

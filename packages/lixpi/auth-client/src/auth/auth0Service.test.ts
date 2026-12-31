@@ -127,6 +127,35 @@ describe('Auth0 web client service', () => {
         expect(store.getMeta('isRedirecting')).toBe(true)
     })
 
+    it('supports public pages with explicit sign-in on a custom domain', async () => {
+        const publicConfig = {
+            ...config,
+            requireExplicitLogin: true,
+        }
+        const store = createAuthStore()
+        const service = createAuth0Service(publicConfig, store)
+        mocks.getTokenSilently.mockRejectedValue(new Error('login_required'))
+        window.history.replaceState({}, '', '/domains/building-blocks?filter=flows#list')
+
+        await service.init()
+        await expect(service.getTokenSilently()).resolves.toBe(false)
+        await expect(service.recoverAccess()).rejects.toThrow('explicit sign-in')
+        expect(mocks.loginWithRedirect).not.toHaveBeenCalled()
+        expect(Auth0Client).toHaveBeenCalledWith(expect.objectContaining({ useRefreshTokensFallback: false }))
+
+        await service.logout()
+
+        expect(mocks.logout).toHaveBeenCalledExactlyOnceWith({
+            logoutParams: { returnTo: config.logoutReturnTo },
+        })
+        expect(mocks.loginWithRedirect).not.toHaveBeenCalled()
+        await service.login()
+        expect(mocks.loginWithRedirect).toHaveBeenCalledWith({
+            appState: { returnTo: '/domains/building-blocks?filter=flows#list' },
+            authorizationParams: { redirect_uri: config.redirectUri },
+        })
+    })
+
     it.each(['tenant.auth0.com', 'tenant.us.auth0.com', 'https://tenant.eu.auth0.com'])('stays signed out on %s across logout and reload until explicit sign-in', async domain => {
         const tenantConfig = {
             ...config,

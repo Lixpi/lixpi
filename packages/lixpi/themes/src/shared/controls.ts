@@ -3,6 +3,8 @@ import {
 } from '../template/controls.ts'
 import { lixpiPalette as palette } from '../palettes/lixpi.ts'
 
+const menuHighlight = `linear-gradient(135deg, ${palette.lavenderBlush} 0%, ${palette.periwinkleFog} 100%)`
+
 const workspaceSlidingDropdown: ControlTheme['slidingDropdown']['workspace'] = {
     surface: {
         closedBackgroundColor: palette.transparent,
@@ -65,7 +67,11 @@ export const controlValues: ControlTheme = {
                 metaOpacity: 0.6,
                 metaAlpha: 0.6,
                 background: palette.transparent,
-                highlightGradient: `linear-gradient(135deg, ${palette.lavenderBlush} 0%, ${palette.periwinkleFog} 100%)`,
+                hoverBackground: menuHighlight,
+                selectedBackground: menuHighlight,
+                headerBackground: palette.cloud,
+                hoverForeground: palette.nightBlue,
+                selectedForeground: palette.nightBlue,
             },
             filter: {
                 fontSize: "0.6rem",
@@ -88,8 +94,6 @@ export const controlValues: ControlTheme = {
                 surfaceForeground: palette.plumBlack,
                 itemIcon: palette.grayPlum,
                 stateLayer: palette.plumBlack,
-                hoverLightnessAdjustment: "-6%",
-                borderLightnessAdjustment: "-10%",
                 accent: palette.skyBlue,
             },
             light: {
@@ -101,7 +105,6 @@ export const controlValues: ControlTheme = {
                 stateLayer: palette.electricViolet,
                 filterForeground: palette.nightBlue,
                 accent: palette.electricViolet,
-                hoverLightnessAdjustment: "-6%",
             },
             dark: {
                 glyphBase: palette.nightBlue,
@@ -112,7 +115,6 @@ export const controlValues: ControlTheme = {
                 stateLayer: palette.electricViolet,
                 filterForeground: palette.nightBlue,
                 accent: palette.electricViolet,
-                hoverLightnessAdjustment: "-6%",
             },
         },
         popover: {

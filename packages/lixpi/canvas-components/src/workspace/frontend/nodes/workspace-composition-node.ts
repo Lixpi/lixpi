@@ -91,7 +91,7 @@ class CompositionOperationConfirmation {
             }).element
             const dialog = html`
                 <dialog
-                    className="workspace-composition-management-dialog"
+                    className="workspace-composition-node-dialog"
                     aria-label="Confirm composition operation"
                 >
                 <h2>Confirm composition operation</h2><pre>${JSON.stringify(
@@ -411,7 +411,7 @@ export class WorkspaceCompositionNode {
         }).element
         const dialog = html`
             <dialog
-                className="workspace-composition-management-dialog"
+                className="workspace-composition-node-dialog"
                 aria-label=${heading}
             >
             <h2>${heading}</h2>

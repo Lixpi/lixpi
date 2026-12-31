@@ -4,6 +4,9 @@ export type ContentTheme = {
         input: {
             inputFloating: {
                 base: {
+                    rim: 'solid' | 'shifting'
+                    rimColor: string
+                    rimWidth: string
                     borderRadius: string
                     shadow: string
                 }
@@ -244,6 +247,8 @@ export type ContentTheme = {
             }
             workspaceCanvasGlobalComposer: {
                 base: {
+                    rimWidth: string
+                    shadow: string
                     borderRadius: string
                 }
             }
@@ -259,6 +264,9 @@ export type ContentTheme = {
             }
             workspaceConversationPanel: {
                 base: {
+                    backgroundOpacity: string
+                    resizeHandleColor: string
+                    resizeHandleWidth: string
                     borderRadius: string
                     shadow: string
                 }

@@ -1,4 +1,5 @@
 packages:
+    - packages/lixpi/auth-client
     - packages/lixpi/canvas-engine
     - packages/lixpi/canvas-components
     - packages/lixpi/capability-system
@@ -16,6 +17,7 @@ packages:
 
 allowBuilds:
     '@parcel/watcher': true
+    browser-tabs-lock: true
     esbuild: true
     sharp: true
 

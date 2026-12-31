@@ -1,3 +1,12 @@
+import { documentationAuth } from '../auth.ts'
+import {
+    WorkspaceCatalogClient,
+    blockMetadata,
+    blockScope,
+    type BlockMetadata,
+    type DocumentationAccount,
+} from './registry.ts'
+import { scopeControl } from './scope.ts'
 import { blockFacts } from './details.ts'
 import { createButton } from '@lixpi/ui-kit/components/button'
 import { createTextInput } from '@lixpi/ui-kit/components/text-input'
@@ -28,6 +37,7 @@ export const mountBuildingBlocks = (host: HTMLElement) => {
     const browser = new CompositionBrowser(
         documentationShapeClient(),
         documentationPublicCompositionClient(),
+        documentationAuth,
     )
     host.append(browser.element)
 
@@ -91,6 +101,23 @@ const category = (entry: CompositionSummary): string => {
 export class CompositionBrowser {
     readonly element: HTMLElement
     private readonly thumbnails = new Set<CompositionView>()
+    private readonly thumbnailArtwork = new Map<string, string>()
+    private readonly previews = new Map<Element, () => void>()
+    private readonly observer = typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(
+            entries => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting)
+                        continue
+
+                    this.observer?.unobserve(entry.target)
+                    this.previews.get(entry.target)?.()
+                    this.previews.delete(entry.target)
+                }
+            },
+            { rootMargin: '200px' },
+        )
+        : undefined
     private previewRequest = new AbortController()
     private readonly gallery = document.createElement('div')
     private readonly back = createButton({
@@ -122,7 +149,7 @@ export class CompositionBrowser {
         ],
         '',
         this.lifetime.signal,
-        () => void this.load(false),
+        () => void this.load(),
     )
     private readonly status = html`
         <p
@@ -137,39 +164,29 @@ export class CompositionBrowser {
             aria-label="Block details"
         ></section>
     ` as HTMLElement
-    private readonly more = createButton({
-        label: 'More results',
-        variant: 'secondary',
-        size: 'x-medium',
-    }).element
     private request?: AbortController
     private detailRequest?: AbortController
     private views: CompositionView[] = []
-    private readonly sources: {
-        client: ShapeRegistryClient
-        cursor?: string
-        done: boolean
-    }[]
-    private readonly shown = new Set<string>()
+    private readonly session = html`<div className="block-session"></div>` as HTMLElement
+    private readonly sessionStatus = html`<p role="alert"></p>` as HTMLElement
     private readonly artwork = new Map<string, string>()
 
     constructor(
-        client: ShapeRegistryClient,
-        publicClient?: PublicCompositionClient,
+        private readonly bundledClient: ShapeRegistryClient,
+        private readonly publicClient?: PublicCompositionClient,
+        private readonly account?: DocumentationAccount,
     ) {
-        this.sources = [client, ...(publicClient ? [publicClient] : [])].map(
-            client => ({
-                client,
-                done: false,
-            }),
-        )
         const refresh = createButton({
             label: 'Refresh',
             variant: 'secondary',
         }).element
         this.element = html`
             <section className="composition-browser">
-                <h1>Building Blocks</h1>
+                <div className="block-browser-heading">
+                    <h1>Building Blocks</h1>
+                    ${this.session}
+                </div>
+                ${this.sessionStatus}
                 <p>Canvas nodes, interfaces and workflows. Open one to try it and see what it connects to or runs.</p>
                 <div className="composition-browser-controls">
                     <label>Search blocks ${this.search.element}</label>
@@ -178,7 +195,6 @@ export class CompositionBrowser {
                 </div>
                 ${this.status}
                 ${this.results}
-                ${this.more}
                 ${this.details}
             </section>
         ` as HTMLElement
@@ -198,53 +214,97 @@ export class CompositionBrowser {
         )
         this.search.element.addEventListener(
             'input',
-            () => void this.load(false),
+            () => void this.load(),
             options,
         )
         refresh.addEventListener(
             'click',
-            () => void this.load(false),
+            () => void this.load(),
             options,
         )
-        this.more.addEventListener(
-            'click',
-            () => void this.load(true),
-            options,
-        )
-        void this.load(false)
+
+        if (account) {
+            const unsubscribe = account.subscribe(() => {
+                this.renderAccount()
+                void this.load()
+            })
+            this.lifetime.signal.addEventListener(
+                'abort',
+                unsubscribe,
+                { once: true },
+            )
+            this.renderAccount()
+        }
+
+        void this.load()
     }
 
-    private async load(append: boolean): Promise<void> {
+    private renderAccount(): void {
+        const { account } = this
+
+        if (!account)
+            return
+
+        const signedIn = account.isSignedIn()
+        this.sessionStatus.textContent = ''
+        const toggle = createButton({
+            label: signedIn ? 'Sign out' : 'Sign in to see workspace blocks',
+            variant: 'secondary',
+            size: 'x-small',
+            onClick: async () => {
+                toggle.disabled = true
+
+                try {
+                    if (signedIn)
+                        await account.signOut()
+                    else
+                        await account.signIn()
+                } catch {
+                    this.sessionStatus.textContent = signedIn ? 'Could not sign out. Try again.' : 'Could not sign in. Try again.'
+                    toggle.disabled = false
+                }
+            },
+        }).element
+        this.session.replaceChildren(toggle)
+    }
+
+    private async load(message = ''): Promise<void> {
         this.request?.abort()
         const request = new AbortController()
         this.request = request
-
-        if (!append) {
-            for (const source of this.sources) {
-                source.cursor = undefined
-                source.done = false
-            }
-
-            this.clearThumbnails()
-            this.shown.clear()
-            this.results.replaceChildren()
-            this.clearDetails()
-        }
-
-        this.more.hidden = true
+        this.clearThumbnails()
+        this.results.replaceChildren()
+        this.origin = undefined
+        this.clearDetails()
+        this.details.hidden = true
+        this.gallery.hidden = false
         this.status.textContent = 'Searching blocks…'
 
-        const focused = document.activeElement
+        const clients: ShapeRegistryClient[] = []
+
+        if (this.account?.isSignedIn())
+            clients.push(
+                new WorkspaceCatalogClient(this.account),
+            )
+
+        if (this.publicClient)
+            clients.push(this.publicClient)
+
+        clients.push(this.bundledClient)
         const failures: string[] = []
-        const firstRow = this.results.childElementCount
-        await Promise.all(
-            this.sources.filter(source => !source.done).map(async source => {
-                try {
-                    const result = await source.client.searchCompositions(
+        const shown = new Set<string>()
+
+        for (const client of clients) {
+            const cursors = new Set<string>()
+            let cursor: string | undefined
+
+            try {
+                do {
+                    const result = await client.searchCompositions(
                         {
                             text: this.search.getValue().replace(/^service node$/iu, 'service-card'),
                             ...(this.lifecycle.value ? { lifecycle: this.lifecycle.value as 'job' | 'service' } : {}),
-                            cursor: source.cursor,
+                            cursor,
                         },
                         request.signal,
                     )
@@ -252,48 +312,57 @@ export class CompositionBrowser {
                     if (request.signal.aborted)
                         return
 
-                    for (const entry of [...result.entries].sort(
-                        (a, b) => Number(b.pin.entryId === 'lixpi/service-card') - Number(a.pin.entryId === 'lixpi/service-card'),
-                    )) {
-                        const key = compositionPinKey(entry.pin)
+                    if (
+                        'bundledUnavailable' in result
+                        && result.bundledUnavailable
+                    )
+                        failures.push('Built-in blocks unavailable. Refresh to try again.')
 
-                        if (!this.shown.has(key)) {
-                            this.shown.add(key)
-                            this.results.append(
-                                this.row(entry, source.client),
-                            )
-                        }
-                    }
+                    for (const entry of result.entries) {
+                        if (shown.has(entry.pin.entryId))
+                            continue
 
-                    source.cursor = result.cursor
-                    source.done = !result.cursor
-                } catch {
-                    if (!request.signal.aborted) {
-                        source.done = true
-                        failures.push(
-                            source.client instanceof PublicCompositionClient ? 'Public publications unavailable.' : 'Bundled blocks unavailable.',
+                        shown.add(entry.pin.entryId)
+                        const reader = client instanceof WorkspaceCatalogClient ? client.forEntry(
+                            blockMetadata(entry),
+                        ) : client
+                        this.results.append(
+                            this.row(entry, reader),
                         )
                     }
-                }
-            }),
-        )
 
-        if (!request.signal.aborted) {
-            this.more.hidden = this.sources.every(source => source.done)
-            const count = this.results.childElementCount
-            const summary = !count
-                ? 'No matching blocks. Try another search or workload.'
-                : count === 1
-                    ? '1 block shown.'
-                    : `${count} blocks shown.`
-            this.status.textContent = [summary, ...failures].join(' ')
+                    cursor = result.cursor
 
-            if (
-                append
-                && focused === this.more
-            )
-                this.results.children[firstRow]?.querySelector<HTMLButtonElement>('.block-copy button')?.focus()
+                    if (cursor) {
+                        if (cursors.has(cursor))
+                            throw new Error('Repeated catalog page')
+
+                        cursors.add(cursor)
+                    }
+                } while (cursor)
+
+                break
+            } catch {
+                if (request.signal.aborted)
+                    return
+
+                failures.push(
+                    client instanceof WorkspaceCatalogClient
+                        ? 'Workspace blocks unavailable. Refresh or sign in again.'
+                        : client instanceof PublicCompositionClient
+                            ? 'Public publications unavailable.'
+                            : 'Bundled blocks unavailable.',
+                )
+            }
         }
+
+        const count = this.results.childElementCount
+        const summary = !count
+            ? 'No matching blocks. Try another search or workload.'
+            : count === 1
+                ? '1 block shown.'
+                : `${count} blocks shown.`
+        this.status.textContent = [message, summary, ...failures].filter(Boolean).join(' ')
     }
 
     private row(
@@ -314,6 +383,7 @@ export class CompositionBrowser {
                     client,
                     entry.pin.entryId,
                     entry.pin.revision,
+                    blockMetadata(entry),
                 )
             },
         }).element
@@ -332,19 +402,31 @@ export class CompositionBrowser {
                 <div className="block-copy">
                     <small>${category(entry)}</small>
                     <h2>${title}</h2>
+                    <div className="block-scope">${blockScope(
+                        blockMetadata(entry),
+                    )}</div>
                     <p>${entry.description}</p>
                     <footer>${meta}${button}</footer>
                 </div>
             </li>
         ` as HTMLElement
 
-        void this.renderPreview(
+        const showPreview = () => void this.renderPreview(
             client,
             entry,
             image,
             meta,
             this.previewRequest.signal,
         )
+
+        if (
+            this.observer
+            && this.results.childElementCount >= 12
+        ) {
+            this.previews.set(image, showPreview)
+            this.observer.observe(image)
+        } else
+            showPreview()
 
         return card
     }
@@ -374,12 +456,27 @@ export class CompositionBrowser {
                 return
             }
 
+            if (client instanceof PublicCompositionClient)
+                await this.loadArtwork(
+                    client,
+                    graph,
+                    signal,
+                    this.thumbnailArtwork,
+                )
+
+            if (signal.aborted)
+                return
+
             const view = new CompositionView({
                 document,
                 manifest,
                 configuration: example.configuration,
                 inputs: example.inputs,
-                host: documentationCompositionHost(client, () => graph),
+                host: documentationCompositionHost(
+                    client,
+                    () => graph,
+                    this.thumbnailArtwork,
+                ),
             })
             this.thumbnails.add(view)
             image.replaceChildren(view.element)
@@ -390,10 +487,17 @@ export class CompositionBrowser {
     }
 
     private clearThumbnails(): void {
+        this.observer?.disconnect()
+        this.previews.clear()
         this.previewRequest.abort()
         this.previewRequest = new AbortController()
         this.thumbnails.forEach(view => view.destroy())
         this.thumbnails.clear()
+
+        for (const url of this.thumbnailArtwork.values())
+            URL.revokeObjectURL(url)
+
+        this.thumbnailArtwork.clear()
     }
 
     private clearDetails(): void {
@@ -412,6 +516,7 @@ export class CompositionBrowser {
         client: ShapeRegistryClient,
         entryId: string,
         revision: number,
+        metadata: BlockMetadata,
     ): Promise<void> {
         this.clearDetails()
         const request = new AbortController()
@@ -451,6 +556,7 @@ export class CompositionBrowser {
                     client,
                     entryId,
                     Number(value),
+                    metadata,
                 ),
             )
             const comparison = html`<p role="status"></p>` as HTMLElement
@@ -519,6 +625,17 @@ export class CompositionBrowser {
                     <div>
                     ${this.back}
                     <h1>${manifest.name}</h1>
+                    <p className="block-scope">${blockScope(metadata)}</p>
+                    ${client instanceof WorkspaceCatalogClient
+                        && metadata.canMakeGlobal
+                        ? scopeControl(
+                            client,
+                            entryId,
+                            metadata,
+                            request.signal,
+                            () => void this.load(`${manifest.name} is now global in ${metadata.organizationName}.`),
+                        )
+                        : null}
                     <p>${manifest.description}</p>
                     <p>Published revision ${revision} · ${manifest.provenance?.publisher ?? entryId}</p>
                     <div className="composition-browser-controls">
@@ -539,10 +656,11 @@ export class CompositionBrowser {
             this.back.focus({ preventScroll: true })
 
             if (client instanceof PublicCompositionClient) {
-                await this.loadPublicArtwork(
+                await this.loadArtwork(
                     client,
                     graph,
                     request.signal,
+                    this.artwork,
                 )
 
                 if (!request.signal.aborted)
@@ -560,10 +678,11 @@ export class CompositionBrowser {
         }
     }
 
-    private async loadPublicArtwork(
+    private async loadArtwork(
         client: PublicCompositionClient,
         graph: Awaited<ReturnType<ShapeRegistryClient['resolveComposition']>>,
         signal: AbortSignal,
+        artwork: Map<string, string>,
     ): Promise<void> {
         const used = new Set<string>()
         const walk = (value: unknown): void => {
@@ -594,9 +713,11 @@ export class CompositionBrowser {
         for (const [key, manifest] of graph.manifests) {
             for (const shape of used) {
                 const path = `assets/${shape}.svg`
+                const id = `${key}:${shape}`
 
                 if (
-                    !manifest.artifacts?.some(artifact => artifact.path === path)
+                    artwork.has(id)
+                    || !manifest.artifacts?.some(artifact => artifact.path === path)
                     || signal.aborted
                 )
                     continue
@@ -608,15 +729,18 @@ export class CompositionBrowser {
                         signal,
                     )
 
-                    if (!signal.aborted)
-                        this.artwork.set(
-                            `${key}:${shape}`,
+                    if (
+                        !signal.aborted
+                        && !artwork.has(id)
+                    )
+                        artwork.set(
+                            id,
                             URL.createObjectURL(
                                 new Blob([new Uint8Array(bytes).buffer], { type: 'image/svg+xml' }),
                             ),
                         )
                 } catch {
-                    // A revoked or missing public artifact has no fallback.
+                    // A revoked or missing artifact has no fallback.
                 }
             }
         }

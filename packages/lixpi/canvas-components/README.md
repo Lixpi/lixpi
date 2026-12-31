@@ -24,9 +24,7 @@ A composition gets its layout and configuration contract from a published regist
 
 An author can bundle `connectComposition` from `/nodes/composition-frame-sdk` into a self-contained custom interface module. The host checks its pinned artifact hash and negotiates a version over a dedicated message channel. The guest receives only supplied configuration and inputs and can use capabilities granted for that view. Sensitive operations require a host port and server authorization. A fixture reader can preview native content and explicitly open a custom interface without granting it access to backend operations.
 
-Workspaces can manage composition visibility and revision pruning through the composition management panel. The server's impact preview provides exact audience consequences, known references, runtime conflicts and storage information. Confirming the preview submits its digest and, for audience changes, the entry version. A runtime conflict blocks deletion until the user resolves it and requests a new impact preview.
-
-The same panel places a pinned view on the canvas. Select a definition, review the example configuration and choose compatible outputs from existing views for the input ports. Add to canvas saves the node and edges together. Bundled examples support placement without offering publication or deletion controls. Opening a view never starts its backend.
+Browse and preview blocks in **Building Blocks** in the documentation. The workspace renders the pinned revisions on the canvas. Opening a view never starts its backend.
 
 An unavailable canvas view keeps its original pin, configuration and edges. Its Repair composition control accepts an exact replacement entry ID, revision and full configuration, then submits the explicit user selection through the workspace service. The server checks whether the original really is unavailable and whether the replacement preserves existing connection contracts before changing the saved node.
 
@@ -94,7 +92,7 @@ Consumers import TypeScript source directly through the package export map. Styl
 
 The [workspace conversation layout](docs/workspace/README.md) composes the retained chat and prompt with shared panel resize handles and BubbleMenu controls for centered, docked and detached canvas placement.
 
-The workspace composer can select and edit a saved account model profile for new chats through the host's profile menu. The surrounding image and video switches remain available independently of that menu.
+The Web UI keeps the conversation controls inside the composer. History and Participants sit on the left when available. The dropdown next to Send shows the selected workflow and uses the same saved profiles and workspace settings as **Model routing policy** in Agents. Long drafts scroll above the controls. The document, upload and generation controls remain available to other hosts and the design system.
 
 The conversation panel displays file grants still held by participants and runner profiles available to the signed-in workspace user. If the runner profile lookup fails, the panel offers a refresh. Pending harness and private scratch sandbox approvals show the operation preview and expiry, including in a conversation with only Lixpi. A decision goes through the authenticated conversation port. Clear removes the previews from the panel and releases its transcript subscription when the server confirms completion. On the local HTTPS stack, **Open Claude Code** in the participant controls opens an interactive browser terminal. This action uses the signed-in Lixpi account's Claude profile and sends no conversation content to the terminal.
 
@@ -167,7 +165,7 @@ The [workspace export composition](docs/workspace/README.md#internal-canvas-expo
 
 Canvas workspace components mount editors through ports supplied by the host. The ProseMirror implementation and its editor styles live in `@lixpi/prosemirror/frontend/editor` and `@lixpi/prosemirror/styles/editor`. The canvas package keeps workspace geometry, context previews, prompt controls, and capability integrations that those ports use.
 
-The prompt submission can carry a saved model profile for a new chat. The controller passes that choice when creating the conversation, or applies it through the session command before the first message in an empty reservation. An unavailable profile prevents that first message from being sent. Existing chats retain their profile, and choosing a profile in the composer does not change the account or workspace default.
+Workflow selection applies to the workspace. Editors can pin a saved profile or follow the workspace owner's account default. Chat creation uses the applied workspace settings and sends no per-chat profile override.
 
 ## Using the source package
 

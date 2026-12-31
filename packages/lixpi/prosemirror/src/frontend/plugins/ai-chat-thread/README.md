@@ -112,6 +112,7 @@ Sent user message bubble inserted by `AiPromptInputController`.
 - Attrs: `id`, `createdAt`, `referenceNodeIds`
 - DOM parse target: `div.ai-user-message`
 - NodeView shell comes from `createAiUserMessageShell()`.
+- `components.chat.thread` in `@lixpi/themes` supplies the submitted message background and text color. The canvas exposes both as CSS variables on the editor host.
 - Submitted-message bubbles take their reference colors from the shared light-surface palette, whose roles follow the active theme. The shared prompt-reference atom owns icon, typography and spacing; dark canvas branch markers select their own palette from that same partial.
 - Explicit composer references are stored in `referenceNodeIds` at submit time and render above the message text through `components/contextPreview` when `renderContext.contextPreview` is available; those tiles re-resolve the current canvas node on hover so late descriptor self-heal metadata appears without rebuilding the message.
 - Scaled projection surfaces can set `renderContext.contextPreview.inlinePopover` so hover cards stay inside the projection's DOM context; unscaled panels omit it and use the default viewport-clamped tooltip.

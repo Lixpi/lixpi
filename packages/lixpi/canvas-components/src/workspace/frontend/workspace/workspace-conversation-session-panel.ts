@@ -1,5 +1,4 @@
 import { createDocumentHtml } from '@lixpi/ui-primitives/dom'
-import { createButton } from '@lixpi/ui-kit/components/button'
 import {
     CONVERSATION_DEFAULT_PARTICIPANT_ID,
     type ConversationParticipant,
@@ -91,7 +90,7 @@ const commandLabels: Record<ConversationSessionCommand['kind'], string> = {
 export class WorkspaceConversationSessionPanel {
     readonly element: HTMLElement
     private readonly html: (...input: Parameters<ReturnType<typeof createDocumentHtml>>) => HTMLElement
-    private readonly actionToggle: ReturnType<typeof createButton>
+    readonly participantsButton: HTMLButtonElement
     private readonly startNew: HTMLButtonElement
     private readonly recipient: HTMLSelectElement
     private readonly recipientLabel: HTMLLabelElement
@@ -143,12 +142,8 @@ export class WorkspaceConversationSessionPanel {
                 <span>To</span>${this.recipient}
             </label>
         ` as HTMLLabelElement
-        this.actionToggle = createButton({
-            document,
-            label: 'Participants',
-            className: 'workspace-conversation-text-action',
-            onClick: this.toggleDetails,
-        })
+        this.participantsButton = this.button('Participants', this.toggleDetails)
+        this.participantsButton.classList.add('workspace-conversation-participants')
         this.startNew = this.button('New conversation', newConversation)
         this.lifecycle = html`
             <p
@@ -230,7 +225,7 @@ export class WorkspaceConversationSessionPanel {
             >
                 <div class="workspace-conversation-session-actions">
                     ${this.recipientLabel}
-                    ${this.actionToggle.element}
+                    ${this.participantsButton}
                     ${this.startNew}
                 </div>
                 ${this.lifecycle}
@@ -263,6 +258,7 @@ export class WorkspaceConversationSessionPanel {
     ): void {
         const status = this.session.status
         this.element.hidden = !enabled || !status
+        this.participantsButton.hidden = this.element.hidden
 
         if (
             !status
@@ -305,8 +301,8 @@ export class WorkspaceConversationSessionPanel {
         this.feedback.textContent = this.session.feedback
         this.feedback.hidden = !this.feedback.textContent
         const unread = this.session.unreadReports
-        this.actionToggle.setLabel(unread ? `Participants · ${unread} unread ${unread === 1 ? 'report' : 'reports'}` : 'Participants')
-        this.actionToggle.element.ariaExpanded = String(this.opened)
+        this.participantsButton.textContent = unread ? `Participants · ${unread} unread ${unread === 1 ? 'report' : 'reports'}` : 'Participants'
+        this.participantsButton.ariaExpanded = String(this.opened)
         this.detail.hidden = !this.opened
         const signature = JSON.stringify(
             [this.session.participants, status.leadParticipantId, status.leadRevision, status.lifecycle, status.launchChoices, status.launchChoicesUnavailable, status.resourceClaims, status.hasMoreResourceClaims, readOnly, nativeRunActive, this.activityOpen, this.session.canOpenClaudeCode, this.session.openingClaudeCode],
@@ -758,7 +754,7 @@ export class WorkspaceConversationSessionPanel {
     private readonly toggleDetails = (): void => {
         this.opened = !this.opened
         this.detail.hidden = !this.opened
-        this.actionToggle.element.ariaExpanded = String(this.opened)
+        this.participantsButton.ariaExpanded = String(this.opened)
 
         if (!this.opened)
             this.clearAction()
@@ -840,7 +836,7 @@ export class WorkspaceConversationSessionPanel {
 
     destroy(): void {
         this.clearAction()
-        this.actionToggle.destroy()
+        this.participantsButton.remove()
         this.approvalSignature = ''
         this.approvals.replaceChildren()
         this.element.remove()

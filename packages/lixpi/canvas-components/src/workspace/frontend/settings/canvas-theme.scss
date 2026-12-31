@@ -123,8 +123,7 @@
     fill: var(--canvas-success);
 }
 
-[data-canvas-theme] .dropdown-menu-tag-pill-wrapper .dots-dropdown-menu > button,
-[data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li {
+[data-canvas-theme] .dropdown-menu-tag-pill-wrapper .dots-dropdown-menu > button {
     border-radius: var(--canvas-control-radius);
     color: var(--canvas-text);
     font-family: var(--canvas-font-family);
@@ -137,21 +136,6 @@
 
 [data-canvas-theme] .dropdown-menu-tag-pill-wrapper .state-indicator svg {
     fill: var(--canvas-text-muted);
-}
-
-[data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li:hover,
-[data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li:focus-visible,
-[data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li[data-selected="true"] {
-    background: var(--canvas-surface-hover);
-}
-
-[data-canvas-theme] .dropdown-menu-popover .bubble-body .submenu li[data-type="header"] {
-    background: var(--canvas-surface);
-}
-
-[data-canvas-theme] .dropdown-menu-popover .header-meta,
-[data-canvas-theme] .dropdown-menu-popover .tag-filter-title {
-    color: var(--canvas-text-muted);
 }
 
 [data-canvas-theme] .ai-prompt-input-floating {
@@ -173,10 +157,6 @@
 
 [data-canvas-theme] .ai-prompt-input-wrapper[data-empty="true"] .ai-prompt-input-content::before {
     color: var(--canvas-lixpi-prompt-placeholder, var(--canvas-text-muted));
-}
-
-[data-canvas-theme] .ai-prompt-input-wrapper[data-empty] .ai-prompt-input-controls .ai-submit-button .send-icon svg {
-    fill: var(--canvas-text);
 }
 
 [data-canvas-theme] .ai-prompt-input-controls .ai-submit-button {

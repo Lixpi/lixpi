@@ -599,6 +599,34 @@ export type ChartInstance = {
     destroy: () => void
 }
 
+// ECharts writes these paints to the SVG. Keeping the references intact lets
+// mounted charts follow their enclosing theme without reloading a definition.
+const chartAxis = {
+    axisLabel: { color: 'var(--theme-text-muted, currentColor)' },
+    nameTextStyle: { color: 'var(--theme-text-secondary, currentColor)' },
+    axisLine: { lineStyle: { color: 'var(--theme-border, currentColor)' } },
+    splitLine: { lineStyle: { color: 'var(--theme-border, currentColor)' } },
+}
+const chartTheme = {
+    textStyle: { color: 'var(--theme-text, currentColor)' },
+    categoryAxis: chartAxis,
+    valueAxis: chartAxis,
+    timeAxis: chartAxis,
+    logAxis: chartAxis,
+    legend: {
+        textStyle: { color: 'var(--theme-text-secondary, currentColor)' },
+        pageTextStyle: { color: 'var(--theme-text-muted, currentColor)' },
+        pageIconColor: 'var(--theme-text-secondary, currentColor)',
+        pageIconInactiveColor: 'var(--theme-text-disabled, currentColor)',
+    },
+    visualMap: { textStyle: { color: 'var(--theme-text-secondary, currentColor)' } },
+    tooltip: {
+        backgroundColor: 'var(--theme-surface-secondary)',
+        borderColor: 'var(--theme-border)',
+        textStyle: { color: 'var(--theme-text, currentColor)' },
+    },
+}
+
 const frameStyle = {
     display: 'flex',
     flexDirection: 'column',
@@ -612,7 +640,7 @@ const frameStyle = {
 }
 // Hosts have a fixed height by default, so a long title scrolls instead of
 // pushing the plot out. A host that can grow lifts that limit and gives the plot
-// a minimum height. Charts are drawn in dark ink in every theme.
+// a minimum height.
 //
 // The shared scrollbar styles set overscroll-behavior: none on every element,
 // which would end a wheel scroll at the title even when it has nothing to
@@ -626,7 +654,7 @@ const titleStyle = {
     padding: 'var(--chart-title-padding, 6px 8px 4px)',
     overflowY: 'auto',
     overscrollBehavior: 'auto',
-    color: '#464646',
+    color: 'var(--theme-heading, currentColor)',
     fontSize: '15px',
     fontWeight: '700',
     lineHeight: '20px',
@@ -665,7 +693,7 @@ const noticeContentStyle = {
     maxWidth: '100%',
     margin: 'auto',
     padding: '8px',
-    color: '#464646',
+    color: 'var(--theme-text, currentColor)',
     fontSize: '14px',
     textAlign: 'center',
     whiteSpace: 'normal',
@@ -975,7 +1003,7 @@ class ChartView implements ChartInstance {
 
             this.plot = init(
                 this.plotElement,
-                undefined,
+                chartTheme,
                 { renderer: 'svg' },
             )
             // ECharts hides the overflow of its drawing, which makes it a scroll

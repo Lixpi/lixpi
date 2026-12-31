@@ -63,6 +63,7 @@ export type AiPromptInputPluginOptions = {
     submitOnEnter?: boolean
     requireReasoningModel?: boolean
     createContextTray?: Parameters<typeof createAiPromptInputNodeView>[0]['createContextTray']
+    composerActions?: HTMLElement
     mountMediaModeSwitch?: Parameters<typeof createAiPromptInputNodeView>[0]['mountMediaModeSwitch']
     mountModelMenuControl?: Parameters<typeof createAiPromptInputNodeView>[0]['mountModelMenuControl']
     createModelProfileMenu?: Parameters<typeof createAiPromptInputNodeView>[0]['createModelProfileMenu']
@@ -219,6 +220,7 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
         services,
         onSubmit,
         createContextTray,
+        composerActions,
         mountMediaModeSwitch,
         mountModelMenuControl,
         createModelProfileMenu,
@@ -414,6 +416,7 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
                     },
                     placeholderText,
                     createContextTray,
+                    composerActions,
                     mountMediaModeSwitch,
                     mountModelMenuControl,
                     createModelProfileMenu,

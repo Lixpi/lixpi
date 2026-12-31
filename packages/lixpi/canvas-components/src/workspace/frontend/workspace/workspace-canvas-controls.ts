@@ -40,6 +40,7 @@ export type WorkspaceCanvasControlsSettings = {
 
 export type WorkspaceCanvasControlsOptions = {
     controls?: boolean
+    showToolbars?: boolean
 }
 
 export type WorkspaceCanvasControlsPorts = {
@@ -91,19 +92,25 @@ export class WorkspaceCanvasControls {
         this.mediaModeSwitchMount = this.promptControls.mediaModeSwitchMount
         this.modelMenuControlMount = this.promptControls.modelMenuControlMount
 
-        if (options.controls === false) {
-            this.zoomIndicator = null
+        this.zoomIndicator = options.controls === false
+            ? null
+            : html`<span className="workspace-zoom-indicator"></span>` as HTMLSpanElement
+
+        if (
+            options.controls === false
+            || options.showToolbars === false
+        ) {
             this.fileInput = null
             this.imageButton = null
             this.imageWrapper = null
             this.actions = null
-            this.element = html`<div className="workspace-canvas">${this.pane}</div>` as HTMLElement
+            this.element = html`<div className="workspace-canvas">${this.zoomIndicator}${this.pane}</div>` as HTMLElement
             this.applySettings(settings)
+            this.setZoom(1)
 
             return
         }
 
-        this.zoomIndicator = html`<span className="workspace-zoom-indicator"></span>` as HTMLSpanElement
         this.fileInput = html`
             <input
                 type="file"

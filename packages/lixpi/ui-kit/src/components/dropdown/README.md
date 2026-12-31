@@ -2,7 +2,7 @@
 
 Dropdown menus for application controls and ProseMirror NodeViews. Menus live outside the document schema and are never part of saved content.
 
-Dropdown typography, radii and preset paints come from `ApplicationTheme.components.dropdown.menu`. The public Sass mixins retain their configuration maps, including custom colors used by their derived states.
+Dropdown typography, radii and preset paints come from `ApplicationTheme.components.dropdown.menu`. The Sass mixins read the active preset through CSS variables, including when the menu opens in a popover.
 
 ## What it is
 
@@ -18,7 +18,7 @@ A factory function that creates dropdown UI controls. Used by AI Chat Thread for
 - No arrow on dropdown popover (M3 menus are borderless elevated surfaces)
 - Chevron rotates 180° when open (smooth cubic-bezier transition)
 - Trigger, option row, and icon alignment is owned by the component stylesheet and does not depend on application utility classes
-- Hover + selected states use a simple two-color CSS gradient based on the shifting gradient palette; its relationship to the animated gradient system is documented in [Visual Effects](../../../../ui-primitives/docs/GRADIENTS.md)
+- Hover, keyboard focus and selection use the foreground and background colors in `menu.item`. Mariana uses solid surfaces and Lixpi Light uses a gradient.
 - Chevron color is CSS-driven (not auto-recolored on open/hover)
 
 **Key features:**

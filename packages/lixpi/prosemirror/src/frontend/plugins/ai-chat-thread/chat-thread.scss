@@ -30,9 +30,8 @@ $aiChatThreadMediaMaxWidth: 500px;
     opacity: 1;
 }
 
-// Conversation bubbles use the same neutral surfaces as the active theme.
-$userMessageBubbleColor: color-mix(in srgb, var(--canvas-text, #{themeScope.token("text", themePalette.$roles)}) 8%, var(--canvas-surface-hover, #{themeScope.token("surface-hover", themePalette.$roles)}));
-$userMessageTextColor: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
+$userMessageBubbleColor: var(--canvas-lixpi-chat-user-background, #{themeScope.token("components-chat-thread-user-message-bubble-color", themePalette.$roles)});
+$userMessageTextColor: var(--canvas-lixpi-chat-user-text, #{themeScope.token("components-chat-thread-user-message-text-color", themePalette.$roles)});
 
 // Names the workspace agent that wrote a delegated instruction.
 .ai-user-message-author {

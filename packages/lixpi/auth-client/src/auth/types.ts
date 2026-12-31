@@ -12,6 +12,7 @@ export type WebClientAuthConfig = {
     domain: string
     logoutReturnTo: string
     redirectUri: string
+    requireExplicitLogin?: boolean
 }
 
 export type LocalAuthConfig = WebClientAuthConfig & {

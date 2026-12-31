@@ -331,3 +331,26 @@
     border-radius: inherit;
     cursor: pointer;
 }
+
+.workspace-composition-node-dialog {
+    box-sizing: border-box;
+    width: min(720px, 90vw);
+    max-height: 90vh;
+    overflow-y: auto;
+    color: var(--theme-text);
+    background: var(--theme-background);
+    border: 1px solid var(--theme-border);
+    border-radius: 12px;
+    padding: 24px;
+}
+
+.workspace-composition-node-dialog label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.workspace-composition-node-dialog pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

@@ -1,4 +1,6 @@
 @use "@lixpi/ui-primitives/styles/transitions" as transitions;
+@use "@lixpi/themes/scope" as themeScope;
+@use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 
 $workspace-conversation-content-inset: 20px;
 
@@ -49,7 +51,8 @@ $workspace-conversation-content-inset: 20px;
 }
 
 .workspace-conversation-layout-resize > .side-panel-resize-handle-line {
-    --side-panel-resize-handle-width: var(--gradient-separator-thickness, 2px);
+    --side-panel-resize-handle-width: #{themeScope.token("components-composer-workspace-workspace-conversation-panel-base-resize-handle-width", themePalette.$roles)};
+    --gradient-separator-color: #{themeScope.token("components-composer-workspace-workspace-conversation-panel-base-resize-handle-color", themePalette.$roles)};
     opacity: 0;
     transition: transitions.hoverTransition(opacity);
 }

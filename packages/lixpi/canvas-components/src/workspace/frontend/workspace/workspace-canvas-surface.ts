@@ -40,6 +40,7 @@ import {
 } from './workspace-canvas-actions.ts'
 import {
     WorkspaceCanvasControls,
+    type WorkspaceCanvasControlsOptions,
     type WorkspaceCanvasControlsSettings,
 } from './workspace-canvas-controls.ts'
 
@@ -249,6 +250,7 @@ export class WorkspaceCanvasSurface {
     constructor(
         settings: WorkspaceCanvasControlsSettings & { insertionWidth: number },
         private readonly ports: WorkspaceCanvasSurfacePorts,
+        controls: WorkspaceCanvasControlsOptions = {},
     ) {
         this.snapshot = ports.readSnapshot()
         this.actions = new WorkspaceCanvasActions({
@@ -319,6 +321,7 @@ export class WorkspaceCanvasSurface {
                     menu: menu ?? this.renderer?.getPresenceMenu?.() ?? null,
                 }),
             },
+            controls,
         )
 
         if (ports.agents)

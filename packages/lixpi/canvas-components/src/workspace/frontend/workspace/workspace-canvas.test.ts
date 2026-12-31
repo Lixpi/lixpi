@@ -252,15 +252,20 @@ const fixture = (overrides: Partial<WorkspaceCanvasHost> = {}, optionOverrides: 
             return releaseCommand
         },
         editors: {
-            createPrompt: () => () => ({
-                readContent: vi.fn(() => null),
-                emptyContent: vi.fn(() => null),
-                applyModelPreferences: vi.fn(),
-                insertCapabilityReference: vi.fn(),
-                focus: vi.fn(),
-                restoreContent: vi.fn(),
-                destroy: editorDispose,
-            }),
+            createPrompt: integration => request => {
+                if (integration.composerActions)
+                    request.host.append(integration.composerActions)
+
+                return {
+                    readContent: vi.fn(() => null),
+                    emptyContent: vi.fn(() => null),
+                    applyModelPreferences: vi.fn(),
+                    insertCapabilityReference: vi.fn(),
+                    focus: vi.fn(),
+                    restoreContent: vi.fn(),
+                    destroy: editorDispose,
+                }
+            },
             createConversation: vi.fn(),
             mountAsset: vi.fn(),
             mountDocument: vi.fn(),
@@ -857,49 +862,109 @@ describe('LixpiWorkspaceCanvas composition', () => {
 })
 
 describe('workspace presentation flags', () => {
+    const workspaceId = 'first'
+    const agentConfiguration = (): WorkspaceAgentConfigurationState => ({
+        protocolVersion: 1,
+        workspaceId,
+        revision: 1,
+        applied: {
+            appliedAt: '2026-12-06T00:00:00.000Z',
+            settings: {
+                lead: { harnessId: 'lixpi' },
+                modelRouting: { kind: 'account-default' },
+                nativeSubagents: {
+                    codex: false,
+                    'claude-code': false,
+                },
+            },
+        },
+        canEdit: true,
+        leadOptions: [{
+            lead: {
+                harnessId: 'claude-code',
+                profileId: 'claude',
+                runnerId: 'runner',
+            },
+            label: 'Claude Code',
+            available: true,
+        }],
+        modelProfileOptions: [],
+        accountDefaultModelProfileBelongsToViewer: true,
+        effectiveModelProfileBelongsToViewer: true,
+        nativeSubagentStatus: {
+            codex: {
+                control: 'unknown',
+                observation: 'unknown',
+            },
+            'claude-code': {
+                control: 'supported',
+                observation: 'supported',
+            },
+        },
+    })
+
+    it('shows Workflow inside the first prompt and applies a saved profile without creating a chat', async ({ onTestFinished }) => {
+        vi.useRealTimers()
+
+        // Happy DOM omits the SVG consolidation method used by D3 transitions.
+        if (!('consolidate' in window.SVGTransformList.prototype)) {
+            Object.defineProperty(window.SVGTransformList.prototype, 'consolidate', {
+                configurable: true,
+                value: () => null,
+            })
+            onTestFinished(() => void Reflect.deleteProperty(window.SVGTransformList.prototype, 'consolidate'))
+        }
+
+        const configuration = agentConfiguration()
+        configuration.modelProfileOptions = [{
+            id: 'research',
+            name: 'Research',
+        }]
+        const applied = agentConfiguration()
+        applied.revision++
+        applied.modelProfileOptions = configuration.modelProfileOptions
+        applied.applied.settings.modelRouting = {
+            kind: 'saved-profile',
+            profileId: 'research',
+        }
+        const ports = {
+            get: vi.fn(async () => configuration),
+            update: vi.fn(async () => ({
+                state: applied,
+                status: 'applied' as const,
+            })),
+            decide: vi.fn(),
+            cancel: vi.fn(),
+        }
+        const main = fixture({}, {}, host => void (host.conversations.agentConfiguration = ports))
+        const footer = main.paneEl.querySelector<HTMLElement>('.workspace-canvas-global-composer .workspace-composer-actions')!
+        const selector = footer.querySelector<HTMLElement>('.workspace-workflow-selector')!
+        expect(selector.closest('[hidden]')).toBeNull()
+        expect(footer.lastElementChild).toBe(selector)
+        await vi.waitFor(() => expect(selector.querySelector('[role="combobox"]')?.getAttribute('aria-label')).toBe('Workflow for all chats in this workspace'))
+        expect(selector.textContent).not.toContain('Workflow')
+        const activate = (option: Element): void => void option.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+        }))
+        activate(selector.querySelector('[aria-selected="true"]')!)
+        await vi.waitFor(() => expect(document.querySelector('[data-value="research"][aria-hidden="false"]')).not.toBeNull())
+        activate(document.querySelector('[data-value="research"]')!)
+        await vi.waitFor(() => expect(ports.update).toHaveBeenCalledExactlyOnceWith({
+            workspaceId,
+            expectedRevision: configuration.revision,
+            selectModelRouting: true,
+            settings: applied.applied.settings,
+        }))
+        await vi.waitFor(() => expect(selector.querySelector('[aria-selected="true"]')?.getAttribute('data-value')).toBe('research'))
+        expect(main.host.conversations.create).not.toHaveBeenCalled()
+        expect(main.host.conversations.submit).not.toHaveBeenCalled()
+    })
+
     it('changes workspace configuration from Agents without reading or creating a chat', async () => {
         vi.useRealTimers()
         const main = fixture()
-        const workspaceId = 'first'
-        const configuration: WorkspaceAgentConfigurationState = {
-            protocolVersion: 1,
-            workspaceId,
-            revision: 1,
-            applied: {
-                appliedAt: '2026-12-06T00:00:00.000Z',
-                settings: {
-                    lead: { harnessId: 'lixpi' },
-                    modelRouting: { kind: 'account-default' },
-                    nativeSubagents: {
-                        codex: false,
-                        'claude-code': false,
-                    },
-                },
-            },
-            canEdit: true,
-            leadOptions: [{
-                lead: {
-                    harnessId: 'claude-code',
-                    profileId: 'claude',
-                    runnerId: 'runner',
-                },
-                label: 'Claude Code',
-                available: true,
-            }],
-            modelProfileOptions: [],
-            accountDefaultModelProfileBelongsToViewer: true,
-            effectiveModelProfileBelongsToViewer: true,
-            nativeSubagentStatus: {
-                codex: {
-                    control: 'unknown',
-                    observation: 'unknown',
-                },
-                'claude-code': {
-                    control: 'supported',
-                    observation: 'supported',
-                },
-            },
-        }
+        const configuration = agentConfiguration()
         const ports = {
             ...main.host.conversations,
             agentHarnessInventory: async () => [{

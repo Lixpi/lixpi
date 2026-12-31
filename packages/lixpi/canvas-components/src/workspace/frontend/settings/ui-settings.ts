@@ -368,8 +368,7 @@ export const createLixpiUiSettings = (theme: ApplicationTheme = lixpiLightTheme)
 
         // Floating AI prompt input settings.
         aiPromptInput: {
-            // Enable the shifting gradient background on floating prompt input nodes.
-            useShiftingGradientBackground: true,
+            useShiftingGradientBackground: components.composer.input.inputFloating.base.rim === 'shifting',
             // Image/video generation mode switch appearance.
             mediaModeSwitch: {
                 styles: components.composer.modeSwitch,
