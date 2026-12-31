@@ -114,6 +114,7 @@ export class WorkspaceConversationPanel {
         private readonly openConversation?: OpenWorkspaceConversation,
         handoffPorts?: WorkspaceConversationHandoffPorts,
         private readonly onSessionHistoryRevoked?: (conversationAssetId: string) => void,
+        private readonly composerActions?: HTMLElement,
     ) {
         this.html = createDocumentHtml(document)
 
@@ -196,6 +197,7 @@ export class WorkspaceConversationPanel {
         ` as HTMLElement
         this.newMessages = createButton({
             label: 'New messages',
+            size: 'xx-small',
             className: 'workspace-conversation-new-messages',
             document,
             onClick: () => {
@@ -244,6 +246,7 @@ export class WorkspaceConversationPanel {
         this.queue = this.html`<div class="workspace-conversation-queue"></div>` as HTMLElement
         this.stop = createButton({
             label: 'Stop',
+            size: 'xx-small',
             ariaLabel: 'Stop response',
             className: 'workspace-conversation-text-action',
             document,
@@ -272,6 +275,14 @@ export class WorkspaceConversationPanel {
                 ${this.historyTrigger}${this.state}${this.stop}
             </div>
         ` as HTMLElement
+
+        if (composerActions) {
+            composerActions.prepend(this.historyTrigger, this.stop)
+
+            if (this.sessionPanel)
+                this.historyTrigger.after(this.sessionPanel.participantsButton)
+        }
+
         this.element = this.html`
             <section
                 class="workspace-conversation-panel nopan"
@@ -364,6 +375,8 @@ export class WorkspaceConversationPanel {
         )
         this.element.ownerDocument.removeEventListener('keydown', this.closeHistoryOnEscape)
         this.historyMenu.destroy()
+        this.historyTrigger.remove()
+        this.stop.remove()
         this.sessionPanel?.destroy()
         this.unsubscribe()
         this.destroyed = true
@@ -450,7 +463,10 @@ export class WorkspaceConversationPanel {
     }
 
     private closeHistoryOutside = (event: PointerEvent): void => {
-        if (!this.element.contains(event.target as Node))
+        if (
+            !this.element.contains(event.target as Node)
+            && !this.historyTrigger.contains(event.target as Node)
+        )
             this.historyMenu.hide()
     }
 
@@ -612,10 +628,13 @@ export class WorkspaceConversationPanel {
 
         this.recoverTranscript()
         this.renderState()
-        this.footer.hidden = !hasMessages
-            && !hasHistory
-            && !activeRun
-            && this.state.hidden
+
+        if (!this.composerActions)
+            this.footer.hidden = !hasMessages
+                && !hasHistory
+                && !activeRun
+                && this.state.hidden
+
         this.stop.hidden = following || !activeRun
         this.stop.disabled = following
             || !activeRun
@@ -694,6 +713,10 @@ export class WorkspaceConversationPanel {
                     ? runLabels[current.run.state]
                     : '')
         this.state.hidden = !this.state.textContent
+
+        if (this.composerActions)
+            this.footer.hidden = this.state.hidden
+
         this.state.dataset.error = String(!this.controller.selecting && Boolean(error || current?.run?.state === 'failed'))
     }
 

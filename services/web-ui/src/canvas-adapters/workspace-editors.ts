@@ -72,6 +72,7 @@ export const createWorkspaceCanvasEditors = ({
                 requireReasoningModel: integration.requireReasoningModel,
                 controlFactories: {
                     ...createDefaultPromptControlFactories(integration.listLocalReasoningModels),
+                    composerActions: integration.composerActions,
                     mountMediaModeSwitch: integration.mountMediaModeSwitch,
                     mountModelMenuControl: integration.mountModelMenuControl,
                     createModelProfileMenu: options => new ModelProfileMenu(

@@ -6,16 +6,17 @@
 // AI PROMPT INPUT — Floating canvas input node
 //
 // Detached AI prompt input below the selected canvas node.
-// Same shifting gradient background as AI chat thread nodes.
+// The active preset chooses a solid rim or the shifting canvas.
 // Input field is vertically centered with controls at the bottom.
 // =============================================================================
 
 @import "@lixpi/ui-primitives/styles/transitions";
 
-$ai-prompt-input-ring-width: 4px;
+$ai-prompt-input-ring-width: themeScope.token("components-composer-input-input-floating-base-rim-width", themePalette.$roles);
 
 .ai-prompt-input-floating {
     --ai-prompt-input-ring-width: #{$ai-prompt-input-ring-width};
+    background: #{themeScope.token("components-composer-input-input-floating-base-rim-color", themePalette.$roles)};
     position: absolute;
     z-index: 100;
     pointer-events: auto;
@@ -50,7 +51,7 @@ $ai-prompt-input-ring-width: 4px;
     position: relative;
     display: flex;
     flex-direction: column;
-    background: var(--canvas-lixpi-prompt-background, #{themeScope.token("components-composer-input-input-wrapper-base-background", themePalette.$roles)}); // More opaque white
+    background: var(--canvas-lixpi-prompt-background, #{themeScope.token("components-composer-input-input-wrapper-base-background", themePalette.$roles)});
     backdrop-filter: #{themeScope.token("components-composer-input-input-wrapper-base-backdrop-filter", themePalette.$roles)};
     border-radius: var(--canvas-lixpi-prompt-inner-radius, #{themeScope.token("components-composer-input-input-wrapper-base-border-radius", themePalette.$roles)}); // Slightly smaller radius than container (12px) to fit nicely if there's padding
     // No border - clean look
@@ -100,8 +101,7 @@ $ai-prompt-input-ring-width: 4px;
         }
     }
 
-    // Make sure it fills the editor area, leaving a small gap for the gradient to show
-    margin: var(--ai-prompt-input-ring-width, #{$ai-prompt-input-ring-width}); // Leaves the decorative gradient rim visible
+    margin: var(--ai-prompt-input-ring-width, #{$ai-prompt-input-ring-width});
     min-height: 100px;
 
     // Add internal padding for the content

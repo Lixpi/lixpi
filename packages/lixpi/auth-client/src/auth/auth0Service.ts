@@ -49,6 +49,9 @@ class Auth0Service implements WebClientAuthService {
     }
 
     private get usesHostedLogin(): boolean {
+        if (this.config.requireExplicitLogin)
+            return false
+
         const domain = new URL(this.config.domain.includes('://') ? this.config.domain : `https://${this.config.domain}`).hostname
 
         // The standard tenant uses the application's login page. Custom

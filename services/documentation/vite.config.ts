@@ -2,6 +2,7 @@ import { createWebClientViteConfig } from '@lixpi/web-client-service-factory/vit
 
 export default createWebClientViteConfig({
     workspacePackages: [
+        '@lixpi/auth-client',
         '@lixpi/canvas-engine',
         '@lixpi/canvas-components',
         '@lixpi/capability-system',
@@ -20,6 +21,9 @@ export default createWebClientViteConfig({
             port: 3003,
             allowedHosts: ['lixpi-documentation'],
             proxy: {
+                '/api/compositions': {
+                    target: 'http://lixpi-api:3000',
+                },
                 '/api/public/compositions': {
                     target: 'http://lixpi-api:3000',
                 },

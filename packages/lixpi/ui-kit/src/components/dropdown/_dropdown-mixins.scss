@@ -1,6 +1,4 @@
-@use "sass:color";
 @use "sass:map";
-@use "sass:math";
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 @use "@lixpi/ui-primitives/styles/transitions" as *;
@@ -10,8 +8,8 @@
     @return themeScope.token("components-dropdown-menu-#{$role}", themePalette.$roles);
 }
 
-@function dropdownThemeValue($role) {
-    @return map.get(themePalette.$value-roles, "components-dropdown-menu-#{$role}");
+@function dropdownAlpha($color, $role) {
+    @return color-mix(in srgb, #{$color} calc(#{dropdownThemeToken($role)} * 100%), transparent);
 }
 
 // =============================
@@ -205,10 +203,6 @@
             }
 
             li {
-                // Two-color highlight pulled from the shifting gradient palette.
-                // Left uses a slightly darker tone than #FFF5FA.
-                $shiftingGradientSimple: dropdownThemeToken("item-highlight-gradient");
-
                 margin: 2px 6px;
                 padding: map.get($s, itemPadding);
                 height: map.get($s, itemHeight);
@@ -251,18 +245,8 @@
                     opacity: 0;
                 }
 
-                &:hover,
-                &:focus-visible {
-                    background-image: $shiftingGradientSimple;
-                    background-repeat: no-repeat;
-                    background-size: 100% 100%;
-                }
-
                 &[data-selected="true"] {
                     font-weight: dropdownThemeToken("item-selected-font-weight");
-                    background-image: $shiftingGradientSimple;
-                    background-repeat: no-repeat;
-                    background-size: 100% 100%;
                 }
             }
 
@@ -363,11 +347,9 @@
 // 4) Dropdown items theming — M3 surface/on-surface color system
 @mixin dropdownItemsTheme($config: ()) {
     $defaults: (
-        surfaceBg: dropdownThemeValue("defaults-surface-background"),
-        surfaceFg: dropdownThemeValue("defaults-surface-foreground"),
-        itemIconColor: dropdownThemeValue("defaults-item-icon"),
-        stateLayerColor: dropdownThemeValue("defaults-state-layer"),
-        hoverLightnessAdjustment: dropdownThemeValue("defaults-hover-lightness-adjustment")
+        surfaceFg: dropdownThemeToken("defaults-surface-foreground"),
+        itemIconColor: dropdownThemeToken("defaults-item-icon"),
+        stateLayerColor: dropdownThemeToken("defaults-state-layer")
     );
     $s: map.merge($defaults, $config);
 
@@ -375,6 +357,17 @@
         .submenu {
             li {
                 color: map.get($s, surfaceFg);
+
+                &:hover,
+                &:focus-visible {
+                    color: dropdownThemeToken("item-hover-foreground");
+                    background: dropdownThemeToken("item-hover-background");
+                }
+
+                &[data-selected="true"] {
+                    color: dropdownThemeToken("item-selected-foreground");
+                    background: dropdownThemeToken("item-selected-background");
+                }
 
                 &::after {
                     background: map.get($s, stateLayerColor);
@@ -386,15 +379,12 @@
             }
 
             // Header item theming
-            li[data-type="header"] {
-                background: color.adjust(map.get($s, surfaceBg), $lightness: map.get($s, hoverLightnessAdjustment));
-
-                &:hover {
-                    background: color.adjust(map.get($s, surfaceBg), $lightness: map.get($s, hoverLightnessAdjustment));
-                }
+            li[data-type="header"],
+            li[data-type="header"]:hover {
+                background: dropdownThemeToken("item-header-background");
 
                 .header-text .header-meta {
-                    color: color.change(map.get($s, surfaceFg), $alpha: dropdownThemeValue("item-meta-alpha"));
+                    color: dropdownAlpha(map.get($s, surfaceFg), "item-meta-alpha");
                 }
             }
         }
@@ -404,21 +394,17 @@
 // 5) Tag filter styling
 @mixin dropdownTagFilter($config: ()) {
     $defaults: (
-        surfaceBg: dropdownThemeValue("defaults-surface-background"),
-        surfaceFg: dropdownThemeValue("defaults-surface-foreground"),
-        hoverLightnessAdjustment: dropdownThemeValue("defaults-hover-lightness-adjustment"),
-        borderLightnessAdjustment: dropdownThemeValue("defaults-border-lightness-adjustment"),
-        accentColor: dropdownThemeValue("defaults-accent")
+        surfaceFg: dropdownThemeToken("defaults-surface-foreground"),
+        accentColor: dropdownThemeToken("defaults-accent")
     );
     $s: map.merge($defaults, $config);
-    $shiftingGradientSimple: dropdownThemeToken("item-highlight-gradient");
 
     .bubble-header {
         .tag-filter {
             .tag-filter-title {
                 font-size: dropdownThemeToken("filter-font-size");
                 font-weight: dropdownThemeToken("filter-font-weight");
-                color: color.change(map.get($s, surfaceFg), $alpha: dropdownThemeValue("filter-title-alpha"));
+                color: dropdownAlpha(map.get($s, surfaceFg), "filter-title-alpha");
                 margin-bottom: 2px;
                 letter-spacing: dropdownThemeToken("filter-title-letter-spacing");
                 text-transform: uppercase;
@@ -438,7 +424,7 @@
                     font-size: dropdownThemeToken("filter-font-size");
                     font-weight: dropdownThemeToken("filter-font-weight");
                     letter-spacing: dropdownThemeToken("filter-letter-spacing");
-                    border: dropdownThemeToken("filter-border-width") solid color.change(map.get($s, surfaceFg), $alpha: dropdownThemeValue("filter-border-alpha"));
+                    border: dropdownThemeToken("filter-border-width") solid dropdownAlpha(map.get($s, surfaceFg), "filter-border-alpha");
                     border-radius: dropdownThemeToken("filter-radius"); // M3 chip radius
                     cursor: pointer;
                     transition:
@@ -461,22 +447,14 @@
                 }
 
                 .tag-filter-item:hover {
-                    background-image: $shiftingGradientSimple;
-                    background-repeat: no-repeat;
-                    background-size: 100% 100%;
-                    border-color: color.change(map.get($s, accentColor), $alpha: dropdownThemeValue("filter-hover-border-alpha"));
+                    background: dropdownThemeToken("item-hover-background");
+                    border-color: dropdownAlpha(map.get($s, accentColor), "filter-hover-border-alpha");
                 }
 
                 .tag-filter-item.active {
-                    background-image: $shiftingGradientSimple;
-                    background-repeat: no-repeat;
-                    background-size: 100% 100%;
-                    border-color: color.change(map.get($s, accentColor), $alpha: dropdownThemeValue("filter-active-border-alpha"));
+                    background: dropdownThemeToken("item-selected-background");
+                    border-color: dropdownAlpha(map.get($s, accentColor), "filter-active-border-alpha");
                     color: map.get($s, accentColor);
-                }
-
-                .tag-filter-item.active:hover {
-                    background-image: $shiftingGradientSimple;
                 }
 
                 .tag-filter-item.active::before {
@@ -487,9 +465,9 @@
                 .tag-filter-item.click-feedback {
                     @include clickToggleFeedbackAnimation(
                         (
-                            startColor: color.change(map.get($s, surfaceFg), $alpha: dropdownThemeValue("filter-feedback-alpha")),
+                            startColor: dropdownAlpha(map.get($s, surfaceFg), "filter-feedback-alpha"),
                             flashColor: map.get($s, surfaceFg),
-                            endColor: color.change(map.get($s, surfaceFg), $alpha: dropdownThemeValue("filter-feedback-alpha"))
+                            endColor: dropdownAlpha(map.get($s, surfaceFg), "filter-feedback-alpha")
                         )
                     );
                 }
@@ -498,18 +476,19 @@
     }
 }
 
-// -----------------------------
-// Theme presets
-// -----------------------------
-@mixin tagPillDropdownLightTheme($config: ()) {
+// The variant describes the trigger artwork. Both trigger and popover resolve
+// colors in the current application theme, including when mounted to the body.
+@mixin tagPillDropdownTheme($variant, $config) {
+    $accent: dropdownThemeToken("#{$variant}-accent");
+
     @include dropdownTriggerTheme(
         map.merge(
             (
-                glyphBase: dropdownThemeValue("light-glyph-base"),
-                triggerBg: dropdownThemeValue("light-trigger-background"),
-                hoverGlyphFill: dropdownThemeValue("light-accent"),
-                activeIndicatorFill: dropdownThemeValue("light-accent"),
-                invertIndicatorOnActive: false
+                glyphBase: dropdownThemeToken("#{$variant}-glyph-base"),
+                triggerBg: dropdownThemeToken("#{$variant}-trigger-background"),
+                hoverGlyphFill: if(sass($variant == "light"): $accent; else: null),
+                activeIndicatorFill: if(sass($variant == "light"): $accent; else: null),
+                invertIndicatorOnActive: $variant == "dark"
             ),
             $config
         )
@@ -518,11 +497,9 @@
     @include dropdownItemsTheme(
         map.merge(
             (
-                surfaceBg: dropdownThemeValue("light-surface-background"),
-                surfaceFg: dropdownThemeValue("light-surface-foreground"),
-                itemIconColor: dropdownThemeValue("light-item-icon"),
-                stateLayerColor: dropdownThemeValue("light-state-layer"),
-                hoverLightnessAdjustment: dropdownThemeValue("light-hover-lightness-adjustment")
+                surfaceFg: dropdownThemeToken("#{$variant}-surface-foreground"),
+                itemIconColor: dropdownThemeToken("#{$variant}-item-icon"),
+                stateLayerColor: dropdownThemeToken("#{$variant}-state-layer")
             ),
             $config
         )
@@ -531,52 +508,18 @@
     @include dropdownTagFilter(
         map.merge(
             (
-                surfaceBg: dropdownThemeValue("light-surface-background"),
-                surfaceFg: dropdownThemeValue("light-filter-foreground"),
-                accentColor: dropdownThemeValue("light-accent"),
-                hoverLightnessAdjustment: dropdownThemeValue("light-hover-lightness-adjustment")
+                surfaceFg: dropdownThemeToken("#{$variant}-filter-foreground"),
+                accentColor: $accent
             ),
             $config
         )
     );
 }
 
+@mixin tagPillDropdownLightTheme($config: ()) {
+    @include tagPillDropdownTheme("light", $config);
+}
+
 @mixin tagPillDropdownDarkTheme($config: ()) {
-    @include dropdownTriggerTheme(
-        map.merge(
-            (
-                glyphBase: dropdownThemeValue("dark-glyph-base"),
-                triggerBg: dropdownThemeValue("dark-trigger-background"),
-                hoverGlyphFill: null,
-                activeIndicatorFill: null,
-                invertIndicatorOnActive: true
-            ),
-            $config
-        )
-    );
-
-    @include dropdownItemsTheme(
-        map.merge(
-            (
-                surfaceBg: dropdownThemeValue("dark-surface-background"),
-                surfaceFg: dropdownThemeValue("dark-surface-foreground"),
-                itemIconColor: dropdownThemeValue("dark-item-icon"),
-                stateLayerColor: dropdownThemeValue("dark-state-layer"),
-                hoverLightnessAdjustment: dropdownThemeValue("dark-hover-lightness-adjustment")
-            ),
-            $config
-        )
-    );
-
-    @include dropdownTagFilter(
-        map.merge(
-            (
-                surfaceBg: dropdownThemeValue("dark-surface-background"),
-                surfaceFg: dropdownThemeValue("dark-filter-foreground"),
-                accentColor: dropdownThemeValue("dark-accent"),
-                hoverLightnessAdjustment: dropdownThemeValue("dark-hover-lightness-adjustment")
-            ),
-            $config
-        )
-    );
+    @include tagPillDropdownTheme("dark", $config);
 }

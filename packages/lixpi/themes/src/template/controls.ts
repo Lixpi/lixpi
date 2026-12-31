@@ -47,7 +47,11 @@ export type ControlTheme = {
                 metaOpacity: number
                 metaAlpha: number
                 background: string
-                highlightGradient: string
+                hoverBackground: string
+                selectedBackground: string
+                headerBackground: string
+                hoverForeground: string
+                selectedForeground: string
             }
             filter: {
                 fontSize: string
@@ -70,8 +74,6 @@ export type ControlTheme = {
                 surfaceForeground: string
                 itemIcon: string
                 stateLayer: string
-                hoverLightnessAdjustment: string
-                borderLightnessAdjustment: string
                 accent: string
             }
             light: {
@@ -83,7 +85,6 @@ export type ControlTheme = {
                 stateLayer: string
                 filterForeground: string
                 accent: string
-                hoverLightnessAdjustment: string
             }
             dark: {
                 glyphBase: string
@@ -94,7 +95,6 @@ export type ControlTheme = {
                 stateLayer: string
                 filterForeground: string
                 accent: string
-                hoverLightnessAdjustment: string
             }
         }
         popover: {

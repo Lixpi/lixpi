@@ -28,6 +28,7 @@ export type ReadableRevision = {
 }
 
 type AudienceOwner = {
+    organizationId: string
     workspaceId: string
     audience: CompositionAudience
 }
@@ -53,7 +54,13 @@ export const audienceCovers = (
     if (dependency.audience.kind === 'public')
         return true
 
-    if (consumer.audience.kind === 'public')
+    if (dependency.audience.kind === 'organization')
+        return consumer.audience.kind === 'organization' && dependency.organizationId === consumer.organizationId
+
+    if (
+        consumer.audience.kind === 'public'
+        || consumer.audience.kind === 'organization'
+    )
         return false
 
     const readers = audienceWorkspaces(dependency)
@@ -68,6 +75,24 @@ export class CompositionAuthorizer {
         private readonly repository: CompositionRepository,
         private readonly access: CompositionAccessPort,
     ) {}
+
+    async isOrganizationMember(scope: Pick<CompositionScope, 'organizationId' | 'userId'>): Promise<boolean> {
+        return (await this.access.isOrganizationMember?.(scope.userId, scope.organizationId)) ?? false
+    }
+
+    async assertReaderScope(scope: CompositionReaderScope): Promise<void> {
+        if (!scope)
+            return
+
+        if (scope.workspaceId !== undefined) {
+            await this.assertScope(scope)
+
+            return
+        }
+
+        if (!(await this.isOrganizationMember(scope)))
+            throw new CompositionError('COMPOSITION_NOT_FOUND')
+    }
 
     async assertScope(
         scope: CompositionScope,
@@ -117,11 +142,11 @@ export class CompositionAuthorizer {
 
         if (
             !head
-            || !this.canRead(
+            || !(await this.canRead(
                 scope,
                 head,
                 grant,
-            )
+            ))
         )
             throw new CompositionError('COMPOSITION_NOT_FOUND')
 
@@ -147,21 +172,20 @@ export class CompositionAuthorizer {
         scope: CompositionReaderScope,
         entryId: string,
     ): Promise<CompositionHeadRecord> {
-        if (scope)
-            await this.assertScope(scope)
+        await this.assertReaderScope(scope)
 
         const [head, grant] = (await this.repository.read([
             compositionKeys.head(entryId),
-            ...(scope ? [compositionKeys.permission(entryId, scope.userId)] : []),
+            ...(scope?.workspaceId !== undefined ? [compositionKeys.permission(entryId, scope.userId)] : []),
         ])) as [CompositionHeadRecord | undefined, CompositionPermissionRecord | undefined]
 
         if (
             !head
-            || !this.canRead(
+            || !(await this.canRead(
                 scope,
                 head,
                 grant,
-            )
+            ))
         )
             throw new CompositionError('COMPOSITION_NOT_FOUND')
 
@@ -185,10 +209,15 @@ export class CompositionAuthorizer {
         scope: CompositionReaderScope,
         pins: CompositionPin[],
     ): Promise<Array<ReadableRevision | undefined>> {
-        if (scope)
-            await this.assertScope(scope)
+        await this.assertReaderScope(scope)
 
         const results: Array<ReadableRevision | undefined> = []
+        let membership: Promise<boolean> | undefined
+        const isOrganizationMember = (workspaceScope: CompositionScope): Promise<boolean> => {
+            membership ??= this.isOrganizationMember(workspaceScope)
+
+            return membership
+        }
 
         for (let index = 0; index < pins.length; index += PINS_PER_READ) {
             const batch = pins.slice(index, index + PINS_PER_READ)
@@ -197,7 +226,7 @@ export class CompositionAuthorizer {
                     pin => [
                         compositionKeys.head(pin.entryId),
                         compositionKeys.revision(pin),
-                        ...(scope ? [compositionKeys.permission(pin.entryId, scope.userId)] : []),
+                        ...(scope?.workspaceId !== undefined ? [compositionKeys.permission(pin.entryId, scope.userId)] : []),
                     ],
                 ).map(key => [`${key.pk}|${key.sk}`, key]),
             )
@@ -217,33 +246,37 @@ export class CompositionAuthorizer {
                 const revision = find<CompositionRevisionRecord>(
                     compositionKeys.revision(pin),
                 )
-                const grant = scope ? find<CompositionPermissionRecord>(
+                const grant = scope?.workspaceId !== undefined ? find<CompositionPermissionRecord>(
                     compositionKeys.permission(pin.entryId, scope.userId),
                 ) : undefined
 
-                results.push(head
-                    && revision?.status === 'published'
-                    && this.canRead(
-                        scope,
-                        head,
-                        grant,
-                    )
-                    ? {
-                        head,
-                        revision,
-                    }
-                    : undefined)
+                results.push(
+                    head
+                        && revision?.status === 'published'
+                        && await this.canRead(
+                            scope,
+                            head,
+                            grant,
+                            isOrganizationMember,
+                        )
+                        ? {
+                            head,
+                            revision,
+                        }
+                        : undefined,
+                )
             }
         }
 
         return results
     }
 
-    canRead(
+    private async canRead(
         scope: CompositionReaderScope,
         head: CompositionHeadRecord,
         grant?: CompositionPermissionRecord,
-    ): boolean {
+        isOrganizationMember = (workspaceScope: CompositionScope) => this.isOrganizationMember(workspaceScope),
+    ): Promise<boolean> {
         if (head.status !== 'active')
             return false
 
@@ -251,6 +284,12 @@ export class CompositionAuthorizer {
             return true
 
         if (!scope)
+            return false
+
+        if (head.audience.kind === 'organization')
+            return scope.organizationId === head.organizationId && (scope.workspaceId === undefined || (await isOrganizationMember(scope)))
+
+        if (scope.workspaceId === undefined)
             return false
 
         return audienceWorkspaces(head).includes(scope.workspaceId)

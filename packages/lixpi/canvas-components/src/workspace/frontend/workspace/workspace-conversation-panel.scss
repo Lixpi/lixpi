@@ -25,7 +25,7 @@
     max-height: calc(100dvh - 160px);
     border: 0;
     border-radius: #{themeScope.token("components-composer-workspace-workspace-conversation-panel-base-border-radius", themePalette.$roles)};
-    background: color-mix(in srgb, var(--canvas-surface, #{themeScope.token("surface", themePalette.$roles)}) 88%, transparent);
+    background: color-mix(in srgb, var(--canvas-surface, #{themeScope.token("surface", themePalette.$roles)}) #{themeScope.token("components-composer-workspace-workspace-conversation-panel-base-background-opacity", themePalette.$roles)}, transparent);
     color: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
     backdrop-filter: #{themeScope.token("components-composer-input-input-wrapper-base-backdrop-filter", themePalette.$roles)};
     -webkit-backdrop-filter: #{themeScope.token("components-composer-input-input-wrapper-base-backdrop-filter", themePalette.$roles)};
@@ -51,6 +51,7 @@
 
 .workspace-conversation-footer {
     display: flex;
+    flex-wrap: wrap;
     flex: 0 0 auto;
     align-items: center;
     gap: 12px;
@@ -60,11 +61,73 @@
     font-size: 12px;
 }
 
+.workspace-composer-actions {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 4px 16px;
+    color: var(--canvas-text-muted, #{themeScope.token("text-muted", themePalette.$roles)});
+    font: 12px / 1.4 var(--canvas-font-family, #{themeScope.token("font-family", themePalette.$roles)});
+    white-space: normal;
+    user-select: none;
+}
+
+.workspace-composer-actions [hidden] {
+    display: none;
+}
+
+.workspace-composer-actions :focus-visible {
+    outline: 2px solid var(--canvas-accent, #{themeScope.token("accent", themePalette.$roles)});
+    outline-offset: 2px;
+}
+
+.workspace-workflow-selector {
+    --sliding-dropdown-control-height: 30px;
+    --sliding-dropdown-control-height-offset: 0px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-inline-start: auto;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
+}
+
+.workspace-workflow-control {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.workspace-workflow-control [data-sliding-dropdown-open="false"] .sliding-dropdown-track,
+.workspace-workflow-control [data-sliding-dropdown-open="false"] .sliding-dropdown-indicator,
+.workspace-workflow-control [data-sliding-dropdown-open="false"] .sliding-dropdown-indicator-inset-shadow {
+    fill: transparent;
+    stroke: none;
+}
+
+.workspace-workflow-control:is(:hover, :focus-within) [data-sliding-dropdown-open="false"] .sliding-dropdown-indicator {
+    fill: var(--canvas-surface-hover, #{themeScope.token("surface-hover", themePalette.$roles)});
+}
+
+.workspace-workflow-status:empty {
+    display: none;
+}
+
 .workspace-conversation-session {
     flex: 0 0 auto;
     padding: 4px $workspace-conversation-content-inset 8px;
     color: var(--canvas-text-muted, #{themeScope.token("text-muted", themePalette.$roles)});
     font-size: 12px;
+}
+
+.workspace-conversation-session:not(:has(> :not(.workspace-conversation-session-actions, [hidden]), > .workspace-conversation-session-actions > :not([hidden]))) {
+    display: none;
 }
 
 .workspace-conversation-session-actions,
@@ -141,16 +204,19 @@
     resize: vertical;
 }
 
-.workspace-conversation-history {
+.workspace-conversation-history,
+.workspace-conversation-participants {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-height: 32px;
     padding: 4px 0;
     border: 0;
     background: transparent;
     color: inherit;
     font: inherit;
     cursor: pointer;
+    transition: hoverTransition(color);
 }
 
 .workspace-conversation-history-icon {
@@ -165,7 +231,8 @@
     fill: currentColor;
 }
 
-.workspace-conversation-history:hover {
+.workspace-conversation-history:is(:hover, :focus-visible, [aria-expanded="true"]),
+.workspace-conversation-participants:is(:hover, :focus-visible, [aria-expanded="true"]) {
     color: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
 }
 
@@ -286,6 +353,7 @@
 }
 
 .workspace-conversation-new-messages {
+    flex-shrink: 0;
     align-self: center;
     margin: 0 12px 10px;
 }

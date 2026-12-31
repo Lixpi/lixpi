@@ -131,6 +131,7 @@ export type AiPromptInputNodeViewOptions = {
     onSubmit: () => void
     placeholderText?: string
     createContextTray?: () => HTMLElement | null
+    composerActions?: HTMLElement
     mountMediaModeSwitch?: (switchElement: HTMLElement) => void
     mountModelMenuControl?: (controlElement: HTMLElement) => void
     createModelProfileMenu?: (options: ModelProfileMenuOptions) => ModelProfileMenuView
@@ -985,6 +986,9 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             options.mountModelMenuControl(modelMenuTrigger)
         else
             controlsEl.appendChild(modelMenuTrigger)
+
+        if (options.composerActions)
+            controlsEl.appendChild(options.composerActions)
 
         controlsEl.appendChild(submitButton)
 

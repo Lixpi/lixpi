@@ -8,6 +8,9 @@ export const contentValues: ContentTheme = {
         input: {
             inputFloating: {
                 base: {
+                    rim: 'shifting',
+                    rimColor: palette.transparent,
+                    rimWidth: "4px",
                     borderRadius: "12px",
                     shadow: `0 4px 24px ${palette.black15}, 0 1px 4px ${palette.black10}`,
                 },
@@ -248,7 +251,9 @@ export const contentValues: ContentTheme = {
             },
             workspaceCanvasGlobalComposer: {
                 base: {
-                    borderRadius: "9999px",
+                    rimWidth: '1.5px',
+                    shadow: `0 3px 14px ${palette.black08}`,
+                    borderRadius: '20px',
                 },
             },
             inputWrapper: {
@@ -263,6 +268,9 @@ export const contentValues: ContentTheme = {
             },
             workspaceConversationPanel: {
                 base: {
+                    backgroundOpacity: "88%",
+                    resizeHandleColor: palette.black14,
+                    resizeHandleWidth: "2px",
                     borderRadius: "14px",
                     shadow: `0 6px 24px ${palette.black0706}`,
                 },
@@ -367,9 +375,9 @@ export const contentValues: ContentTheme = {
                 },
             },
             strongForeground: palette.navy,
-            userMessageBubbleColor: `linear-gradient(135deg, ${palette.slateBlueGray} 0%, ${palette.blueGray} 100%)`,
+            userMessageBubbleColor: `color-mix(in srgb, ${palette.slate} 8%, ${palette.cloud})`,
             userMessageBubbleSolidColor: palette.grayBlue,
-            userMessageTextColor: palette.white,
+            userMessageTextColor: palette.slate,
             generatedVideoControlsHost: {
                 base: {
                     borderRadius: "18px",

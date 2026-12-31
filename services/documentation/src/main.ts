@@ -55,6 +55,7 @@ import { createHelpTooltipProvider } from '@lixpi/ui-kit/components/help-tooltip
 import { configureUiKit } from '@lixpi/ui-kit'
 import { createLixpiUiSettings } from '@lixpi/canvas-components/workspace/settings'
 import { lixpiLightTheme } from '@lixpi/themes'
+import { documentationAuth } from './auth.ts'
 
 document.documentElement.dataset.colorTheme = lixpiLightTheme.name
 document.documentElement.dataset.theme = lixpiLightTheme.colorScheme
@@ -93,7 +94,12 @@ const application = createWebClientService({
     },
 })
 
-void application.start()
+const start = async (): Promise<void> => {
+    await documentationAuth.initialize()
+    await application.start()
+}
+
+void start()
 
 if (import.meta.hot)
     import.meta.hot.dispose(() => void application.destroy())

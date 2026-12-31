@@ -15,9 +15,24 @@ import {
     type CompositionHistory,
     type CompositionManifest,
     type CompositionPin,
+    type CompositionSummary,
 } from './compositions.ts'
 
-// The application API supplies only public published definitions at this route.
+// The API attaches the caller's authorized source and audience to each result.
+// These fields never come from a block's own manifest.
+export type CatalogEntry = CompositionSummary & {
+    catalog: {
+        origin: 'lixpi' | 'agent'
+        scope: 'public' | 'workspace' | 'selected' | 'organization'
+        workspaceName?: string
+        sharedWorkspaceName?: string
+        organizationName?: string
+        workspaceId?: string
+        organizationId?: string
+        canMakeGlobal?: boolean
+    }
+}
+
 // Each artifact request rechecks the audience and exact revision on the server.
 export class PublicCompositionClient extends ShapeRegistryClient {
     private readonly publicFetcher: typeof fetch
@@ -52,7 +67,7 @@ export class PublicCompositionClient extends ShapeRegistryClient {
     override async searchCompositions(
         search: CompositionSearch = {},
         signal?: AbortSignal,
-    ): Promise<CompositionSearchResult> {
+    ): Promise<CompositionSearchResult & { bundledUnavailable?: true }> {
         const query = new URLSearchParams()
 
         if (search.text)
@@ -93,6 +108,7 @@ export class PublicCompositionClient extends ShapeRegistryClient {
                     ))
                     && (search.tags ?? []).every(tag => entry.tags.includes(tag)),
             ),
+            ...('bundledUnavailable' in page && page.bundledUnavailable === true && { bundledUnavailable: true as const }),
             ...(cursor ? { cursor } : {}),
         }
     }

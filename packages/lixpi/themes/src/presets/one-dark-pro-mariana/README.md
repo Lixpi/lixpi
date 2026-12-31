@@ -31,6 +31,8 @@ Import `oneDarkProMarianaTheme` from the single TypeScript entrypoint, `@lixpi/t
 
 IDBD Explorer loads this stylesheet from its HTML head so its first paint already uses the Mariana theme.
 
+The workspace and the Gentelella sidebar share Mariana's text, hover and active colors. `createMarianaTheme` maps those roles to navigation rows and dropdown menus for both TypeScript and Sass. The transcript sits directly over the canvas. Hovering a resize handle reveals a 1px slate gray line. The composer keeps its solid background and border.
+
 Navigation section headings use the shared `components.navigation.sectionHeading` profile: 14px text with a 1.5 line height, weight 500, normal letter spacing, no text transform, and 16px 20px 4px padding. The theme supplies their font family and section-label color. The Gentelella adapter and documentation service read the same profile, while Mariana keeps its apricot labels and existing font stack.
 
 BubbleMenu colors live in each preset's `control.bubbleMenu` roles. The light preset shares the composer image/video switch's pale blue and dark icon palette; Mariana uses its sliding switch's charcoal and graphite surfaces with light icon colors. The stylesheet projection exposes these roles as `--theme-bubble-menu-*`, which the shared menu consumes through its component settings.

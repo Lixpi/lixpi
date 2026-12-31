@@ -33,11 +33,11 @@ const endpoint = process.env.COMPOSITION_PROOF_DYNAMODB
 const server = process.env.NATIVE_NATS_TEST_SERVER
 
 // The test runner mounts the real shared packages here read-only. Use the same
-// source and D3 bundle the public documentation loads, under a new publisher.
+// manifest and artwork the public documentation loads, under a new publisher.
 const inventoryFixture = async () => {
     const library = '/usr/src/canvas-renderer-packages/svg-shapes-library/library'
     const example = parseCompositionManifest(JSON.parse(await readFile(
-        `${library}/compositions/revisions/examples/interactive-counter/1.json`,
+        `${library}/compositions/revisions/lixpi/service-card/1.json`,
         'utf8',
     )))
     const source = {
@@ -206,7 +206,7 @@ describe.runIf(Boolean(endpoint && server))('Installed agent tools and anonymous
                             examples: [{
                                 id: 'stock',
                                 name,
-                                configuration: { initial: 15 },
+                                configuration: { title: name },
                             }],
                         },
                     })

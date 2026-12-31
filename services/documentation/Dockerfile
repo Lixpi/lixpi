@@ -8,6 +8,7 @@ RUN apk add --no-cache rsync && npm install -g "pnpm@${PNPM_VERSION}"
 WORKDIR /usr/src/service
 
 COPY services/documentation/ ./
+COPY packages/lixpi/auth-client ./packages/lixpi/auth-client
 COPY packages/lixpi/canvas-engine ./packages/lixpi/canvas-engine
 COPY packages/lixpi/canvas-components ./packages/lixpi/canvas-components
 COPY packages/lixpi/capability-system ./packages/lixpi/capability-system

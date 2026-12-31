@@ -65,13 +65,6 @@
         "./workspace/context": "./src/workspace/frontend/context/index.ts",
         "./workspace/composer": "./src/workspace/frontend/composer/index.ts",
         "./workspace": "./src/workspace/frontend/workspace/index.ts",
-        "./workspace/composition-management": "./src/workspace/frontend/workspace/workspace-composition-management.ts",
-        "./styles/workspace/composition-management": {
-            "types": "./src/styles.d.ts",
-            "sass": "./src/workspace/frontend/workspace/workspace-composition-management.scss",
-            "style": "./src/workspace/frontend/workspace/workspace-composition-management.scss",
-            "default": "./src/workspace/frontend/workspace/workspace-composition-management.scss"
-        },
         "./styles/workspace": {
             "types": "./src/styles.d.ts",
             "sass": "./src/workspace/frontend/workspace/workspace-canvas.scss",

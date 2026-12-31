@@ -102,12 +102,13 @@ div.ai-prompt-input-wrapper[data-empty]
 │   └── div.ai-prompt-input-content[data-scrollbars="off"]
 ├── div.ai-prompt-input-controls
     ├── [button.ai-prompt-model-menu-trigger, unless externally mounted]
+    ├── [optional host-owned composerActions]
     └── [submit button from createSubmitButton()]
 └── div.bubble-menu.ai-prompt-model-menu-info-bubble
     └── [section.ai-prompt-model-profile-menu or div.ai-prompt-model-menu-content]
 ```
 
-Hosts that supply `createModelProfileMenu` mount it in the settings popup. The workspace composer uses the signed-in account's saved profiles. Its selection applies to new chats. Choosing the inherited profile leaves the API's usual inheritance in effect. Saved profile edits update the account record against its loaded revision and affect every chat using that profile. The Image / Video switch remains available next to the popup.
+Hosts that supply `createModelProfileMenu` mount it in the settings popup. Saved profile edits update the account record against its loaded revision and affect every chat using that profile.
 
 The default popup for hosts without a profile menu mounts an `Add model` action and one API-authored configuration row per selected reasoning model. Each row has its own single-select model dropdown, any synchronized reasoning controls, and a removal control.
 
@@ -183,7 +184,7 @@ The NodeView mirrors empty state with `data-empty="true"` or `data-empty="false"
 
 ## Workspace Surfaces
 
-The package-owned workspace composer mounts this plugin through the host editor port in the bottom-center canvas composer. One pill in the right control rail contains the Image / Video switch followed by the current model-configuration control. The New Document and Add Image controls occupy the in-flow left control rail. Every submit creates its own hidden standalone chat thread and pending branch-lineage marker. The composer always remains a send surface, including while other runs are active. The marker shows a persistent pause/stop button at its right-center until every planned media branch in that generation request has finished. Activating it cancels the request and removes the request's persisted canvas projection.
+The Web UI supplies a stable `composerActions` element through the host editor port. The node view mounts it immediately before Submit in the noneditable controls row. The workspace owns the conversation controls and keeps them alive when the editor restores a draft. The editable region grows and scrolls independently above that row. The active `@lixpi/themes` preset sets the border width, color and corner radius. Only presets that request an animated border mount a gradient canvas.
 
 ## Styling
 
@@ -191,7 +192,7 @@ SCSS lives in ``@lixpi/prosemirror/styles/editor/native-prompt-controls``.
 
 ```text
 .ai-prompt-input-floating
-├── .shifting-gradient-canvas
+├── [.shifting-gradient-canvas for a shifting border]
 └── .floating-input-editor
     └── .ai-prompt-input-wrapper
         ├── [.ai-prompt-media-mode-switch when not externally mounted]
@@ -199,6 +200,7 @@ SCSS lives in ``@lixpi/prosemirror/styles/editor/native-prompt-controls``.
         │   └── .ai-prompt-input-content
         └── .ai-prompt-input-controls
             ├── [.ai-prompt-model-menu-trigger when not externally mounted]
+            ├── [composerActions when supplied]
             ├── .ai-submit-button
             │   ├── .button-default
             │   ├── .button-hover

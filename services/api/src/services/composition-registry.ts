@@ -60,6 +60,12 @@ import {
 } from './composition-authorizer.ts'
 import { getContentAddressedBlob } from './blob-storage.ts'
 
+type SearchInput = {
+    query?: string
+    cursor?: string
+    limit?: number
+}
+
 type PolicyMutation = {
     requestId: string
     policyOperations?: TransactOperation[]
@@ -136,16 +142,56 @@ export class CompositionRegistry {
 
     async search(
         scope: CompositionReaderScope,
-        input: {
-            query?: string
-            cursor?: string
-            limit?: number
-        } = {},
+        input: SearchInput & { workspaceOnly?: boolean } = {},
     ): Promise<CompositionPage<CompositionListing>> {
-        if (scope)
-            await this.authorizer.assertScope(scope)
+        await this.authorizer.assertReaderScope(scope)
 
-        const partitions = ['AUDIENCE#PUBLIC', ...(scope ? [`AUDIENCE#WORKSPACE#${scope.workspaceId}`] : [])]
+        const workspaceOnly = input.workspaceOnly === true && scope?.workspaceId !== undefined
+        const partitions = workspaceOnly ? [] : [compositionKeys.publicListing('').pk]
+
+        if (scope?.workspaceId !== undefined)
+            partitions.push(compositionKeys.workspaceListing(scope.workspaceId, '').pk)
+
+        if (
+            !workspaceOnly
+            && scope
+            && (scope.workspaceId === undefined || (await this.authorizer.isOrganizationMember(scope)))
+        )
+            partitions.push(compositionKeys.organizationListing(scope.organizationId, '').pk)
+
+        return await this.searchListings(
+            scope,
+            partitions,
+            input,
+            workspaceOnly ? 'workspace' : undefined,
+        )
+    }
+
+    async searchOrganization(
+        userId: string,
+        organizationId: string,
+        input: SearchInput = {},
+    ): Promise<CompositionPage<CompositionListing>> {
+        const scope = {
+            userId,
+            organizationId,
+        }
+        await this.authorizer.assertReaderScope(scope)
+
+        return await this.searchListings(
+            scope,
+            [compositionKeys.organizationListing(organizationId, '').pk],
+            input,
+            'organization',
+        )
+    }
+
+    private async searchListings(
+        scope: CompositionReaderScope,
+        partitions: string[],
+        input: SearchInput,
+        only?: 'organization' | 'workspace',
+    ): Promise<CompositionPage<CompositionListing>> {
         let cursor = input.cursor === undefined ? undefined : Buffer.from(input.cursor, 'base64url').toString('utf8')
 
         if (cursor !== undefined)
@@ -160,9 +206,9 @@ export class CompositionRegistry {
 
         let more = false
 
-        // Advance the two sorted audience partitions together. The smallest
+        // Advance the sorted audience partitions together. The smallest
         // unfinished partition boundary prevents jumping over unseen entries
-        // in either partition. Bound DB work even when a search matches none.
+        // in any partition. Bound DB work even when a search matches none.
         for (let page = 0; page < 3; page++) {
             const segments = await Promise.all(
                 partitions.map(
@@ -204,6 +250,18 @@ export class CompositionRegistry {
                     const head = await this.authorizer.requireHead(scope, entryId)
 
                     if (
+                        only === 'organization'
+                        && head.audience.kind !== 'organization'
+                    )
+                        continue
+
+                    if (
+                        only === 'workspace'
+                        && !audienceWorkspaces(head).includes(scope?.workspaceId ?? '')
+                    )
+                        continue
+
+                    if (
                         head.summary
                         && head.latestRevision > 0
                         && canonicalJson([head.entryId, head.summary]).toLowerCase().includes(query)
@@ -233,6 +291,49 @@ export class CompositionRegistry {
         return {
             items: results,
             ...(more && cursor && { cursor: Buffer.from(cursor).toString('base64url') }),
+        }
+    }
+
+    async describeAccess(
+        scope: CompositionReaderScope,
+        entryId: string,
+    ): Promise<{
+        workspaceId: string
+        organizationId: string
+        kind: CompositionAudience['kind']
+        canMakeGlobal: boolean
+    }> {
+        const head = await this.authorizer.requireHead(scope, entryId)
+        let canMakeGlobal = false
+
+        if (
+            scope?.workspaceId !== undefined
+            && scope.workspaceId === head.workspaceId
+            && scope.organizationId === head.organizationId
+            && (head.audience.kind === 'workspace' || head.audience.kind === 'selected')
+            && (await this.authorizer.isOrganizationMember(scope))
+        ) {
+            try {
+                const authorized = await this.authorizer.requirePermission(
+                    scope,
+                    entryId,
+                    ['changeAudience'],
+                )
+                canMakeGlobal = authorized.head.version === head.version
+            } catch (error) {
+                if (
+                    !(error instanceof CompositionError)
+                    || error.code !== 'COMPOSITION_FORBIDDEN'
+                )
+                    throw error
+            }
+        }
+
+        return {
+            workspaceId: head.workspaceId,
+            organizationId: head.organizationId,
+            kind: head.audience.kind,
+            canMakeGlobal,
         }
     }
 
@@ -1028,11 +1129,18 @@ export class CompositionRegistry {
         before: CompositionHeadRecord,
         after: CompositionHeadRecord,
     ): TransactOperation[] {
-        const keys = (head: CompositionHeadRecord) => head.latestRevision === 0
-            ? []
-            : head.audience.kind === 'public'
-                ? [compositionKeys.publicListing(head.entryId)]
-                : audienceWorkspaces(head).map(workspaceId => compositionKeys.workspaceListing(workspaceId, head.entryId))
+        const keys = (head: CompositionHeadRecord) => {
+            if (head.latestRevision === 0)
+                return []
+
+            if (head.audience.kind === 'public')
+                return [compositionKeys.publicListing(head.entryId)]
+
+            if (head.audience.kind === 'organization')
+                return [compositionKeys.organizationListing(head.organizationId, head.entryId)]
+
+            return audienceWorkspaces(head).map(workspaceId => compositionKeys.workspaceListing(workspaceId, head.entryId))
+        }
         const nextKeys = keys(after)
 
         return [
@@ -1101,6 +1209,13 @@ export class CompositionRegistry {
         head: CompositionHeadRecord,
         audience: CompositionAudience,
     ): Promise<CompositionAudience> {
+        if (audience.kind === 'organization') {
+            if (!(await this.authorizer.isOrganizationMember(scope)))
+                throw new CompositionError('COMPOSITION_FORBIDDEN')
+
+            return { kind: 'organization' }
+        }
+
         if (
             audience.kind === 'workspace'
             || audience.kind === 'public'
@@ -1210,7 +1325,9 @@ export class CompositionRegistry {
 
                 const retains = reference.kind === 'composition'
                     ? consumerHead !== undefined && audienceCovers(after, consumerHead)
-                    : audience.kind === 'public' || audienceWorkspaces(after).includes(reference.workspaceId)
+                    : audience.kind === 'organization'
+                        ? reference.organizationId === head.organizationId
+                        : audience.kind === 'public' || audienceWorkspaces(after).includes(reference.workspaceId)
 
                 if (retains)
                     continue

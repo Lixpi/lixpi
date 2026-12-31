@@ -475,6 +475,21 @@ describe('createAiPromptInputNodeView — DOM structure', () => {
         expect(mediaModeMountEl.children).toHaveLength(0)
     })
 
+    it('keeps workspace actions beside submit and outside the editable scroll region across remounts', () => {
+        const composerActions = document.createElement('div')
+        const button = document.createElement('button')
+        composerActions.append(button)
+        const first = createNodeView('Hello', {}, { composerActions })
+        const second = createNodeView('Hello', {}, { composerActions })
+        first.nv.destroy!()
+        const controls = second.nv.dom.querySelector('.ai-prompt-input-controls')!
+        expect(controls.getAttribute('contenteditable')).toBe('false')
+        expect(controls.lastElementChild?.previousElementSibling).toBe(composerActions)
+        expect(second.nv.contentDOM!.parentElement!.contains(composerActions)).toBe(false)
+        expect(second.nv.stopEvent!({ target: button } as unknown as Event)).toBe(true)
+        second.nv.destroy!()
+    })
+
     it('inserts context tray before the editable content when provided', () => {
         const contextTray = document.createElement('div')
         contextTray.className = 'provided-context-tray'

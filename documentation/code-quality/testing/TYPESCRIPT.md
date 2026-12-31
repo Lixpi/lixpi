@@ -135,13 +135,11 @@ docker volume rm lixpi-composition-broker-proof-tls
 
 ### Authenticated composition graph
 
-Use only an authorized Shelby-local development stack with LocalAuth0 and the bundled registry. This test creates a disposable workspace, searches the real catalog, saves the training workflow, model inspector and interactive counter, rejects a missing input port, reloads the stored connection and removes its own workspace. It never invokes compute.
+Use only an authorized Shelby-local development stack with LocalAuth0 and the bundled registry. This test creates a disposable workspace, finds the Service card, saves two nodes with the discovered revision and checks that the server rejects a connection between missing ports. It deletes the workspace when it finishes.
 
 ```sh
 docker compose --env-file .env.shelby-local -f infrastructure/docker/utilities/code-quality/docker-compose.typescript-test-runner.yml --profile dev run --rm --no-deps -T -e LIXPI_COMPOSITION_BROWSER_LOCAL=true -v "$PWD/.env.shelby-local:/run/nats-test.env:ro" lixpi-typescript-test-runner api src/NATS/composition-browser.local.runtime.test.ts
 ```
-
-For an explicitly authorized interactive run, also pass `-e LIXPI_COMPOSITION_INTERACTIVE=true` before the service name. Open the printed workspace in the local application. The test waits up to seven minutes for a saved connection between the training workflow's model output and the model inspector's model input. Reload the page within one minute of connecting. The test reads back the edge from the server, then removes the disposable workspace.
 
 ### Live mixed-harness session and correction proof
 

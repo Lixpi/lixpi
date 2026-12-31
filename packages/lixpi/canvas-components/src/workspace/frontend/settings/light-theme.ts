@@ -1,5 +1,6 @@
 import {
     lixpiLightTheme,
+    themePresets,
     type ApplicationTheme,
 } from '@lixpi/themes'
 import {
@@ -11,7 +12,7 @@ import {
 import { createLixpiUiSettings } from './ui-settings.ts'
 
 const componentStyleProperties = (preset: ApplicationTheme = lixpiLightTheme): Record<`--${string}`, string> => {
-    const settings = createLixpiUiSettings()
+    const settings = createLixpiUiSettings(preset)
     const appearance = preset.components
     const branch = settings.mediaBranchLineage.branchOrigin.styles
     const circle = settings.mediaBranchLineage.mediaModelCircle.styles
@@ -131,15 +132,72 @@ export const createLixpiCanvasTheme = (theme: CanvasTheme): CanvasTheme =>
         } },
     )
 
+// Both registered presets project composer, menu and transcript values through
+// the same mapping. Custom canvas themes can still supply semantic properties.
+const presetProperties = (preset: ApplicationTheme): Record<`--${string}`, string> => {
+    const appearance = preset.components
+    const menu = appearance.composer.modelMenu
+    const modeSwitch = appearance.composer.modeSwitch
+    const controls = preset.control
+
+    return {
+        ...componentStyleProperties(preset),
+        '--canvas-lixpi-prompt-rim': appearance.composer.input.inputFloating.base.rim,
+        '--canvas-lixpi-gradient-first': appearance.shiftingGradient.shiftingColors[0],
+        '--canvas-lixpi-gradient-second': appearance.shiftingGradient.shiftingColors[1],
+        '--canvas-lixpi-gradient-third': appearance.shiftingGradient.shiftingColors[2],
+        '--canvas-lixpi-gradient-fourth': appearance.shiftingGradient.shiftingColors[3],
+        '--canvas-lixpi-composer-radius': appearance.composer.workspace.workspaceCanvasGlobalComposer.base.borderRadius,
+        '--canvas-lixpi-rail-radius': appearance.composer.workspace.inputWrapper.base.borderRadius,
+        '--canvas-lixpi-prompt-radius': appearance.composer.input.inputFloating.base.borderRadius,
+        '--canvas-lixpi-prompt-inner-radius': appearance.composer.input.inputWrapper.base.borderRadius,
+        '--canvas-lixpi-prompt-background': appearance.composer.input.inputWrapper.base.background,
+        '--canvas-lixpi-prompt-shadow': appearance.composer.input.inputFloating.base.shadow,
+        '--canvas-lixpi-prompt-inner-shadow': appearance.composer.input.inputWrapper.base.shadow,
+        '--canvas-lixpi-prompt-text': appearance.composer.input.inputContent.base.foreground,
+        '--canvas-lixpi-prompt-placeholder': appearance.composer.input.inputContentUnderlay.base.foreground,
+        '--canvas-lixpi-prompt-line-height': appearance.composer.input.inputContent.base.lineHeight,
+        '--canvas-lixpi-switch-track': modeSwitch.trackBackgroundColor,
+        '--canvas-lixpi-switch-indicator': modeSwitch.indicatorBackgroundColor,
+        '--canvas-lixpi-switch-option': modeSwitch.unselectedOptionColor,
+        '--canvas-lixpi-switch-selected': modeSwitch.selectedOptionColor,
+        '--canvas-lixpi-switch-hover': modeSwitch.hoveredOptionColor,
+        '--canvas-lixpi-switch-surface': appearance.composer.controls.mediaModeSwitch.base.background,
+        '--canvas-lixpi-switch-radius': appearance.composer.controls.mediaModeSwitch.base.borderRadius,
+        '--canvas-lixpi-menu-trigger': menu.triggerColor,
+        '--canvas-lixpi-menu-trigger-active': menu.triggerActiveColor,
+        '--canvas-lixpi-menu-hover': menu.triggerActiveBackground,
+        '--canvas-lixpi-menu-background': menu.infoBubbleBackground,
+        '--canvas-lixpi-menu-shadow': menu.infoBubbleBoxShadow,
+        '--canvas-lixpi-menu-text': menu.infoBubbleColor,
+        '--canvas-lixpi-menu-divider': menu.sectionDividerGradient,
+        '--canvas-lixpi-menu-title': menu.sectionTitleColor,
+        '--canvas-lixpi-menu-title-size': appearance.composer.controls.modelMenuSectionTitle.base.fontSize,
+        '--canvas-lixpi-menu-label-size': menu.controlLabelFontSize,
+        '--canvas-lixpi-menu-label': menu.controlLabelColor,
+        '--canvas-lixpi-chat-border': appearance.chat.panel.nodeBorder,
+        '--canvas-lixpi-chat-shadow': appearance.chat.panel.nodeBoxShadow,
+        '--canvas-lixpi-chat-divider': appearance.chat.panel.panelSectionDividerBorder,
+        '--canvas-lixpi-dropdown-font-size': preset.typography.control.fontSize,
+        '--canvas-lixpi-dropdown-track': controls.dropdown.background,
+        '--canvas-lixpi-dropdown-indicator': controls.dropdown.indicator,
+        '--canvas-lixpi-dropdown-option': controls.dropdown.inactive,
+        '--canvas-lixpi-dropdown-selected': controls.dropdown.selected,
+        '--canvas-lixpi-dropdown-disabled': controls.dropdown.disabled,
+        '--canvas-lixpi-navigation-backdrop': preset.navigation.sidebar.backdrop,
+        '--canvas-lixpi-navigation-backdrop-opaque': preset.navigation.sidebar.opaqueBackdrop,
+        '--canvas-panel-resize-handle-gradient': preset.panel.resizeHandle.gradient,
+        '--canvas-panel-resize-handle-width': preset.panel.resizeHandle.width,
+        '--canvas-lixpi-panel-backdrop': preset.panel.background,
+        '--canvas-lixpi-panel-backdrop-opaque': preset.panel.opaqueBackground,
+    }
+}
+
 // Established production presentation, independent of application services and stores.
 export const createLixpiLightCanvasTheme = (preset: ApplicationTheme = lixpiLightTheme): CanvasTheme => {
-    const settings = createLixpiUiSettings()
-    const appearance = preset.components
-    const menu = settings.aiPromptInput.modelMenu.styles
-    const modeSwitch = settings.aiPromptInput.mediaModeSwitch.styles
+    const settings = createLixpiUiSettings(preset)
     const badge = settings.mediaNode.generatedMediaControls.styles
     const outline = settings.mediaNode.inProgressOutlineAnimation
-    const controls = preset.control
 
     return createLixpiCanvasTheme(
         mergeCanvasTheme(
@@ -181,58 +239,11 @@ export const createLixpiLightCanvasTheme = (preset: ApplicationTheme = lixpiLigh
                     },
                 },
                 properties: {
-                    ...componentStyleProperties(preset),
+                    ...presetProperties(preset),
                     '--canvas-lixpi-badge-provider': badge.modelBadgeProviderColor,
                     '--canvas-lixpi-badge-model': badge.modelBadgeModelColor,
                     '--canvas-lixpi-media-info': badge.infoButtonColor,
                     '--canvas-lixpi-media-info-hover': badge.infoButtonHoverColor,
-                    '--canvas-lixpi-gradient-first': settings.gradient.styles.shiftingColors[0],
-                    '--canvas-lixpi-gradient-second': settings.gradient.styles.shiftingColors[1],
-                    '--canvas-lixpi-gradient-third': settings.gradient.styles.shiftingColors[2],
-                    '--canvas-lixpi-gradient-fourth': settings.gradient.styles.shiftingColors[3],
-                    '--canvas-lixpi-composer-radius': appearance.composer.workspace.workspaceCanvasGlobalComposer.base.borderRadius,
-                    '--canvas-lixpi-rail-radius': appearance.composer.workspace.inputWrapper.base.borderRadius,
-                    '--canvas-lixpi-prompt-radius': appearance.composer.input.inputFloating.base.borderRadius,
-                    '--canvas-lixpi-prompt-inner-radius': appearance.composer.input.inputWrapper.base.borderRadius,
-                    '--canvas-lixpi-prompt-background': appearance.composer.input.inputWrapper.base.background,
-                    '--canvas-lixpi-prompt-shadow': appearance.composer.input.inputFloating.base.shadow,
-                    '--canvas-lixpi-prompt-inner-shadow': appearance.composer.input.inputWrapper.base.shadow,
-                    '--canvas-lixpi-prompt-text': appearance.composer.input.inputContent.base.foreground,
-                    '--canvas-lixpi-prompt-placeholder': appearance.composer.input.inputContentUnderlay.base.foreground,
-                    '--canvas-lixpi-prompt-line-height': appearance.composer.input.inputContent.base.lineHeight,
-                    '--canvas-lixpi-switch-track': modeSwitch.trackBackgroundColor,
-                    '--canvas-lixpi-switch-indicator': modeSwitch.indicatorBackgroundColor,
-                    '--canvas-lixpi-switch-option': modeSwitch.unselectedOptionColor,
-                    '--canvas-lixpi-switch-selected': modeSwitch.selectedOptionColor,
-                    '--canvas-lixpi-switch-hover': modeSwitch.hoveredOptionColor,
-                    '--canvas-lixpi-switch-surface': appearance.composer.controls.mediaModeSwitch.base.background,
-                    '--canvas-lixpi-switch-radius': appearance.composer.controls.mediaModeSwitch.base.borderRadius,
-                    '--canvas-lixpi-menu-trigger': menu.triggerColor,
-                    '--canvas-lixpi-menu-trigger-active': menu.triggerActiveColor,
-                    '--canvas-lixpi-menu-hover': menu.triggerActiveBackground,
-                    '--canvas-lixpi-menu-background': menu.infoBubbleBackground,
-                    '--canvas-lixpi-menu-shadow': menu.infoBubbleBoxShadow,
-                    '--canvas-lixpi-menu-text': menu.infoBubbleColor,
-                    '--canvas-lixpi-menu-divider': menu.sectionDividerGradient,
-                    '--canvas-lixpi-menu-title': menu.sectionTitleColor,
-                    '--canvas-lixpi-menu-title-size': appearance.composer.controls.modelMenuSectionTitle.base.fontSize,
-                    '--canvas-lixpi-menu-label-size': menu.controlLabelFontSize,
-                    '--canvas-lixpi-menu-label': menu.controlLabelColor,
-                    '--canvas-lixpi-chat-border': settings.aiChatThread.styles.nodeBorder,
-                    '--canvas-lixpi-chat-shadow': settings.aiChatThread.styles.nodeBoxShadow,
-                    '--canvas-lixpi-chat-divider': settings.aiChatThread.styles.panelSectionDividerBorder,
-                    '--canvas-lixpi-dropdown-font-size': preset.typography.control.fontSize,
-                    '--canvas-lixpi-dropdown-track': controls.dropdown.background,
-                    '--canvas-lixpi-dropdown-indicator': controls.dropdown.indicator,
-                    '--canvas-lixpi-dropdown-option': controls.dropdown.inactive,
-                    '--canvas-lixpi-dropdown-selected': controls.dropdown.selected,
-                    '--canvas-lixpi-dropdown-disabled': controls.dropdown.disabled,
-                    '--canvas-lixpi-navigation-backdrop': preset.navigation.sidebar.backdrop,
-                    '--canvas-lixpi-navigation-backdrop-opaque': preset.navigation.sidebar.opaqueBackdrop,
-                    '--canvas-panel-resize-handle-gradient': preset.panel.resizeHandle.gradient,
-                    '--canvas-panel-resize-handle-width': preset.panel.resizeHandle.width,
-                    '--canvas-lixpi-panel-backdrop': preset.panel.background,
-                    '--canvas-lixpi-panel-backdrop-opaque': preset.panel.opaqueBackground,
                 },
             },
         ),
@@ -247,6 +258,7 @@ export const createLixpiCanvasThemeFromPreset = (preset: ApplicationTheme): Canv
         mergeCanvasTheme(
             createCanvasDefaultsFromPreset(preset),
             {
+                properties: presetProperties(preset),
                 connectors: {
                     styles: {
                         lineDefaultColor: 'var(--canvas-text-muted)',
@@ -266,9 +278,11 @@ export const createLixpiCanvasThemeFromCss = (
 ): CanvasTheme => {
     const theme = createCanvasThemeFromCss(root, options)
 
-    if (theme.name === lixpiLightTheme.name)
+    const preset = themePresets.find(candidate => candidate.name === theme.name)
+
+    if (preset)
         return mergeCanvasTheme(
-            createLixpiLightCanvasTheme(),
+            createLixpiCanvasThemeFromPreset(preset),
             {
                 colors: theme.colors,
                 controls: theme.controls,

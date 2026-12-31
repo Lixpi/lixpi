@@ -56,11 +56,9 @@ The asset service streams requested files from disk and performs no startup scan
 
 ## Runtime compositions
 
-The [model inspector](../library/compositions/revisions/examples/model-inspector/1.json) accepts the training workflow's `model/revision` output. This pair exercises a typed connection without starting a job. The inspector's example provides a sample revision for the preview.
-
 Compositions use the same discovery service with independent manifest and SDK versions. A canvas reference saves an entry ID and its immutable revision, configuration and optional deployment ID. `searchCompositions` returns bounded summary pages. `compositionHistory` retrieves retained revision identities and hashes, and `resolveComposition` resolves the saved revision and its dependencies. Consumers can load the manifest and example without executing a job or service.
 
-The public bundled collection uses `library/compositions/revisions/<publisher>/<entry>/<revision>.json`. Its local publisher validates the manifests, exact dependencies and artifact hashes before updating the history and discovery index. It rejects changes to already published revision bytes. The bundled collection includes `lixpi/service-card@1` for architecture diagrams, `examples/training-workflow@1` for a fixture with typed ports, charts and infrastructure operation contracts, and `examples/interactive-counter@1` for an interface written in TypeScript and bundled with D3 selection and the guest SDK. Adding another validated composition to the collection requires no consumer package edits. Run the publisher within a Docker container against the mounted library:
+The public bundled collection uses `library/compositions/revisions/<publisher>/<entry>/<revision>.json`. Its local publisher validates the manifests, exact dependencies and artifact hashes before updating the history and discovery index. It rejects changes to already published revision bytes. Adding another validated composition to the collection requires no consumer package edits. Run the publisher within a Docker container against the mounted library:
 
 ```sh
 docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/package" --entrypoint node lixpi/documentation /package/scripts/publish-compositions.ts /package/library
@@ -70,13 +68,7 @@ The [service card manifest](../library/compositions/revisions/lixpi/service-card
 
 The public bundled collection is separate from authenticated user-owned publication, where the API allocates revisions and checks audience, approved changes and dependencies. A public preview grants no permission to execute a declared operation.
 
-The interactive counter is prebuilt. Its source is retained alongside its immutable bundle. To reproduce the fixture locally, use the documentation image with the existing Vite and D3 selection dependencies:
-
-```sh
-docker run --rm -v "$PWD/packages/lixpi/svg-shapes-library:/repo/packages/lixpi/svg-shapes-library" -v "$PWD/packages/lixpi/canvas-components:/repo/packages/lixpi/canvas-components:ro" --entrypoint node lixpi/documentation /repo/packages/lixpi/svg-shapes-library/scripts/build-counter-fixture.ts /repo/packages/lixpi/svg-shapes-library/library /usr/src/service
-```
-
-The script refuses to replace the existing revision if the build or source bytes differ. Build a new revision for a changed interface. The public endpoint serves declared source files as plain text and bundled module artifacts as bytes. The client verifies the artifact against the manifest hash before loading it.
+Publish a new revision for a changed interface. The public endpoint serves declared source files as plain text and bundled module artifacts as bytes. The client verifies the artifact against the manifest hash before loading it.
 
 ## Chart templates and examples
 

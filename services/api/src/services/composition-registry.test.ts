@@ -6,6 +6,7 @@ import {
 } from 'vitest'
 
 import {
+    type CompositionAudience,
     type CompositionContent,
     type CompositionRegistryPorts,
     type CompositionScope,
@@ -16,6 +17,9 @@ import {
     sha256,
     type CompositionDatabase,
 } from '../models/composition-repository.ts'
+import { ShapeRegistryClient } from '@lixpi/svg-shapes-library'
+import { parseCompositionManifest, summarizeComposition } from '@lixpi/svg-shapes-library/compositions'
+import { CompositionCatalog } from './composition-catalog.ts'
 import { CompositionRegistry } from './composition-registry.ts'
 
 const owner: CompositionScope = {
@@ -27,6 +31,24 @@ const stranger: CompositionScope = {
     organizationId: 'another-org',
     workspaceId: 'another-workspace',
     userId: 'other-user',
+}
+
+const teammate: CompositionScope = {
+    organizationId: owner.organizationId,
+    workspaceId: 'teammate-workspace',
+    userId: 'teammate',
+}
+const secondWorkspace: CompositionScope = {
+    ...owner,
+    workspaceId: 'another-team',
+}
+const guest: CompositionScope = {
+    ...owner,
+    userId: 'guest',
+}
+const memberWithoutWorkspace = {
+    organizationId: owner.organizationId,
+    userId: 'member-without-workspace',
 }
 
 const content: CompositionContent = {
@@ -131,6 +153,11 @@ class RegistryDatabase implements CompositionDatabase {
 
 const createFixture = (blobs?: CompositionRegistryPorts['blobs']) => {
     const database = new RegistryDatabase()
+    const organizationMembers = new Set([
+        owner.userId,
+        teammate.userId,
+        memberWithoutWorkspace.userId,
+    ])
     const runtime: CompositionRegistryPorts['runtime'] = {
         findDependents: async () => ({
             status: 'known',
@@ -143,13 +170,18 @@ const createFixture = (blobs?: CompositionRegistryPorts['blobs']) => {
                 userId,
                 workspaceId,
             }) => {
-                const scope = [owner, stranger].find(candidate => candidate.userId === userId && candidate.workspaceId === workspaceId)
+                const scope = [owner, stranger, teammate, guest, secondWorkspace].find(candidate => candidate.userId === userId && candidate.workspaceId === workspaceId)
 
                 return scope ? {
                     organizationId: scope.organizationId,
                     canEdit: true,
                 } : null
             },
+            isOrganizationMember: async (
+                userId,
+                organizationId,
+            ) => (organizationId === owner.organizationId && organizationMembers.has(userId))
+                || (organizationId === stranger.organizationId && userId === stranger.userId),
         },
         blobs: blobs ?? {
             store: async () => { throw new Error('unexpected Blob write') },
@@ -166,6 +198,7 @@ const createFixture = (blobs?: CompositionRegistryPorts['blobs']) => {
         registry,
         database,
         runtime,
+        organizationMembers,
     }
 }
 
@@ -220,21 +253,49 @@ const blobFixture = () => {
     }
 }
 
-const publish = async (registry: CompositionRegistry, entryId: string, value = content) => {
-    const draft = await registry.saveDraft(owner, {
+const publish = async (
+    registry: CompositionRegistry,
+    entryId: string,
+    value = content,
+    {
+        scope = owner,
+        files,
+    }: {
+        scope?: CompositionScope
+        files?: Parameters<CompositionRegistry['publish']>[1]['files']
+    } = {},
+) => {
+    const draft = await registry.saveDraft(scope, {
         entryId,
         draftId: 'draft',
         requestId: 'draft1',
         content: value,
     })
-    const entry = await registry.getEntry(owner, entryId)
+    const entry = await registry.getEntry(scope, entryId)
 
-    return await registry.publish(owner, {
+    return await registry.publish(scope, {
         entryId,
         draftId: draft.draftId,
         requestId: 'publication1',
         expectedVersion: draft.version,
         expectedEntryVersion: entry.version,
+        files,
+    })
+}
+
+const changeAudience = async (
+    registry: CompositionRegistry,
+    entryId: string,
+    audience: CompositionAudience,
+) => {
+    const impact = await registry.audienceImpact(owner, entryId, audience)
+
+    return await registry.changeAudience(owner, {
+        entryId,
+        audience: impact.after,
+        requestId: `audience-${impact.entryVersion}`,
+        expectedVersion: impact.entryVersion,
+        expectedImpactDigest: impact.digest,
     })
 }
 
@@ -265,6 +326,125 @@ describe('composition registry', () => {
         })
         expect((await registry.search(null)).items.map(entry => entry.entryId)).toEqual([first.pin.entryId])
         expect((await registry.getRevision(stranger, first.pin)).content).toEqual(content)
+    })
+
+    it('promotes a published composition in its organization and keeps its origin and exact revision bytes', async () => {
+        const { blobs } = blobFixture()
+        const {
+            registry,
+            organizationMembers,
+        } = createFixture(blobs)
+        const bytes = Buffer.from('revision source')
+        const path = 'source.txt'
+        const { pin } = await publish(registry, 'publisher/organization', content, {
+            files: [{
+                path,
+                bytes,
+                sha256: sha256(bytes),
+                mimeType: 'text/plain',
+            }],
+        })
+        const original = await registry.getRevision(owner, pin)
+        const { pin: publicPin } = await publish(registry, 'publisher/public')
+        await changeAudience(registry, publicPin.entryId, { kind: 'public' })
+        const { pin: workspacePin } = await publish(registry, 'publisher/workspace')
+
+        expect((await registry.describeAccess(owner, pin.entryId)).canMakeGlobal).toBe(true)
+        expect((await registry.describeAccess(guest, pin.entryId)).canMakeGlobal).toBe(false)
+        await expect(registry.getRevision(memberWithoutWorkspace, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+
+        const entry = await changeAudience(registry, pin.entryId, { kind: 'organization' })
+        expect(entry).toMatchObject({
+            workspaceId: owner.workspaceId,
+            organizationId: owner.organizationId,
+            ownerUserId: owner.userId,
+            audience: { kind: 'organization' },
+        })
+        expect((await registry.describeAccess(owner, pin.entryId)).canMakeGlobal).toBe(false)
+        expect((await registry.describeAccess(owner, publicPin.entryId)).canMakeGlobal).toBe(false)
+        expect(await registry.getRevision(memberWithoutWorkspace, pin)).toEqual(original)
+        expect(await registry.getFile(memberWithoutWorkspace, pin, path)).toEqual(bytes)
+        expect(await registry.listRevisions(memberWithoutWorkspace, pin.entryId)).toMatchObject([{ pin }])
+        expect(await registry.getRevision(teammate, pin)).toEqual(original)
+        const page = await registry.search(owner, { limit: 1 })
+        expect(page.items.map(item => item.entryId)).toEqual([pin.entryId])
+        expect(page.cursor).toBeTruthy()
+        expect((await registry.search(owner, { cursor: page.cursor })).items.map(item => item.entryId)).toEqual([publicPin.entryId, workspacePin.entryId])
+        expect((await registry.search(owner, { workspaceOnly: true })).items.map(item => item.entryId)).toEqual([workspacePin.entryId])
+        expect((await registry.search(teammate)).items.map(item => item.entryId)).toEqual([pin.entryId, publicPin.entryId])
+        expect((await registry.search(guest)).items.map(item => item.entryId)).toEqual([publicPin.entryId, workspacePin.entryId])
+        expect((await registry.search(null)).items.map(item => item.entryId)).toEqual([publicPin.entryId])
+        expect((await registry.searchOrganization(memberWithoutWorkspace.userId, owner.organizationId)).items.map(item => item.entryId))
+            .toEqual([pin.entryId])
+        expect((await registry.searchOrganization(stranger.userId, stranger.organizationId)).items).toEqual([])
+
+        for (const reader of [null, stranger, guest]) {
+            await expect(registry.getRevision(reader, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+            await expect(registry.listRevisions(reader, pin.entryId)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+            await expect(registry.getFile(reader, pin, path)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        }
+
+        organizationMembers.delete(memberWithoutWorkspace.userId)
+        await expect(registry.searchOrganization(memberWithoutWorkspace.userId, owner.organizationId))
+            .rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        await expect(registry.getRevision(memberWithoutWorkspace, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+
+        await changeAudience(registry, pin.entryId, { kind: 'workspace' })
+        expect((await registry.search(teammate)).items.map(item => item.entryId)).toEqual([publicPin.entryId])
+        await expect(registry.getRevision(teammate, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+    })
+
+    it('checks organization audience coverage for published dependencies and saved workspace references', async () => {
+        const {
+            registry,
+            database,
+        } = createFixture()
+        const dependency = await publish(registry, 'publisher/dependency')
+        const consumer = await publish(registry, 'publisher/consumer', {
+            ...content,
+            dependencies: [dependency.pin],
+        })
+        const impact = await registry.audienceImpact(owner, consumer.pin.entryId, { kind: 'organization' })
+        expect(impact.blockedDependencies).toEqual([{
+            pin: consumer.pin,
+            dependency: dependency.pin,
+        }])
+        await expect(changeAudience(registry, consumer.pin.entryId, { kind: 'organization' }))
+            .rejects.toMatchObject({ code: 'COMPOSITION_DEPENDENCY_AUDIENCE' })
+
+        await changeAudience(registry, dependency.pin.entryId, { kind: 'public' })
+        await changeAudience(registry, consumer.pin.entryId, { kind: 'organization' })
+
+        const node = {
+            kind: 'workspaceNode',
+            id: 'node',
+        } as const
+
+        for (const scope of [teammate, stranger]) {
+            const binding = await registry.bindReference(scope, node, dependency.pin)
+            await database.transactWrite({
+                operations: binding.operations,
+                logConditionalCheckFailures: false,
+                origin: 'test',
+            })
+        }
+
+        const narrowed = await registry.audienceImpact(owner, dependency.pin.entryId, { kind: 'organization' })
+        expect(narrowed.losingAccess).toEqual([])
+        expect(narrowed.hasUndisclosedLosses).toBe(true)
+        await changeAudience(registry, dependency.pin.entryId, { kind: 'organization' })
+        expect((await registry.bindReference(teammate, node, consumer.pin)).changed).toBe(true)
+        await expect(registry.bindReference(stranger, node, dependency.pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        await expect(publish(registry, 'publisher/guest-readable', {
+            ...content,
+            dependencies: [dependency.pin],
+        }))
+            .rejects.toMatchObject({ code: 'COMPOSITION_DEPENDENCY_AUDIENCE' })
+        await expect(publish(registry, 'foreign/consumer', {
+            ...content,
+            dependencies: [dependency.pin],
+        }, { scope: stranger }))
+            .rejects.toMatchObject({ code: 'COMPOSITION_DEPENDENCY_UNAVAILABLE' })
     })
 
     it('fences a prune preview against new saved references and refuses runtime conflicts even with force', async () => {
@@ -583,5 +763,198 @@ describe('composition registry', () => {
         expect(await registry.getFile(owner, next.pin, 'source.txt')).toEqual(bytes)
         await registry.resumePendingCleanup()
         expect(release).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('documentation building blocks', () => {
+    const block: CompositionContent = {
+        ...content,
+        manifest: {
+            schemaVersion: 1,
+            name: 'Project status',
+            description: 'Current status',
+            configuration: {},
+            requires: {
+                primitives: ['text'],
+                capabilities: [],
+            },
+            dependencies: [],
+            ports: [],
+            layout: {
+                type: 'text',
+                role: 'title',
+                value: 'Status',
+            },
+            examples: [{
+                id: 'status',
+                name: 'Status',
+                configuration: {},
+            }],
+        },
+    }
+    const organization = {
+        organizationId: owner.organizationId,
+        name: 'Team',
+    }
+    const reader = {
+        userId: owner.userId,
+        organizations: [organization],
+        workspaces: [
+            {
+                ...owner,
+                name: 'Shipping',
+            },
+            {
+                ...secondWorkspace,
+                name: 'Research',
+            },
+        ],
+    }
+    const library = () => {
+        const client = new ShapeRegistryClient({ baseUrl: 'https://catalog.test/' })
+        const entry = summarizeComposition(parseCompositionManifest({
+            ...block.manifest as object,
+            pin: {
+                entryId: 'lixpi/service-card',
+                revision: 1,
+            },
+        }))
+        vi.spyOn(client, 'searchCompositions').mockResolvedValue({ entries: [entry] })
+
+        return client
+    }
+
+    it('combines built-in, public and accessible workspace publications and keeps the owner controls on a shared block', async () => {
+        const { registry } = createFixture()
+        await publish(registry, 'publisher/public', block)
+        await changeAudience(registry, 'publisher/public', { kind: 'public' })
+        await publish(registry, 'publisher/shared', block)
+        await changeAudience(registry, 'publisher/shared', {
+            kind: 'selected',
+            workspaceIds: [secondWorkspace.workspaceId],
+        })
+        await publish(registry, 'publisher/other', block, { scope: secondWorkspace })
+        await publish(registry, 'outside/private', block, { scope: stranger })
+        const client = library()
+        vi.mocked(client.searchCompositions).mockResolvedValueOnce({
+            entries: [],
+            cursor: 'second',
+        })
+        const catalog = new CompositionCatalog(registry, reader, client)
+        const page = await catalog.search({})
+        expect(page.cursor).toBeUndefined()
+        expect(page.entries.map(entry => entry.pin.entryId)).toEqual([
+            'lixpi/service-card',
+            'publisher/public',
+            'publisher/other',
+            'publisher/shared',
+        ])
+        expect(page.entries.map(entry => entry.catalog)).toMatchObject([
+            {
+                origin: 'lixpi',
+                scope: 'public',
+            },
+            {
+                origin: 'agent',
+                scope: 'public',
+                canMakeGlobal: false,
+            },
+            {
+                origin: 'agent',
+                scope: 'workspace',
+                workspaceName: 'Research',
+                organizationName: 'Team',
+            },
+            {
+                origin: 'agent',
+                scope: 'selected',
+                workspaceName: 'Shipping',
+                canMakeGlobal: true,
+                workspaceId: owner.workspaceId,
+            },
+        ])
+        expect(() => catalog.scope({ workspaceId: stranger.workspaceId })).toThrow()
+        expect(() => catalog.scope({ organizationId: stranger.organizationId })).toThrow()
+        expect(() => catalog.scope({
+            workspaceId: owner.workspaceId,
+            organizationId: owner.organizationId,
+        })).toThrow()
+        const anonymous = new CompositionCatalog(registry, undefined, client)
+        expect((await anonymous.search({})).entries.map(entry => entry.pin.entryId)).toEqual(['lixpi/service-card', 'publisher/public'])
+        await expect(anonymous.history(null, 'publisher/shared')).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        await expect(catalog.makeGlobal('publisher/shared', secondWorkspace.workspaceId)).rejects.toMatchObject({ code: 'COMPOSITION_FORBIDDEN' })
+    })
+
+    it('keeps stored publications available if the built-in catalog is offline', async () => {
+        const { registry } = createFixture()
+        const { pin } = await publish(registry, 'publisher/status', block)
+        const client = library()
+        vi.mocked(client.searchCompositions).mockRejectedValueOnce(new Error('Offline'))
+        const catalog = new CompositionCatalog(registry, reader, client)
+
+        expect(await catalog.search({})).toMatchObject({
+            entries: [{
+                pin,
+                catalog: {
+                    origin: 'agent',
+                    scope: 'workspace',
+                },
+            }],
+            bundledUnavailable: true,
+        })
+    })
+
+    it('previews a scope change, rejects a stale review and opens the same revision to organization members without a workspace', async () => {
+        const { registry } = createFixture()
+        const { pin } = await publish(registry, 'publisher/status', block)
+        const client = library()
+        const catalog = new CompositionCatalog(registry, reader, client)
+        const member = new CompositionCatalog(registry, {
+            userId: memberWithoutWorkspace.userId,
+            organizations: [organization],
+            workspaces: [],
+        }, client)
+        const scope = member.scope({ organizationId: owner.organizationId })
+        const preview = await catalog.makeGlobal(pin.entryId, owner.workspaceId)
+        expect(preview).toMatchObject({
+            organizationName: 'Team',
+            revisions: 1,
+            blocked: false,
+        })
+
+        if (
+            !preview.digest
+            || !preview.entryVersion
+        )
+            throw new Error('The review is missing its confirmation data')
+
+        const confirmation = {
+            digest: preview.digest,
+            entryVersion: preview.entryVersion,
+            requestId: 'review',
+        }
+        await expect(catalog.makeGlobal(pin.entryId, owner.workspaceId, {
+            ...confirmation,
+            digest: 'stale',
+        }))
+            .rejects.toMatchObject({ code: 'COMPOSITION_IMPACT_CHANGED' })
+        await expect(member.manifest(scope, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        expect((await member.search({})).entries).toHaveLength(1)
+        await catalog.makeGlobal(pin.entryId, owner.workspaceId, confirmation)
+        expect((await member.search({})).entries[1]?.catalog).toEqual({
+            origin: 'agent',
+            scope: 'organization',
+            organizationName: 'Team',
+            organizationId: owner.organizationId,
+            canMakeGlobal: false,
+        })
+        expect((await catalog.search({})).entries[1]?.catalog).toMatchObject({
+            workspaceName: 'Shipping',
+            scope: 'organization',
+        })
+        expect((await member.manifest(scope, pin)).pin).toEqual(pin)
+        expect((await member.history(scope, pin.entryId)).revisions).toEqual([{ revision: 1 }])
+        await expect(catalog.manifest(null, pin)).rejects.toMatchObject({ code: 'COMPOSITION_NOT_FOUND' })
+        await expect(catalog.makeGlobal('lixpi/service-card', owner.workspaceId)).rejects.toMatchObject({ code: 'COMPOSITION_FORBIDDEN' })
     })
 })

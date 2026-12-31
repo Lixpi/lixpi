@@ -38,8 +38,8 @@ const leafKinds = (value: unknown, path = ''): Record<string, string> => {
 describe('theme definitions', () => {
     it('gives every preset the same complete nested roles and leaf kinds', () => void expect(leafKinds(oneDarkProMarianaTheme)).toEqual(leafKinds(lixpiLightTheme)))
 
-    it('keeps deliberately shared component values equal and independently owned', () => {
-        expect(oneDarkProMarianaTheme.components).toEqual(lixpiLightTheme.components)
+    it('shares geometry while keeping each preset independently owned', () => {
+        expect(oneDarkProMarianaTheme.components.navigation.geometry).toEqual(lixpiLightTheme.components.navigation.geometry)
         expect(oneDarkProMarianaTheme.components).not.toBe(lixpiLightTheme.components)
         const first = createSharedComponentValues()
         const second = createSharedComponentValues()
@@ -98,6 +98,58 @@ describe('theme registry', () => {
 
         for (const theme of themePresets)
             expect(Object.keys(getThemeStylesheet(theme.name).roles).sort()).toEqual(Object.keys(lightRoles).sort())
+    })
+
+    it('uses the same Mariana colors for workspace navigation and the Gentelella sidebar', () => {
+        const { components } = oneDarkProMarianaTheme
+        const sidebar = adaptGentelella(oneDarkProMarianaTheme)['&']
+        expect(components.navigation.row.feedback).toMatchObject({
+            hoverBackground: sidebar['--sidebar-hover'],
+            hoverForeground: sidebar['--sidebar-text-hover'],
+            activeBackground: sidebar['--sidebar-active'],
+            activeForeground: sidebar['--sidebar-text-active'],
+        })
+        const { menu } = components.dropdown
+
+        for (const variant of [menu.defaults, menu.light, menu.dark]) {
+            expect(variant.surfaceBackground).toBe(sidebar['--sidebar-bg'])
+            expect(variant.surfaceForeground).toBe(sidebar['--sidebar-text'])
+            expect(variant.itemIcon).toBe(sidebar['--sidebar-text'])
+        }
+
+        expect(menu.item.hoverBackground).toBe(sidebar['--sidebar-hover'])
+        expect(menu.item.selectedBackground).toBe(sidebar['--sidebar-active'])
+        expect(menu.item.hoverForeground).toBe(sidebar['--sidebar-text-hover'])
+        expect(menu.item.selectedForeground).toBe(sidebar['--sidebar-text-active'])
+        const { roles } = getThemeStylesheet('one-dark-pro-mariana')
+        expect(roles['components-dropdown-menu-dark-surface-foreground']).toBe(roles['text-secondary'])
+    })
+
+    it('uses a solid Mariana input and visible resize handles over a transparent transcript', () => {
+        const {
+            components,
+            border,
+            text,
+            surface,
+        } = oneDarkProMarianaTheme
+        const {
+            input,
+            controls,
+            workspace,
+            references,
+        } = components.composer
+        expect(input.inputFloating.base).toMatchObject({
+            rim: 'solid',
+            rimColor: border.default,
+        })
+        expect(input.inputWrapper.base.background).toBe(surface.inset)
+        expect(controls.sendIcon.base.fill).toBe(text.secondary)
+        expect(references.picker.base.foreground).toBe(text.body)
+        expect(workspace.workspaceConversationPanel.base.backgroundOpacity).toBe('0%')
+        expect(workspace.workspaceConversationPanel.base.resizeHandleColor).toBe('#6b717d')
+        expect(workspace.workspaceConversationPanel.base.resizeHandleWidth).toBe('1px')
+        expect(lixpiLightTheme.components.composer.workspace.workspaceConversationPanel.base.resizeHandleWidth).toBe('2px')
+        expect(lixpiLightTheme.components.composer.input.inputFloating.base.rim).toBe('shifting')
     })
 
     it('preserves Mariana sidebar labels while projecting changes from the shared theme', () => {

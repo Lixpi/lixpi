@@ -148,7 +148,7 @@
     place-items: center;
     width: 8px;
     height: 18px;
-    color: #{themeScope.token("components-composer-mode-switch-selected-option-color", themePalette.$roles)};
+    color: #{themeScope.token("components-navigation-row-feedback-active-foreground", themePalette.$roles)};
     fill: currentColor;
     cursor: grab;
 }
@@ -221,26 +221,26 @@
 .nested-list-item:not(.nested-list-active)[data-nested-list-hover="true"] > .nested-list-item-row-underlay,
 .nested-list-item:not(.nested-list-active):has(> .nested-list-item-content > p:first-child:hover) > .nested-list-item-row-underlay,
 .nested-list-item:not(.nested-list-active):focus-visible > .nested-list-item-row-underlay {
-    background: #{themeScope.token("components-composer-mode-switch-track-background-color", themePalette.$roles)};
-    margin-inline: 14px 8px;
-    border-radius: #{themeScope.token("components-navigation-header-base-item-radius", themePalette.$roles)};
+    background: #{themeScope.token("components-navigation-row-feedback-hover-background", themePalette.$roles)};
+    margin-inline: #{themeScope.token("components-navigation-row-feedback-margin-inline", themePalette.$roles)};
+    border-radius: #{themeScope.token("components-navigation-row-feedback-radius", themePalette.$roles)};
 }
 
 .nested-list-item:not(.nested-list-active)[data-nested-list-hover="true"] > .nested-list-item-content > p:first-child,
 .nested-list-item:not(.nested-list-active):has(> .nested-list-item-content > p:first-child:hover) > .nested-list-item-content > p:first-child,
 .nested-list-item:not(.nested-list-active):focus-visible > .nested-list-item-content > p:first-child {
-    color: #{themeScope.token("components-composer-mode-switch-unselected-option-color", themePalette.$roles)};
+    color: #{themeScope.token("components-navigation-row-feedback-hover-foreground", themePalette.$roles)};
 }
 
 .nested-list-item:not(.nested-list-active)[data-nested-list-hover="true"] > .nested-list-item-controls,
 .nested-list-item:not(.nested-list-active):has(> .nested-list-item-content > p:first-child:hover) > .nested-list-item-controls,
 .nested-list-item:not(.nested-list-active):focus-visible > .nested-list-item-controls {
-    color: #{themeScope.token("components-composer-mode-switch-unselected-option-color", themePalette.$roles)};
+    color: #{themeScope.token("components-navigation-row-feedback-hover-foreground", themePalette.$roles)};
     fill: currentColor;
 }
 
 .nested-list-item.nested-list-active > .nested-list-item-controls {
-    color: #{themeScope.token("components-composer-mode-switch-selected-option-color", themePalette.$roles)};
+    color: #{themeScope.token("components-navigation-row-feedback-active-foreground", themePalette.$roles)};
     fill: currentColor;
 }
 
@@ -269,7 +269,7 @@
 
 .nested-list-collapse:hover,
 .nested-list-collapse:focus-visible {
-    background: #{themeScope.token("components-composer-mode-switch-indicator-background-color", themePalette.$roles)};
+    background: #{themeScope.token("components-navigation-row-feedback-active-background", themePalette.$roles)};
 }
 
 .nested-list-collapse[hidden] {
@@ -318,13 +318,13 @@
 }
 
 .nested-list-item.nested-list-active > .nested-list-item-row-underlay {
-    background: #{themeScope.token("components-composer-mode-switch-indicator-background-color", themePalette.$roles)};
-    margin-inline: 14px 8px;
-    border-radius: #{themeScope.token("components-navigation-header-base-item-radius", themePalette.$roles)};
+    background: #{themeScope.token("components-navigation-row-feedback-active-background", themePalette.$roles)};
+    margin-inline: #{themeScope.token("components-navigation-row-feedback-margin-inline", themePalette.$roles)};
+    border-radius: #{themeScope.token("components-navigation-row-feedback-radius", themePalette.$roles)};
 }
 
 .nested-list-item.nested-list-active > .nested-list-item-content > p:first-child {
-    color: #{themeScope.token("components-composer-mode-switch-selected-option-color", themePalette.$roles)};
+    color: #{themeScope.token("components-navigation-row-feedback-active-foreground", themePalette.$roles)};
 }
 
 .nested-list-document :is(.nested-list-item, p, h1, h2, h3)[data-nested-list-drop] {

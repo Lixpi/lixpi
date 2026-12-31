@@ -203,6 +203,14 @@ export const panelValues: PanelTheme = {
             },
         },
         row: {
+            feedback: {
+                marginInline: '14px 8px',
+                radius: '8px',
+                hoverBackground: palette.cornflowerBlue14,
+                hoverForeground: palette.nightBlue62,
+                activeBackground: palette.cornflowerBlue24,
+                activeForeground: palette.black,
+            },
             base: {
                 padding: '4px 12px 4px 20px',
                 indent: '16px',

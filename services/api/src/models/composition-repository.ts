@@ -291,6 +291,10 @@ export const compositionKeys = {
         pk: 'AUDIENCE#PUBLIC',
         sk: `ENTRY#${entryId}`,
     }),
+    organizationListing: (organizationId: string, entryId: string): RecordKey => ({
+        pk: `AUDIENCE#ORGANIZATION#${organizationId}`,
+        sk: `ENTRY#${entryId}`,
+    }),
     workspaceListing: (workspaceId: string, entryId: string): RecordKey => ({
         pk: `AUDIENCE#WORKSPACE#${workspaceId}`,
         sk: `ENTRY#${entryId}`,

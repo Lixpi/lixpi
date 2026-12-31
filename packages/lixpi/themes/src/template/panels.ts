@@ -199,6 +199,14 @@ export type PanelTheme = {
             }
         }
         row: {
+            feedback: {
+                marginInline: string
+                radius: string
+                hoverBackground: string
+                hoverForeground: string
+                activeBackground: string
+                activeForeground: string
+            }
             base: {
                 padding: string
                 // Added per tree depth before a nested row's content.

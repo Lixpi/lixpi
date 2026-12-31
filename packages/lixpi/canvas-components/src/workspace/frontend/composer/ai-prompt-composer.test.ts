@@ -86,6 +86,36 @@ describe('AI prompt composer lifetime', () => {
         expect(gradients.create).toHaveBeenCalledWith(f.composer.element, { colors: ['#112233', '#445566', '#778899', '#aabbcc'] })
     })
 
+    it('switches between a solid rim and a moving gradient without remounting the editor', () => {
+        const {
+            composer,
+            config,
+            gradient,
+            editor,
+        } = fixture()
+        const colors = [...config.appearance.gradientColors]
+        composer.setGradient(colors)
+        expect(gradients.create).toHaveBeenCalledOnce()
+        composer.setGradient(null)
+        composer.triggerGradientAnimation()
+        expect(gradient.destroy).toHaveBeenCalledOnce()
+        expect(gradient.triggerAnimation).not.toHaveBeenCalled()
+
+        const replacement = {
+            triggerAnimation: vi.fn(),
+            destroy: vi.fn(),
+        }
+        gradients.create.mockReturnValueOnce(replacement)
+        composer.setGradient(colors)
+        composer.triggerGradientAnimation()
+        expect(replacement.triggerAnimation).toHaveBeenCalledOnce()
+        expect(editor.destroy).not.toHaveBeenCalled()
+        composer.destroy()
+        composer.setGradient(colors)
+        expect(replacement.destroy).toHaveBeenCalledOnce()
+        expect(gradients.create).toHaveBeenCalledTimes(2)
+    })
+
     it('forwards live callbacks and suppresses them after disposal', () => {
         const f = fixture()
         const data = { contentJSON: [] } as unknown as AiPromptComposerSubmitData

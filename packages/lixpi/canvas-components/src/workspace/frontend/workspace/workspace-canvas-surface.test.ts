@@ -222,8 +222,8 @@ const setup = (options: {
         reportError: vi.fn(),
     }
     options.configure?.(ports, renderer)
-    const mount = () => {
-        const owner = new WorkspaceCanvasSurface(settings, ports)
+    const mount = (controls?: ConstructorParameters<typeof WorkspaceCanvasSurface>[2]) => {
+        const owner = new WorkspaceCanvasSurface(settings, ports, controls)
         owners.push(owner)
 
         return owner
@@ -266,6 +266,18 @@ afterEach(() => {
 })
 
 describe('workspace canvas surface', () => {
+    it('can omit both toolbars without removing the viewport or zoom indicator', () => {
+        const view = setup()
+        const owner = view.mount({ showToolbars: false })
+        expect(owner.el.querySelector('[aria-label="New Document"]')).toBeNull()
+        expect(owner.el.querySelector('[aria-label="Add Image"]')).toBeNull()
+        expect(owner.el.querySelector('.workspace-zoom-indicator')).not.toBeNull()
+        expect(owner.el.querySelector('.workspace-viewport-mount')).not.toBeNull()
+        expect(view.callbacks().conversationControls).toBeUndefined()
+        expect(owner.el.contains(view.callbacks().mediaModeSwitchMountEl)).toBe(false)
+        expect(owner.el.contains(view.callbacks().modelMenuControlMountEl)).toBe(false)
+    })
+
     it('renders only the loaded route workspace and releases its viewport lease on navigation', () => {
         const view = setup()
         view.mount()

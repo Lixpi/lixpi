@@ -35,7 +35,7 @@ afterEach(() => {
 describe('DomGlassBorder', () => {
     it('measures only supplied elements relative to its root and follows observed resizing', () => {
         const observers: Array<{
-            callback: () => void
+            callback: (entries: Pick<ResizeObserverEntry, 'target'>[]) => void
             observe: ReturnType<typeof vi.fn>
             disconnect: ReturnType<typeof vi.fn>
         }> = []
@@ -44,7 +44,7 @@ describe('DomGlassBorder', () => {
             class {
                 observe = vi.fn()
                 disconnect = vi.fn()
-                constructor(readonly callback: () => void) {
+                constructor(readonly callback: (entries: Pick<ResizeObserverEntry, 'target'>[]) => void) {
                     observers.push(this)
                 }
             },
@@ -102,7 +102,7 @@ describe('DomGlassBorder', () => {
             width: 180,
             height: 60,
         } as DOMRect)
-        observers[0].callback()
+        observers[0].callback([{ target }])
         border.refresh()
         expect(invalidate).toHaveBeenCalledTimes(2)
         expect(borders[0].sync.mock.calls.at(-1)[0][0]).toMatchObject({
@@ -110,6 +110,11 @@ describe('DomGlassBorder', () => {
             height: 60,
             radius: 30,
         })
+        target.style.borderRadius = '20px'
+        Object.defineProperty(target, 'offsetWidth', { value: 360 })
+        observers[0].callback([{ target }])
+        border.refresh()
+        expect(borders[0].sync.mock.calls.at(-1)[0][0].radius).toBe(10)
         target.remove()
         border.refresh()
         expect(borders[0].sync).toHaveBeenLastCalledWith([], {

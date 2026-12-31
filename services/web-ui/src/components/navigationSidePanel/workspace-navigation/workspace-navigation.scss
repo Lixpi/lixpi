@@ -9,15 +9,15 @@
 }
 
 .nested-list .nested-list-document .workspace-navigation-organization > .nested-list-item-content > p:first-child {
-    padding-block: 16px 4px;
-    padding-inline: 20px;
+    padding-block: #{themeScope.token("components-navigation-section-heading-base-padding-block", themePalette.$roles)};
+    padding-inline: #{themeScope.token("components-navigation-section-heading-base-padding-inline", themePalette.$roles)};
     background: transparent;
-    color: inherit;
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.5;
-    letter-spacing: normal;
-    text-transform: none;
+    color: #{themeScope.token("sidebar-section", themePalette.$roles)};
+    font-size: #{themeScope.token("components-navigation-section-heading-base-font-size", themePalette.$roles)};
+    font-weight: #{themeScope.token("components-navigation-section-heading-base-font-weight", themePalette.$roles)};
+    line-height: #{themeScope.token("components-navigation-section-heading-base-line-height", themePalette.$roles)};
+    letter-spacing: #{themeScope.token("components-navigation-section-heading-base-letter-spacing", themePalette.$roles)};
+    text-transform: #{themeScope.token("components-navigation-section-heading-base-text-transform", themePalette.$roles)};
 }
 
 .nested-list .nested-list-document .workspace-navigation-organization[data-nested-list-hover="true"] > .nested-list-item-content > p:first-child,
@@ -44,12 +44,6 @@
 .nested-list .nested-list-document .nested-list-item[data-item-type="workspace"] > .nested-list-item-content > p:first-child {
     padding-block: 5px;
     padding-inline: calc(var(--nested-list-row-indent) + 28px) 12px;
-}
-
-.nested-list-item[data-item-type="workspace"]:not(.nested-list-active)[data-nested-list-hover="true"] > .nested-list-item-content > p:first-child,
-.nested-list-item[data-item-type="workspace"]:not(.nested-list-active):has(> .nested-list-item-content > p:first-child:hover) > .nested-list-item-content > p:first-child,
-.nested-list-item[data-item-type="workspace"]:not(.nested-list-active):focus-visible > .nested-list-item-content > p:first-child {
-    color: #{themeScope.token("components-composer-mode-switch-selected-option-color", themePalette.$roles)};
 }
 
 .nested-list[data-mode="view"] .nested-list-item[data-item-type="workspace"] > .nested-list-item-content > p:first-child {

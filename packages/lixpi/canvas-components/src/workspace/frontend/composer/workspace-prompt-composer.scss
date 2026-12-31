@@ -133,43 +133,79 @@
     z-index: 9992;
 }
 
-// Single compact row: input on the left, model selector + send on the right,
-// with fully rounded (pill) corners. Scoped so the docked panel prompt — which
-// stays a stacked, square-cornered composer — is unaffected.
 .ai-prompt-input-floating.workspace-canvas-global-composer {
+    --ai-prompt-input-ring-width: #{themeScope.token("components-composer-workspace-workspace-canvas-global-composer-base-rim-width", themePalette.$roles)};
+    --canvas-lixpi-prompt-radius: #{themeScope.token("components-composer-workspace-workspace-canvas-global-composer-base-border-radius", themePalette.$roles)};
+    --canvas-lixpi-prompt-inner-radius: calc(var(--canvas-lixpi-prompt-radius) - var(--ai-prompt-input-ring-width));
+    --canvas-lixpi-prompt-shadow: #{themeScope.token("components-composer-workspace-workspace-canvas-global-composer-base-shadow", themePalette.$roles)};
+    --canvas-lixpi-prompt-inner-shadow: none;
+    --workspace-prompt-inset: 16px;
     position: relative;
-    display: block;
+    display: flow-root;
     width: 100%;
-    border-radius: var(--canvas-lixpi-composer-radius, #{themeScope.token("components-composer-workspace-workspace-canvas-global-composer-base-border-radius", themePalette.$roles)});
+    border-radius: var(--canvas-lixpi-prompt-radius);
+    box-shadow: var(--canvas-lixpi-prompt-shadow);
 
     .ai-prompt-input-wrapper {
-        flex-direction: row;
-        align-items: center;
-        // Exclude the decorative rim on both sides from the input surface height.
-        min-height: calc(var(--workspace-canvas-composer-pill-height) - 2 * var(--ai-prompt-input-ring-width));
-        border-radius: var(--canvas-lixpi-composer-radius, #{themeScope.token("components-composer-workspace-input-wrapper-base-border-radius", themePalette.$roles)});
-        padding: 0;
+        flex-direction: column;
+        min-height: 0;
+        border-radius: var(--canvas-lixpi-prompt-inner-radius);
+        box-shadow: none;
+        padding: 13px 0 6px;
 
-        // Vertically center the placeholder in the single row.
         &[data-empty="true"] .ai-prompt-input-content::before {
-            top: 50%;
-            left: 24px;
-            transform: translateY(-50%);
+            top: 0;
+            left: var(--workspace-prompt-inset);
+            font: inherit;
         }
     }
 
     .ai-prompt-input-scroll {
-        max-height: 120px;
+        flex: 0 1 auto;
+        max-height: clamp(72px, 28dvh, 240px);
+        overscroll-behavior: contain;
     }
 
     .ai-prompt-input-content {
-        padding: 12px 12px 12px 24px;
+        box-sizing: border-box;
+        min-height: 1lh;
+        min-width: 0;
+        padding: 0 var(--workspace-prompt-inset);
+        color: var(--canvas-lixpi-chat-response-text, #{themeScope.token("components-chat-thread-response-foreground", themePalette.$roles)});
+        font-size: calc(var(--canvas-font-size, 15px) * 14 / 15);
+        line-height: var(--canvas-line-height, 1.5);
+        overflow-wrap: anywhere;
+
+        p {
+            margin: 0;
+            padding: 0;
+            font-size: inherit;
+            line-height: inherit;
+        }
+
+        p + p {
+            margin-top: 4px;
+        }
     }
 
     .ai-prompt-input-controls {
         flex: 0 0 auto;
+        align-items: flex-end;
+        gap: 10px;
+        min-width: 0;
         margin-top: 0;
-        padding-right: 18px;
+        padding-left: var(--workspace-prompt-inset);
+        // Match the left inset at the edge of the centered 20px icon.
+        padding-right: max(0px, var(--workspace-prompt-inset) - (var(--canvas-control-height, 32px) - 20px) / 2);
+    }
+
+    .ai-prompt-input-wrapper[data-empty="false"] .ai-submit-button:enabled:not([aria-disabled="true"]) {
+        opacity: 1;
+
+        .send-icon svg {
+            fill: #{themeScope.token("components-composer-controls-send-icon-hover-fill", themePalette.$roles)};
+            color: #{themeScope.token("components-composer-controls-send-icon-hover-foreground", themePalette.$roles)};
+        }
     }
 }
 @import "../workspace/workspace-conversation-panel";

@@ -25,6 +25,7 @@ export type CompositionAudience =
         kind: 'selected'
         workspaceIds: string[]
     }
+    | { kind: 'organization' }
     | { kind: 'public' }
 
 export type CompositionScope = {
@@ -33,8 +34,14 @@ export type CompositionScope = {
     userId: string
 }
 
+export type CompositionOrganizationScope = {
+    organizationId: string
+    userId: string
+    workspaceId?: never
+}
+
 // A null scope is an anonymous reader and reaches public entries only.
-export type CompositionReaderScope = CompositionScope | null
+export type CompositionReaderScope = CompositionScope | CompositionOrganizationScope | null
 
 export const COMPOSITION_PERMISSIONS = [
     'review',
@@ -343,6 +350,10 @@ export type CompositionAccessPort = {
         userId: string
         workspaceId: string
     }) => Promise<CompositionWorkspaceAccess | null>
+    isOrganizationMember?(
+        userId: string,
+        organizationId: string,
+    ): Promise<boolean>
 }
 
 // Reads the authoritative deployment and job records, including stopped ones

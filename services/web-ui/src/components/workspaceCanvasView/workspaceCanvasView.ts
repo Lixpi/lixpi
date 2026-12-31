@@ -1,6 +1,5 @@
 import {
     LoadingStatus,
-    NATS_SUBJECTS,
     type CanvasCollaborationEvent,
 } from '@lixpi/constants'
 import { lixpiPalette as colorPalette } from '@lixpi/themes'
@@ -42,8 +41,6 @@ import { servicesStore } from '$src/stores/servicesStore.ts'
 import { settings } from '$src/settings.ts'
 import '@lixpi/canvas-components/styles/workspace'
 import '@lixpi/canvas-components/styles/composition'
-import '@lixpi/canvas-components/styles/workspace/composition-management'
-import { WorkspaceCompositionManagement } from '@lixpi/canvas-components/workspace/composition-management'
 import '$src/canvas-adapters/workspace-theme.scss'
 import '@lixpi/canvas-components/styles/workspace/library-panels'
 
@@ -207,85 +204,9 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
             this.lifetime.own(
                 bindCanvasTheme(this.el, theme),
             )
-            const {
-                surface,
-                host,
-            } = this.createSurface(theme)
+            const surface = this.createSurface(theme)
             this.lifetime.own(() => surface.destroy())
             this.el.append(surface.el)
-            const readCanvas = () => {
-                const state = workspaceStore.getData('canvasState')
-
-                if (
-                    !state
-                    || workspaceStore.getData('workspaceId') !== workspaceId
-                )
-                    throw new Error('Workspace canvas unavailable.')
-
-                return state
-            }
-            const management = new WorkspaceCompositionManagement(
-                this.el.ownerDocument,
-                async (request, signal) => {
-                    const nats = servicesStore.getData('nats')
-
-                    if (!nats)
-                        throw new Error('Composition registry unavailable')
-
-                    const token = await this.config.auth.getTokenSilently()
-                    signal.throwIfAborted()
-                    const result = await nats.request(
-                        NATS_SUBJECTS.WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE,
-                        {
-                            ...request,
-                            workspaceId,
-                            token,
-                        },
-                        15000,
-                        signal,
-                    ) as {
-                        data?: unknown
-                        error?: string
-                    }
-
-                    if (
-                        result.error
-                        || result.data === undefined
-                    )
-                        throw new Error(result.error ?? 'Composition request failed')
-
-                    return result.data
-                },
-                {
-                    resolve: (pin, signal) => host.resolveComposition!(
-                        workspaceId,
-                        pin,
-                        signal,
-                    ),
-                    read: readCanvas,
-                    place: async (
-                        node,
-                        edges,
-                        signal,
-                    ) => {
-                        const persistence = servicesStore.getData('workspaceService')?.canvasSessions.get(workspaceId).persistence
-
-                        if (!persistence)
-                            throw new Error('Canvas persistence unavailable.')
-
-                        signal.throwIfAborted()
-                        const state = readCanvas()
-                        persistence.update({
-                            ...state,
-                            nodes: [...state.nodes, node],
-                            edges: [...state.edges, ...edges],
-                        })
-                        await persistence.drain()
-                    },
-                },
-            )
-            this.el.append(management.element)
-            this.lifetime.own(() => management.destroy())
         } catch (error) {
             this.lifetime.destroy()
 
@@ -316,7 +237,7 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
             },
         })
 
-        const surface = new WorkspaceCanvasSurface(
+        return new WorkspaceCanvasSurface(
             {
                 panel: settings.rightSidePanel,
                 modelMenuHoverBackground: settings.aiPromptInput.modelMenu.styles.triggerActiveBackground,
@@ -454,12 +375,8 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
                 createRenderer: options => createWorkspaceCanvas(options, host),
                 reportError: (message, error) => console.error(message, error),
             },
+            { showToolbars: false },
         )
-
-        return {
-            surface,
-            host,
-        }
     }
 
     destroy = (): void => void this.lifetime.destroy()

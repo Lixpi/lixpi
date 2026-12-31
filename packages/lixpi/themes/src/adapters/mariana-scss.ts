@@ -3,8 +3,7 @@ import {
     withStylesheetAliases,
 } from '../projections/scss-roles.ts'
 import { marianaPalette } from '../palettes/mariana.ts'
-import { oneDarkProMarianaTheme } from '../presets/one-dark-pro-mariana/theme.ts'
-import { createMarianaRoles } from '../presets/one-dark-pro-mariana/roles.ts'
+import { createMarianaTheme } from '../presets/one-dark-pro-mariana/theme.ts'
 
 type Swatch = keyof typeof marianaPalette
 
@@ -73,10 +72,9 @@ const paletteReferences = Object.fromEntries(
 ) as Record<Swatch, string>
 
 export const oneDarkProMarianaStylesheetRoles = withStylesheetAliases(
-    themeStylesheetRoles({
-        ...oneDarkProMarianaTheme,
-        ...createMarianaRoles(paletteReferences),
-    }),
+    themeStylesheetRoles(
+        createMarianaTheme(paletteReferences),
+    ),
     {
         'code-background': 'background',
         'button-text': 'heading',

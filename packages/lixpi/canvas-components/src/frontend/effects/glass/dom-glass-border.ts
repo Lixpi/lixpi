@@ -30,7 +30,12 @@ export class DomGlassBorder {
     private destroyed = false
 
     constructor(private readonly options: DomGlassBorderOptions) {
-        this.observer = new ResizeObserver(() => options.surface.invalidate())
+        this.observer = new ResizeObserver(entries => {
+            for (const entry of entries)
+                this.radii.delete(entry.target as HTMLElement)
+
+            options.surface.invalidate()
+        })
 
         try {
             this.border = new GlassBorder(options)
@@ -109,14 +114,18 @@ export class DomGlassBorder {
                 || cached.width !== rect.width
                 || cached.height !== rect.height
             ) {
+                // A detached composer scales with the canvas. CSS pixel radii
+                // are measured before that transform, unlike the screen rect.
+                const layoutWidth = element.offsetWidth || rect.width
+                const scale = rect.width / layoutWidth
                 cached = {
                     width: rect.width,
                     height: rect.height,
                     radius: getElementBorderRadius(
                         element,
-                        rect.width,
-                        rect.height,
-                    ),
+                        layoutWidth,
+                        rect.height / scale,
+                    ) * scale,
                 }
                 this.radii.set(element, cached)
             }
