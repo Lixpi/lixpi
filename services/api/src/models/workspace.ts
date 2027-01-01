@@ -24,7 +24,15 @@ import {
     appendCanvasTransactionFences,
     isCanvasTransactionConflict,
 } from '../services/canvas-collaboration-transaction.ts'
-import { workspaceAccessResolver } from '../services/workspace-tree.ts'
+import {
+    currentCanvasId,
+    scopedCanvasItem,
+    workspaceCanvasParentFence,
+} from '../services/workspace-canvas-scope.ts'
+import {
+    workspaceAccessResolver,
+    workspaceTreeRepository,
+} from '../services/workspace-tree.ts'
 
 const {
     ORG_NAME,
@@ -61,35 +69,16 @@ export type AuthorizedWorkspace = Workspace & {
     accessGrant: WorkspaceAccessGrant
 }
 
-type WorkspaceWithCanvasToken = Partial<Workspace> & {
-    canvasStateUpdatedAt?: number
-}
+const workspaceItem = (workspaceId: string) => ({
+    tableName: getDynamoDbTableStageName(
+        'WORKSPACES',
+        ORG_NAME,
+        STAGE,
+    ),
+    key: { workspaceId },
+})
 
-const getCanvasStateUpdatedAt = (workspace: WorkspaceWithCanvasToken | null | undefined): number | undefined => {
-    if (typeof workspace?.canvasStateUpdatedAt === 'number')
-        return workspace.canvasStateUpdatedAt
-
-    if (typeof workspace?.updatedAt === 'number')
-        return workspace.updatedAt
-
-    return undefined
-}
-
-const getNextCanvasStateUpdatedAt = (workspace: WorkspaceWithCanvasToken | null | undefined): number => {
-    const persistedRevision = getCanvasStateUpdatedAt(workspace)
-
-    return Math.max(
-        Date.now(),
-        persistedRevision === undefined ? 0 : persistedRevision + 1,
-    )
-}
-
-const getCanvasStateWriteCondition = (hasExpectedCanvasStateUpdatedAt: boolean): string => {
-    if (!hasExpectedCanvasStateUpdatedAt)
-        return '(attribute_not_exists(#canvasStateUpdatedAt) AND attribute_not_exists(#updatedAt)) AND attribute_not_exists(#deletingAt)'
-
-    return '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)'
-}
+const canvasItem = (workspaceId: string) => (currentCanvasId(workspaceId) ? scopedCanvasItem(workspaceId) : workspaceItem(workspaceId))
 
 const normalizeCanvasState = (canvasState: CanvasState | undefined): CanvasState => {
     const normalizedCanvasState = canvasState ?? ({} as Partial<CanvasState>)
@@ -105,6 +94,106 @@ const normalizeCanvasState = (canvasState: CanvasState | undefined): CanvasState
         edges: normalizedCanvasState.edges ?? [],
     } as CanvasState
 }
+
+const chatState = (state?: CanvasState): CanvasState =>
+    normalizeCanvasState({
+        ...(state?.aiChatPanel ? { aiChatPanel: state.aiChatPanel } : {}),
+        ...(state?.lastActiveConversationAssetId ? { lastActiveConversationAssetId: state.lastActiveConversationAssetId } : {}),
+        viewport: state?.viewport ?? {
+            x: 0,
+            y: 0,
+            zoom: 1,
+        },
+        nodes: [],
+        edges: [],
+    })
+
+const readWorkspace = async (
+    workspaceId: string,
+    origin: string,
+): Promise<Workspace | null> => {
+    const canvasId = currentCanvasId(workspaceId)
+    const [workspace, canvas] = await Promise.all([
+        dynamoDBService.getItem({
+            ...workspaceItem(workspaceId),
+            consistentRead: true,
+            origin,
+        }),
+        canvasId ? dynamoDBService.getItem({
+            ...scopedCanvasItem(workspaceId),
+            consistentRead: true,
+            origin: `${origin}:canvas`,
+        }) : undefined,
+    ])
+
+    if (!workspace?.workspaceId)
+        return null
+
+    if (!canvasId)
+        return {
+            ...workspace,
+            canvasState: chatState(workspace.canvasState),
+        } as Workspace
+
+    if (
+        !canvas
+        || canvas.deletingAt !== undefined
+        || canvas.id !== canvasId
+        || canvas.workspaceId !== workspaceId
+        || canvas.organizationId !== workspace.organizationId
+        || canvas.kind !== 'canvas'
+        || typeof canvas.canvasStateUpdatedAt !== 'number'
+    )
+        return null
+
+    return {
+        ...workspace,
+        canvasState: normalizeCanvasState(canvas.canvasState),
+        canvasStateUpdatedAt: canvas.canvasStateUpdatedAt,
+    } as Workspace
+}
+
+const canvasWriteOperations = (
+    workspaceId: string,
+    canvasState: CanvasState,
+    revision: number,
+    expectedRevision: number,
+): TransactOperation[] => [
+    {
+        type: 'update',
+        ...canvasItem(workspaceId),
+        updateExpression: 'SET #canvasState = :canvasState, #updatedAt = :updatedAt, #canvasStateUpdatedAt = :canvasStateUpdatedAt',
+        conditionExpression: '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)',
+        expressionAttributeNames: {
+            '#canvasState': 'canvasState',
+            '#updatedAt': 'updatedAt',
+            '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
+            '#deletingAt': 'deletingAt',
+        },
+        expressionAttributeValues: {
+            ':canvasState': canvasState,
+            ':updatedAt': revision,
+            ':canvasStateUpdatedAt': revision,
+            ':expectedCanvasStateUpdatedAt': expectedRevision,
+        },
+    },
+    {
+        type: 'update',
+        tableName: getDynamoDbTableStageName(
+            'WORKSPACES_META',
+            ORG_NAME,
+            STAGE,
+        ),
+        key: { workspaceId },
+        updates: { updatedAt: revision },
+        conditionExpression: 'attribute_exists(#workspaceId) AND attribute_not_exists(#deletingAt)',
+        expressionAttributeNames: {
+            '#workspaceId': 'workspaceId',
+            '#deletingAt': 'deletingAt',
+        },
+    },
+    ...(currentCanvasId(workspaceId) ? [workspaceCanvasParentFence(workspaceId)] : []),
+]
 
 type MediaGenerationOperationCanvasNode = Extract<CanvasNode, { type: 'operationStatus' }>
 type BranchMarkerCanvasNode = Extract<CanvasNode, { type: 'branchOrigin' | 'branchFork' | 'branchLine' }>
@@ -296,7 +385,7 @@ const LEGACY_CANVAS_STORAGE_FIELDS = new Set([
     'aiChatThreadId',
 ])
 
-const assertRevision2CanvasStorage = (
+export const assertRevision2CanvasStorage = (
     canvasState: CanvasState,
     previousState?: CanvasState,
 ): void => {
@@ -364,16 +453,7 @@ export default {
                 userId,
                 workspaceId,
             }),
-            dynamoDBService.getItem({
-                tableName: getDynamoDbTableStageName(
-                    'WORKSPACES',
-                    ORG_NAME,
-                    STAGE,
-                ),
-                key: { workspaceId },
-                consistentRead: true,
-                origin: `model::Workspace->get(${workspaceId})`,
-            }),
+            readWorkspace(workspaceId, `model::Workspace->get(${workspaceId})`),
         ])
 
         if (access.status === 'not-found')
@@ -393,8 +473,6 @@ export default {
             ...(access.status === 'deleting' ? { deletingAt: workspace.deletingAt ?? access.deletingAt } : {}),
             accessLevel: access.grant.accessLevel,
             accessGrant: access.grant,
-            canvasStateUpdatedAt: getCanvasStateUpdatedAt(workspace),
-            canvasState: normalizeCanvasState(workspace.canvasState),
         } as AuthorizedWorkspace
     },
 
@@ -418,25 +496,27 @@ export default {
             next: CanvasState,
         ) => TransactOperation[] | Promise<TransactOperation[]>
     }): Promise<UpdateCanvasStateResult> => {
-        const canvasStateSaveToken = expectedCanvasStateUpdatedAt ?? expectedUpdatedAt
-        const hasExpectedCanvasStateUpdatedAt = canvasStateSaveToken !== undefined
+        const canvasId = currentCanvasId(workspaceId)
+        const canvasStateSaveToken = canvasId ? expectedCanvasStateUpdatedAt : expectedCanvasStateUpdatedAt ?? expectedUpdatedAt
+
+        if (
+            !canvasId
+            && (canvasState.nodes?.length || canvasState.edges?.length)
+        )
+            throw new Error('CANVAS_REQUIRED')
 
         try {
             const currentWorkspace = await dynamoDBService.getItem({
-                tableName: getDynamoDbTableStageName(
-                    'WORKSPACES',
-                    ORG_NAME,
-                    STAGE,
-                ),
-                key: { workspaceId },
+                ...canvasItem(workspaceId),
                 consistentRead: true,
                 origin: 'updateWorkspaceCanvasState:get',
             })
-            const currentCanvasRevision = getCanvasStateUpdatedAt(currentWorkspace)
+            const currentCanvasRevision = currentWorkspace?.canvasStateUpdatedAt
 
             if (
-                prepareCanvasWrite
-                && canvasStateSaveToken !== currentCanvasRevision
+                currentWorkspace?.deletingAt !== undefined
+                || typeof currentCanvasRevision !== 'number'
+                || canvasStateSaveToken !== currentCanvasRevision
             )
                 return {
                     success: false,
@@ -446,12 +526,15 @@ export default {
                     currentCanvasStateUpdatedAt: currentCanvasRevision,
                 }
 
-            const currentCanvasState = normalizeCanvasState(currentWorkspace?.canvasState)
-            const rawIncomingCanvasState = normalizeCanvasState(canvasState)
+            const currentCanvasState = canvasId ? normalizeCanvasState(currentWorkspace.canvasState) : chatState(currentWorkspace.canvasState)
+            const rawIncomingCanvasState = canvasId ? normalizeCanvasState(canvasState) : chatState(canvasState)
             const incomingCanvasState = persistViewport
                 ? rawIncomingCanvasState
                 : preserveServerManagedMediaGenerationState(currentCanvasState, rawIncomingCanvasState)
-            const currentDate = getNextCanvasStateUpdatedAt(currentWorkspace)
+            const currentDate = Math.max(
+                Date.now(),
+                currentCanvasRevision + 1,
+            )
             assertRevision2CanvasStorage(incomingCanvasState, currentCanvasState)
             const currentAssetMembership = getAssetMembershipEntries(currentCanvasState)
             const incomingAssetMembership = getAssetMembershipEntries(incomingCanvasState)
@@ -467,7 +550,7 @@ export default {
                     {
                         workspaceId,
                         expectedCanvasStateUpdatedAt: canvasStateSaveToken,
-                        persistedCanvasStateUpdatedAt: getCanvasStateUpdatedAt(currentWorkspace),
+                        persistedCanvasStateUpdatedAt: currentCanvasRevision,
                         currentAssetMembership,
                         incomingAssetMembership,
                         addedMembership: incomingAssetMembership.filter(entry => !currentMembershipSet.has(entry)),
@@ -492,43 +575,12 @@ export default {
 
             await dynamoDBService.transactWrite({
                 operations: appendCanvasTransactionFences(
-                    [
-                        {
-                            type: 'update',
-                            tableName: getDynamoDbTableStageName(
-                                'WORKSPACES',
-                                ORG_NAME,
-                                STAGE,
-                            ),
-                            key: { workspaceId },
-                            updateExpression: 'SET #canvasState = :canvasState, #updatedAt = :updatedAt, #canvasStateUpdatedAt = :canvasStateUpdatedAt',
-                            conditionExpression: getCanvasStateWriteCondition(hasExpectedCanvasStateUpdatedAt),
-                            expressionAttributeNames: {
-                                '#canvasState': 'canvasState',
-                                '#updatedAt': 'updatedAt',
-                                '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
-                                '#deletingAt': 'deletingAt',
-                            },
-                            expressionAttributeValues: {
-                                ':canvasState': nextCanvasState,
-                                ':updatedAt': currentDate,
-                                ':canvasStateUpdatedAt': currentDate,
-                                ...(hasExpectedCanvasStateUpdatedAt ? { ':expectedCanvasStateUpdatedAt': canvasStateSaveToken } : {}),
-                            },
-                        },
-                        {
-                            type: 'update',
-                            tableName: getDynamoDbTableStageName(
-                                'WORKSPACES_META',
-                                ORG_NAME,
-                                STAGE,
-                            ),
-                            key: { workspaceId },
-                            updates: {
-                                updatedAt: currentDate,
-                            },
-                        },
-                    ],
+                    canvasWriteOperations(
+                        workspaceId,
+                        nextCanvasState,
+                        currentDate,
+                        currentCanvasRevision,
+                    ),
                     (await prepareCanvasWrite?.(currentCanvasState, nextCanvasState)) ?? [],
                 ),
                 logConditionalCheckFailures: false,
@@ -547,12 +599,7 @@ export default {
                 || (prepareCanvasWrite && isCanvasTransactionConflict(error))
             ) {
                 const workspace = await dynamoDBService.getItem({
-                    tableName: getDynamoDbTableStageName(
-                        'WORKSPACES',
-                        ORG_NAME,
-                        STAGE,
-                    ),
-                    key: { workspaceId },
+                    ...canvasItem(workspaceId),
                     consistentRead: true,
                     origin: `updateWorkspaceCanvasState:stale(${workspaceId})`,
                 })
@@ -562,7 +609,7 @@ export default {
                     workspaceId,
                     error: 'STALE_CANVAS_STATE',
                     currentUpdatedAt: workspace?.updatedAt,
-                    currentCanvasStateUpdatedAt: getCanvasStateUpdatedAt(workspace),
+                    currentCanvasStateUpdatedAt: workspace?.canvasStateUpdatedAt,
                 }
             }
 
@@ -591,23 +638,22 @@ export default {
         canvasState: CanvasState | null
         canvasStateUpdatedAt: number | null
     }> => {
+        if (!currentCanvasId(workspaceId))
+            throw new Error('CANVAS_REQUIRED')
+
         const maxAttempts = 5
 
         for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
             const workspace = await dynamoDBService.getItem({
-                tableName: getDynamoDbTableStageName(
-                    'WORKSPACES',
-                    ORG_NAME,
-                    STAGE,
-                ),
-                key: { workspaceId },
+                ...scopedCanvasItem(workspaceId),
                 consistentRead: true,
                 origin: `${origin}:get`,
             })
 
             if (
                 !workspace
-                || Object.keys(workspace).length === 0
+                || workspace.deletingAt !== undefined
+                || typeof workspace.canvasStateUpdatedAt !== 'number'
             )
                 return {
                     changed: false,
@@ -622,7 +668,7 @@ export default {
                 return {
                     changed: false,
                     canvasState: currentCanvasState,
-                    canvasStateUpdatedAt: getCanvasStateUpdatedAt(workspace) ?? null,
+                    canvasStateUpdatedAt: workspace.canvasStateUpdatedAt,
                 }
 
             const nextCanvasState = normalizeCanvasState(result.canvasState)
@@ -634,51 +680,22 @@ export default {
             ))
                 throw new Error('CANVAS_ASSET_MEMBERSHIP_MUTATION_REJECTED')
 
-            const currentDate = getNextCanvasStateUpdatedAt(workspace)
+            const currentDate = Math.max(
+                Date.now(),
+                workspace.canvasStateUpdatedAt + 1,
+            )
             const publicationFence = await assertCurrent?.()
 
             try {
-                const expectedCanvasStateUpdatedAt = getCanvasStateUpdatedAt(workspace)
-                const hasExpectedCanvasStateUpdatedAt = expectedCanvasStateUpdatedAt !== undefined
-                const expressionAttributeValues = {
-                    ':canvasState': nextCanvasState,
-                    ':updatedAt': currentDate,
-                    ':canvasStateUpdatedAt': currentDate,
-                    ...(hasExpectedCanvasStateUpdatedAt ? { ':expectedCanvasStateUpdatedAt': expectedCanvasStateUpdatedAt } : {}),
-                }
                 await dynamoDBService.transactWrite({
                     operations: [
                         ...(publicationFence ? [publicationFence] : []),
-                        {
-                            type: 'update',
-                            tableName: getDynamoDbTableStageName(
-                                'WORKSPACES',
-                                ORG_NAME,
-                                STAGE,
-                            ),
-                            key: { workspaceId },
-                            updateExpression: 'SET #canvasState = :canvasState, #updatedAt = :updatedAt, #canvasStateUpdatedAt = :canvasStateUpdatedAt',
-                            conditionExpression: getCanvasStateWriteCondition(hasExpectedCanvasStateUpdatedAt),
-                            expressionAttributeNames: {
-                                '#canvasState': 'canvasState',
-                                '#updatedAt': 'updatedAt',
-                                '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
-                                '#deletingAt': 'deletingAt',
-                            },
-                            expressionAttributeValues,
-                        },
-                        {
-                            type: 'update',
-                            tableName: getDynamoDbTableStageName(
-                                'WORKSPACES_META',
-                                ORG_NAME,
-                                STAGE,
-                            ),
-                            key: { workspaceId },
-                            updates: {
-                                updatedAt: currentDate,
-                            },
-                        },
+                        ...canvasWriteOperations(
+                            workspaceId,
+                            nextCanvasState,
+                            currentDate,
+                            workspace.canvasStateUpdatedAt,
+                        ),
                     ],
                     logConditionalCheckFailures: false,
                     origin,
@@ -704,36 +721,36 @@ export default {
 
     getWorkspaceInternal: async ({
         workspaceId,
-    }: { workspaceId: string }): Promise<Workspace | null> => {
-        const workspace = await dynamoDBService.getItem({
-            tableName: getDynamoDbTableStageName(
-                'WORKSPACES',
-                ORG_NAME,
-                STAGE,
-            ),
-            key: { workspaceId },
-            consistentRead: true,
-            origin: `model::Workspace->getInternal(${workspaceId})`,
-        })
-
-        if (
-            !workspace
-            || Object.keys(workspace).length === 0
-        )
-            return null
-
-        return workspace as Workspace
-    },
+    }: { workspaceId: string }): Promise<Workspace | null> => await readWorkspace(workspaceId, `model::Workspace->getInternal(${workspaceId})`),
 
     replaceWorkspaceContent: async ({
         workspaceId,
         canvasState,
         expectedCanvasStateUpdatedAt,
+        archive,
     }: {
         workspaceId: string
         canvasState: CanvasState
         expectedCanvasStateUpdatedAt: number
+        archive?: {
+            operations: TransactOperation[]
+            userId: string
+            organizationId: string
+            grant: WorkspaceAccessGrant
+        }
     }): Promise<void> => {
+        if (
+            archive
+            && (currentCanvasId(workspaceId) || canvasState.nodes.length || canvasState.edges.length)
+        )
+            throw new Error('INVALID_ARCHIVE_WORKSPACE')
+
+        if (
+            !archive
+            && !currentCanvasId(workspaceId)
+        )
+            throw new Error('CANVAS_REQUIRED')
+
         assertRevision2CanvasStorage(canvasState)
         const currentDate = Math.max(
             Date.now(),
@@ -742,41 +759,23 @@ export default {
 
         try {
             await dynamoDBService.transactWrite({
-                operations: [
-                    {
-                        type: 'update',
-                        tableName: getDynamoDbTableStageName(
-                            'WORKSPACES',
-                            ORG_NAME,
-                            STAGE,
-                        ),
-                        key: { workspaceId },
-                        updates: {
+                operations: appendCanvasTransactionFences(
+                    [
+                        ...canvasWriteOperations(
+                            workspaceId,
                             canvasState,
-                            canvasStateUpdatedAt: currentDate,
-                            updatedAt: currentDate,
-                        },
-                        conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
-                        expressionAttributeNames: {
-                            '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
-                            '#updatedAt': 'updatedAt',
-                            '#deletingAt': 'deletingAt',
-                        },
-                        expressionAttributeValues: { ':expectedCanvasStateUpdatedAt': expectedCanvasStateUpdatedAt },
-                    },
-                    {
-                        type: 'update',
-                        tableName: getDynamoDbTableStageName(
-                            'WORKSPACES_META',
-                            ORG_NAME,
-                            STAGE,
+                            currentDate,
+                            expectedCanvasStateUpdatedAt,
                         ),
-                        key: { workspaceId },
-                        updates: {
-                            updatedAt: currentDate,
-                        },
-                    },
-                ],
+                        ...(archive?.operations ?? []),
+                    ],
+                    archive ? workspaceTreeRepository().accessFenceOperations({
+                        workspaceId,
+                        userId: archive.userId,
+                        organizationId: archive.organizationId,
+                        grant: archive.grant,
+                    }) : [],
+                ),
                 origin: 'replaceWorkspaceContent',
             })
         } catch (error) {

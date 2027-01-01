@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
+import { runWithWorkspaceCanvas } from './workspace-canvas-scope.ts'
 
 export const isCanvasTransactionConflict = (error: unknown): boolean => {
     const failure = error as
@@ -91,6 +92,7 @@ export const observeWorkspaceCanvasWrites = (observer: typeof workspaceCanvasObs
 export const notifyWorkspaceCanvasWrites = (
     operations: TransactOperation[],
     workspacesTable: string,
+    workspaceTreeTable: string,
 ): void => {
     const observer = workspaceCanvasObserver
 
@@ -98,19 +100,38 @@ export const notifyWorkspaceCanvasWrites = (
         return
 
     for (const operation of operations) {
-        if (
-            operation.tableName !== workspacesTable
-            || operation.type !== 'update'
-            || typeof operation.key.workspaceId !== 'string'
-        )
+        if (operation.type !== 'update')
             continue
 
         const canvasRevision = operation.updates?.canvasStateUpdatedAt ?? operation.expressionAttributeValues?.[':canvasStateUpdatedAt']
 
-        if (typeof canvasRevision === 'number')
-            void observer({
-                workspaceId: operation.key.workspaceId,
+        if (typeof canvasRevision !== 'number')
+            continue
+
+        const {
+            pk,
+            sk,
+        } = operation.key
+        const named = operation.tableName === workspaceTreeTable
+            && typeof pk === 'string'
+            && pk.startsWith('ARTIFACTS#')
+            && typeof sk === 'string'
+            && sk.startsWith('canvas#')
+        const workspaceId = named ? pk.slice('ARTIFACTS#'.length) : operation.key.workspaceId
+
+        if (
+            typeof workspaceId !== 'string'
+            || (!named && operation.tableName !== workspacesTable)
+        )
+            continue
+
+        void runWithWorkspaceCanvas(
+            workspaceId,
+            named ? sk.slice('canvas#'.length) : undefined,
+            () => observer({
+                workspaceId,
                 canvasRevision,
-            })
+            }),
+        )
     }
 }

@@ -20,7 +20,7 @@ import {
 import { err } from '@lixpi/debug-tools'
 import {
     validateCanvasCompositionChanges,
-    type CanvasAgentSession,
+    type CanvasAgentSession as CanvasAgentToolSession,
 } from '@lixpi/capability-system/backend'
 import {
     isTransactionConditionalCheckFailure,
@@ -42,7 +42,6 @@ import {
 } from './canvas-collaboration-input.ts'
 import { CanvasCollaborationPresenceRelay } from './canvas-collaboration-presence.ts'
 import {
-    activeWorkspaceCondition,
     canvasLeaseCondition,
     readCanvasRoom,
     writeCanvasRoom,
@@ -60,6 +59,13 @@ import {
     observeWorkspaceCanvasWrites,
 } from './canvas-collaboration-transaction.ts'
 import { KeyedOperationCoordinator } from './keyed-operation-coordinator.ts'
+import {
+    activeCanvasFences,
+    canvasScopeKey,
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+    workspaceCanvasParentFence,
+} from './workspace-canvas-scope.ts'
 import { canEditWorkspace } from './workspace-navigation/access.ts'
 import { workspaceTreeRepository } from './workspace-tree.ts'
 
@@ -117,7 +123,7 @@ const getActorId = (
 ): string =>
     createHash('sha256')
         .update(
-            JSON.stringify([session.workspaceId, session.userId, session.sessionId, kind]),
+            JSON.stringify([canvasScopeKey(session.workspaceId), session.userId, session.sessionId, kind]),
         )
         .digest('base64url')
 
@@ -196,7 +202,7 @@ class CanvasCollaboration {
     private readonly presence = new CanvasCollaborationPresenceRelay()
     private readonly canvasRevisions = new Map<string, number>()
     private readonly roomRouting = new Map<string, CachedRoom>()
-    private compositionAccess?: (context: CanvasCompositionScope) => Promise<NonNullable<CanvasAgentSession['compositions']>>
+    private compositionAccess?: (context: CanvasCompositionScope) => Promise<NonNullable<CanvasAgentToolSession['compositions']>>
     private compositionReferences?: (
         context: CanvasCompositionScope,
         changes: CanvasCompositionReferenceChange[],
@@ -214,7 +220,7 @@ class CanvasCollaboration {
         userId: string
         workspaceId: string
         organizationId: string
-    }): Promise<CanvasAgentSession['compositions']> {
+    }): Promise<CanvasAgentToolSession['compositions']> {
         return await this.compositionAccess?.(context)
     }
 
@@ -254,7 +260,7 @@ class CanvasCollaboration {
                 && previous?.deploymentId === next?.deploymentId
                 ? []
                 : [{
-                    id: `${scope.workspaceId}:${nodeId}`,
+                    id: [scope.workspaceId, currentCanvasId(scope.workspaceId), nodeId].filter(Boolean).join(':'),
                     previous: previous?.pin,
                     next: next?.pin,
                     deploymentId: next?.deploymentId,
@@ -311,6 +317,23 @@ class CanvasCollaboration {
     }
 
     async handle(
+        userId: string,
+        request: CanvasCollaborationRequest,
+    ): Promise<CanvasCollaborationResponse> {
+        if (
+            request.canvasId !== undefined
+            && !isCanvasId(request.canvasId)
+        )
+            return { error: 'INVALID_CANVAS_ID' }
+
+        return await runWithWorkspaceCanvas(
+            request.workspaceId,
+            request.canvasId,
+            () => this.handleScoped(userId, request),
+        )
+    }
+
+    private async handleScoped(
         userId: string,
         request: CanvasCollaborationRequest,
     ): Promise<CanvasCollaborationResponse> {
@@ -411,107 +434,111 @@ class CanvasCollaboration {
         if (input.persistViewport)
             return await Workspace.updateCanvasState(update)
 
-        return await this.operations.run(input.workspaceId, async () => {
-            for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
-                const state = await readCanvasRoom(input.workspaceId)
-                const previous = structuredClone(state)
-                const actorId = typeof sessionId === 'string'
-                    ? getActorId(
-                        {
-                            ...input,
-                            sessionId,
-                        },
-                        'human',
+        return await this.operations.run(
+            canvasScopeKey(input.workspaceId),
+            async () => {
+                for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
+                    const state = await readCanvasRoom(input.workspaceId)
+                    const previous = structuredClone(state)
+                    const actorId = typeof sessionId === 'string'
+                        ? getActorId(
+                            {
+                                ...input,
+                                sessionId,
+                            },
+                            'human',
+                        )
+                        : undefined
+                    pruneCanvasRoom(
+                        state,
+                        Date.now(),
                     )
-                    : undefined
-                pruneCanvasRoom(
-                    state,
-                    Date.now(),
-                )
+                    const result = await Workspace.updateCanvasState({
+                        ...update,
+                        prepareCanvasWrite: async (current, next) => {
+                            const targets = changedCanvasTargets(current, next)
 
-                const result = await Workspace.updateCanvasState({
-                    ...update,
-                    prepareCanvasWrite: async (current, next) => {
-                        const targets = changedCanvasTargets(current, next)
+                            if (!targets.length)
+                                return []
 
-                        if (!targets.length)
-                            return []
-
-                        let compositionFences: TransactOperation[] = []
-
-                        if (
-                            current.nodes.some(node => node.type === 'composition')
-                            || next.nodes.some(node => node.type === 'composition')
-                            || next.edges.some(edge => edge.sourcePortId || edge.targetPortId)
-                        ) {
-                            const workspace = await Workspace.getWorkspace({
-                                workspaceId: input.workspaceId,
-                                userId: input.userId,
-                            })
+                            let compositionFences: TransactOperation[] = []
 
                             if (
-                                'error' in workspace
-                                || workspace.deletingAt
-                                || !canEditWorkspace(workspace.accessLevel)
-                            )
-                                throw new Error('WORKSPACE_ACCESS_DENIED')
+                                current.nodes.some(node => node.type === 'composition')
+                                || next.nodes.some(node => node.type === 'composition')
+                                || next.edges.some(edge => edge.sourcePortId || edge.targetPortId)
+                            ) {
+                                const workspace = await Workspace.getWorkspace({
+                                    workspaceId: input.workspaceId,
+                                    userId: input.userId,
+                                })
 
-                            const scope = {
-                                workspaceId: input.workspaceId,
-                                userId: input.userId,
-                                organizationId: workspace.organizationId,
+                                if (
+                                    'error' in workspace
+                                    || workspace.deletingAt
+                                    || !canEditWorkspace(workspace.accessLevel)
+                                )
+                                    throw new Error('WORKSPACE_ACCESS_DENIED')
+
+                                const scope = {
+                                    workspaceId: input.workspaceId,
+                                    userId: input.userId,
+                                    organizationId: workspace.organizationId,
+                                }
+                                compositionFences = [
+                                    ...await this.prepareCompositionFences(
+                                        scope,
+                                        current,
+                                        next,
+                                    ),
+                                    ...workspaceTreeRepository().accessFenceOperations({
+                                        ...scope,
+                                        grant: workspace.accessGrant,
+                                    }),
+                                ]
                             }
-                            compositionFences = [
-                                ...await this.prepareCompositionFences(
-                                    scope,
-                                    current,
-                                    next,
-                                ),
-                                ...workspaceTreeRepository().accessFenceOperations({
-                                    ...scope,
-                                    grant: workspace.accessGrant,
-                                }),
-                            ]
-                        }
 
-                        this.preemptHumanTargets(
-                            state,
-                            targets,
-                            actorId,
-                        )
+                            this.preemptHumanTargets(
+                                state,
+                                targets,
+                                actorId,
+                            )
+                            state.revision += 1
 
-                        state.revision += 1
+                            return [writeCanvasRoom(
+                                input.workspaceId,
+                                previous.revision,
+                                state,
+                            ), ...compositionFences]
+                        },
+                    })
 
-                        return [writeCanvasRoom(
-                            input.workspaceId,
-                            previous.revision,
-                            state,
-                        ), ...compositionFences]
-                    },
-                })
+                    if (result.success) {
+                        if (state.revision !== previous.revision)
+                            this.roomChanged(input.workspaceId, state)
 
-                if (result.success) {
-                    if (state.revision !== previous.revision)
-                        this.roomChanged(input.workspaceId, state)
+                        if (!isPublicStateEqual(previous, state))
+                            await this.publish(
+                                input.workspaceId,
+                                state,
+                                result.canvasStateUpdatedAt,
+                            )
 
-                    if (!isPublicStateEqual(previous, state))
-                        await this.publish(
-                            input.workspaceId,
-                            state,
-                            result.canvasStateUpdatedAt,
-                        )
+                        return result
+                    }
 
-                    return result
+                    if (
+                        result.currentCanvasStateUpdatedAt === undefined
+                        || result.currentCanvasStateUpdatedAt !== (input.expectedCanvasStateUpdatedAt ?? input.expectedUpdatedAt)
+                    )
+                        return result
+
+                    await delay(Math.random() * 20)
                 }
 
-                if (result.currentCanvasStateUpdatedAt !== (input.expectedCanvasStateUpdatedAt ?? input.expectedUpdatedAt))
-                    return result
-
-                await delay(Math.random() * 20)
-            }
-
-            throw new Error('CANVAS_COLLABORATION_BUSY')
-        })
+                throw new Error('CANVAS_COLLABORATION_BUSY')
+            },
+        )
     }
 
     async joinAgent(agent: CanvasAgentSession): Promise<CanvasCollaborationSnapshot> {
@@ -722,6 +749,7 @@ class CanvasCollaboration {
                 actorId,
                 leaseIds,
             ),
+            ...activeCanvasFences(agent.workspaceId),
             ...await additionalFences?.() ?? [],
         ]
 
@@ -1077,6 +1105,7 @@ class CanvasCollaboration {
         return {
             workspaceId,
             actorId,
+            canvasId: currentCanvasId(workspaceId),
             presenceSequence,
         }
     }
@@ -1303,130 +1332,130 @@ class CanvasCollaboration {
             ]),
         ).digest('hex')
 
-        return await this.operations.run(workspaceId, async () => {
-            for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
-                const workspace = await this.authorize(session, true)
-                const canvasRevision = getCanvasRevision(workspace)
-                const previous = await readCanvasRoom(workspaceId)
-                const state = structuredClone(previous)
-                pruneCanvasRoom(
-                    state,
-                    Date.now(),
-                )
-                const participant = getParticipant(state, actorId)
-                const receipt = state.receipts.find(
-                    item => item.requestId === input.requestId && (
-                        participant.actor.kind === 'agent'
-                            ? item.agentUserId === session.userId
-                            : item.actorId === actorId
-                    ),
-                )
-
-                if (receipt) {
-                    if (
-                        participant.actor.kind === 'human'
-                        && receipt.requestHash !== requestHash
-                    )
-                        throw new Error('CANVAS_REQUEST_ID_REUSED')
-
-                    return this.snapshot(
-                        workspaceId,
-                        actorId,
+        return await this.operations.run(
+            canvasScopeKey(workspaceId),
+            async () => {
+                for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
+                    const workspace = await this.authorize(session, true)
+                    const canvasRevision = getCanvasRevision(workspace)
+                    const previous = await readCanvasRoom(workspaceId)
+                    const state = structuredClone(previous)
+                    pruneCanvasRoom(
                         state,
-                        workspace.canvasState,
-                        canvasRevision,
+                        Date.now(),
                     )
-                }
-
-                if (canvasRevision !== input.baseCanvasRevision)
-                    throw new Error('STALE_CANVAS_STATE')
-
-                const canvasState = applyCanvasChanges(workspace.canvasState, input.changes)
-                const compositionScope = {
-                    userId: session.userId,
-                    workspaceId,
-                    organizationId: workspace.organizationId,
-                }
-
-                const compositionFences = await this.prepareCompositionFences(
-                    compositionScope,
-                    workspace.canvasState,
-                    canvasState,
-                    input.changes.compositionRepairNodeIds,
-                    participant.actor.kind !== 'agent' || approvedUpgradePolicyRevision !== undefined,
-                )
-
-                const targets = changedCanvasTargets(workspace.canvasState, canvasState)
-
-                for (const target of targets)
-                    if (
-                        participant.actor.kind === 'agent'
-                        || input.leases?.[target] !== undefined
+                    const participant = getParticipant(state, actorId)
+                    const receipt = state.receipts.find(
+                        item => item.requestId === input.requestId && (
+                            participant.actor.kind === 'agent'
+                                ? item.agentUserId === session.userId
+                                : item.actorId === actorId
+                        ),
                     )
-                        requireLease(
-                            state,
+
+                    if (receipt) {
+                        if (
+                            participant.actor.kind === 'human'
+                            && receipt.requestHash !== requestHash
+                        )
+                            throw new Error('CANVAS_REQUEST_ID_REUSED')
+
+                        return this.snapshot(
+                            workspaceId,
                             actorId,
-                            target,
-                            input.leases?.[target],
+                            state,
+                            workspace.canvasState,
+                            canvasRevision,
+                        )
+                    }
+
+                    if (canvasRevision !== input.baseCanvasRevision)
+                        throw new Error('STALE_CANVAS_STATE')
+
+                    const canvasState = applyCanvasChanges(workspace.canvasState, input.changes)
+                    const compositionScope = {
+                        userId: session.userId,
+                        workspaceId,
+                        organizationId: workspace.organizationId,
+                    }
+                    const compositionFences = await this.prepareCompositionFences(
+                        compositionScope,
+                        workspace.canvasState,
+                        canvasState,
+                        input.changes.compositionRepairNodeIds,
+                        participant.actor.kind !== 'agent' || approvedUpgradePolicyRevision !== undefined,
+                    )
+                    const targets = changedCanvasTargets(workspace.canvasState, canvasState)
+
+                    for (const target of targets)
+                        if (
+                            participant.actor.kind === 'agent'
+                            || input.leases?.[target] !== undefined
+                        )
+                            requireLease(
+                                state,
+                                actorId,
+                                target,
+                                input.leases?.[target],
+                            )
+
+                    if (participant.actor.kind === 'human')
+                        this.preemptHumanTargets(
+                            state,
+                            targets,
+                            actorId,
                         )
 
-                if (participant.actor.kind === 'human')
-                    this.preemptHumanTargets(
-                        state,
-                        targets,
+                    state.receipts.push({
                         actorId,
-                    )
-
-                state.receipts.push({
-                    actorId,
-                    requestId: input.requestId,
-                    requestHash,
-                    ...(participant.actor.kind === 'agent' ? { agentUserId: session.userId } : {}),
-                })
-                state.receipts = state.receipts.slice(-96)
-                state.revision += 1
-
-                const fences = [...workspaceTreeRepository().accessFenceOperations({
-                    userId: session.userId,
-                    workspaceId,
-                    organizationId: workspace.organizationId,
-                    grant: workspace.accessGrant,
-                }), ...compositionFences, ...(await additionalFences?.()) ?? []]
-                const result = await Workspace.updateCanvasState({
-                    workspaceId,
-                    userId: session.userId,
-                    canvasState,
-                    expectedCanvasStateUpdatedAt: workspace.canvasStateUpdatedAt ?? workspace.updatedAt,
-                    prepareCanvasWrite: () => [writeCanvasRoom(
+                        requestId: input.requestId,
+                        requestHash,
+                        ...(participant.actor.kind === 'agent' ? { agentUserId: session.userId } : {}),
+                    })
+                    state.receipts = state.receipts.slice(-96)
+                    state.revision += 1
+                    const fences = [...workspaceTreeRepository().accessFenceOperations({
+                        userId: session.userId,
                         workspaceId,
-                        previous.revision,
-                        state,
-                    ), ...fences],
-                })
-
-                if (result.success) {
-                    this.roomChanged(workspaceId, state)
-                    const latest = await this.authorize(session, false)
-                    const revision = getCanvasRevision(latest)
-                    this.rememberCanvasRevision(workspaceId, revision)
-
-                    return this.snapshot(
+                        organizationId: workspace.organizationId,
+                        grant: workspace.accessGrant,
+                    }), ...compositionFences, ...(await additionalFences?.()) ?? []]
+                    const result = await Workspace.updateCanvasState({
                         workspaceId,
-                        actorId,
-                        state,
-                        latest.canvasState,
-                        revision,
-                    )
+                        userId: session.userId,
+                        canvasState,
+                        expectedCanvasStateUpdatedAt: workspace.canvasStateUpdatedAt ?? workspace.updatedAt,
+                        prepareCanvasWrite: () => [writeCanvasRoom(
+                            workspaceId,
+                            previous.revision,
+                            state,
+                        ), ...fences],
+                    })
+
+                    if (result.success) {
+                        this.roomChanged(workspaceId, state)
+                        const latest = await this.authorize(session, false)
+                        const revision = getCanvasRevision(latest)
+                        this.rememberCanvasRevision(workspaceId, revision)
+
+                        return this.snapshot(
+                            workspaceId,
+                            actorId,
+                            state,
+                            latest.canvasState,
+                            revision,
+                        )
+                    }
+
+                    if (result.currentCanvasStateUpdatedAt !== canvasRevision)
+                        throw new Error('STALE_CANVAS_STATE')
+
+                    await delay(Math.random() * 20)
                 }
 
-                if (result.currentCanvasStateUpdatedAt !== canvasRevision)
-                    throw new Error('STALE_CANVAS_STATE')
-
-                await delay(Math.random() * 20)
-            }
-
-            throw new Error('CANVAS_COLLABORATION_BUSY')
-        })
+                throw new Error('CANVAS_COLLABORATION_BUSY')
+            },
+        )
     }
 
     private preemptHumanTargets(
@@ -1459,64 +1488,69 @@ class CanvasCollaboration {
         workspaceId: string,
         mutate: (state: CanvasRoomState) => void,
     ): Promise<CanvasRoomState> {
-        return await this.operations.run(workspaceId, async () => {
-            for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
-                const previous = await readCanvasRoom(workspaceId)
-                const state = structuredClone(previous)
-                pruneCanvasRoom(
-                    state,
-                    Date.now(),
-                )
-                mutate(state)
-                pruneCanvasRoom(
-                    state,
-                    Date.now(),
-                )
-
-                if (isDeepStrictEqual(previous, state))
-                    return state
-
-                state.revision += 1
-
-                try {
-                    await dynamoDBService.transactWrite({
-                        operations: [writeCanvasRoom(
-                            workspaceId,
-                            previous.revision,
-                            state,
-                        ), activeWorkspaceCondition(workspaceId)],
-                        logConditionalCheckFailures: false,
-                        origin: 'canvas-collaboration:write',
-                    })
-                } catch (error) {
-                    if (
-                        !isTransactionConditionalCheckFailure(error)
-                        && !isCanvasTransactionConflict(error)
+        return await this.operations.run(
+            canvasScopeKey(workspaceId),
+            async () => {
+                for (let attempt = 0; attempt < ROOM_RETRY_LIMIT; attempt += 1) {
+                    const previous = await readCanvasRoom(workspaceId)
+                    const state = structuredClone(previous)
+                    pruneCanvasRoom(
+                        state,
+                        Date.now(),
                     )
-                        throw error
+                    mutate(state)
+                    pruneCanvasRoom(
+                        state,
+                        Date.now(),
+                    )
 
-                    await delay(Math.random() * 20)
+                    if (isDeepStrictEqual(previous, state))
+                        return state
 
-                    continue
+                    state.revision += 1
+
+                    try {
+                        await dynamoDBService.transactWrite({
+                            operations: [writeCanvasRoom(
+                                workspaceId,
+                                previous.revision,
+                                state,
+                            ), workspaceCanvasParentFence(workspaceId), ...activeCanvasFences(workspaceId)],
+                            logConditionalCheckFailures: false,
+                            origin: 'canvas-collaboration:write',
+                        })
+                    } catch (error) {
+                        if (
+                            !isTransactionConditionalCheckFailure(error)
+                            && !isCanvasTransactionConflict(error)
+                        )
+                            throw error
+
+                        await delay(Math.random() * 20)
+
+                        continue
+                    }
+
+                    this.roomChanged(workspaceId, state)
+
+                    if (!isPublicStateEqual(previous, state))
+                        await this.publish(workspaceId, state)
+
+                    return state
                 }
 
-                this.roomChanged(workspaceId, state)
-
-                if (!isPublicStateEqual(previous, state))
-                    await this.publish(workspaceId, state)
-
-                return state
-            }
-
-            throw new Error('CANVAS_COLLABORATION_BUSY')
-        })
+                throw new Error('CANVAS_COLLABORATION_BUSY')
+            },
+        )
     }
 
     private async readRouting(
         workspaceId: string,
         requireFresh: boolean,
     ): Promise<CanvasRoomState> {
-        const cached = this.roomRouting.get(workspaceId)
+        const cached = this.roomRouting.get(
+            canvasScopeKey(workspaceId),
+        )
 
         if (
             !requireFresh
@@ -1538,6 +1572,7 @@ class CanvasCollaboration {
         this.rememberRouting(workspaceId, state)
         this.presence.invalidateRoom({
             workspaceId,
+            canvasId: currentCanvasId(workspaceId),
             roomRevision: state.revision,
         })
     }
@@ -1546,7 +1581,9 @@ class CanvasCollaboration {
         workspaceId: string,
         revision: number,
     ): void {
-        const cached = this.roomRouting.get(workspaceId)
+        const cached = this.roomRouting.get(
+            canvasScopeKey(workspaceId),
+        )
 
         if (
             cached
@@ -1567,7 +1604,9 @@ class CanvasCollaboration {
         workspaceId: string,
         state: CanvasRoomState,
     ): void {
-        const minimumRevision = this.roomRouting.get(workspaceId)?.minimumRevision ?? 0
+        const minimumRevision = this.roomRouting.get(
+            canvasScopeKey(workspaceId),
+        )?.minimumRevision ?? 0
 
         if (minimumRevision > state.revision)
             return
@@ -1586,8 +1625,13 @@ class CanvasCollaboration {
         workspaceId: string,
         cached: CachedRoom,
     ): void {
-        this.roomRouting.delete(workspaceId)
-        this.roomRouting.set(workspaceId, cached)
+        this.roomRouting.delete(
+            canvasScopeKey(workspaceId),
+        )
+        this.roomRouting.set(
+            canvasScopeKey(workspaceId),
+            cached,
+        )
 
         if (this.roomRouting.size > ROUTING_CACHE_LIMIT)
             this.roomRouting.delete(this.roomRouting.keys().next().value!)
@@ -1598,7 +1642,9 @@ class CanvasCollaboration {
         actorId: string,
         state: CanvasRoomState,
         canvasState?: CanvasState,
-        canvasRevision = this.canvasRevisions.get(workspaceId) ?? 0,
+        canvasRevision = this.canvasRevisions.get(
+            canvasScopeKey(workspaceId),
+        ) ?? 0,
     ): CanvasCollaborationSnapshot {
         const event = this.event(
             workspaceId,
@@ -1649,7 +1695,9 @@ class CanvasCollaboration {
     private async publish(
         workspaceId: string,
         state: CanvasRoomState,
-        canvasRevision = this.canvasRevisions.get(workspaceId) ?? 0,
+        canvasRevision = this.canvasRevisions.get(
+            canvasScopeKey(workspaceId),
+        ) ?? 0,
         canvasState?: CanvasState,
     ): Promise<void> {
         await this.presence.publishToParticipants(
@@ -1667,13 +1715,20 @@ class CanvasCollaboration {
         workspaceId: string,
         revision: number,
     ): void {
-        const previous = this.canvasRevisions.get(workspaceId) ?? 0
+        const previous = this.canvasRevisions.get(
+            canvasScopeKey(workspaceId),
+        ) ?? 0
 
         if (previous >= revision)
             return
 
-        this.canvasRevisions.delete(workspaceId)
-        this.canvasRevisions.set(workspaceId, revision)
+        this.canvasRevisions.delete(
+            canvasScopeKey(workspaceId),
+        )
+        this.canvasRevisions.set(
+            canvasScopeKey(workspaceId),
+            revision,
+        )
 
         if (this.canvasRevisions.size > 2_048)
             this.canvasRevisions.delete(this.canvasRevisions.keys().next().value!)

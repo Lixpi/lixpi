@@ -251,6 +251,7 @@ export const contentValues: ContentTheme = {
             },
             workspaceCanvasGlobalComposer: {
                 base: {
+                    rimEffect: 'glass',
                     rimWidth: '1.5px',
                     shadow: `0 3px 14px ${palette.black08}`,
                     borderRadius: '20px',

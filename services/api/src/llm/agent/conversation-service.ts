@@ -1182,6 +1182,8 @@ export class ConversationService {
 
             const turn: ConversationStoredTurn = {
                 turnId,
+                ...(request.canvasId ? { canvasId: request.canvasId } : {}),
+                ...(request.documentId ? { documentId: request.documentId } : {}),
                 clientMessageId: request.clientMessageId,
                 commandSeq,
                 userId,

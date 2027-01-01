@@ -49,6 +49,7 @@ import { insertAiChatThread } from '../plugins/ai-chat-thread/insert-ai-chat-thr
 import {
     createAiPromptInputPlugin,
     type AiPromptInputPluginOptions,
+    type PlainAiPromptInputPluginOptions,
 } from '../plugins/ai-prompt-input/ai-prompt-input-plugin.ts'
 import { chartFeature } from '../plugins/chart/chart.ts'
 import {
@@ -75,14 +76,15 @@ export type EditorChatOptions = {
 
 // The prompt input's model, size, submit and Capability controls, which the
 // host builds from its own components.
-export type PromptControlFactories = Omit<AiPromptInputPluginOptions, 'services' | 'onSubmit' | 'onSubmitError' | 'submitOnEnter' | 'requireReasoningModel' | 'placeholderText'>
+type PromptBehaviorOptions = 'services' | 'onSubmit' | 'onSubmitError' | 'submitOnEnter' | 'requireReasoningModel' | 'placeholderText'
+export type PromptControlFactories = Omit<AiPromptInputPluginOptions, PromptBehaviorOptions>
 
 export type EditorPromptOptions = {
     onSubmit: AiPromptInputPluginOptions['onSubmit']
     onSubmitError?: AiPromptInputPluginOptions['onSubmitError']
     submitOnEnter?: boolean
     requireReasoningModel?: boolean
-    controls: PromptControlFactories
+    controls: PromptControlFactories | Omit<PlainAiPromptInputPluginOptions, PromptBehaviorOptions>
     placeholderText?: string
 }
 

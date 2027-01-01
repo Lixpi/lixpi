@@ -1,6 +1,7 @@
 import {
     WorkspaceCanvasSessionHub,
     normalizeWorkspaceCanvasState,
+    preserveWorkspaceCanvasPresentation,
 } from '@lixpi/canvas-components/workspace/shared'
 import {
     type WebClientRouterService,
@@ -17,6 +18,10 @@ import {
     type CanvasCollaborationEvent,
     type CanvasState,
     type CompositionCanvasNode,
+    type Workspace,
+    type WorkspaceArtifact,
+    type WorkspaceArtifactRequest,
+    type WorkspaceArtifactResult,
 } from '@lixpi/constants'
 
 const { WORKSPACE_SUBJECTS } = NATS_SUBJECTS
@@ -45,20 +50,36 @@ type CompositionReplacement = {
 }
 
 class WorkspaceService {
+    private selection = 0
+
+    private readonly activeCanvasId = (workspaceId: string): string | undefined => {
+        const active = workspaceStore.getData('activeArtifact')
+
+        return workspaceStore.getData('workspaceId') === workspaceId
+            && active?.kind === 'canvas'
+            ? active.id
+            : undefined
+    }
+
     readonly canvasSessions: WorkspaceCanvasSessionHub
     private readonly collaboration = new Map<string, WorkspaceCanvasCollaborationClient>()
 
     constructor(private readonly config: WorkspaceServiceConfig) {
         this.canvasSessions = new WorkspaceCanvasSessionHub(
-            () => createWorkspacePersistencePorts({
+            (_, canvasId) => createWorkspacePersistencePorts({
                 ...config,
-                isCollaborating: workspaceId => this.collaboration.has(workspaceId),
+                canvasId,
+                isCollaborating: workspaceId => this.collaboration.has(workspaceId) && this.collaboration.get(workspaceId)?.canvasId === canvasId,
                 getCollaborationSessionId: workspaceId => {
                     const client = this.collaboration.get(workspaceId)
 
-                    return client?.actorId ? client.sessionId : undefined
+                    return client?.actorId
+                        && client.canvasId === canvasId
+                        ? client.sessionId
+                        : undefined
                 },
             }),
+            this.activeCanvasId,
         )
     }
 
@@ -70,17 +91,20 @@ class WorkspaceService {
             actorId: string,
         ) => void,
     ) {
+        const canvasId = this.activeCanvasId(workspaceId)
+        const session = this.canvasSessions.get(workspaceId)
         const client = new WorkspaceCanvasCollaborationClient(
             auth,
             workspaceId,
             changed,
             async () => {
                 try {
-                    await this.canvasSessions.get(workspaceId).persistence.retryInterruptedWrite()
+                    await session.persistence.retryInterruptedWrite()
                 } catch {
                     // The persistence coordinator already reported the retry failure.
                 }
             },
+            canvasId,
         )
         this.collaboration.set(workspaceId, client)
 
@@ -101,6 +125,107 @@ class WorkspaceService {
         }
     }
 
+    async artifacts(request: WorkspaceArtifactRequest): Promise<WorkspaceArtifactResult> {
+        const {
+            workspaceId,
+            ...artifact
+        } = request
+        const response = (await servicesStore.getData('nats')!.request(
+            artifact.action === 'list' ? WORKSPACE_SUBJECTS.GET_WORKSPACE : WORKSPACE_SUBJECTS.UPDATE_WORKSPACE,
+            {
+                workspaceId,
+                artifact,
+                token: await this.config.auth.getTokenSilently(),
+            },
+            WORKSPACE_ROUTE_LOAD_REQUEST_TIMEOUT_MS,
+        )) as WorkspaceArtifactResult & { error?: string }
+
+        if (
+            response.error
+            || !Array.isArray(response.artifacts)
+        )
+            throw new Error(response.error ?? 'WORKSPACE_ARTIFACTS_UNAVAILABLE')
+
+        return response
+    }
+
+    async openArtifact(
+        workspaceId: string,
+        artifact: WorkspaceArtifact | null,
+    ): Promise<void> {
+        const selection = ++this.selection
+        const current = () => this.selection === selection
+            && workspaceStore.getData('workspaceId') === workspaceId
+            && this.config.router.getRouteParams().workspaceId === workspaceId
+
+        if (!current())
+            return
+
+        const session = this.canvasSessions.get(workspaceId)
+        const canvasId = artifact?.kind === 'canvas' ? artifact.id : undefined
+        const result = (await servicesStore.getData('nats')!.request(
+            WORKSPACE_SUBJECTS.GET_WORKSPACE,
+            {
+                token: await this.config.auth.getTokenSilently(),
+                workspaceId,
+                ...(canvasId ? { canvasId } : {}),
+            },
+            WORKSPACE_ROUTE_LOAD_REQUEST_TIMEOUT_MS,
+        )) as Workspace & { error?: string }
+
+        if (!current())
+            return
+
+        if (
+            result.error
+            || result.workspaceId !== workspaceId
+        )
+            throw new Error(result.error ?? 'WORKSPACE_CHANGED')
+
+        const canvasState = normalizeWorkspaceCanvasState(result.canvasState)
+        const assets = servicesStore.getData('assetService')
+
+        if (canvasId)
+            await assets?.loadWorkspaceAssets(
+                workspaceId,
+                current,
+                canvasState,
+            )
+        else if (artifact) {
+            const document = await assets?.refresh(artifact.id, workspaceId)
+
+            if (
+                !document
+                || 'error' in document
+                || !document.documents.content
+            )
+                throw new Error('DOCUMENT_UNAVAILABLE')
+        }
+
+        if (!current())
+            return
+
+        await session.flush()
+        await session.drain()
+
+        if (!current())
+            return
+
+        const presentation = preserveWorkspaceCanvasPresentation(
+            canvasState,
+            workspaceStore.getData('canvasState'),
+        )
+        workspaceStore.setDataValues({
+            activeArtifact: artifact,
+            canvasState: {
+                ...presentation,
+                viewport: canvasState.viewport,
+            },
+            canvasStateUpdatedAt: result.canvasStateUpdatedAt,
+            updatedAt: result.updatedAt,
+        })
+    }
+
     // `beforePublish` receives the fetched workspace before the store does.
     // Publishing renders the canvas synchronously, so work started there,
     // such as asset requests, goes out first and loads during the render.
@@ -118,6 +243,7 @@ class WorkspaceService {
         if (superseded())
             return
 
+        this.selection += 1
         workspaceStore.beginWorkspaceLoad(workspaceId)
 
         try {
@@ -244,12 +370,13 @@ class WorkspaceService {
         replacement: CompositionReplacement,
         repair: boolean,
     ): Promise<void> {
-        const persistence = this.canvasSessions.get(workspaceId).persistence
-        await persistence.drain()
+        const session = this.canvasSessions.get(workspaceId)
+        await session.drain()
         const client = this.collaboration.get(workspaceId)
 
         if (
             !client
+            || client.canvasId !== session.canvasId
             || workspaceStore.getData('workspaceId') !== workspaceId
         )
             throw new Error('CANVAS_COLLABORATION_UNAVAILABLE')

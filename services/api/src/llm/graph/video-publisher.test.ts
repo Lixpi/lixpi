@@ -111,6 +111,7 @@ const pngSample = Buffer.from([
 const createPublisher = (options: {
     onPipelineContent?: (content: Record<string, unknown>) => void
     assertCurrent?: () => Promise<void>
+    placementCanvasId?: string | null
 } = {}) => {
     const published: Published[] = []
     const nats = {
@@ -131,6 +132,7 @@ const createPublisher = (options: {
         undefined,
         undefined,
         options.assertCurrent,
+        options.placementCanvasId === null ? undefined : options.placementCanvasId ?? 'canvas-1',
     )
 
     return {
@@ -175,6 +177,33 @@ describe('VideoPublisher', () => {
             canvasGeometry,
             generationRun,
         })
+    })
+
+    it('settles and publishes chat video without reserving or attaching a canvas node', async () => {
+        const {
+            publisher,
+            published,
+        } = createPublisher({ placementCanvasId: null })
+        await publisher.pending()
+        await publisher.complete({
+            videoBuffer: mp4Sample,
+            posterBuffer: null,
+            durationSeconds: 5,
+            aspectRatio: '16:9',
+            hasAudio: true,
+            responseId: 'response-1',
+            revisedPrompt: 'animate it',
+            videoModelId: 'veo-3.1-generate-preview',
+        })
+
+        expect(assetStorageMocks.attachGeneratedAssetNode).not.toHaveBeenCalled()
+        expect(assetStorageMocks.settleGeneratedAssetOriginal).toHaveBeenCalledOnce()
+        expect(published.map(event => event.payload.content.status)).toEqual([
+            STREAM_STATUS.VIDEO_PENDING,
+            STREAM_STATUS.VIDEO_COMPLETE,
+        ])
+        expect(published.at(-1)?.payload).not.toHaveProperty('canvasId')
+        expect(published.at(-1)?.payload.content).not.toHaveProperty('canvasGeometry')
     })
 
     it('does not send VIDEO_COMPLETE after the request stops during canvas attachment', async () => {

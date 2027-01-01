@@ -87,9 +87,11 @@ describe('Media Library panel contract', () => {
         expectSourceToContain(panelStyles, '.media-library-panel-images .media-library-inspector')
     })
 
-    it('drives the right side panel surface from the four top-level modes', () => {
+    it('uses the workspace browser for chats and artifacts and keeps contextual detail views separate', () => {
         expectSourceToContain(canvasSource, 'new WorkspaceRightPanel({')
-        expectSourceToContain(canvasSource, 'mountContent: this.outputDetails.mountContent,')
+        expectSourceToContain(canvasSource, 'return this.browser.mount(host, mode)')
+        expectSourceToContain(canvasSource, "mode === 'aiThreads' && !this.aiChatPanelState.generatedOutputDetailsTarget")
+        expectSourceToContain(canvasSource, 'return this.outputDetails.mountContent(host, mode)')
         expectSourceToContain(canvasSource, "mode === 'capabilities'")
         expectSourceToContain(canvasSource, "mode === 'artifacts'")
         expectSourceToContain(canvasSource, "mode === 'media'")
@@ -107,13 +109,12 @@ describe('Media Library panel contract', () => {
         expectSourceToContain(canvasSource, 'onInsertAsset: async (item: AssetMeta) => {')
         expectSourceToContain(canvasSource, 'insertNode: node => this.insertNodeAtViewportCenterInternal(node, {}, false)')
         expectSourceToContain(canvasSource, 'await this.ports.attachAsset({ assetId: item.assetId, nodeId, canvasState: nextState })')
-        expectSourceToContain(workspaceCanvasViewSource, 'importUrl: url => this.actions.importUrl(url)')
+        expectSourceNotToContain(workspaceCanvasViewSource, 'this.actions.importUrl(')
     })
 
     it('supplies URL import and captured workspace ports to the package workflow', () => {
         expectSourceToContain(workspaceCanvasViewSource, 'importUrl: request => importCanvasAssetUrl(auth, request),')
         expectSourceToContain(workspaceCanvasViewSource, 'readScope: () =>')
-        expectSourceToContain(workspaceCanvasViewSource, 'this.isLoaded() && this.renderer && this.canvasState')
-        expectSourceToContain(workspaceCanvasViewSource, 'importUrl: url => this.actions.importUrl(url)')
+        expectSourceToContain(workspaceCanvasViewSource, 'this.isLoaded() && this.snapshot.canvasId !== null && this.renderer && this.canvasState')
     })
 })

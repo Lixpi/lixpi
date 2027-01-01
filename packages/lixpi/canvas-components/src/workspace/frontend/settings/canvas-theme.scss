@@ -181,12 +181,6 @@
     color: var(--canvas-lixpi-menu-trigger-active, var(--canvas-text));
 }
 
-[data-canvas-theme] .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger,
-[data-canvas-theme] .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger:hover,
-[data-canvas-theme] .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger.is-active {
-    background: transparent;
-}
-
 [data-canvas-theme] .ai-prompt-model-menu-trigger-summary {
     color: var(--canvas-lixpi-dropdown-option, var(--canvas-text-muted));
 }
@@ -195,11 +189,6 @@
     border-radius: var(--canvas-lixpi-switch-radius, var(--canvas-control-radius));
     background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised));
     box-shadow: var(--canvas-lixpi-prompt-shadow, var(--canvas-shadow));
-}
-
-[data-canvas-theme] .workspace-canvas-media-mode-panel > .ai-prompt-media-mode-switch {
-    background: transparent;
-    box-shadow: none;
 }
 
 [data-canvas-theme] .sliding-switch-track {

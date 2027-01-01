@@ -50,6 +50,7 @@ const fixture = (verifySource: typeof authorizeConversationSource, identityKey?:
             userId: 'author',
             clientMessageId: 'addressed-message',
             recipientParticipantId: binding.participantId,
+            canvasId: 'submitted-canvas',
             fragment: {
                 type: 'doc',
                 content: [{
@@ -98,6 +99,7 @@ describe('addressed delivery reference selectors', () => {
         expect(reply).toEqual({
             kind: 'deliver-message',
             instruction: 'Use the selected source',
+            artifactTargets: { canvasId: 'submitted-canvas' },
             references: [{
                 referenceId: 1,
                 assetId: 'selected',

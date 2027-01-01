@@ -1,23 +1,17 @@
-@import "@lixpi/ui-primitives/styles/transitions";
-@import "@lixpi/ui-kit/styles/button";
-@import "@lixpi/ui-kit/styles/text-input";
-
+// The row under the window controls that holds the page switch.
 .workspace-canvas,
-.canvas-example-control-stage {
-    --workspace-canvas-action-panel-size: var(--canvas-control-height, 40px);
-    --workspace-canvas-media-mode-panel-width: calc(2 * var(--canvas-control-height, 40px) - 4px);
+.workspace-canvas-pages {
+    --workspace-page-controls-top: calc(max(var(--window-title-bar-inset, 0px), var(--window-title-bar-control-top, 9px) + var(--window-title-bar-control-size, 34px)) + 8px);
 }
 
 .workspace-canvas {
+    // ApplicationPanel sets this inline while the browser panel is docked. The
+    // default keeps a canvas embedded beside another panel from inheriting
+    // that panel's width.
+    --application-panel-right-dock-width: 0px;
     --workspace-canvas-padding-top: 32px;
     --workspace-canvas-padding-inline: 0px;
     --workspace-canvas-padding-bottom: 0px;
-    // Outer height of the bottom-center composer pill.
-    --workspace-canvas-composer-pill-height: calc(var(--canvas-control-height, 40px) + 16px);
-    // Horizontal gap between an action panel and the composer pill.
-    --workspace-canvas-action-panel-gap: 20.28px;
-    // Distance of the composer pill from the canvas bottom edge.
-    --workspace-canvas-action-panel-bottom: 24px;
     --side-panel-resize-handle-z-index: 9990;
     --side-panel-overlay-z-index: 10010;
     --side-panel-backdrop-z-index: 10020;
@@ -29,7 +23,9 @@
     display: flex;
     flex-direction: column;
     position: relative;
+    box-sizing: border-box;
     padding: 0;
+    padding-inline-end: var(--application-panel-right-dock-width);
     overflow: hidden;
     container: workspace-canvas / inline-size;
     font-family: var(--canvas-font-family, inherit);
@@ -40,16 +36,24 @@
 }
 
 .workspace-canvas-pages {
+    // The page switch and its gap. The chat and documents start below it.
+    --workspace-page-controls-height: 38px;
+
     position: relative;
     width: 100%;
     height: 100%;
     overflow: hidden;
 }
 
+.workspace-canvas-pages:has(> .workspace-canvas-follow) {
+    --workspace-page-controls-height: 76px;
+}
+
 .workspace-main-canvas-inactive,
 .workspace-agents-page[inert],
 .workspace-agents-page-content > .workspace-canvas[inert] {
     visibility: hidden;
+    opacity: 0;
     pointer-events: none;
 }
 
@@ -81,7 +85,7 @@
     --workspace-follow-margin: clamp(0px, calc((var(--workspace-follow-available) - var(--workspace-follow-min-viewport)) / 2), 12px);
 
     position: absolute;
-    inset-block-start: calc(max(var(--window-title-bar-inset, 0px), var(--window-title-bar-control-top, 9px) + var(--window-title-bar-control-size, 34px)) + 8px);
+    inset-block-start: var(--workspace-page-controls-top);
     inset-inline-start: calc(var(--workspace-follow-left-inset) + var(--workspace-follow-margin));
     z-index: calc(var(--side-panel-surface-z-index, 10030) + 1);
     inline-size: var(--workspace-follow-width);
@@ -93,12 +97,14 @@
     background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised));
 }
 
-.workspace-canvas-page-switch,
-.workspace-agents-view-switch {
-    --workspace-follow-width: 164px;
+// Wide enough for two equal segments that fit "Agent Configuration".
+.workspace-canvas-page-switch {
+    --workspace-follow-width: 280px;
 }
 
 .workspace-agents-view-switch {
+    --workspace-follow-width: 164px;
+
     label {
         position: absolute;
         inset-block-start: 100%;
@@ -176,166 +182,10 @@
 // Bottom action panels flank the centered "Talk to me" composer pill. They are
 // the shared ui-kit action panel, smaller than the composer and vertically
 // centered on it; these rules only place them.
-.workspace-canvas-left-control-rail {
-    position: absolute;
-    right: calc(50% + min(380px, (100% - 48px) / 2) + var(--workspace-canvas-action-panel-gap));
-    bottom: calc(var(--workspace-canvas-action-panel-bottom) + (var(--workspace-canvas-composer-pill-height) - var(--workspace-canvas-action-panel-size)) / 2);
-    z-index: 9991;
-    display: flex;
-    align-items: center;
-    gap: var(--workspace-canvas-action-panel-gap);
-    height: var(--workspace-canvas-action-panel-size);
-    pointer-events: auto;
-}
-
-.workspace-canvas-action-panel-left {
-    flex: 0 0 auto;
-}
-
-.workspace-canvas-media-mode-panel {
-    position: relative;
-    z-index: 1;
-    width: var(--workspace-canvas-media-mode-panel-width);
-    height: var(--workspace-canvas-action-panel-size);
-    flex: 0 0 var(--workspace-canvas-media-mode-panel-width);
-    border-radius: var(--canvas-lixpi-rail-radius, var(--canvas-control-radius, 9999px));
-    background: var(--canvas-surface-raised, #fff);
-}
-
-.workspace-canvas-media-mode-panel > .ai-prompt-media-mode-switch {
-    position: relative;
-    left: auto;
-    bottom: auto;
-    width: 100%;
-    height: 100%;
-    background: transparent;
-    backdrop-filter: none;
-    box-shadow: none;
-}
-
-// Loads after the shared action panel styles, so these placement rules win.
-.workspace-canvas-right-control-rail {
-    position: absolute;
-    left: calc(50% + min(380px, (100% - 48px) / 2) + var(--workspace-canvas-action-panel-gap));
-    bottom: calc(var(--workspace-canvas-action-panel-bottom) + (var(--workspace-canvas-composer-pill-height) - var(--workspace-canvas-action-panel-size)) / 2);
-    z-index: 9991;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    height: var(--workspace-canvas-action-panel-size);
-    padding: 0;
-    pointer-events: auto;
-    isolation: isolate;
-}
-
-.workspace-canvas-model-menu-hover-background {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    border-radius: inherit;
-    background: transparent;
-    pointer-events: none;
-    transition: hoverTransition(background-color);
-}
-
-.workspace-canvas-model-menu-panel {
-    position: relative;
-    bottom: auto;
-    z-index: 1;
-    display: flex;
-    min-width: 0;
-    height: 100%;
-    flex: 0 1 auto;
-    padding: 0;
-    border-radius: var(--canvas-lixpi-rail-radius, var(--canvas-control-radius, 9999px));
-}
-
-.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger {
-    width: 100%;
-    max-width: 100%;
-    height: 100%;
-    flex: 0 1 auto;
-    border-radius: inherit;
-    background: transparent;
-}
-
-.workspace-canvas-right-control-rail:has(> .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger:hover) > .workspace-canvas-model-menu-hover-background,
-.workspace-canvas-right-control-rail:has(> .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger.is-active) > .workspace-canvas-model-menu-hover-background {
-    background: var(--canvas-surface-hover, var(--ai-prompt-model-menu-trigger-active-background, #eef0f4));
-}
-
-.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger:hover,
-.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger.is-active {
-    background: transparent;
-}
-
-.workspace-floating-toolbar-image-wrapper {
-    position: relative;
-}
-
-// Image submenu — appears above the image button
-.workspace-image-submenu {
-    position: absolute;
-    left: 50%;
-    bottom: calc(100% + 10px);
-    transform: translateX(-50%);
-    z-index: 101;
-    background: var(--canvas-surface-raised, white);
-    border-radius: var(--canvas-panel-radius, 8px);
-    box-shadow: var(--canvas-shadow, 0 2px 12px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.05));
-    padding: 4px;
-    min-width: 180px;
-    white-space: nowrap;
-}
-
-.workspace-image-submenu-error {
-    padding: 8px 12px;
-    margin-bottom: 4px;
-    border-radius: var(--canvas-control-radius, 6px);
-    background: var(--canvas-surface, rgba(220, 38, 38, 0.08));
-    color: var(--canvas-danger, #dc2626);
-    font-size: var(--canvas-font-size, 12px);
-    white-space: normal;
-}
-
-.workspace-image-submenu-option {
-    display: block;
-    width: 100%;
-    padding: 8px 12px;
-    border: none;
-    border-radius: var(--canvas-control-radius, 6px);
-    background: transparent;
-    cursor: pointer;
-    font-size: var(--canvas-font-size, 13px);
-    color: var(--canvas-text, var(--workspace-controls-night-blue));
-    text-align: left;
-    transition: hoverTransition(background, $defaultHoverTransitionDuration);
-
-    &:hover {
-        background: var(--canvas-surface-hover, #f0f0f0);
-    }
-}
-
-.workspace-image-submenu-url-form {
-    padding: 8px;
-}
-
-.workspace-image-submenu-url-input {
-    width: 220px;
-}
-
-.workspace-image-submenu-url-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-// Zoom indicator - bottom-right corner
 .workspace-zoom-indicator {
     position: absolute;
     bottom: 16px;
-    right: 16px;
+    right: calc(var(--application-panel-right-dock-width, 0px) + 16px);
     z-index: 100;
     background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised, rgba(255, 255, 255, 0.9)));
     padding: 6px 7px;
@@ -345,43 +195,4 @@
     color: var(--canvas-text-muted, #555);
     box-shadow: var(--canvas-shadow, 0 1px 5px rgba(0, 0, 0, 0.15));
     pointer-events: none;
-}
-
-.workspace-canvas-right-side-panel-open .workspace-zoom-indicator {
-    right: calc(var(--workspace-right-side-panel-width) + 5px);
-}
-
-// Embedded canvases use their own width when fitting the bottom controls.
-@container workspace-canvas (max-width: 1200px) {
-    .workspace-canvas-left-control-rail,
-    .workspace-canvas-right-control-rail {
-        bottom: calc(var(--workspace-canvas-action-panel-bottom) + var(--workspace-canvas-composer-pill-height) + 12px);
-    }
-
-    .workspace-canvas-left-control-rail {
-        left: 24px;
-        right: auto;
-    }
-
-    .workspace-canvas-right-control-rail {
-        left: auto;
-        right: 24px;
-        width: max-content;
-        min-width: 0;
-        max-width: calc(100% - 148px);
-    }
-
-    .workspace-canvas-global-context-chips:not([hidden]) {
-        margin-bottom: calc(var(--workspace-canvas-action-panel-size) + 12px);
-    }
-
-    .workspace-image-submenu {
-        left: 0;
-        max-width: calc(100cqw - 72px);
-        transform: none;
-    }
-
-    .workspace-image-submenu-url-input {
-        width: min(220px, calc(100cqw - 112px));
-    }
 }

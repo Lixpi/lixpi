@@ -20,6 +20,7 @@ import { AccountRequestContext } from '../services/account-request-context.ts'
 import { getAgentRunnerCustomerId } from '../services/account-orchestration-options.ts'
 import { RunnerAccountIdentity } from '../services/runner-account-identity.ts'
 import { settleMediaGenerationRequestOnCanvas } from '../services/asset-canvas-projection.ts'
+import { withMediaGenerationCanvas } from '../services/media-generation-placement.ts'
 import { settlePersistedAiChatGenerationRequest } from '../prosemirror/ai-chat-stream-assembler.ts'
 import {
     createRunnerInferenceScope,
@@ -49,6 +50,7 @@ export type LlmModule = {
         workspaceId: string
         aiChatThreadId: string
         generationRequestId?: string
+        placementCanvasId?: string
     }) => Promise<void>
     shutdown: () => Promise<void>
     seedCapabilities: () => Promise<void>
@@ -91,6 +93,7 @@ export const createLlmModule = (deps: LlmModuleDeps): LlmModule => {
             assetLeaseHolderId,
             proseMirrorInitialDoc,
             proseMirrorBaseVersion,
+            placementCanvasId,
             ...data
         } = raw
         const accepted = structuredClone({
@@ -114,6 +117,7 @@ export const createLlmModule = (deps: LlmModuleDeps): LlmModule => {
                 assetLeaseHolderId,
                 proseMirrorInitialDoc,
                 proseMirrorBaseVersion,
+                placementCanvasId,
                 inference: scope,
             },
             deps.providerUsage,
@@ -211,16 +215,20 @@ export const createLlmModule = (deps: LlmModuleDeps): LlmModule => {
             )
 
             if (params.generationRequestId) {
+                const coordinates = {
+                    workspaceId: params.workspaceId,
+                    aiChatThreadId: params.aiChatThreadId,
+                    generationRequestId: params.generationRequestId,
+                }
                 const results = await Promise.allSettled([
-                    settleMediaGenerationRequestOnCanvas({
-                        ...params,
-                        generationRequestId: params.generationRequestId,
-                        removeProjectedPendingNodes: true,
-                    }),
-                    settlePersistedAiChatGenerationRequest({
-                        ...params,
-                        generationRequestId: params.generationRequestId,
-                    }),
+                    withMediaGenerationCanvas(
+                        params,
+                        () => settleMediaGenerationRequestOnCanvas({
+                            ...coordinates,
+                            removeProjectedPendingNodes: true,
+                        }),
+                    ),
+                    settlePersistedAiChatGenerationRequest(coordinates),
                 ])
                 const failures = results.filter(result => result.status === 'rejected')
 

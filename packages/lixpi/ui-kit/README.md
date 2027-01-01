@@ -76,6 +76,8 @@ Import `@lixpi/ui-kit/styles/fonts` once to load the same bundled Söhne and Sö
 
 The flat-list row styles follow the Gentelella sidebar layout used by AI Experiments, painted with Lixpi theme roles. Those plain rows run edge to edge with square corners and align their text with section headings. The ProseMirror navigation body owns its separate inset, rounded hover and active treatment, with the image/video switch colors. The documentation navigation wrapper has no padding around that editor, so its block spacing is controlled in one place. The theme's sidebar shadow marks the panel's edge. The resize-handle line is still rendered, but `navigation-resize-handle-width` sets its width to zero for navigation panels, so a theme can bring the line back by changing that one value. The header controls keep their own `components-navigation-header-*` spacing and radius, so the row geometry does not move them.
 
+The [sliding tabs switch](src/components/slidingTabsSwitch/README.md) uses the same sliding indicator as the sidebar selector. Workspace tabs pass a document icon and keep the close button visible. Application panels use a 13px base font and a one-pixel divider along the inner edge.
+
 SlidingSwitch and SlidingTabsSwitch expose `setAppearance(Partial<SlidingSwitchAppearance>)` for track, indicator and state colors, shadows and label typography. ToggleSwitch exposes `setAppearance(Partial<ToggleSwitchAppearance>)` for track, knob and checkmark colors, stroke and disabled opacity, plus `resize`. Appearance changes retain selected or checked state, mounted content, handlers and positional animations. Constructor appearance options keep standalone defaults unchanged.
 
 ## Application themes

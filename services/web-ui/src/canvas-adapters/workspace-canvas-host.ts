@@ -320,6 +320,9 @@ export const createWorkspaceCanvasHost = ({
             } : undefined,
         ).ports,
         workspace: {
+            artifacts: request => servicesStore.getData('workspaceService')!.artifacts(request),
+            activeArtifact: () => workspaceStore.getData('activeArtifact') ?? null,
+            openArtifact: (workspaceId, artifact) => servicesStore.getData('workspaceService')!.openArtifact(workspaceId, artifact),
             organizationId: () => workspaceStore.getData('organizationId'),
             userId: () => auth.userStore.getData('userId'),
             loadingStatus: () => workspaceStore.getMeta('loadingStatus'),

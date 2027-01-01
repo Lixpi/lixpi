@@ -27,6 +27,7 @@ import {
     type TransientMediaMimeType,
 } from '../../services/transient-media-store.ts'
 import { readImageIntrinsicSize } from './image-intrinsic-size.ts'
+import { withMediaGenerationCanvas } from '../../services/media-generation-placement.ts'
 
 export { readImageIntrinsicSize } from './image-intrinsic-size.ts'
 
@@ -86,7 +87,7 @@ const readImageMimeType = (buffer: Buffer): TransientMediaMimeType | null => {
 }
 
 export class ImagePublisher {
-    private pendingCanvasGeometry?: Promise<CanvasGeometryUpdate>
+    private pendingCanvasGeometry?: Promise<CanvasGeometryUpdate | null | undefined>
     private readonly transientMediaStore?: TransientMediaStore
 
     constructor(
@@ -106,6 +107,7 @@ export class ImagePublisher {
         private readonly captureOnly = false,
         private readonly onCapturedPartial?: CapturedImagePartialHandler,
         private readonly assertCurrent?: GeneratedAssetPublicationCheck,
+        private readonly placementCanvasId?: string,
     ) {
         if (generationRun) {
             this.transientMediaStore = new TransientMediaStore(
@@ -133,6 +135,7 @@ export class ImagePublisher {
             {
                 content,
                 conversationAssetId: this.aiChatThreadId,
+                ...(this.placementCanvasId ? { canvasId: this.placementCanvasId } : {}),
             },
         )
         this.onProseMirrorContent?.(content)
@@ -162,15 +165,22 @@ export class ImagePublisher {
 
         const partialBuffer = imageBase64 ? Buffer.from(imageBase64, 'base64') : null
         const intrinsicSize = partialBuffer ? readImageIntrinsicSize(partialBuffer) : null
-        this.pendingCanvasGeometry ??= attachGeneratedAssetNode({
-            assetId,
-            workspaceId: this.workspaceId,
-            kind: 'image',
-            aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
-            generationRun: this.generationRun,
-            conversationAssetId: this.aiChatThreadId,
-            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
-        })
+        const generationRun = this.generationRun
+        this.pendingCanvasGeometry ??= withMediaGenerationCanvas(
+            {
+                workspaceId: this.workspaceId,
+                placementCanvasId: this.placementCanvasId,
+            },
+            () => attachGeneratedAssetNode({
+                assetId,
+                workspaceId: this.workspaceId,
+                kind: 'image',
+                aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
+                generationRun,
+                conversationAssetId: this.aiChatThreadId,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            }),
+        )
         const canvasGeometry = await this.pendingCanvasGeometry
         await this.assertCurrent?.()
 
@@ -181,7 +191,7 @@ export class ImagePublisher {
                 assetId,
                 partialIndex,
                 aiProvider: this.provider,
-                canvasGeometry,
+                ...(canvasGeometry ? { canvasGeometry } : {}),
                 generationRun: this.generationRun,
             })
 
@@ -220,7 +230,7 @@ export class ImagePublisher {
                 partialIndex,
                 aiProvider: this.provider,
                 ...(intrinsicSize ? { aspectRatio: intrinsicSize.width / intrinsicSize.height } : {}),
-                canvasGeometry,
+                ...(canvasGeometry ? { canvasGeometry } : {}),
                 generationRun: this.generationRun,
             })
         } catch {
@@ -286,15 +296,22 @@ export class ImagePublisher {
         })
 
         const intrinsicSize = readImageIntrinsicSize(buffer)
-        const canvasGeometry: CanvasGeometryUpdate = await attachGeneratedAssetNode({
-            assetId: result.assetId,
-            workspaceId: this.workspaceId,
-            kind: 'image',
-            aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
-            generationRun: this.generationRun,
-            conversationAssetId: this.aiChatThreadId,
-            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
-        })
+        const generationRun = this.generationRun
+        const canvasGeometry = await withMediaGenerationCanvas(
+            {
+                workspaceId: this.workspaceId,
+                placementCanvasId: this.placementCanvasId,
+            },
+            () => attachGeneratedAssetNode({
+                assetId: result.assetId,
+                workspaceId: this.workspaceId,
+                kind: 'image',
+                aspectRatio: intrinsicSize ? intrinsicSize.width / intrinsicSize.height : 1,
+                generationRun,
+                conversationAssetId: this.aiChatThreadId,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            }),
+        )
 
         await this.assertCurrent?.()
         debugInfo(
@@ -319,7 +336,7 @@ export class ImagePublisher {
             aiProvider: this.provider,
             imageModelProvider: this.provider,
             imageModelId,
-            canvasGeometry,
+            ...(canvasGeometry ? { canvasGeometry } : {}),
             ...(this.generationRun ? { generationRun: this.generationRun } : {}),
         })
 

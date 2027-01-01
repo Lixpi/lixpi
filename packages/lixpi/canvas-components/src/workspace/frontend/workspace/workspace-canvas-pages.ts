@@ -22,6 +22,9 @@ import {
     type WorkspaceAgentsCanvas,
 } from './workspace-agents-canvas.ts'
 
+// Matches `--workspace-follow-width` on `.workspace-canvas-page-switch`.
+const pageSwitchWidth = 280
+
 type Page = 'main' | 'agents'
 type AgentsPage = 'overview' | 'activity'
 type AgentsActivityMount = {
@@ -127,7 +130,7 @@ class WorkspaceAgentsPage implements AgentsView {
             .append<SVGSVGElement>('svg:svg')
             .attr('width', 164)
             .attr('height', 30)
-            .attr('aria-label', 'Agents canvas view')
+            .attr('aria-label', 'Agent Configuration view')
         this.switcher = createSlidingSwitch<AgentsPage>(
             svg,
             {
@@ -186,7 +189,7 @@ class WorkspaceAgentsPage implements AgentsView {
         const status = message || (busy
             ? 'Saving workspace agent settings.'
             : state?.pending?.blockedReason
-                ? 'The editor who requested this change must reopen the Agents overview to resume it.'
+                ? 'The editor who requested this change must reopen the Agent Configuration overview to resume it.'
                 : phase
                     ? messages[phase]
                     : '')
@@ -340,7 +343,7 @@ export class WorkspaceCanvasPages {
         this.agents = html`
             <section
                 className="workspace-agents-page"
-                aria-label="Agents canvas"
+                aria-label="Agent Configuration"
                 inert
             ></section>
         ` as HTMLElement
@@ -352,22 +355,22 @@ export class WorkspaceCanvasPages {
         )
         const svg = select(switchHost)
             .append<SVGSVGElement>('svg:svg')
-            .attr('width', 164)
+            .attr('width', pageSwitchWidth)
             .attr('height', 30)
-            .attr('aria-label', 'Workspace canvas')
+            .attr('aria-label', 'Workspace page')
         this.switcher = createSlidingSwitch<Page>(
             svg,
             {
                 id: 'workspace-canvas-pages',
                 x: 0,
                 y: 0,
-                width: 164,
+                width: pageSwitchWidth,
                 height: 30,
                 options: [{
-                    label: 'Main',
+                    label: 'Agent',
                     value: 'main',
                 }, {
-                    label: 'Agents',
+                    label: 'Agent Configuration',
                     value: 'agents',
                 }],
                 selectedValue: 'main',
@@ -397,6 +400,10 @@ export class WorkspaceCanvasPages {
             : 'main'
         this.switcher.setValue(page)
         this.main.inert = page !== 'main'
+        this.main.setAttribute(
+            'aria-hidden',
+            String(page !== 'main'),
+        )
         this.main.classList.toggle('workspace-main-canvas-inactive', page !== 'main')
         this.agents.inert = page !== 'agents'
         this.mounted?.setVisible?.(page === 'agents')
@@ -440,7 +447,7 @@ export class WorkspaceCanvasPages {
             }
         } catch {
             if (!signal.aborted)
-                container.replaceChildren(html`<p role="status">The Agents canvas could not load.</p>` as HTMLElement)
+                container.replaceChildren(html`<p role="status">Agent Configuration could not load.</p>` as HTMLElement)
         } finally {
             if (!signal.aborted)
                 this.mounting = false

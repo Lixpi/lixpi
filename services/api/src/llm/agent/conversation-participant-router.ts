@@ -61,6 +61,7 @@ import {
 } from './conversation-model-routing.ts'
 import { ConversationNativeTask } from './conversation-native-task.ts'
 import { ConversationNativeWorkerFundingLineage } from './conversation-session.ts'
+import { conversationArtifactTargets } from './conversation-artifact-targets.ts'
 import {
     type ConversationNativeWorker,
 } from './conversation-native-worker.ts'
@@ -903,6 +904,7 @@ export class ConversationParticipantRouter {
                 conversationSessionKeys.task(intent.taskId!),
             ))!
             const attemptId = conversationAttemptId(intent.intentSeq)
+            const source = task.sourceTurnId ? await this.read<ConversationTurn>(pk, `TURN#${task.sourceTurnId}`) : undefined
             const result = await this.ports.service().submit(
                 {
                     ...base,
@@ -911,6 +913,7 @@ export class ConversationParticipantRouter {
                         conversationTaskInstruction(task, intent),
                     ),
                     references: [],
+                    ...conversationArtifactTargets(source?.userId === userId ? source : undefined),
                     settingsRevision: meta.settingsRevision,
                 },
                 userId,

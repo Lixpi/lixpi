@@ -21,6 +21,7 @@ export {
     type CanvasGenerationRecoveryAccess,
 } from '../capabilities/workspace-canvas/backend/canvas-generation-recovery-tools.ts'
 export type { CanvasComposerAccess } from '../capabilities/workspace-canvas/backend/canvas-composer-ports.ts'
+export type { WorkspaceArtifactToolPorts } from '../capabilities/workspace-canvas/backend/workspace-artifact-tools.ts'
 export {
     createWorkspaceCanvasModule,
     validateCanvasCompositionChanges,

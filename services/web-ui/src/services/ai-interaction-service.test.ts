@@ -216,6 +216,31 @@ describe('AiInteractionService', () => {
         expect(service.pipelineLocalStreamSeq).toBe(3)
     })
 
+    it('relays the placement canvas ID on image completion and omits it for chat-only output', () => {
+        const content = {
+            status: STREAM_STATUS.IMAGE_COMPLETE,
+            imageUrl: '/api/assets/asset-1/original',
+            assetId: 'asset-1',
+        }
+
+        service.onChatMessageResponse({ content })
+        service.onChatMessageResponse({
+            content,
+            canvasId: 'named-canvas',
+        })
+
+        const [chatOnly, placed] = receiveSegmentMock.mock.calls
+        expect(chatOnly?.[0]).toMatchObject({
+            type: 'image_complete',
+            assetId: 'asset-1',
+        })
+        expect(chatOnly?.[0]).not.toHaveProperty('canvasId')
+        expect(placed?.[0]).toMatchObject({
+            type: 'image_complete',
+            canvasId: 'named-canvas',
+        })
+    })
+
     it('handles context relevance events and image/media branches', () => {
         service.onChatMessageResponse({
             content: {

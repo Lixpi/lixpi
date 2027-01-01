@@ -45,6 +45,7 @@ import {
     removeMediaGenerationOperationNodes,
     updateMediaGenerationOperationNode,
 } from './media-generation-operation-projection.ts'
+import { withMediaGenerationCanvas } from './media-generation-placement.ts'
 
 export const MEDIA_GENERATION_CHECKPOINT_SCHEMA_VERSION = 'media-generation-checkpoint-v1'
 const checkpointReferenceKey = (generationRequestId: string): string => `mediaGenerationRequest#${generationRequestId}#checkpoint`
@@ -59,6 +60,7 @@ const getLineageMarkerNodeIds = (lineagePlan: MediaBranchLineagePlan | undefined
 
 const mergeCanvasGeometryUpdates = (
     generationRequestId: string,
+    canvasId: string,
     updates: Array<CanvasGeometryUpdate | null | undefined>,
 ): CanvasGeometryUpdate => {
     const available = updates.filter((update): update is CanvasGeometryUpdate => Boolean(update))
@@ -73,6 +75,7 @@ const mergeCanvasGeometryUpdates = (
     )
 
     return {
+        canvasId,
         generationRequestId,
         layoutRevision: Math.max(...available.map(update => update.layoutRevision)),
         nodes: [...byNodeId.values()],
@@ -295,6 +298,7 @@ export class MediaGenerationRequestService {
     async create({
         generationRequestId = uuid(),
         workspaceId,
+        placementCanvasId,
         organizationId,
         userId,
         conversationAssetId,
@@ -309,6 +313,7 @@ export class MediaGenerationRequestService {
     }: {
         generationRequestId?: string
         workspaceId: string
+        placementCanvasId?: string
         organizationId: string
         userId: string
         conversationAssetId: string
@@ -352,6 +357,7 @@ export class MediaGenerationRequestService {
         const request: MediaGenerationRequest = {
             generationRequestId,
             workspaceId,
+            ...(placementCanvasId ? { placementCanvasId } : {}),
             organizationId,
             userId,
             conversationAssetId,
@@ -362,7 +368,7 @@ export class MediaGenerationRequestService {
             unresolvedBindings,
             resolvedReferences: [],
             runs,
-            plannedCanvasNodeIds: runs.flatMap(
+            plannedCanvasNodeIds: placementCanvasId ? runs.flatMap(
                 run =>
                     [
                         run.operationNodeId,
@@ -370,7 +376,7 @@ export class MediaGenerationRequestService {
                     ].filter((nodeId): nodeId is string => Boolean(nodeId)),
             ).concat(
                 getLineageMarkerNodeIds(initialLineagePlan),
-            ),
+            ) : [],
             revision: 1,
             createdAt: now,
             updatedAt: now,
@@ -382,45 +388,52 @@ export class MediaGenerationRequestService {
         try {
             await MediaGenerationRequestModel.create(request, legacyConversationLeaseId)
             requestCreated = true
-            const mediaCanvasGeometry = await projectMediaGenerationOperationNodes({
-                workspaceId,
-                generationRequestId,
-                runs,
-                bindings,
-                ...(initialLineagePlan ? { lineagePlan: initialLineagePlan } : {}),
-                ...(canvasVisibleArea ? { visibleArea: canvasVisibleArea } : {}),
-            })
-            const lineageCanvasGeometry = initialLineagePlan
-                ? await upsertMediaLineagePlanToCanvas({
-                    workspaceId,
-                    conversationAssetId,
-                    lineagePlan: initialLineagePlan,
-                    ...(canvasVisibleArea ? { canvasVisibleArea } : {}),
-                })
-                : undefined
-            const canvasGeometry = mergeCanvasGeometryUpdates(
-                generationRequestId,
-                [
-                    mediaCanvasGeometry,
-                    lineageCanvasGeometry,
-                ],
-            )
-            await onCanvasGeometryProjected?.(canvasGeometry)
 
-            if (
-                referenceAction
-                && runs[0]
-            ) {
-                await updateMediaGenerationOperationNode({
-                    workspaceId,
-                    operationNodeId: runs[0].operationNodeId,
-                    status: 'action-required',
-                    message: 'Choose which attached Asset the prompt refers to.',
-                    candidateAssetIds: referenceAction.candidateAssetIds,
-                    unresolvedBindingId: referenceAction.bindingId,
-                    requestRevision: request.revision,
+            if (placementCanvasId)
+                await withMediaGenerationCanvas(request, async () => {
+                    const mediaCanvasGeometry = await projectMediaGenerationOperationNodes({
+                        workspaceId,
+                        generationRequestId,
+                        runs,
+                        bindings,
+                        ...(initialLineagePlan ? { lineagePlan: initialLineagePlan } : {}),
+                        ...(canvasVisibleArea ? { visibleArea: canvasVisibleArea } : {}),
+                    })
+                    const lineageCanvasGeometry = initialLineagePlan
+                        ? await upsertMediaLineagePlanToCanvas({
+                            workspaceId,
+                            conversationAssetId,
+                            lineagePlan: initialLineagePlan,
+                            ...(canvasVisibleArea ? { canvasVisibleArea } : {}),
+                        })
+                        : undefined
+
+                    if (
+                        mediaCanvasGeometry
+                        || lineageCanvasGeometry
+                    )
+                        await onCanvasGeometryProjected?.(
+                            mergeCanvasGeometryUpdates(
+                                generationRequestId,
+                                placementCanvasId,
+                                [mediaCanvasGeometry, lineageCanvasGeometry],
+                            ),
+                        )
+
+                    if (
+                        referenceAction
+                        && runs[0]
+                    )
+                        await updateMediaGenerationOperationNode({
+                            workspaceId,
+                            operationNodeId: runs[0].operationNodeId,
+                            status: 'action-required',
+                            message: 'Choose which attached Asset the prompt refers to.',
+                            candidateAssetIds: referenceAction.candidateAssetIds,
+                            unresolvedBindingId: referenceAction.bindingId,
+                            requestRevision: request.revision,
+                        })
                 })
-            }
 
             await this.events().append({
                 userId,
@@ -439,11 +452,14 @@ export class MediaGenerationRequestService {
         } catch (error) {
             if (requestCreated) {
                 await Promise.allSettled([
-                    removeMediaGenerationOperationNodes({
-                        workspaceId,
-                        generationRequestId,
-                        discardUnboundOutputNodes: true,
-                    }),
+                    withMediaGenerationCanvas(
+                        request,
+                        () => removeMediaGenerationOperationNodes({
+                            workspaceId,
+                            generationRequestId,
+                            discardUnboundOutputNodes: true,
+                        }),
+                    ),
                     MediaGenerationRequestModel.delete(request),
                     this.events().purgeRequest({
                         workspaceId,
@@ -556,7 +572,7 @@ export class MediaGenerationRequestService {
             const next = alreadyBound ? request : {
                 ...request,
                 runs: bindings.map(binding => binding.run),
-                plannedCanvasNodeIds: bindings.flatMap(
+                plannedCanvasNodeIds: request.placementCanvasId ? bindings.flatMap(
                     binding =>
                         [
                             binding.operationNodeId,
@@ -564,7 +580,7 @@ export class MediaGenerationRequestService {
                         ].filter((nodeId): nodeId is string => Boolean(nodeId)),
                 ).concat(
                     getLineageMarkerNodeIds(lineagePlan),
-                ),
+                ) : [],
                 revision: request.revision + 1,
                 updatedAt: Date.now(),
             }
@@ -586,13 +602,16 @@ export class MediaGenerationRequestService {
                 }
             }
 
-            await rebindMediaGenerationOperationNodes({
-                workspaceId,
-                generationRequestId,
-                requestRevision: next.revision,
-                bindings,
-                ...(assertCurrent && { assertCurrent }),
-            })
+            await withMediaGenerationCanvas(
+                next,
+                () => rebindMediaGenerationOperationNodes({
+                    workspaceId,
+                    generationRequestId,
+                    requestRevision: next.revision,
+                    bindings,
+                    ...(assertCurrent && { assertCurrent }),
+                }),
+            )
 
             return next
         }
@@ -709,22 +728,25 @@ export class MediaGenerationRequestService {
         const operationNode = next.runs[0]
 
         if (operationNode) {
-            await updateMediaGenerationOperationNode({
-                workspaceId,
-                operationNodeId: operationNode.operationNodeId,
-                status: pendingAction ? 'action-required' : 'in-progress',
-                message: pendingAction
-                    ? 'Choose which attached Asset the prompt refers to.'
-                    : 'Resuming the media request.',
-                ...(pendingAction
-                    ? {
-                        candidateAssetIds: pendingAction.candidateAssetIds,
-                        unresolvedBindingId: pendingAction.bindingId,
-                    }
-                    : {}),
-                requestRevision: next.revision,
-                clearAction: !pendingAction,
-            })
+            await withMediaGenerationCanvas(
+                next,
+                () => updateMediaGenerationOperationNode({
+                    workspaceId,
+                    operationNodeId: operationNode.operationNodeId,
+                    status: pendingAction ? 'action-required' : 'in-progress',
+                    message: pendingAction
+                        ? 'Choose which attached Asset the prompt refers to.'
+                        : 'Resuming the media request.',
+                    ...(pendingAction
+                        ? {
+                            candidateAssetIds: pendingAction.candidateAssetIds,
+                            unresolvedBindingId: pendingAction.bindingId,
+                        }
+                        : {}),
+                    requestRevision: next.revision,
+                    clearAction: !pendingAction,
+                }),
+            )
         }
 
         await this.events().append({
@@ -756,12 +778,15 @@ export class MediaGenerationRequestService {
         } = authorized
 
         if (['completed', 'completed-with-errors', 'failed', 'cancelled'].includes(authorized.status)) {
-            await removeMediaGenerationOperationNodes({
-                workspaceId,
-                generationRequestId,
-                terminalStatus: authorized.status === 'cancelled' ? 'cancelled' : 'completed',
-                discardUnboundOutputNodes: true,
-            })
+            await withMediaGenerationCanvas(
+                authorized,
+                () => removeMediaGenerationOperationNodes({
+                    workspaceId,
+                    generationRequestId,
+                    terminalStatus: authorized.status === 'cancelled' ? 'cancelled' : 'completed',
+                    discardUnboundOutputNodes: true,
+                }),
+            )
 
             return authorized
         }
@@ -827,12 +852,15 @@ export class MediaGenerationRequestService {
                 { status: 'cancelled' },
             ),
         })
-        await removeMediaGenerationOperationNodes({
-            workspaceId,
-            generationRequestId,
-            terminalStatus: 'cancelled',
-            discardUnboundOutputNodes: true,
-        })
+        await withMediaGenerationCanvas(
+            next,
+            () => removeMediaGenerationOperationNodes({
+                workspaceId,
+                generationRequestId,
+                terminalStatus: 'cancelled',
+                discardUnboundOutputNodes: true,
+            }),
+        )
         await Promise.all(
             cancelledRuns.map(async run => {
                 if (
@@ -977,15 +1005,18 @@ export class MediaGenerationRequestService {
         const operationNode = request.runs[0]
 
         if (operationNode) {
-            await updateMediaGenerationOperationNode({
-                workspaceId: request.workspaceId,
-                operationNodeId: operationNode.operationNodeId,
-                status: 'action-required',
-                message: 'Choose the attached Asset that should continue as the target branch.',
-                candidateAssetIds: candidates.map(candidate => candidate.assetId),
-                unresolvedBindingId: unresolved.bindingId,
-                requestRevision: next.revision,
-            })
+            await withMediaGenerationCanvas(
+                next,
+                () => updateMediaGenerationOperationNode({
+                    workspaceId: request.workspaceId,
+                    operationNodeId: operationNode.operationNodeId,
+                    status: 'action-required',
+                    message: 'Choose the attached Asset that should continue as the target branch.',
+                    candidateAssetIds: candidates.map(candidate => candidate.assetId),
+                    unresolvedBindingId: unresolved.bindingId,
+                    requestRevision: next.revision,
+                }),
+            )
         }
 
         await this.events().append({
@@ -1068,15 +1099,18 @@ export class MediaGenerationRequestService {
             request: next,
             expectedRevision: request.revision,
         })
-        await updateMediaGenerationOperationNode({
-            workspaceId,
-            operationNodeId: run.operationNodeId,
-            status: 'action-required',
-            message: problem.detail,
-            problem,
-            requestRevision: next.revision,
-            verificationAssetId: assetIds[0],
-        })
+        await withMediaGenerationCanvas(
+            next,
+            () => updateMediaGenerationOperationNode({
+                workspaceId,
+                operationNodeId: run.operationNodeId,
+                status: 'action-required',
+                message: problem.detail,
+                problem,
+                requestRevision: next.revision,
+                verificationAssetId: assetIds[0],
+            }),
+        )
         await this.events().append({
             userId: request.userId,
             workspaceId,
@@ -1545,7 +1579,7 @@ export class MediaGenerationRequestService {
             // Authorization can fail before the reserved output has an Asset record.
             await updateOperation()
         }
-        const projection = project()
+        const projection = withMediaGenerationCanvas(request, project)
         const event = this.events().append({
             userId: request.userId,
             workspaceId: request.workspaceId,

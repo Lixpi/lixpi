@@ -204,6 +204,8 @@ export type ConversationHumanActionAnswer =
     }
 
 export type ConversationSubmitRequest = ConversationCommandBase & {
+    canvasId?: string
+    documentId?: string
     clientMessageId: string
     fragment: ConversationMessageNode
     references: ConversationReference[]
@@ -261,6 +263,8 @@ export type ConversationAcknowledgement = {
 }
 
 export type ConversationTurn = {
+    canvasId?: string
+    documentId?: string
     turnId: string
     clientMessageId: string
     commandSeq: number

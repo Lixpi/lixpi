@@ -59,6 +59,7 @@ const setup = (
         streamText?: string
         observations?: NativeAgentObservationLog
         retryObservation?: true
+        artifactTargets?: { canvasId?: string; documentId?: string }
     } = {},
 ) => {
     const requests: ConversationParticipantExecutionRequest[] = []
@@ -109,6 +110,7 @@ const setup = (
                         kind: behavior.quotaReceipt ? 'deliver-task' : 'deliver-message',
                         instruction: 'Read the approved file',
                         references: [],
+                        ...(behavior.artifactTargets && { artifactTargets: behavior.artifactTargets }),
                     },
                 }
 
@@ -193,6 +195,17 @@ const setup = (
 }
 
 describe('native participant execution', () => {
+    it('adds the submitted workspace targets to the native harness prompt', async () => {
+        const { executor, start } = setup(false, undefined, false, new Set(), {
+            artifactTargets: { canvasId: 'submitted-canvas', documentId: 'submitted-document' },
+        })
+
+        await executor.offer(delivery)
+        await vi.waitFor(() => expect(start.mock.calls[0]?.[0]).toBe(
+            'Read the approved file\n\nCanvas selected at submission: submitted-canvas.\nStandalone document selected at submission: submitted-document.',
+        ))
+    })
+
     it('holds the original lease and MCP grant for known work after the parent result', async () => {
         const observations = new NativeAgentObservationLog('codex')
         observations.bind(session.resumeHandle)

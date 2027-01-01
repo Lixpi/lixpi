@@ -32,7 +32,11 @@ import { AccountRequestContext } from '../services/account-request-context.ts'
 import AssetModel, { buildAssetScopeAndOwnerKey } from '../models/asset.ts'
 import BlobModel from '../models/blob.ts'
 import Organization from '../models/organization.ts'
-import Workspace from '../models/workspace.ts'
+import Workspace, { assertRevision2CanvasStorage } from '../models/workspace.ts'
+import {
+    WorkspaceArchiveArtifacts,
+    type ArchiveArtifact,
+} from '../services/workspace-archive-artifacts.ts'
 import { getAssetRequesterContext } from '../services/asset-requester-context.ts'
 import AssetDocumentService from '../services/asset-document-service.ts'
 import {
@@ -71,6 +75,7 @@ type Revision2Manifest = {
     workspace: {
         name: string
         canvasState: CanvasState
+        artifacts: ArchiveArtifact[]
         createdAt: number
         updatedAt: number
     }
@@ -463,8 +468,11 @@ const validateRevision2Manifest = (
 
     if (
         typeof candidate.workspace.name !== 'string'
+        || !Array.isArray(candidate.workspace.artifacts)
         || !Array.isArray(candidate.workspace.canvasState.nodes)
         || !Array.isArray(candidate.workspace.canvasState.edges)
+        || candidate.workspace.canvasState.nodes.length
+        || candidate.workspace.canvasState.edges.length
         || !Number.isSafeInteger(candidate.workspace.createdAt)
         || !Number.isSafeInteger(candidate.workspace.updatedAt)
     )
@@ -862,42 +870,124 @@ const validateRevision2Manifest = (
             throw new Error(`CANVAS_ASSET_REFERENCE_MISSING:${assetId}`)
     }
 
-    for (const node of candidate.workspace.canvasState.nodes ?? []) {
-        const record = node as unknown as Record<string, unknown>
+    const ids = new Set<string>()
+    const placements = new Map<string, string>()
+    const documentOwners = new Map<string, string>()
+    const assetMap = new Map(
+        candidate.assets.map(asset => [asset.assetId, asset]),
+    )
+    const references = new Map(
+        candidate.references.map(reference => [reference.assetId, reference]),
+    )
 
-        for (const field of ['fileId', 'posterFileId', 'frameFileId', 'src', 'posterSrc', 'referenceId', 'aiChatThreadId']) {
-            if (field in record)
-                throw new Error(`LEGACY_CANVAS_FIELD:${field}`)
+    for (const artifact of candidate.workspace.artifacts) {
+        if (
+            !isUuid(artifact?.id)
+            || ids.has(artifact.id)
+            || typeof artifact.title !== 'string'
+            || !artifact.title.trim()
+            || artifact.title.trim().length > 280
+            || !Number.isSafeInteger(artifact.createdAt)
+            || !Number.isSafeInteger(artifact.updatedAt)
+            || (artifact.conversationAssetId !== undefined && !assetMap.get(artifact.conversationAssetId)?.documents.conversation)
+        )
+            throw new Error('INVALID_WORKSPACE_ARTIFACT')
+
+        ids.add(artifact.id)
+
+        if (artifact.kind === 'document') {
+            const asset = assetMap.get(artifact.id)
+            const reference = references.get(artifact.id)
+
+            if (
+                artifact.canvasState !== undefined
+                || !asset?.documents.content
+                || asset.media
+                || asset.artifact
+                || asset.documents.conversation
+                || !reference?.surfaceIds?.includes(`document#${artifact.id}`)
+                || reference.nodeIds?.length
+            )
+                throw new Error('INVALID_STANDALONE_DOCUMENT')
+
+            continue
         }
 
+        const state = artifact.canvasState
+
         if (
-            'assetId' in node
-            && node.assetId
-            && !assetIds.has(node.assetId)
+            artifact.kind !== 'canvas'
+            || assetIds.has(artifact.id)
+            || !Array.isArray(state?.nodes)
+            || !Array.isArray(state.edges)
+            || !state.viewport
         )
-            throw new Error(`CANVAS_ASSET_MISSING:${node.assetId}`)
+            throw new Error('INVALID_WORKSPACE_CANVAS')
 
-        if (
-            'assetId' in node
-            && node.assetId
-        ) {
-            const reference = candidate.references.find(
-                entry =>
-                    entry.assetId === node.assetId
-                    && entry.type === 'workspace'
-                    && entry.nodeIds?.includes(node.nodeId),
+        assertRevision2CanvasStorage(state)
+
+        for (const assetId of getCanvasAssetIds(state))
+            if (
+                !assetIds.has(assetId)
+                || !referenceAssetIds.has(assetId)
             )
+                throw new Error(`CANVAS_ASSET_REFERENCE_MISSING:${assetId}`)
 
-            if (!reference)
-                throw new Error(`CANVAS_ASSET_REFERENCE_MISSING:${node.assetId}:${node.nodeId}`)
+        const nodes = new Set<string>()
+
+        for (const node of state.nodes) {
+            if (
+                !node.nodeId
+                || nodes.has(node.nodeId)
+            )
+                throw new Error('INVALID_CANVAS_NODE_ID')
+
+            nodes.add(node.nodeId)
+
+            if (
+                !('assetId' in node)
+                || !node.assetId
+            )
+                continue
+
+            const key = `${artifact.id}#${node.nodeId}`
+
+            if (!references.get(node.assetId)?.nodeIds?.includes(key))
+                throw new Error(`CANVAS_ASSET_REFERENCE_MISSING:${node.assetId}:${key}`)
+
+            placements.set(key, node.assetId)
+            const asset = assetMap.get(node.assetId)!
+
+            if (
+                asset.documents.content
+                && !asset.media
+                && !asset.artifact
+                && !asset.documents.conversation
+            ) {
+                const owner = documentOwners.get(node.assetId)
+
+                if (
+                    node.type !== 'document'
+                    || (owner && owner !== artifact.id)
+                )
+                    throw new Error('INVALID_DOCUMENT_PLACEMENT')
+
+                documentOwners.set(node.assetId, artifact.id)
+            }
         }
     }
+
+    for (const reference of candidate.references)
+        if (reference.nodeIds?.some(key => placements.get(key) !== reference.assetId))
+            throw new Error('INVALID_CANVAS_PLACEMENT')
 
     return candidate as Revision2Manifest
 }
 
 const ASSET_ID_FIELDS = new Set([
     'assetId',
+    'canvasId',
+    'artifactId',
     'conversationAssetId',
     'sourceConversationAssetId',
     'parentAssetId',
@@ -1037,6 +1127,18 @@ router.get(
         try {
             const requester = await getAssetRequesterContext(req.user.userId)
             const initialAssetIds = getCanvasAssetIds(req.workspace.canvasState)
+            const artifacts = await new WorkspaceArchiveArtifacts(req.params.workspaceId, req.workspace.organizationId).read()
+
+            for (const artifact of artifacts) {
+                if (artifact.kind === 'document')
+                    initialAssetIds.add(artifact.id)
+
+                if (artifact.conversationAssetId)
+                    initialAssetIds.add(artifact.conversationAssetId)
+
+                if (artifact.canvasState) for (const assetId of getCanvasAssetIds(artifact.canvasState))
+                    initialAssetIds.add(assetId)
+            }
 
             for (const assetId of await getWorkspaceCatalogAssetIds(req.params.workspaceId))
                 initialAssetIds.add(assetId)
@@ -1112,6 +1214,7 @@ router.get(
                 workspace: {
                     name: req.workspace.name,
                     canvasState: req.workspace.canvasState,
+                    artifacts,
                     createdAt: req.workspace.createdAt,
                     updatedAt: req.workspace.updatedAt,
                 },
@@ -1223,6 +1326,32 @@ router.post(
                 manifest.assets.map(asset => [asset.assetId, uuid()]),
             )
             importedAssetCount = assetIdMap.size
+            const archive = new WorkspaceArchiveArtifacts(workspaceId, organizationId)
+            const previous = await archive.read()
+            const previousAssetIds = new Set([
+                ...getCanvasAssetIds(req.workspace.canvasState),
+                ...await getWorkspaceCatalogAssetIds(workspaceId),
+                ...await getWorkspaceReferenceAssetIds(workspaceId),
+            ])
+
+            for (const artifact of manifest.workspace.artifacts)
+                if (artifact.kind === 'canvas')
+                    assetIdMap.set(
+                        artifact.id,
+                        uuid(),
+                    )
+
+            const artifactOperations = archive.replacement(
+                previous,
+                manifest.workspace.artifacts.map(
+                    artifact => ({
+                        ...artifact,
+                        id: assetIdMap.get(artifact.id)!,
+                        conversationAssetId: artifact.conversationAssetId ? assetIdMap.get(artifact.conversationAssetId) : undefined,
+                        canvasState: remapAssetIdsInJson(artifact.canvasState, assetIdMap) as CanvasState | undefined,
+                    }),
+                ),
+            )
             const sourceBlobBytes = new Map<string, Buffer>()
             const remappedDocumentBytes = new Map<string, Buffer>()
 
@@ -1325,15 +1454,20 @@ router.post(
                     documents,
                     importedFromAssetId: sourceAsset.assetId,
                     ...(lineage ? { lineage } : {}),
-                    ...(sourceReference
+                    workspaceReference: sourceReference
                         ? {
-                            workspaceReference: {
-                                workspaceId,
-                                nodeIds: sourceReference.nodeIds,
-                                surfaceIds: sourceReference.surfaceIds?.map(surfaceId => remapSurfaceId(surfaceId, assetIdMap)),
-                            },
+                            workspaceId,
+                            nodeIds: sourceReference.nodeIds?.map(key => {
+                                const separator = key.indexOf('#')
+                                const canvasId = assetIdMap.get(
+                                    key.slice(0, separator),
+                                )!
+
+                                return `${canvasId}${key.slice(separator)}`
+                            }),
+                            surfaceIds: sourceReference.surfaceIds?.map(surfaceId => remapSurfaceId(surfaceId, assetIdMap)),
                         }
-                        : {}),
+                        : undefined,
                 })
                 createdAssetIds.push(assetId)
 
@@ -1377,15 +1511,16 @@ router.post(
             }
 
             const canvasState = remapAssetIdsInJson(manifest.workspace.canvasState, assetIdMap) as CanvasState
-            const previousAssetIds = new Set([
-                ...getCanvasAssetIds(req.workspace.canvasState),
-                ...await getWorkspaceCatalogAssetIds(workspaceId),
-                ...await getWorkspaceReferenceAssetIds(workspaceId),
-            ])
             await Workspace.replaceWorkspaceContent({
                 workspaceId,
                 canvasState,
                 expectedCanvasStateUpdatedAt: req.workspace.canvasStateUpdatedAt,
+                archive: {
+                    operations: artifactOperations,
+                    organizationId,
+                    userId: req.user.userId,
+                    grant: req.workspace.accessGrant,
+                },
             })
             workspaceReplaced = true
 
@@ -1519,7 +1654,7 @@ router.post(
 
             return res.json({
                 success: true,
-                importedAssets: assetIdMap.size,
+                importedAssets: importedAssetCount,
                 ...(cleanupPending ? { cleanupPending: true } : {}),
             })
         } catch (error) {

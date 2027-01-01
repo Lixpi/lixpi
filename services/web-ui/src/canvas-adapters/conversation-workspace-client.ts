@@ -17,6 +17,7 @@ import {
 } from '@lixpi/canvas-components/workspace'
 
 import { servicesStore } from '$src/stores/servicesStore.ts'
+import { workspaceStore } from '$src/stores/workspaceStore.ts'
 import { assetDocumentsStore } from '$src/stores/assetDocumentsStore.ts'
 import {
     type AssetService,
@@ -39,6 +40,17 @@ export class ConversationWorkspaceClient {
         const subjects = NATS_SUBJECTS.CONVERSATION_SUBJECTS
         const configuration = NATS_SUBJECTS.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION
         this.ports = {
+            activeArtifact: workspaceId => {
+                const active = workspaceStore.getData('activeArtifact')
+
+                if (
+                    !active
+                    || workspaceStore.getData('workspaceId') !== workspaceId
+                )
+                    return {}
+
+                return active.kind === 'canvas' ? { canvasId: active.id } : { documentId: active.id }
+            },
             agentConfiguration: {
                 get: request => this.request(
                     configuration.GET,

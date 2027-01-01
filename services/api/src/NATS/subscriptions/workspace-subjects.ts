@@ -1,5 +1,8 @@
 import { createNatsSubscriptions } from '../create-nats-subscriptions.ts'
-import { getNatsSubjectPath } from '@lixpi/constants'
+import {
+    getNatsSubjectPath,
+    type WorkspaceArtifactRequest,
+} from '@lixpi/constants'
 import { createWorkspaceTreeHandlers } from '../../services/workspace-navigation/workspace-tree-handlers.ts'
 import { canvasCollaboration } from '../../services/canvas-collaboration.ts'
 import { canEditWorkspace } from '../../services/workspace-navigation/access.ts'
@@ -8,6 +11,7 @@ import Organization from '../../models/organization.ts'
 import Workspace from '../../models/workspace.ts'
 import { workspaceAgentConfiguration } from '../../llm/agent/workspace-agent-configuration-adapters.ts'
 import { workspaceTreeService } from '../../services/workspace-tree-service.ts'
+import { workspaceArtifacts } from '../../services/workspace-artifacts.ts'
 import {
     manageCompositions,
     resolveWorkspaceComposition,
@@ -15,6 +19,25 @@ import {
 
 const treeHandlers = createWorkspaceTreeHandlers(workspaceTreeService)
 const createWorkspacePath = getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.CREATE_WORKSPACE)
+const updateWorkspacePath = getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.UPDATE_WORKSPACE)
+
+const manageArtifacts = async (data: {
+    user: { userId: string }
+    workspaceId: string
+    artifact: Omit<WorkspaceArtifactRequest, 'workspaceId'>
+}) => {
+    try {
+        return await workspaceArtifacts.execute(
+            data.user.userId,
+            {
+                ...data.artifact,
+                workspaceId: data.workspaceId,
+            },
+        )
+    } catch (error) {
+        return { error: error instanceof Error ? error.message : 'WORKSPACE_ARTIFACT_FAILED' }
+    }
+}
 
 // The workspace tree subjects (the user's tree, create, rename and annotate,
 // move, headings and subtree delete) come from the API workspace domain.
@@ -24,6 +47,7 @@ export const workspaceSubjects = createNatsSubscriptions(
     'workspace',
     {
         ...treeHandlers,
+        [updateWorkspacePath]: async (data: any) => data.artifact ? manageArtifacts(data) : treeHandlers[updateWorkspacePath](data),
         [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.COMPOSITIONS.RESOLVE)]: resolveWorkspaceComposition,
         [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.COMPOSITIONS.MANAGE)]: manageCompositions,
         [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.AGENT_CONFIGURATION.GET)]: async (data: any) =>
@@ -56,6 +80,9 @@ export const workspaceSubjects = createNatsSubscriptions(
             })
         },
         [getNatsSubjectPath(subjects => subjects.WORKSPACE_SUBJECTS.GET_WORKSPACE)]: async (data: any) => {
+            if (data.artifact?.action === 'list')
+                return manageArtifacts(data)
+
             const workspace = await Workspace.getWorkspace({
                 workspaceId: data.workspaceId,
                 userId: data.user.userId,

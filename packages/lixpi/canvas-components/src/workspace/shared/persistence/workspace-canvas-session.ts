@@ -12,6 +12,7 @@ export class WorkspaceCanvasSession {
     constructor(
         readonly workspaceId: string,
         ports: CanvasPersistencePorts,
+        readonly canvasId?: string,
     ) {
         this.persistence = new CanvasPersistenceController(workspaceId, ports)
     }
@@ -95,20 +96,29 @@ export class WorkspaceCanvasSessionHub {
     private readonly sessions = new Map<string, WorkspaceCanvasSession>()
     private closing = false
 
-    constructor(private readonly createPorts: (workspaceId: string) => CanvasPersistencePorts) {}
+    constructor(
+        private readonly createPorts: (
+            workspaceId: string,
+            canvasId?: string,
+        ) => CanvasPersistencePorts,
+        private readonly selectedCanvas?: (workspaceId: string) => string | undefined,
+    ) {}
 
     get(workspaceId: string): WorkspaceCanvasSession {
         if (this.closing)
             throw new Error('Workspace canvas sessions are closing')
 
-        let session = this.sessions.get(workspaceId)
+        const canvasId = this.selectedCanvas?.(workspaceId)
+        const key = JSON.stringify([workspaceId, canvasId])
+        let session = this.sessions.get(key)
 
         if (!session) {
             session = new WorkspaceCanvasSession(
                 workspaceId,
-                this.createPorts(workspaceId),
+                this.createPorts(workspaceId, canvasId),
+                canvasId,
             )
-            this.sessions.set(workspaceId, session)
+            this.sessions.set(key, session)
         }
 
         return session

@@ -88,6 +88,7 @@ import { canEditWorkspace } from '../services/workspace-navigation/access.ts'
 type Scope = {
     accepted: MediaWorkflowData
     userId: string
+    placementCanvasId?: string
     assetLeaseId?: string
     assetLeaseHolderId?: string
     proseMirrorInitialDoc?: object
@@ -220,6 +221,7 @@ export class MediaWorkflowAuthority {
                 organizationId: data.organizationId,
                 workspaceId: data.workspaceId,
                 conversationAssetId: data.aiChatThreadId,
+                placementCanvasId: scope.placementCanvasId,
                 assetLeaseId: scope.assetLeaseId,
                 assetLeaseHolderId: scope.assetLeaseHolderId,
                 proseMirrorInitialDoc: scope.proseMirrorInitialDoc,

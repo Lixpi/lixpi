@@ -555,6 +555,7 @@ export const canvasAgentLayoutPreviewId = (
     workspaceId: string,
     revision: number,
     spec: CanvasAgentLayoutSpec,
+    canvasId?: string,
 ): string => {
     const parameters = spec.operation === 'align'
         ? [spec.alignment]
@@ -564,7 +565,7 @@ export const canvasAgentLayoutPreviewId = (
 
     return createHash('sha256')
         .update(
-            JSON.stringify([workspaceId, revision, spec.operation, spec.nodeIds, parameters]),
+            JSON.stringify([workspaceId, canvasId, revision, spec.operation, spec.nodeIds, parameters]),
         )
         .digest('hex')
 }

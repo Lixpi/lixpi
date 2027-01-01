@@ -7,6 +7,19 @@ import {
 } from 'vitest'
 import { compileThemedStylesheet } from '@lixpi/test-utils/stylesheets'
 
+describe('workspace navigation highlight', () => {
+    it('uses one inset and corner radius for hover, keyboard focus and the active workspace', async () => {
+        const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'workspace-navigation.scss'))
+        const shapes = Array.from(css.matchAll(/([^{}]*> \.nested-list-item-row-underlay)\s*\{([^}]+)\}/g))
+            .filter(([, , body]) => /margin-inline|border-radius/.test(body))
+
+        expect(shapes).toHaveLength(1)
+        expect(shapes[0][1].trim()).toMatch(/\.nested-list-item\[data-item-type=workspace\] > \.nested-list-item-row-underlay$/)
+        expect(shapes[0][2]).toMatch(/margin-inline:\s*8px;/)
+        expect(shapes[0][2]).toMatch(/border-radius:\s*7px;/)
+    })
+})
+
 describe('workspace navigation heading spacing', () => {
     it('removes top spacing only from the first visible heading in a single organization', async () => {
         const css = await compileThemedStylesheet(resolve(import.meta.dirname, 'workspace-navigation.scss'))

@@ -85,12 +85,7 @@ export const createCanvasDefaultsFromPreset = (preset: ApplicationTheme): Canvas
             disabledOpacity: 0.5,
             loadingScrim: loadingScrim(preset.surface.page),
         },
-        selection: {
-            border: 'rgba(176, 173, 224, 0.88)',
-            fill: 'rgba(230, 233, 246, 0.38)',
-            overlayBorder: 'rgba(197, 192, 238, 0.62)',
-            overlayFill: 'rgba(230, 233, 246, 0.42)',
-        },
+        selection: { ...preset.components.canvasSelection },
         effects: preset.name === lixpiLightTheme.name ? createLightEffects() : createCanvasEffectsTheme(),
         connectors: createCanvasConnectorSettings({
             lineDefaultColor: preset.text.muted,

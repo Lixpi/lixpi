@@ -1,20 +1,11 @@
 export const standaloneComponentExamples = [
     {
-        id: 'workspace-document-actions',
-        title: 'Document and image actions',
-        group: 'Document and image actions',
-        summary: 'Create a document or open the image import menu. File and URL imports stay local.',
-        source: 'packages/lixpi/canvas-components/src/workspace/frontend/workspace/workspace-canvas-controls.ts',
-        components: ['WorkspaceCanvasControls'],
-        nodes: [],
-    },
-    {
         id: 'workspace-prompt-controls',
         title: 'Media and model controls',
         group: 'Media and model controls',
         summary: 'Switch between image and video and choose a model to see the model name and aspect ratio.',
-        source: 'packages/lixpi/canvas-components/src/workspace/frontend/composer/workspace-prompt-control-rail.ts',
-        components: ['WorkspacePromptControlRail'],
+        source: 'services/documentation/src/examples/workspace/prompt-control-rail.ts',
+        components: ['PromptControlRail'],
         nodes: [],
     },
     {
@@ -88,9 +79,9 @@ export const workspaceExamples = [
         id: 'workspace-conversation',
         title: 'Prompt input and agentic chat',
         group: 'Input and agentic chat',
-        summary: 'WorkspaceConversationController and WorkspaceConversationPanel with a real transcript editor, private WorkspacePromptComposer draft, native media/model controls, Submit prompt action, and removable WorkspaceContextTrays.',
+        summary: 'WorkspaceConversationController and WorkspaceConversationPanel with a real transcript editor, private WorkspacePromptComposer draft, Submit prompt action, and removable WorkspaceContextTrays.',
         source: 'packages/lixpi/canvas-components/src/workspace/frontend/workspace/workspace-conversation-panel.ts',
-        components: ['WorkspaceConversationController', 'WorkspaceConversationPanel', 'WorkspacePromptComposer', 'WorkspaceContextTrays', 'createAiPromptComposer', 'PromptMediaModeSwitch', 'PromptModelMenuTrigger', 'PromptModelDropdownOptionView', 'PromptSubmitButton'],
+        components: ['WorkspaceConversationController', 'WorkspaceConversationPanel', 'WorkspacePromptComposer', 'WorkspaceContextTrays', 'createAiPromptComposer', 'PromptSubmitButton'],
         nodes: [],
     },
     {

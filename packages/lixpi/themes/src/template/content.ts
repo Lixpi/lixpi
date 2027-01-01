@@ -247,6 +247,7 @@ export type ContentTheme = {
             }
             workspaceCanvasGlobalComposer: {
                 base: {
+                    rimEffect: 'glass' | 'none'
                     rimWidth: string
                     shadow: string
                     borderRadius: string

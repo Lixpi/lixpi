@@ -23,7 +23,16 @@ import {
     canvasCollaboration,
     type CanvasAgentSession,
 } from './canvas-collaboration.ts'
-import { appendCanvasTransactionFences } from './canvas-collaboration-transaction.ts'
+import {
+    appendCanvasTransactionFences,
+    notifyWorkspaceCanvasWrites,
+    observeWorkspaceCanvasWrites,
+} from './canvas-collaboration-transaction.ts'
+import {
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+} from './workspace-canvas-scope.ts'
+import { workspaceCanvasKey } from './workspace-navigation/table-keys.ts'
 
 const mocks = vi.hoisted(() => ({
     workspace: vi.fn(),
@@ -50,11 +59,11 @@ beforeEach(() => {
     vi.clearAllMocks()
     const rows = new Map<string, Record<string, unknown>>()
 
-    mocks.read.mockImplementation(async ({ key }) => rows.get(key.pk))
+    mocks.read.mockImplementation(async ({ key }) => rows.get(JSON.stringify([key.pk, key.sk])))
     mocks.write.mockImplementation(async ({ operations }: { operations: TransactOperation[] }) => {
         for (const operation of operations)
             if (operation.type === 'put')
-                rows.set(operation.item.pk as string, structuredClone(operation.item))
+                rows.set(JSON.stringify([operation.item.pk, operation.item.sk]), structuredClone(operation.item))
     })
     mocks.workspace.mockImplementation(async ({ workspaceId }) => ({
         workspaceId,
@@ -80,6 +89,99 @@ beforeEach(() => {
 })
 
 describe('Canvas collaboration requests', () => {
+    it('routes commit observers by durable key even when another canvas is active', async () => {
+        const received: (string | undefined)[] = []
+        observeWorkspaceCanvasWrites(async ({ workspaceId }) => {
+            await Promise.resolve()
+            received.push(currentCanvasId(workspaceId))
+        })
+
+        try {
+            runWithWorkspaceCanvas('workspace', 'other', () => notifyWorkspaceCanvasWrites(
+                [
+                    {
+                        type: 'update',
+                        tableName: 'tree',
+                        key: workspaceCanvasKey('workspace', 'first'),
+                        updates: { canvasStateUpdatedAt: 11 },
+                    },
+                    {
+                        type: 'update',
+                        tableName: 'tree',
+                        key: workspaceCanvasKey('workspace', 'second'),
+                        expressionAttributeValues: { ':canvasStateUpdatedAt': 12 },
+                    },
+                    {
+                        type: 'update',
+                        tableName: 'workspaces',
+                        key: { workspaceId: 'workspace' },
+                        updates: { canvasStateUpdatedAt: 13 },
+                    },
+                ],
+                'workspaces',
+                'tree',
+            ))
+            await Promise.resolve()
+            expect(received).toEqual(['first', 'second', undefined])
+        } finally {
+            observeWorkspaceCanvasWrites(undefined)
+        }
+    })
+
+    it('keeps participants, camera and ownership independent for the same session on two canvases', async () => {
+        const workspaceId = 'shared-workspace'
+        const first = {
+            workspaceId,
+            canvasId: 'first',
+            sessionId: 'browser',
+        }
+        const second = {
+            ...first,
+            canvasId: 'second',
+        }
+        const joined = await Promise.all(
+            [first, second].map(session => canvasCollaboration.handle('alice', {
+                ...session,
+                action: 'join',
+            })),
+        )
+
+        expect(joined).toMatchObject([
+            { canvasId: 'first' },
+            { canvasId: 'second' },
+        ])
+        await canvasCollaboration.handle('alice', {
+            ...first,
+            action: 'presence',
+            sequence: 1,
+            mainCameraAt: Date.now(),
+            camera: { x: 27, y: 13, zoom: 1 },
+        })
+        const lease = await canvasCollaboration.handle('alice', {
+            ...first,
+            action: 'acquire',
+            target: 'node:shared',
+            requestId: 'request',
+        })
+        expect(lease).toMatchObject({ lease: { target: 'node:shared' } })
+        const collaborator = await canvasCollaboration.handle('bob', {
+            ...first,
+            action: 'join',
+        })
+        expect(collaborator).toMatchObject({
+            actors: expect.arrayContaining([expect.objectContaining({ camera: expect.objectContaining({ x: 27 }) })]),
+            ownership: [{ target: 'node:shared' }],
+        })
+        const other = await canvasCollaboration.handle('alice', {
+            ...second,
+            action: 'join',
+        })
+        expect(other).toMatchObject({
+            actors: [expect.any(Object)],
+            ownership: [],
+        })
+        expect(other).not.toHaveProperty('mainCamera')
+    })
 
     it('validates and fences composition references on ordinary human full-state saves', async () => {
         const workspaceId = 'human-composition'

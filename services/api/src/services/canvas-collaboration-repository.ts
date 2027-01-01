@@ -8,6 +8,7 @@ import {
 } from './canvas-collaboration-state.ts'
 
 import { canvasRoomKey } from './workspace-navigation/table-keys.ts'
+import { currentCanvasId } from './workspace-canvas-scope.ts'
 
 const roomTable = (): string => getDynamoDbTableStageName(
     'WORKSPACE_TREE',
@@ -18,7 +19,10 @@ const roomTable = (): string => getDynamoDbTableStageName(
 export const readCanvasRoom = async (workspaceId: string): Promise<CanvasRoomState> => {
     const result = await dynamoDBService.getItem({
         tableName: roomTable(),
-        key: canvasRoomKey(workspaceId),
+        key: canvasRoomKey(
+            workspaceId,
+            currentCanvasId(workspaceId),
+        ),
         consistentRead: true,
         origin: 'canvas-collaboration:read',
     })
@@ -40,7 +44,10 @@ export const writeCanvasRoom = (
     type: 'put',
     tableName: roomTable(),
     item: {
-        ...canvasRoomKey(workspaceId),
+        ...canvasRoomKey(
+            workspaceId,
+            currentCanvasId(workspaceId),
+        ),
         state,
         revision: state.revision,
     },
@@ -51,21 +58,6 @@ export const writeCanvasRoom = (
             expressionAttributeNames: { '#revision': 'revision' },
             expressionAttributeValues: { ':previous': previousRevision },
         }),
-})
-
-export const activeWorkspaceCondition = (workspaceId: string): TransactOperation => ({
-    type: 'check',
-    tableName: getDynamoDbTableStageName(
-        'WORKSPACES',
-        process.env.ORG_NAME,
-        process.env.STAGE,
-    ),
-    key: { workspaceId },
-    conditionExpression: 'attribute_exists(#workspaceId) AND attribute_not_exists(#deletingAt)',
-    expressionAttributeNames: {
-        '#workspaceId': 'workspaceId',
-        '#deletingAt': 'deletingAt',
-    },
 })
 
 export const canvasLeaseCondition = (
@@ -98,7 +90,10 @@ export const canvasLeaseCondition = (
     return {
         type: 'check',
         tableName: roomTable(),
-        key: canvasRoomKey(workspaceId),
+        key: canvasRoomKey(
+            workspaceId,
+            currentCanvasId(workspaceId),
+        ),
         conditionExpression: conditions.join(' AND '),
         expressionAttributeNames,
         expressionAttributeValues,

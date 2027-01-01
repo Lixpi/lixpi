@@ -1,6 +1,9 @@
-import { LibraryExample } from "./library-example.ts"
-import { ProgressExample, OutputDetailsExample } from "./standalone-examples.ts"
-import { DocumentActionsExample, PromptControlsExample } from "./control-examples.ts"
+import { LibraryExample } from './library-example.ts'
+import {
+    ProgressExample,
+    OutputDetailsExample,
+} from './standalone-examples.ts'
+import { PromptControlsExample } from './control-examples.ts'
 import {
     type ExampleFrame,
 } from '../example-frame.ts'
@@ -26,18 +29,10 @@ export const mountWorkspaceExample = async (
     destroy: () => void
 }> => {
     switch (id) {
-        case 'workspace-document-actions':
-            return new DocumentActionsExample(host)
         case 'workspace-prompt-controls':
             return new PromptControlsExample(host)
         case 'workspace-canvas':
-            return new FullWorkspaceExample(
-                host,
-                {
-                    workspaceControls: false,
-                    fitOnMount: true,
-                },
-            )
+            return new FullWorkspaceExample(host, { fitOnMount: true })
         case 'workspace-documents':
             return new DocumentNodesExample(host)
         case 'workspace-artifacts':

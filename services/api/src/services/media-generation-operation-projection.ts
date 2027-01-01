@@ -24,6 +24,7 @@ import { getGeneratedMediaPreFrameSize } from '@lixpi/canvas-components/workspac
 import { info } from '@lixpi/debug-tools'
 
 import Workspace from '../models/workspace.ts'
+import { currentCanvasId } from './workspace-canvas-scope.ts'
 
 const DEFAULT_OPERATION_DIMENSIONS = {
     width: 360,
@@ -625,6 +626,7 @@ export const projectMediaGenerationOperationNodes = async ({
     )
 
     return {
+        canvasId: currentCanvasId(workspaceId),
         generationRequestId,
         layoutRevision: projection.canvasStateUpdatedAt,
         nodes: nodeSnapshots.map(

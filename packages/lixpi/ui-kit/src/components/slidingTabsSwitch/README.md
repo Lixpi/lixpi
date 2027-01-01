@@ -18,6 +18,7 @@ Appends one SVG group through `slidingSwitch`.
     tabs: {
         label: string
         value: Value
+        icon?: string
         closable?: boolean
         disabled?: boolean
         ariaLabel?: string
@@ -26,6 +27,7 @@ Appends one SVG group through `slidingSwitch`.
     selectedValue?: Value
     className?: string
     minTabWidth?: number
+    closeVisibility?: 'always' | 'hover'
     transition?: {
         durationMs?: number
         minDurationMs?: number
@@ -54,3 +56,4 @@ Returns the underlying sliding switch instance: `{ render, resize, setValue, get
 - Shows each tab close control on the left only while that tab is hovered.
 - Passes slide transition timing through to `slidingSwitch`.
 - The host passes the visible tab strip width. `slidingSwitch` applies `minTabWidth`, computes the scrollable content width, and updates the SVG host on resize.
+- An icon from `@lixpi/ui-kit/svg` sits before the label. Tabs with icons place the close button at the end. Set `closeVisibility` to `always` to keep close buttons visible without hovering.

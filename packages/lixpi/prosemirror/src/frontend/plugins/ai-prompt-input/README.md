@@ -90,7 +90,9 @@ The section-specific flags `useMultipleReasoningModels`, `useMultipleImageModels
 
 The floating prompt exposes its decorative rim through `--ai-prompt-input-ring-width`, with a 4px default. The input wrapper uses that width as its margin, so hosts can align the visible input surface independently of the surrounding rim.
 
-`createAiPromptInputNodeView()` creates the editable wrapper, optional context tray, controls row, model settings trigger, model settings `BubbleMenu`, model configuration rows, and injected submit button. A host may provide `mountMediaModeSwitch()` and `mountModelMenuControl()` to mount those controls next to the composer. Without those hooks, the node view mounts them directly.
+The workspace prompt uses the editable wrapper, optional context tray, Capability controls, composer actions, and submit button. It supplies no model dropdown factories. The plugin selects the plain node view and creates no media mode switch or model menu.
+
+Hosts that supply model dropdown factories use `createAiPromptInputNodeView()`. It adds the model settings trigger, settings popup, model configuration rows, and media mode switch. A configured host may pass `mountMediaModeSwitch()` and `mountModelMenuControl()` to place those controls outside the composer. Configured hosts that omit the mount hooks place the controls inside the composer.
 
 The media-mode control is a 76x40 ui-kit sliding switch. Its two 36x36 option values render `imageIcon` and `videoIcon` without visible text, so the sliding indicator and each value are perfect circles. `settings.aiPromptInput.mediaModeSwitch.styles` supplies the soft-blue track and selected circle, inactive and hover icon colors, and shadow setting. The selected mode stays on the right. Its complete slide-and-swap timeline takes 150 ms, with the swap starting during the final 30% of the initial movement. Each option keeps its explicit generation-mode ARIA label for keyboard and screen-reader use.
 

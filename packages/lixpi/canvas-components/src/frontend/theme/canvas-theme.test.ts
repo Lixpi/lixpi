@@ -55,6 +55,7 @@ describe('canvas theme contract', () => {
             ['danger', '#123456'],
             ['control-font-size', '11px'],
             ['switch-track', 'rgba(1, 2, 3, 0.4)'],
+            ['components-canvas-selection-fill', '#1234561f'],
         ])
         vi.spyOn(window, 'getComputedStyle').mockReturnValue({
             colorScheme: 'light',
@@ -68,9 +69,27 @@ describe('canvas theme contract', () => {
         expect(createCanvasThemeFromCss(root, { inheritPageBackground: true }).colors.background).toBe('#202530')
         expect(fromCss.controls.typography.fontSize).toBe(11)
         expect(fromCss.controls.slidingSwitch.track).toBe('rgba(1, 2, 3, 0.4)')
+        expect(fromCss.selection.fill).toBe('#1234561f')
         expect(fromCss.colors.onAccent).toBe('#202530')
         expect(createCanvasTheme({ colors: { background: '#abcdef' } }).colors.background).toBe('#abcdef')
         expect(new CanvasThemeStore(fromCss).value.colors.background).toBe('transparent')
+    })
+
+    it('keeps the same translucent dark selection in canvas and DOM overlays', () => {
+        const theme = createCanvasDefaultsFromPreset(oneDarkProMarianaTheme)
+        const properties = canvasThemeProperties(theme)
+        expect(properties['--selection-marquee-background-color']).toBe(theme.selection.fill)
+        expect(properties['--selection-overlay-background-color']).toBe(theme.selection.overlayFill)
+
+        for (const color of [theme.selection.fill, theme.selection.overlayFill]) {
+            expect(color).toMatch(/^#[0-9a-f]{8}$/i)
+            const alpha = Number.parseInt(
+                color.slice(-2),
+                16,
+            ) / 255
+            expect(alpha).toBeGreaterThan(0)
+            expect(alpha).toBeLessThan(0.15)
+        }
     })
 
     it('derives the dark loading scrim from the preset and supports a custom scrim', () => {

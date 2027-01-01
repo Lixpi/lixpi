@@ -43,6 +43,9 @@ import AssetModel from '../../models/asset.ts'
 import { canvasCollaboration } from '../../services/canvas-collaboration.ts'
 import { canvasHandoffAccess } from '../../capability-system/canvas-handoff-adapter.ts'
 import { canvasAgentAccess } from '../../capability-system/canvas-agent-adapter.ts'
+import { workspaceArtifactToolPorts } from '../../capability-system/workspace-artifact-tool-adapter.ts'
+import { workspaceArtifacts } from '../../services/workspace-artifacts.ts'
+import { currentCanvasId } from '../../services/workspace-canvas-scope.ts'
 import { capabilityArtifactBackendRegistry } from '../../capability-system/capability-artifacts.ts'
 import  { type ConversationMediaOperations } from './agent-pending-tools.ts'
 
@@ -1828,7 +1831,8 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
     it('tells the model to deliver content in its reply and to change the shared workspace only for a reason', async () => {
         const test = await runtimeFixture()
         fixture.respond.mockResolvedValueOnce(answer('A cat poem.'))
-        const accepted = await test.service.submit(test.request('reply', 'Write a cat poem.'), 'user')
+        const documentId = 'eed5c783-7297-4f91-a391-ff7ef64d924e'
+        const accepted = await test.service.submit({ ...test.request('reply', 'Write a cat poem.'), documentId }, 'user')
 
         expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
         expect(fixture.respond).toHaveBeenCalledOnce()
@@ -1836,6 +1840,12 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         expect(system).toContain('Write what you produce directly in your reply')
         expect(system).toContain('Changing the shared workspace is a separate action that every participant sees.')
         expect(system).toContain('Earlier workspace actions in this conversation served earlier requests and do not set a default for new ones.')
+        expect(system).toContain('Deliver generated media and charts in chat by default.')
+        expect(system).toContain('In a reply, render the chart by writing a fenced code block with language chart')
+        expect(system).toContain('A supplied ID takes priority over the selection captured at message submission.')
+        expect(system).toContain('Use the standalone document tools for documents in the artifact catalog.')
+        expect(system).toContain('No canvas was selected at submission.')
+        expect(system).toContain(`Standalone document selected at submission: ${documentId}.`)
     })
 
     it.each([false, true])('runs a queued turn after provider authorization becomes available, report pickup: %s', async reportPickup => {
@@ -2118,7 +2128,9 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             leaseId: 'geometry-lease',
         })
         const release = vi.spyOn(canvasCollaboration, 'releaseAgentLease').mockResolvedValue()
+        const canvasId = 'e10da84a-c246-438b-9b43-c6d371f3c5a3'
         const commit = vi.spyOn(canvasCollaboration, 'commitAgent').mockImplementation(async (_actor, input, fences) => {
+            expect(currentCanvasId('workspace')).toBe(canvasId)
             await fences?.()
 
             return {
@@ -2130,14 +2142,22 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
                 },
             }
         })
+        vi.spyOn(workspaceArtifacts, 'requireActive').mockResolvedValue({
+            kind: 'canvas',
+            id: canvasId,
+            title: 'Working canvas',
+            createdAt: 1,
+            updatedAt: 1,
+        })
         const workspaceCanvas = createWorkspaceCanvasModule(canvasAgentAccess, {
             storeResource: vi.fn(),
             seedBuiltInCapability: vi.fn(),
-        })
+        }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, workspaceArtifactToolPorts)
         const test = await runtimeFixture([], undefined, {}, [], [], workspaceCanvas)
         const instruction = 'Move the document 40 canvas units right and 25 down.'
         fixture.respond.mockImplementationOnce(async (request: MessageCreateParamsNonStreaming) => {
             expect(JSON.stringify(request.messages)).toContain(instruction)
+            expect(String(request.system)).toContain(`Canvas selected at submission: ${canvasId}`)
             expect(request.tools?.map(tool => tool.name)).toContain('edit_canvas_geometry')
 
             return response([{
@@ -2159,7 +2179,7 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             return answer('Moved the document.')
         })
 
-        const accepted = await test.service.submit(test.request('canvas-geometry-request', instruction), 'user')
+        const accepted = await test.service.submit({ ...test.request('canvas-geometry-request', instruction), canvasId }, 'user')
 
         expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
         expect((await test.meta()).run?.state).toBe('completed')

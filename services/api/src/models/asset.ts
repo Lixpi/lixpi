@@ -32,6 +32,13 @@ import { PROSEMIRROR_SCHEMA_VERSION } from '@lixpi/prosemirror'
 
 import BlobModel, { buildBlobReferenceBatchOperations } from './blob.ts'
 import { ensureOrganizationAssetStorage } from '../services/blob-storage.ts'
+import { workspaceArtifactKey } from '../services/workspace-navigation/table-keys.ts'
+import {
+    canvasReferenceNodeId,
+    currentCanvasId,
+    scopedCanvasItem,
+    workspaceCanvasParentFence,
+} from '../services/workspace-canvas-scope.ts'
 import { enqueueAssetDeletion } from '../services/asset-maintenance-queue.ts'
 
 const {
@@ -871,12 +878,7 @@ const readAssetMutationWorkspace = async (
     operation: 'attach' | 'detach' | 'replace',
 ): Promise<AssetMutationWorkspace | undefined> =>
     (await dynamoDBService.getItem({
-        tableName: getDynamoDbTableStageName(
-            'WORKSPACES',
-            ORG_NAME,
-            STAGE,
-        ),
-        key: { workspaceId },
+        ...scopedCanvasItem(workspaceId),
         consistentRead: true,
         origin: `Asset.${operation}.getWorkspace`,
     })) as AssetMutationWorkspace | undefined
@@ -891,7 +893,10 @@ const assertAssetMutationWorkspace = (
     if (workspace.deletingAt)
         throw new Error('WORKSPACE_DELETING')
 
-    if ((workspace.canvasStateUpdatedAt ?? workspace.updatedAt) !== expectedCanvasStateUpdatedAt)
+    if (
+        typeof workspace.canvasStateUpdatedAt !== 'number'
+        || workspace.canvasStateUpdatedAt !== expectedCanvasStateUpdatedAt
+    )
         throw new Error('STALE_CANVAS_STATE')
 
     return workspace
@@ -924,6 +929,12 @@ export const getWorkspaceMutationOperations = async ({
     )
         throw new Error('ORGANIZATION_BOUNDARY_VIOLATION')
 
+    if (
+        !Number.isSafeInteger(mutation.canvasStateUpdatedAt)
+        || mutation.canvasStateUpdatedAt <= mutation.expectedCanvasStateUpdatedAt
+    )
+        throw new Error('STALE_CANVAS_STATE')
+
     assertSingleAssetMembershipMutation({
         beforeNodes: workspace.canvasState?.nodes ?? [],
         afterNodes: mutation.canvasState.nodes,
@@ -944,7 +955,7 @@ export const getWorkspaceMutationOperations = async ({
     return buildAssetWorkspaceWrite(
         workspaceId,
         mutation,
-        organizationId,
+        workspace.organizationId,
     )
 }
 
@@ -985,21 +996,15 @@ const buildAssetWorkspaceWrite = (
 ): TransactOperation[] => [
     {
         type: 'update',
-        tableName: getDynamoDbTableStageName(
-            'WORKSPACES',
-            ORG_NAME,
-            STAGE,
-        ),
-        key: { workspaceId },
+        ...scopedCanvasItem(workspaceId),
         updates: {
             canvasState: mutation.canvasState,
             canvasStateUpdatedAt: mutation.canvasStateUpdatedAt,
             updatedAt: mutation.canvasStateUpdatedAt,
         },
-        conditionExpression: `(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)${organizationId === undefined ? '' : ' AND #organizationId = :organizationId'}`,
+        conditionExpression: `#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)${organizationId === undefined ? '' : ' AND #organizationId = :organizationId'}`,
         expressionAttributeNames: {
             '#canvasStateUpdatedAt': 'canvasStateUpdatedAt',
-            '#updatedAt': 'updatedAt',
             '#deletingAt': 'deletingAt',
             ...(organizationId === undefined ? {} : { '#organizationId': 'organizationId' }),
         },
@@ -1017,7 +1022,13 @@ const buildAssetWorkspaceWrite = (
         ),
         key: { workspaceId },
         updates: { updatedAt: mutation.canvasStateUpdatedAt },
+        conditionExpression: 'attribute_exists(#workspaceId) AND attribute_not_exists(#deletingAt)',
+        expressionAttributeNames: {
+            '#workspaceId': 'workspaceId',
+            '#deletingAt': 'deletingAt',
+        },
     },
+    workspaceCanvasParentFence(workspaceId, organizationId),
 ]
 
 const buildCanvasPlacementReferenceOperation = (
@@ -1310,6 +1321,355 @@ export const assertAssetComponents = (asset: Asset): void => {
         throw new Error('INVALID_ASSET_DESCRIPTOR')
 }
 
+type WorkspaceDocumentRemoval = {
+    workspaceId: string
+    assetId: string
+    requester: AssetRequesterContext
+}
+
+const isEditableDocument = (asset: Asset): boolean => Boolean(
+    asset.documents.content && !asset.media && !asset.artifact && !asset.documents.conversation,
+)
+
+const publicWorkspaceReference = (
+    workspaceId: string,
+    reference: AssetReference,
+): AssetReference => {
+    const canvasId = currentCanvasId(workspaceId)
+    const prefix = `${canvasId}#`
+
+    return {
+        ...reference,
+        nodeIds: canvasId ? reference.nodeIds?.filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length)) : [],
+    }
+}
+
+const detachWorkspaceReference = async (
+    {
+        assetId,
+        workspaceId,
+        requester,
+        nodeId,
+        surfaceId,
+        workspaceMutation,
+    }: {
+        assetId: string
+        workspaceId: string
+        requester: AssetRequesterContext
+        nodeId?: string
+        surfaceId?: string
+        workspaceMutation?: AssetWorkspaceMutation
+    },
+    deletingCanvas = false,
+): Promise<{
+    success: true
+    deleting: boolean
+} | { error: string }> => {
+    if (
+        !nodeId
+        && !surfaceId
+    )
+        return { error: 'PLACEMENT_REQUIRED' }
+
+    if (
+        nodeId
+        && !workspaceMutation
+        && !deletingCanvas
+    )
+        return { error: 'CANVAS_MUTATION_REQUIRED' }
+
+    const authorized = await getAuthorizedAsset({
+        assetId,
+        requester,
+    })
+
+    if ('error' in authorized)
+        return authorized
+
+    if (!requester.editableWorkspaceIds.includes(workspaceId))
+        return { error: 'PERMISSION_DENIED' }
+
+    const referenceKey = buildAssetWorkspaceReferenceKey(workspaceId)
+    const existing = await getReference(assetId, referenceKey)
+
+    if (!existing)
+        return {
+            success: true,
+            deleting: false,
+        }
+
+    const placementId = nodeId ? canvasReferenceNodeId(workspaceId, nodeId) : undefined
+    const nextNodeIds = (existing.nodeIds ?? []).filter(currentNodeId => currentNodeId !== placementId)
+    const removedSurface = deletingCanvas
+        && !nextNodeIds.length
+        && isEditableDocument(authorized)
+        ? `document#${assetId}`
+        : surfaceId
+    const nextSurfaceIds = (existing.surfaceIds ?? []).filter(currentSurfaceId => currentSurfaceId !== removedSurface)
+
+    if (
+        nextNodeIds.length === (existing.nodeIds ?? []).length
+        && nextSurfaceIds.length === (existing.surfaceIds ?? []).length
+    )
+        return {
+            success: true,
+            deleting: false,
+        }
+
+    const removesReference = nextNodeIds.length === 0 && nextSurfaceIds.length === 0
+    const nextReferenceCount = authorized.referenceCount - (removesReference ? 1 : 0)
+
+    if (nextReferenceCount < 0)
+        return { error: 'REFERENCE_COUNT_CORRUPT' }
+
+    const deleting = nextReferenceCount === 0
+    const now = workspaceMutation?.canvasStateUpdatedAt ?? Date.now()
+    const nextAsset: Asset = {
+        ...authorized,
+        states: deleting
+            ? {
+                ...authorized.states,
+                lifecycle: 'deleting',
+            }
+            : authorized.states,
+        referenceCount: nextReferenceCount,
+        revision: authorized.revision + 1,
+        updatedAt: now,
+    }
+    const workspaceOperations = nodeId
+        && workspaceMutation
+        ? await getWorkspaceMutationOperations({
+            workspaceId,
+            mutation: workspaceMutation,
+            assetId,
+            nodeId,
+            operation: 'detach',
+        })
+        : []
+    const referenceOperation: TransactOperation = removesReference
+        ? {
+            type: 'delete',
+            tableName: assetReferencesTableName(),
+            key: {
+                assetId,
+                referenceKey,
+            },
+            conditionExpression: '#updatedAt = :expectedUpdatedAt',
+            expressionAttributeNames: { '#updatedAt': 'updatedAt' },
+            expressionAttributeValues: { ':expectedUpdatedAt': existing.updatedAt },
+        }
+        : {
+            type: 'put',
+            tableName: assetReferencesTableName(),
+            item: {
+                ...existing,
+                nodeIds: nextNodeIds,
+                surfaceIds: nextSurfaceIds,
+                updatedAt: now,
+            },
+            conditionExpression: '#updatedAt = :expectedUpdatedAt',
+            expressionAttributeNames: { '#updatedAt': 'updatedAt' },
+            expressionAttributeValues: { ':expectedUpdatedAt': existing.updatedAt },
+        }
+
+    await dynamoDBService.transactWrite({
+        operations: [
+            ...(deletingCanvas ? [
+                workspaceCanvasParentFence(workspaceId, authorized.organizationId),
+                {
+                    type: 'check' as const,
+                    ...scopedCanvasItem(workspaceId),
+                    conditionExpression: 'attribute_exists(#deletingAt) AND #organizationId = :organizationId',
+                    expressionAttributeNames: {
+                        '#deletingAt': 'deletingAt',
+                        '#organizationId': 'organizationId',
+                    },
+                    expressionAttributeValues: { ':organizationId': authorized.organizationId },
+                },
+            ] : []),
+            ...workspaceOperations,
+            referenceOperation,
+            {
+                type: 'update',
+                tableName: assetsTableName(),
+                key: { assetId },
+                updates: {
+                    states: nextAsset.states,
+                    referenceCount: nextReferenceCount,
+                    revision: nextAsset.revision,
+                    updatedAt: now,
+                },
+                conditionExpression: '#revision = :expectedRevision AND #referenceCount = :expectedReferenceCount',
+                expressionAttributeNames: {
+                    '#revision': 'revision',
+                    '#referenceCount': 'referenceCount',
+                },
+                expressionAttributeValues: {
+                    ':expectedRevision': authorized.revision,
+                    ':expectedReferenceCount': authorized.referenceCount,
+                },
+            },
+            ...await buildAssetProjectionOperations(nextAsset),
+        ],
+        origin: 'Asset.detachWorkspaceReference',
+    })
+    publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.UPDATED, nextAsset)
+
+    if (deleting) {
+        await enqueueAssetDeletion({
+            organizationId: authorized.organizationId,
+            assetId,
+        })
+    }
+
+    return {
+        success: true,
+        deleting,
+    }
+}
+
+const detachCatalogReference = async (
+    {
+        assetId,
+        requester,
+        expectedRevision,
+    }: {
+        assetId: string
+        requester: AssetRequesterContext
+        expectedRevision?: number
+    },
+    documentWorkspaceId?: string,
+): Promise<{
+    success: true
+    deleting: boolean
+} | { error: string }> => {
+    const authorized = await getAuthorizedAsset({
+        assetId,
+        requester,
+    })
+
+    if ('error' in authorized)
+        return authorized
+
+    if (documentWorkspaceId !== undefined) {
+        if (
+            !requester.editableWorkspaceIds.includes(documentWorkspaceId)
+            || authorized.scope !== 'workspace'
+            || authorized.scopeOwnerId !== documentWorkspaceId
+            || !isEditableDocument(authorized)
+        )
+            return { error: 'PERMISSION_DENIED' }
+
+        const placements = await getReference(
+            assetId,
+            buildAssetWorkspaceReferenceKey(documentWorkspaceId),
+        )
+
+        if (placements?.nodeIds?.length)
+            return {
+                success: true,
+                deleting: false,
+            }
+    } else if (authorized.ownerUserId !== requester.userId)
+        return { error: 'PERMISSION_DENIED' }
+
+    if (
+        expectedRevision !== undefined
+        && expectedRevision !== authorized.revision
+    )
+        return { error: 'REVISION_CONFLICT' }
+
+    const referenceKey = buildAssetCatalogReferenceKey(authorized.scope, authorized.scopeOwnerId)
+    const reference = await getReference(assetId, referenceKey)
+
+    if (!reference)
+        return {
+            success: true,
+            deleting: authorized.referenceCount === 0,
+        }
+
+    const nextReferenceCount = authorized.referenceCount - 1
+
+    if (nextReferenceCount < 0)
+        return { error: 'REFERENCE_COUNT_CORRUPT' }
+
+    const deleting = nextReferenceCount === 0
+    const now = Date.now()
+    const nextAsset: Asset = {
+        ...authorized,
+        states: deleting ? {
+            ...authorized.states,
+            lifecycle: 'deleting',
+        } : authorized.states,
+        referenceCount: nextReferenceCount,
+        revision: authorized.revision + 1,
+        updatedAt: now,
+    }
+    await dynamoDBService.transactWrite({
+        operations: [
+            ...(documentWorkspaceId ? [workspaceCanvasParentFence(documentWorkspaceId, authorized.organizationId)] : []),
+            {
+                type: 'delete',
+                tableName: assetReferencesTableName(),
+                key: {
+                    assetId,
+                    referenceKey,
+                },
+                conditionExpression: '#updatedAt = :expectedUpdatedAt',
+                expressionAttributeNames: { '#updatedAt': 'updatedAt' },
+                expressionAttributeValues: { ':expectedUpdatedAt': reference.updatedAt },
+            },
+            {
+                type: 'update',
+                tableName: assetsTableName(),
+                key: { assetId },
+                updates: {
+                    states: nextAsset.states,
+                    referenceCount: nextReferenceCount,
+                    revision: nextAsset.revision,
+                    updatedAt: now,
+                },
+                conditionExpression: '#revision = :expectedRevision AND #referenceCount = :expectedReferenceCount',
+                expressionAttributeNames: {
+                    '#revision': 'revision',
+                    '#referenceCount': 'referenceCount',
+                },
+                expressionAttributeValues: {
+                    ':expectedRevision': authorized.revision,
+                    ':expectedReferenceCount': authorized.referenceCount,
+                },
+            },
+            {
+                type: 'delete',
+                tableName: assetsMetaTableName(),
+                key: {
+                    scopeAndOwner: buildAssetScopeAndOwnerKey(authorized.scope, authorized.scopeOwnerId),
+                    assetId,
+                },
+            },
+            ...buildAssetSearchDelete(
+                authorized,
+                buildAssetScopeAndOwnerKey(authorized.scope, authorized.scopeOwnerId),
+            ),
+            ...await buildAssetProjectionOperations(nextAsset, { includeBaseScope: false }),
+        ],
+        origin: 'Asset.detachCatalogReference',
+    })
+    publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.UPDATED, nextAsset)
+
+    if (deleting) {
+        await enqueueAssetDeletion({
+            organizationId: authorized.organizationId,
+            assetId,
+        })
+    }
+
+    return {
+        success: true,
+        deleting,
+    }
+}
+
 const AssetModel = {
     create: async (input: CreateAssetInput & {
         assertCurrent?: () => Promise<Extract<TransactOperation, { type: 'check' }> | void>
@@ -1446,7 +1806,12 @@ const AssetModel = {
                 referenceKey: buildAssetWorkspaceReferenceKey(workspaceReference.workspaceId),
                 type: 'workspace' as const,
                 workspaceId: workspaceReference.workspaceId,
-                nodeIds: [...new Set(workspaceReference.nodeIds ?? [])],
+                nodeIds: [...new Set(
+                    // Archive placement IDs have already been validated and remapped across every imported canvas.
+                    importedFromAssetId
+                        ? workspaceReference.nodeIds ?? []
+                        : (workspaceReference.nodeIds ?? []).map(nodeId => canvasReferenceNodeId(workspaceReference.workspaceId!, nodeId)),
+                )],
                 surfaceIds: [...new Set(workspaceReference.surfaceIds ?? [])],
                 createdAt: now,
                 updatedAt: now,
@@ -1872,6 +2237,7 @@ const AssetModel = {
     },
     updateMetadata: async ({
         withWrite,
+        companionOperations = [],
         assetId,
         requester,
         expectedRevision,
@@ -1886,6 +2252,7 @@ const AssetModel = {
         descriptor?: Asset['descriptor']
         depictionMedium?: Asset['depictionMedium']
         withWrite?: <T>(write: () => Promise<T>) => Promise<T>
+        companionOperations?: TransactOperation[]
     }): Promise<Asset | { error: string }> => {
         const authorized = await getAuthorizedAsset({
             assetId,
@@ -1947,6 +2314,7 @@ const AssetModel = {
                 },
                 ...await buildChangedAssetSearchKeyDeletes(authorized, next),
                 ...await buildAssetProjectionOperations(next),
+                ...companionOperations,
             ],
             origin: 'Asset.updateMetadata',
         })
@@ -2924,9 +3292,31 @@ const AssetModel = {
 
             const referenceKey = buildAssetWorkspaceReferenceKey(workspaceId)
             const existing = await getReference(assetId, referenceKey)
+            const placementId = nodeId ? canvasReferenceNodeId(workspaceId, nodeId) : undefined
+
+            if (
+                placementId
+                && isEditableDocument(authorized)
+                && existing?.nodeIds?.some(id => !id.startsWith(`${currentCanvasId(workspaceId)}#`))
+            )
+                return { error: 'DOCUMENT_BELONGS_TO_ANOTHER_CANVAS' }
+
+            const documentFences: TransactOperation[] = placementId
+                && isEditableDocument(authorized)
+                ? [{
+                    type: 'check',
+                    tableName: getDynamoDbTableStageName(
+                        'WORKSPACE_TREE',
+                        ORG_NAME,
+                        STAGE,
+                    ),
+                    key: workspaceArtifactKey(workspaceId, assetId),
+                    conditionExpression: 'attribute_not_exists(pk)',
+                }]
+                : []
             const nextNodeIds = [...new Set([
                 ...(existing?.nodeIds ?? []),
-                ...(nodeId ? [nodeId] : []),
+                ...(placementId ? [placementId] : []),
             ])]
             const nextSurfaceIds = [...new Set([
                 ...(existing?.surfaceIds ?? []),
@@ -2949,7 +3339,7 @@ const AssetModel = {
                     !nodeId
                     || !workspaceMutation
                 )
-                    return existing
+                    return publicWorkspaceReference(workspaceId, existing)
 
                 const workspaceOperations = await getWorkspaceMutationOperations({
                     workspaceId,
@@ -2961,11 +3351,15 @@ const AssetModel = {
                 })
                 const publicationFence = await assertCurrent?.()
                 await dynamoDBService.transactWrite({
-                    operations: publicationFence ? [publicationFence, ...workspaceOperations] : workspaceOperations,
+                    operations: [
+                        ...(publicationFence ? [publicationFence] : []),
+                        ...documentFences,
+                        ...workspaceOperations,
+                    ],
                     origin: 'Asset.attachWorkspaceReference.canvasMutation',
                 })
 
-                return existing
+                return publicWorkspaceReference(workspaceId, existing)
             }
 
             const now = workspaceMutation?.canvasStateUpdatedAt ?? Date.now()
@@ -2999,7 +3393,7 @@ const AssetModel = {
                     assetId,
                     nodeId,
                     operation: 'attach',
-                    allowExistingTargetMembership: Boolean(existing?.nodeIds?.includes(nodeId)),
+                    allowExistingTargetMembership: Boolean(placementId && existing?.nodeIds?.includes(placementId)),
                 })
                 : []
             const workspaceGuardOperations: TransactOperation[] = workspaceOperations.length === 0
@@ -3029,6 +3423,7 @@ const AssetModel = {
                     operations: [
                         ...(publicationFence ? [publicationFence] : []),
                         ...workspaceOperations,
+                        ...documentFences,
                         ...workspaceGuardOperations,
                         {
                             type: 'put',
@@ -3075,7 +3470,7 @@ const AssetModel = {
                 })
                 publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.UPDATED, nextAsset)
 
-                return reference
+                return publicWorkspaceReference(workspaceId, reference)
             } catch (error) {
                 if (!isTransactionConditionalCheckFailure(error))
                     throw error
@@ -3084,166 +3479,8 @@ const AssetModel = {
 
         return { error: 'ASSET_ATTACH_CONFLICT' }
     },
-    detachWorkspaceReference: async ({
-        assetId,
-        workspaceId,
-        requester,
-        nodeId,
-        surfaceId,
-        workspaceMutation,
-    }: {
-        assetId: string
-        workspaceId: string
-        requester: AssetRequesterContext
-        nodeId?: string
-        surfaceId?: string
-        workspaceMutation?: AssetWorkspaceMutation
-    }): Promise<{
-        success: true
-        deleting: boolean
-    } | { error: string }> => {
-        if (
-            !nodeId
-            && !surfaceId
-        )
-            return { error: 'PLACEMENT_REQUIRED' }
-
-        if (
-            nodeId
-            && !workspaceMutation
-        )
-            return { error: 'CANVAS_MUTATION_REQUIRED' }
-
-        const authorized = await getAuthorizedAsset({
-            assetId,
-            requester,
-        })
-
-        if ('error' in authorized)
-            return authorized
-
-        if (!requester.editableWorkspaceIds.includes(workspaceId))
-            return { error: 'PERMISSION_DENIED' }
-
-        const referenceKey = buildAssetWorkspaceReferenceKey(workspaceId)
-        const existing = await getReference(assetId, referenceKey)
-
-        if (!existing)
-            return {
-                success: true,
-                deleting: false,
-            }
-
-        const nextNodeIds = (existing.nodeIds ?? []).filter(currentNodeId => currentNodeId !== nodeId)
-        const nextSurfaceIds = (existing.surfaceIds ?? []).filter(currentSurfaceId => currentSurfaceId !== surfaceId)
-
-        if (
-            nextNodeIds.length === (existing.nodeIds ?? []).length
-            && nextSurfaceIds.length === (existing.surfaceIds ?? []).length
-        )
-            return {
-                success: true,
-                deleting: false,
-            }
-
-        const removesReference = nextNodeIds.length === 0 && nextSurfaceIds.length === 0
-        const nextReferenceCount = authorized.referenceCount - (removesReference ? 1 : 0)
-
-        if (nextReferenceCount < 0)
-            return { error: 'REFERENCE_COUNT_CORRUPT' }
-
-        const deleting = nextReferenceCount === 0
-        const now = workspaceMutation?.canvasStateUpdatedAt ?? Date.now()
-        const nextAsset: Asset = {
-            ...authorized,
-            states: deleting
-                ? {
-                    ...authorized.states,
-                    lifecycle: 'deleting',
-                }
-                : authorized.states,
-            referenceCount: nextReferenceCount,
-            revision: authorized.revision + 1,
-            updatedAt: now,
-        }
-        const workspaceOperations = nodeId
-            && workspaceMutation
-            ? await getWorkspaceMutationOperations({
-                workspaceId,
-                mutation: workspaceMutation,
-                assetId,
-                nodeId,
-                operation: 'detach',
-            })
-            : []
-        const referenceOperation: TransactOperation = removesReference
-            ? {
-                type: 'delete',
-                tableName: assetReferencesTableName(),
-                key: {
-                    assetId,
-                    referenceKey,
-                },
-                conditionExpression: '#updatedAt = :expectedUpdatedAt',
-                expressionAttributeNames: { '#updatedAt': 'updatedAt' },
-                expressionAttributeValues: { ':expectedUpdatedAt': existing.updatedAt },
-            }
-            : {
-                type: 'put',
-                tableName: assetReferencesTableName(),
-                item: {
-                    ...existing,
-                    nodeIds: nextNodeIds,
-                    surfaceIds: nextSurfaceIds,
-                    updatedAt: now,
-                },
-                conditionExpression: '#updatedAt = :expectedUpdatedAt',
-                expressionAttributeNames: { '#updatedAt': 'updatedAt' },
-                expressionAttributeValues: { ':expectedUpdatedAt': existing.updatedAt },
-            }
-
-        await dynamoDBService.transactWrite({
-            operations: [
-                ...workspaceOperations,
-                referenceOperation,
-                {
-                    type: 'update',
-                    tableName: assetsTableName(),
-                    key: { assetId },
-                    updates: {
-                        states: nextAsset.states,
-                        referenceCount: nextReferenceCount,
-                        revision: nextAsset.revision,
-                        updatedAt: now,
-                    },
-                    conditionExpression: '#revision = :expectedRevision AND #referenceCount = :expectedReferenceCount',
-                    expressionAttributeNames: {
-                        '#revision': 'revision',
-                        '#referenceCount': 'referenceCount',
-                    },
-                    expressionAttributeValues: {
-                        ':expectedRevision': authorized.revision,
-                        ':expectedReferenceCount': authorized.referenceCount,
-                    },
-                },
-                ...await buildAssetProjectionOperations(nextAsset),
-            ],
-            origin: 'Asset.detachWorkspaceReference',
-        })
-        publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.UPDATED, nextAsset)
-
-        if (deleting) {
-            await enqueueAssetDeletion({
-                organizationId: authorized.organizationId,
-                assetId,
-            })
-        }
-
-        return {
-            success: true,
-            deleting,
-        }
-    },
+    detachWorkspaceReference: (input: Parameters<typeof detachWorkspaceReference>[0]) => detachWorkspaceReference(input),
+    detachDeletingCanvasReference: (input: WorkspaceDocumentRemoval & { nodeId: string }) => detachWorkspaceReference(input, true),
     replaceCanvasPlacement: async ({
         workspaceId,
         nodeId,
@@ -3335,9 +3572,11 @@ const AssetModel = {
             getReference(assetId, referenceKey),
         ])
 
+        const placementId = canvasReferenceNodeId(workspaceId, nodeId)
+
         if (
-            !previousReference?.nodeIds?.includes(nodeId)
-            || replacementReference?.nodeIds?.includes(nodeId)
+            !previousReference?.nodeIds?.includes(placementId)
+            || replacementReference?.nodeIds?.includes(placementId)
         )
             return { error: 'CANVAS_ASSET_REFERENCE_MISMATCH' }
 
@@ -3347,7 +3586,7 @@ const AssetModel = {
             previousReference.updatedAt + 1,
             (replacementReference?.updatedAt ?? 0) + 1,
         )
-        const remainingNodeIds = previousReference.nodeIds.filter(id => id !== nodeId)
+        const remainingNodeIds = previousReference.nodeIds.filter(id => id !== placementId)
         const removesReference = !remainingNodeIds.length && !previousReference.surfaceIds?.length
         const referenceCount = previous.referenceCount - (removesReference ? 1 : 0)
 
@@ -3386,6 +3625,7 @@ const AssetModel = {
                         ),
                     },
                 },
+                workspace.organizationId,
             ),
             buildCanvasPlacementReferenceOperation(
                 previousReference,
@@ -3402,7 +3642,7 @@ const AssetModel = {
                     referenceKey,
                     type: 'workspace',
                     workspaceId,
-                    nodeIds: [...replacementReference?.nodeIds ?? [], nodeId],
+                    nodeIds: [...replacementReference?.nodeIds ?? [], placementId],
                     surfaceIds: replacementReference?.surfaceIds ?? [],
                     createdAt: replacementReference?.createdAt ?? now,
                     updatedAt: now,
@@ -3426,124 +3666,8 @@ const AssetModel = {
 
         return { success: true }
     },
-    detachCatalogReference: async ({
-        assetId,
-        requester,
-        expectedRevision,
-    }: {
-        assetId: string
-        requester: AssetRequesterContext
-        expectedRevision?: number
-    }): Promise<{
-        success: true
-        deleting: boolean
-    } | { error: string }> => {
-        const authorized = await getAuthorizedAsset({
-            assetId,
-            requester,
-        })
-
-        if ('error' in authorized)
-            return authorized
-
-        if (authorized.ownerUserId !== requester.userId)
-            return { error: 'PERMISSION_DENIED' }
-
-        if (
-            expectedRevision !== undefined
-            && expectedRevision !== authorized.revision
-        )
-            return { error: 'REVISION_CONFLICT' }
-
-        const referenceKey = buildAssetCatalogReferenceKey(authorized.scope, authorized.scopeOwnerId)
-        const reference = await getReference(assetId, referenceKey)
-
-        if (!reference)
-            return {
-                success: true,
-                deleting: authorized.referenceCount === 0,
-            }
-
-        const nextReferenceCount = authorized.referenceCount - 1
-
-        if (nextReferenceCount < 0)
-            return { error: 'REFERENCE_COUNT_CORRUPT' }
-
-        const deleting = nextReferenceCount === 0
-        const now = Date.now()
-        const nextAsset: Asset = {
-            ...authorized,
-            states: deleting ? {
-                ...authorized.states,
-                lifecycle: 'deleting',
-            } : authorized.states,
-            referenceCount: nextReferenceCount,
-            revision: authorized.revision + 1,
-            updatedAt: now,
-        }
-        await dynamoDBService.transactWrite({
-            operations: [
-                {
-                    type: 'delete',
-                    tableName: assetReferencesTableName(),
-                    key: {
-                        assetId,
-                        referenceKey,
-                    },
-                    conditionExpression: '#updatedAt = :expectedUpdatedAt',
-                    expressionAttributeNames: { '#updatedAt': 'updatedAt' },
-                    expressionAttributeValues: { ':expectedUpdatedAt': reference.updatedAt },
-                },
-                {
-                    type: 'update',
-                    tableName: assetsTableName(),
-                    key: { assetId },
-                    updates: {
-                        states: nextAsset.states,
-                        referenceCount: nextReferenceCount,
-                        revision: nextAsset.revision,
-                        updatedAt: now,
-                    },
-                    conditionExpression: '#revision = :expectedRevision AND #referenceCount = :expectedReferenceCount',
-                    expressionAttributeNames: {
-                        '#revision': 'revision',
-                        '#referenceCount': 'referenceCount',
-                    },
-                    expressionAttributeValues: {
-                        ':expectedRevision': authorized.revision,
-                        ':expectedReferenceCount': authorized.referenceCount,
-                    },
-                },
-                {
-                    type: 'delete',
-                    tableName: assetsMetaTableName(),
-                    key: {
-                        scopeAndOwner: buildAssetScopeAndOwnerKey(authorized.scope, authorized.scopeOwnerId),
-                        assetId,
-                    },
-                },
-                ...buildAssetSearchDelete(
-                    authorized,
-                    buildAssetScopeAndOwnerKey(authorized.scope, authorized.scopeOwnerId),
-                ),
-                ...await buildAssetProjectionOperations(nextAsset, { includeBaseScope: false }),
-            ],
-            origin: 'Asset.detachCatalogReference',
-        })
-        publishAssetEvent(NATS_SUBJECTS.ASSET_SUBJECTS.EVENTS.UPDATED, nextAsset)
-
-        if (deleting) {
-            await enqueueAssetDeletion({
-                organizationId: authorized.organizationId,
-                assetId,
-            })
-        }
-
-        return {
-            success: true,
-            deleting,
-        }
-    },
+    detachCatalogReference: (input: Parameters<typeof detachCatalogReference>[0]) => detachCatalogReference(input),
+    detachWorkspaceDocumentCatalog: (input: WorkspaceDocumentRemoval) => detachCatalogReference(input, input.workspaceId),
     removeWorkspaceReferenceForImport: async ({
         assetId,
         workspaceId,

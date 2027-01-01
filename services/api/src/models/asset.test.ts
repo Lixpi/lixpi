@@ -25,6 +25,8 @@ vi.mock('../services/asset-maintenance-queue.ts', () => ({
     enqueueAssetDeletion: vi.fn(),
 }))
 
+import { runWithWorkspaceCanvas } from '../services/workspace-canvas-scope.ts'
+import { workspaceCanvasKey } from '../services/workspace-navigation/table-keys.ts'
 import BlobModel, { buildBlobReferenceBatchOperations } from './blob.ts'
 import AssetModel, {
     buildAssetSearchRecord,
@@ -32,6 +34,18 @@ import AssetModel, {
     buildAssetWorkspaceReferenceKey,
     normalizeAssetTitle,
 } from './asset.ts'
+
+const canvasKey = workspaceCanvasKey('workspace-1', 'canvas-1')
+const onCanvas = <T>(work: () => T): T => runWithWorkspaceCanvas(
+    'workspace-1',
+    'canvas-1',
+    work,
+)
+
+const itOnCanvas = (
+    title: string,
+    work: () => Promise<unknown>,
+) => it(title, () => onCanvas(work))
 
 const dynamo = {
     getItem: vi.fn(),
@@ -81,7 +95,7 @@ const reference: AssetReference = {
     referenceKey: buildAssetWorkspaceReferenceKey('workspace-1'),
     type: 'workspace',
     workspaceId: 'workspace-1',
-    nodeIds: ['node-1'],
+    nodeIds: ['canvas-1#node-1'],
     surfaceIds: [],
     createdAt: 1,
     updatedAt: 10,
@@ -292,11 +306,11 @@ describe('Asset.replaceCanvasPlacement', () => {
         requester,
     }
 
-    it('swaps one placement and both references and catalog projections in the same commit', async () => {
+    itOnCanvas('swaps one placement and both references and catalog projections in the same commit', async () => {
         const existingReplacement = {
             ...reference,
             assetId: replacementId,
-            nodeIds: ['node-2'],
+            nodeIds: ['canvas-2#node-2'],
             surfaceIds: ['same-workspace-surface'],
         }
         dynamo.getItem.mockImplementation(async input => {
@@ -317,7 +331,7 @@ describe('Asset.replaceCanvasPlacement', () => {
         expect(dynamo.transactWrite).toHaveBeenCalledOnce()
         const [{ operations }] = dynamo.transactWrite.mock.calls[0]!
         expect(operations[0]).toMatchObject({
-            key: { workspaceId: 'workspace-1' },
+            key: canvasKey,
             updates: {
                 canvasState: {
                     ...workspace.canvasState,
@@ -340,7 +354,7 @@ describe('Asset.replaceCanvasPlacement', () => {
                 type: 'put',
                 item: {
                     ...existingReplacement,
-                    nodeIds: ['node-2', 'node-1'],
+                    nodeIds: ['canvas-2#node-2', 'canvas-1#node-1'],
                     updatedAt: expect.any(Number),
                 },
             }),
@@ -377,7 +391,7 @@ describe('Asset.replaceCanvasPlacement', () => {
         ]))
     })
 
-    it('rejects a stale workspace revision before writing either reference', async () => {
+    itOnCanvas('rejects a stale workspace revision before writing either reference', async () => {
         dynamo.getItem.mockResolvedValueOnce({
             ...workspace,
             canvasStateUpdatedAt: 101,
@@ -389,7 +403,57 @@ describe('Asset.replaceCanvasPlacement', () => {
 })
 
 describe('Asset.attachWorkspaceReference', () => {
-    it.each([false, true])('rechecks the generation before the canvas transaction with an existing reference of %s', async existing => {
+    itOnCanvas('keeps the other canvas placement when deleting a canvas with the same node ID', async () => {
+        dynamo.getItem
+            .mockResolvedValueOnce(asset)
+            .mockResolvedValueOnce({
+                ...reference,
+                nodeIds: ['canvas-1#node-1', 'canvas-2#node-1'],
+                surfaceIds: ['document#asset-1'],
+            })
+        await AssetModel.detachDeletingCanvasReference({
+            workspaceId: 'workspace-1',
+            nodeId: 'node-1',
+            assetId: asset.assetId,
+            requester,
+        })
+        const { operations } = dynamo.transactWrite.mock.calls[0][0]
+        expect(operations).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                type: 'check',
+                key: canvasKey,
+                conditionExpression: expect.stringContaining('attribute_exists(#deletingAt)'),
+            }),
+            expect.objectContaining({
+                type: 'put',
+                item: expect.objectContaining({
+                    nodeIds: ['canvas-2#node-1'],
+                    surfaceIds: ['document#asset-1'],
+                }),
+            }),
+        ]))
+    })
+
+    itOnCanvas('rejects an editable document placement on another canvas', async () => {
+        dynamo.getItem
+            .mockResolvedValueOnce(asset)
+            .mockResolvedValueOnce({ organizationId: asset.organizationId })
+            .mockResolvedValueOnce({ ...reference, nodeIds: ['canvas-2#node-1'] })
+        await expect(AssetModel.attachWorkspaceReference({
+            workspaceId: 'workspace-1',
+            assetId: asset.assetId,
+            nodeId: 'node-1',
+            requester,
+            workspaceMutation: {
+                expectedCanvasStateUpdatedAt: 10,
+                canvasStateUpdatedAt: 11,
+                canvasState: canvasState(5),
+            },
+        })).resolves.toEqual({ error: 'DOCUMENT_BELONGS_TO_ANOTHER_CANVAS' })
+        expect(dynamo.transactWrite).not.toHaveBeenCalled()
+    })
+
+    it.each([false, true])('rechecks the generation before the canvas transaction with an existing reference of %s', async existing => await onCanvas(async () => {
         const abort = new AbortController()
         dynamo.getItem
             .mockResolvedValueOnce(asset)
@@ -420,9 +484,9 @@ describe('Asset.attachWorkspaceReference', () => {
             assertCurrent: async () => abort.signal.throwIfAborted(),
         })).rejects.toThrow('MEDIA_OUTPUT_CANCELLED')
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
-    })
+    }))
 
-    it('rebuilds the attachment from the latest Asset when rendition completion races the first commit', async () => {
+    itOnCanvas('rebuilds the attachment from the latest Asset when rendition completion races the first commit', async () => {
         const completed: Asset = {
             ...asset,
             title: 'Converted audio',
@@ -545,7 +609,7 @@ describe('Asset.attachWorkspaceReference', () => {
         expect(dynamo.transactWrite).toHaveBeenCalledTimes(5)
     })
 
-    it('commits final API geometry even when the Asset reference already contains the generated node', async () => {
+    itOnCanvas('commits final API geometry even when the Asset reference already contains the generated node', async () => {
         dynamo.getItem
             .mockResolvedValueOnce(asset)
             .mockResolvedValueOnce({ organizationId: 'organization-1' })
@@ -568,14 +632,22 @@ describe('Asset.attachWorkspaceReference', () => {
             },
         })
 
-        expect(result).toEqual(reference)
+        expect(result).toEqual({ ...reference, nodeIds: ['node-1'] })
         expect(dynamo.transactWrite).toHaveBeenCalledTimes(1)
         const transaction = dynamo.transactWrite.mock.calls[0][0]
         expect(transaction.origin).toBe('Asset.attachWorkspaceReference.canvasMutation')
-        expect(transaction.operations).toHaveLength(2)
+        expect(transaction.operations).toHaveLength(4)
         expect(transaction.operations[0]).toMatchObject({
+            type: 'check',
+            key: {
+                pk: 'WORKSPACE_ARTIFACTS#workspace-1',
+                sk: asset.assetId,
+            },
+            conditionExpression: 'attribute_not_exists(pk)',
+        })
+        expect(transaction.operations[1]).toMatchObject({
             type: 'update',
-            key: { workspaceId: 'workspace-1' },
+            key: canvasKey,
             updates: {
                 canvasState: canvasState(500),
                 canvasStateUpdatedAt: 101,
@@ -607,7 +679,7 @@ describe('Asset.attachWorkspaceReference', () => {
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('activates a creating Artifact atomically with its first canvas placement', async () => {
+    itOnCanvas('activates a creating Artifact atomically with its first canvas placement', async () => {
         const nextCanvasState = {
             ...canvasState(500),
             nodes: [{
@@ -910,16 +982,35 @@ describe('Asset prompt-reference search', () => {
             .mockResolvedValueOnce(catalogReference)
         dynamo.queryItems.mockResolvedValue({ items: [] })
 
+        const catalogRename = {
+            type: 'put' as const,
+            tableName: 'Workspace-Tree',
+            item: {
+                pk: 'WORKSPACE_ARTIFACTS#workspace-1',
+                sk: asset.assetId,
+                title: 'Renamed Portrait',
+            },
+            conditionExpression: 'attribute_not_exists(deletingAt)',
+        }
         await AssetModel.updateMetadata({
             assetId: asset.assetId,
             requester,
             expectedRevision: asset.revision,
             title: 'Renamed Portrait',
+            companionOperations: [catalogRename],
         })
 
+        expect(dynamo.transactWrite).toHaveBeenCalledOnce()
         const transaction = dynamo.transactWrite.mock.calls[0]![0]
         expect(transaction.origin).toBe('Asset.updateMetadata')
         expect(transaction.operations).toEqual(expect.arrayContaining([
+            catalogRename,
+            expect.objectContaining({
+                type: 'update',
+                key: { assetId: asset.assetId },
+                updates: expect.objectContaining({ title: catalogRename.item.title }),
+                conditionExpression: '#revision = :expectedRevision',
+            }),
             expect.objectContaining({
                 type: 'delete',
                 key: expect.objectContaining({ searchKey: 'document#generated image#asset-1' }),
@@ -1092,7 +1183,7 @@ describe('Asset creation with a canvas attach', () => {
         })
     })
 
-    it('writes each transaction item once', async () => {
+    itOnCanvas('writes each transaction item once', async () => {
         const operations = await compose('organization-1')
         const items = operations.map(operation => JSON.stringify([
             operation.tableName,
@@ -1104,12 +1195,12 @@ describe('Asset creation with a canvas attach', () => {
         expect(workspaceWrites).toHaveLength(1)
     })
 
-    it('keeps the organization, deletion and canvas revision guards on the workspace update', async () => {
+    itOnCanvas('keeps the organization, deletion and canvas revision guards on the workspace update', async () => {
         const operations = await compose('organization-1')
-        const workspace = operations.find(operation => operation.type === 'update' && operation.tableName.includes('Workspaces') && !operation.tableName.includes('Meta'))
+        const workspace = operations.find(operation => operation.type === 'update' && operation.tableName.includes('Workspace-Tree'))
 
         expect(workspace).toMatchObject({
-            key: { workspaceId: 'workspace-1' },
+            key: canvasKey,
             updates: expect.objectContaining({ canvasStateUpdatedAt: 6 }),
             expressionAttributeNames: expect.objectContaining({
                 '#organizationId': 'organizationId',
@@ -1132,6 +1223,6 @@ describe('Asset creation with a canvas attach', () => {
             expect(condition.includes(guard), `workspace condition should contain ${guard}`).toBe(true)
     })
 
-    it('rejects a workspace owned by another organization', async () =>
+    itOnCanvas('rejects a workspace owned by another organization', async () =>
         await expect(compose('organization-2')).rejects.toThrow('ORGANIZATION_BOUNDARY_VIOLATION'))
 })

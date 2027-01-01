@@ -158,6 +158,52 @@ const role = {
     type: 'string',
     enum: ['content', 'capabilityArtifact'],
 }
+export const documentPassageSchema = object(
+    {
+        start: version,
+        count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 128,
+        },
+        expectedVersion: version,
+    },
+    ['start', 'count'],
+)
+
+export const documentEditSchema = union([
+    object(
+        { stepJson: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128000,
+        } },
+        ['stepJson'],
+    ),
+    object(
+        {
+            text,
+            from: version,
+            to: version,
+        },
+        ['text', 'from', 'to'],
+    ),
+    object(
+        {
+            chart: chartSpecSchema,
+            position: version,
+        },
+        ['chart', 'position'],
+    ),
+    object(
+        { contentJson: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 128000,
+        } },
+        ['contentJson'],
+    ),
+])
 const nullable = (schema: Schema): Schema => ({ anyOf: [schema, { type: 'null' }] })
 const fraction = {
     type: 'number',
@@ -750,18 +796,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
             {
                 nodeId: identifier,
                 role,
-                passage: object(
-                    {
-                        start: version,
-                        count: {
-                            type: 'integer',
-                            minimum: 1,
-                            maximum: 128,
-                        },
-                        expectedVersion: version,
-                    },
-                    ['start', 'count'],
-                ),
+                passage: documentPassageSchema,
             },
             ['nodeId', 'role'],
         ),
@@ -783,39 +818,7 @@ const toolDefinitions: Record<string, ToolDefinition> = {
                 nodeId: identifier,
                 role,
                 expectedVersion: version,
-                edit: union([
-                    object(
-                        { stepJson: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 128000,
-                        } },
-                        ['stepJson'],
-                    ),
-                    object(
-                        {
-                            text,
-                            from: version,
-                            to: version,
-                        },
-                        ['text', 'from', 'to'],
-                    ),
-                    object(
-                        {
-                            chart: chartSpecSchema,
-                            position: version,
-                        },
-                        ['chart', 'position'],
-                    ),
-                    object(
-                        { contentJson: {
-                            type: 'string',
-                            minLength: 1,
-                            maxLength: 128000,
-                        } },
-                        ['contentJson'],
-                    ),
-                ]),
+                edit: documentEditSchema,
             },
             ['nodeId', 'role', 'expectedVersion', 'edit'],
         ),

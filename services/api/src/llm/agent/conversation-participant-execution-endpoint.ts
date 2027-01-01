@@ -52,6 +52,8 @@ import {
 } from './conversation-participant-nats.ts'
 import { sessionIntentJobId } from './conversation-session-outbox.ts'
 import { ConversationApprovals } from './conversation-approvals.ts'
+import { conversationArtifactTargets } from './conversation-artifact-targets.ts'
+import { ConversationNativeWorkerFundingLineage } from './conversation-session.ts'
 import { validNativeAgentObservations } from './conversation-native-agent-observations.ts'
 import { runnerSignInAllows } from '../../services/agent-runner-bindings.ts'
 import {
@@ -777,6 +779,10 @@ export class ConversationParticipantExecutionEndpoint {
                         intent,
                         conversationMessageText(turn.fragment),
                     ),
+                    ...(turn.canvasId
+                        || turn.documentId
+                        ? { artifactTargets: conversationArtifactTargets(turn) }
+                        : {}),
                     references: references.map(
                         (
                             {
@@ -803,12 +809,28 @@ export class ConversationParticipantExecutionEndpoint {
                     conversationSessionKeys.task(intent.taskId),
                 )
 
-                return task?.assigneeParticipantId === intent.participantId
-                    ? {
-                        kind: intent.kind,
-                        instruction: conversationTaskInstruction(task, intent),
-                    }
-                    : undefined
+                if (
+                    !task
+                    || task.assigneeParticipantId !== intent.participantId
+                )
+                    return undefined
+
+                const lineage = await new ConversationNativeWorkerFundingLineage(this.repository).delegatedSource(pk, task.taskId)
+                const sourceConversationAssetId = lineage?.privateParent?.conversationAssetId ?? binding.conversationAssetId
+                const turn = task.sourceTurnId ? await this.repository.read<ConversationTurn>(
+                    conversationPartition(binding.organizationId, sourceConversationAssetId),
+                    `TURN#${task.sourceTurnId}`,
+                ) : undefined
+                const source = turn?.userId === intent.actorUserId ? turn : undefined
+
+                return {
+                    kind: intent.kind,
+                    instruction: conversationTaskInstruction(task, intent),
+                    ...(source?.canvasId
+                        || source?.documentId
+                        ? { artifactTargets: conversationArtifactTargets(source) }
+                        : {}),
+                }
             }
             case 'steer': {
                 if (intent.sessionCommandSeq === undefined)

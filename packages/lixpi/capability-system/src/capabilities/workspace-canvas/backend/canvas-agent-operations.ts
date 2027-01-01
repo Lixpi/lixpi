@@ -39,7 +39,9 @@ import {
 import {
     createCanvasDocumentContent,
     prepareCanvasDocumentStep,
+    readDocumentPassage,
     validateDocumentChartSources,
+    type DocumentPassage,
 } from './canvas-agent-documents.ts'
 import { readAgentChart } from './chart-agent-catalog.ts'
 import {
@@ -594,6 +596,7 @@ export class CanvasAgentOperations {
                 snapshot.workspaceId,
                 snapshot.canvasRevision,
                 spec,
+                snapshot.canvasId,
             ),
             nodes: nodes.map(
                 node => ({
@@ -624,6 +627,7 @@ export class CanvasAgentOperations {
                     snapshot.workspaceId,
                     snapshot.canvasRevision,
                     spec,
+                    snapshot.canvasId,
                 ) !== previewId)
                     throw new CanvasAgentLayoutPreviewError('CANVAS_LAYOUT_PREVIEW_MISMATCH', snapshot.canvasRevision)
 
@@ -1551,36 +1555,11 @@ export class CanvasAgentOperations {
     async readDocument(
         nodeId: string,
         role: CanvasAgentDocumentRole,
-        passage?: {
-            start: number
-            count: number
-            expectedVersion?: number
-        },
+        passage?: DocumentPassage,
     ): Promise<object> {
         const document = await this.session.readDocument(await this.nodeAssetId(nodeId), role)
 
-        if (!passage)
-            return document
-
-        if (
-            passage.expectedVersion !== undefined
-            && passage.expectedVersion !== document.version
-        )
-            throw new Error('CANVAS_DOCUMENT_VERSION_CONFLICT')
-
-        const blocks = 'content' in document.doc
-            && Array.isArray(document.doc.content)
-            ? document.doc.content
-            : []
-        const end = Math.min(passage.start + passage.count, blocks.length)
-
-        return {
-            version: document.version,
-            start: passage.start,
-            blocks: blocks.slice(passage.start, end),
-            totalBlocks: blocks.length,
-            ...(end < blocks.length ? { nextStart: end } : {}),
-        }
+        return readDocumentPassage(document, passage)
     }
 
     async editDocument(

@@ -1,4 +1,3 @@
-import { lixpiPalette as colorPalette } from '@lixpi/themes'
 import {
     type CanvasTheme,
     type CanvasThemeSource,
@@ -43,8 +42,6 @@ export const createLibraryMediaStyle = (theme: CanvasTheme) => ({
 
 export const createLibraryWorkspaceControlsSettings = (settings: ReturnType<typeof createLixpiUiSettings>): WorkspaceCanvasControlsSettings => ({
     panel: settings.rightSidePanel,
-    modelMenuHoverBackground: settings.aiPromptInput.modelMenu.styles.triggerActiveBackground,
-    palette: colorPalette,
 })
 
 export {

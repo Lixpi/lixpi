@@ -39,11 +39,7 @@ import {
     workspaceId,
     organizationId,
 } from './fixtures.ts'
-import {
-    FixtureEditor,
-    paragraphDocument,
-    promptEditorIntegrationSource,
-} from './fixture-editor.ts'
+import { FixtureEditor } from './fixture-editor.ts'
 import {
     createCanvasFixture,
     createOperationFixture,
@@ -52,7 +48,6 @@ import { ensureArtifactStyles } from './artifact-fixtures.ts'
 
 export type FullWorkspaceExampleOptions = {
     fitOnMount?: boolean
-    workspaceControls?: boolean
     nodeType?: CanvasState["nodes"][number]["type"]
     nodeTypes?: readonly CanvasState["nodes"][number]["type"][]
     // Shown instead of the shared fixture's nodes of the isolated type, at
@@ -115,7 +110,6 @@ export class FullWorkspaceExample {
         host: HTMLElement,
         private readonly options: FullWorkspaceExampleOptions = {},
     ) {
-        const workspaceControls = options.workspaceControls ?? false
         const isolated = Boolean(options.nodeType || options.nodeTypes)
         const branches = options.nodeTypes?.every(type => ['branchOrigin', 'branchFork', 'branchLine'].includes(type))
         this.frame = new ExampleFrame(
@@ -152,27 +146,18 @@ export class FullWorkspaceExample {
             this.frame.stage.append(surface)
             this.controls = new WorkspaceCanvasControls(
                 createLibraryWorkspaceControlsSettings(fixtureHost.appearance),
-                {
-                    document: host.ownerDocument,
-                    createDocument: async () => this.insertDocument(),
-                    uploadFile: async () =>
-                        this.frame.report('File conversion is simulated. Use the operation states example to inspect its presentation.'),
-                    importUrl: async () => this.frame.report('URL ingestion is simulated in this local example.'),
-                    reportError: this.frame.error,
-                },
-                { controls: workspaceControls },
+                { document: host.ownerDocument },
+                { controls: false },
             )
             surface.append(this.controls.element)
             this.lifetime.own(() => this.controls.destroy())
             this.renderer = new LixpiWorkspaceCanvas(
                 {
-                    composer: workspaceControls,
-                    conversationPanel: workspaceControls,
-                    sidePanel: workspaceControls,
+                    composer: false,
+                    conversationPanel: false,
+                    sidePanel: false,
                     paneEl: this.controls.pane,
                     viewportEl: this.controls.viewportMount,
-                    mediaModeSwitchMountEl: this.controls.mediaModeSwitchMount,
-                    modelMenuControlMountEl: this.controls.modelMenuControlMount,
                     workspaceId,
                     canvasState: this.state,
                     documents: this.fixtures.documents,
@@ -303,38 +288,8 @@ export class FullWorkspaceExample {
                 ),
             )
 
-            if (
-                workspaceControls
-                && !isolated
-            ) {
-                this.frame.select(
-                    'Right panel',
-                    'closed',
-                    {
-                        closed: 'Closed',
-                        artifacts: 'Artifacts',
-                        media: 'Media',
-                        aiThreads: 'Conversations',
-                    },
-                    mode => {
-                        if (mode === 'closed') {
-                            this.state = {
-                                ...(this.renderer.getCanvasState() ?? this.state),
-                                aiChatPanel: {
-                                    ...this.state.aiChatPanel!,
-                                    isOpen: false,
-                                },
-                            }
-                            this.render()
-                        } else
-                            this.panel(mode as 'artifacts' | 'media' | 'aiThreads')
-                    },
-                )
-            }
-
             this.frame.code(
                 () => [
-                    ...(workspaceControls ? promptEditorIntegrationSource : []),
                     "import { LixpiWorkspaceCanvas, type WorkspaceCanvasHost } from '@lixpi/canvas-components/workspace'",
                     '',
                     ...(branches ? [
@@ -344,8 +299,7 @@ export class FullWorkspaceExample {
                         '// The native forward-connection policy omits arrowheads into fork/continuation markers.',
                     ] : []),
                     'const mount = (options: ConstructorParameters<typeof LixpiWorkspaceCanvas>[0], host: WorkspaceCanvasHost) => {',
-                    `    const presentation = { composer: ${workspaceControls}, conversationPanel: ${workspaceControls}, sidePanel: ${workspaceControls} }`,
-                    ...(workspaceControls ? ["    host.editors.createPrompt = integration => request =>", "        new FixturePromptEditor(request, integration, host.theme)"] : []),
+                    '    const presentation = { composer: false, conversationPanel: false, sidePanel: false }',
                     isolated ? `    const canvas = new LixpiWorkspaceCanvas({ ...options, ...presentation, canvasState: ${JSON.stringify(
                         this.state,
                         null,
@@ -358,51 +312,8 @@ export class FullWorkspaceExample {
                     )})`,
                     '    return () => canvas.destroy()',
                     '}',
-                    ...(workspaceControls ? ["// Both editor integration ports mount actual controls in the native workspace rail."] : []),
                 ].join('\n'),
             )
-
-            if (
-                workspaceControls
-                && !isolated
-            ) {
-                this.frame.button(
-                    'Overview',
-                    () => this.viewport(
-                        30,
-                        40,
-                        0.42,
-                    ),
-                )
-                this.frame.button(
-                    'Documents and media',
-                    () => this.viewport(
-                        30,
-                        40,
-                        0.7,
-                    ),
-                )
-                this.frame.button(
-                    'Branch markers',
-                    () => this.viewport(
-                        30,
-                        -300,
-                        0.65,
-                    ),
-                )
-                this.frame.button(
-                    'Capability Artifacts',
-                    () => this.viewport(
-                        30,
-                        -540,
-                        0.7,
-                    ),
-                )
-                this.frame.button('Artifact library', () => this.panel('artifacts'))
-                this.frame.button('Media library', () => this.panel('media'))
-                this.frame.button('Conversation history', () => this.panel('aiThreads'))
-                this.frame.button('New document', () => this.insertDocument())
-            }
         } catch (error) {
             this.lifetime.destroy()
 
@@ -574,54 +485,6 @@ export class FullWorkspaceExample {
         })
         this.controls.setZoom(zoom)
         this.syncViewportParameters()
-    }
-
-    private panel(mode: 'artifacts' | 'media' | 'aiThreads'): void {
-        this.state = {
-            ...(this.renderer.getCanvasState() ?? this.state),
-            aiChatPanel: {
-                isOpen: true,
-                topLevelMode: mode,
-                contextChips: [],
-            },
-        }
-        this.render()
-    }
-
-    private insertDocument(): void {
-        if (
-            this.options.nodeType
-            && this.options.nodeType !== 'document'
-        )
-            return
-
-        const assetId = this.fixtures.createId()
-        this.fixtures.addAsset(
-            assetId,
-            'Local canvas document',
-            'document',
-            paragraphDocument('This document was created through the live workspace toolbar.'),
-        )
-        const next = this.renderer.insertNodeAtViewportCenter({
-            nodeId: `node-${assetId}`,
-            type: 'document',
-            assetId,
-            dimensions: {
-                width: 390,
-                height: 240,
-            },
-        })
-
-        if (next)
-            this.state = next
-
-        this.renderer.render(
-            this.state,
-            this.fixtures.documents,
-            this.fixtures.threads,
-            workspaceId,
-        )
-        this.frame.report('Created a document in the local workspace.')
     }
 
     destroy = (): void => void this.lifetime.destroy()

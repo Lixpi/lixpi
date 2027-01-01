@@ -72,6 +72,7 @@ export type WorkspaceCanvasConversation = Omit<WorkspaceCanvasDocument, 'documen
 }
 
 export type WorkspaceCanvasSurfaceSnapshot = {
+    canvasId?: string | null
     workspaceId: string
     loadedWorkspaceId: string | null
     organizationId: string
@@ -83,12 +84,7 @@ export type WorkspaceCanvasSurfaceSnapshot = {
 export type WorkspaceCanvasRendererOptions = {
     paneEl: HTMLDivElement
     viewportEl: HTMLDivElement
-    mediaModeSwitchMountEl: HTMLDivElement
-    modelMenuControlMountEl: HTMLDivElement
-    conversationControls?: {
-        left: HTMLElement
-        right: HTMLElement
-    }
+    onCreateCanvasDocument?: (title: string) => Promise<void>
     workspaceId: string
     canvasState: CanvasState | null
     documents: WorkspaceCanvasDocument[]
@@ -138,7 +134,6 @@ export type WorkspaceCanvasRenderer = {
     setRemoteGeometry?: (geometry: NonNullable<CanvasCollaborationPresence['geometry']>) => void
     getRemoteNodeBounds?: (nodeId: string) => CanvasEngineRect | undefined
     setRemoteSelectedEdges?: (edgeIds: ReadonlySet<string>) => void
-    getPresenceMenu?: () => CanvasCollaborationPresence['menu']
     getComposerPresence?: () => CanvasCollaborationPresence['composer']
     setFollowedComposer?: (
         following: boolean,
@@ -257,6 +252,7 @@ export class WorkspaceCanvasSurface {
             ...ports.ingest,
             readScope: () =>
                 this.isLoaded()
+                    && this.snapshot.canvasId !== null
                     && this.renderer
                     && this.canvasState
                     ? {
@@ -306,21 +302,11 @@ export class WorkspaceCanvasSurface {
                 nodeId,
                 placeholderId,
             ),
-            closeUploadMenu: () => this.controls.closeUploadMenu(),
             reportError: ports.reportError,
         })
         this.controls = new WorkspaceCanvasControls(
             settings,
-            {
-                document: ports.document,
-                createDocument: () => this.actions.createDocument(),
-                uploadFile: file => this.actions.uploadFile(file),
-                importUrl: url => this.actions.importUrl(url),
-                reportError: error => ports.reportError('[CANVAS] Toolbar action failed:', error),
-                onMenuChange: menu => this.collaboration?.updatePresence({
-                    menu: menu ?? this.renderer?.getPresenceMenu?.() ?? null,
-                }),
-            },
+            { document: ports.document },
             controls,
         )
 
@@ -346,21 +332,14 @@ export class WorkspaceCanvasSurface {
             const renderer = ports.createRenderer({
                 paneEl: this.controls.pane,
                 viewportEl: this.controls.viewportMount,
-                mediaModeSwitchMountEl: this.controls.mediaModeSwitchMount,
-                modelMenuControlMountEl: this.controls.modelMenuControlMount,
-                conversationControls: this.controls.conversationControls,
+                onCreateCanvasDocument: title => this.actions.createDocument(title),
                 workspaceId: this.snapshot.workspaceId,
                 canvasState: this.canvasState,
                 documents: this.documents,
                 aiChatThreads: this.conversations,
                 onViewportChange: viewport => this.changeViewport(viewport),
                 ...(ports.collaborate ? {
-                    onPresenceChange: (presence: CanvasCollaborationPresence) => this.collaboration?.updatePresence(
-                        'menu' in presence ? {
-                            ...presence,
-                            menu: this.controls.getMenu() ?? presence.menu,
-                        } : presence,
-                    ),
+                    onPresenceChange: (presence: CanvasCollaborationPresence) => this.collaboration?.updatePresence(presence),
                     onConnectionDraft: (connector: CanvasCollaborationPresence['connector']) => this.collaboration?.previewConnector(connector),
                     onPlaybackPresence: (playback: CanvasCollaborationPresence['playback'], terminal: boolean) => this.collaboration?.previewPlayback(
                         playback,
@@ -520,6 +499,12 @@ export class WorkspaceCanvasSurface {
         if (!this.isLoaded())
             return
 
+        if (
+            this.snapshot.canvasId === null
+            && (state.nodes.length || state.edges.length)
+        )
+            return
+
         const viewport = cloneViewport(state.viewport)
             ?? cloneViewport(this.renderer?.getViewport())
             ?? this.viewport
@@ -550,7 +535,7 @@ export class WorkspaceCanvasSurface {
     }
 
     private derive(snapshot: WorkspaceCanvasSurfaceSnapshot): void {
-        const changedWorkspace = snapshot.workspaceId !== this.snapshot.workspaceId
+        const changedWorkspace = snapshot.workspaceId !== this.snapshot.workspaceId || snapshot.canvasId !== this.snapshot.canvasId
         const nextCanvasState = snapshot.workspaceId
             && snapshot.workspaceId === snapshot.loadedWorkspaceId
             && snapshot.loadingStatus === LoadingStatus.success
@@ -561,6 +546,8 @@ export class WorkspaceCanvasSurface {
             changedWorkspace
             || (this.canvasState && !nextCanvasState)
         ) {
+            this.renderedWorkspaceId = null
+            this.followedPanelOpen = undefined
             this.viewRevision += 1
             this.actions.clear()
             const previous = this.viewportPersistence
@@ -635,7 +622,8 @@ export class WorkspaceCanvasSurface {
 
     private ensureViewportPersistence(): void {
         if (
-            !this.canvasState
+            this.snapshot.canvasId === null
+            || !this.canvasState
             || !this.isLoaded()
             || this.viewportPersistence
             || this.ports.collaborate
@@ -682,6 +670,7 @@ export class WorkspaceCanvasSurface {
 
         if (
             !collaborate
+            || this.snapshot.canvasId === null
             || !renderer
             || !this.isLoaded()
             || !this.canvasState
@@ -690,7 +679,8 @@ export class WorkspaceCanvasSurface {
             return
 
         const workspaceId = this.snapshot.workspaceId
-        const key = cameraStorageKey?.(workspaceId) ?? `lixpi:canvas-camera:${workspaceId}`
+        const baseKey = cameraStorageKey?.(workspaceId) ?? `lixpi:canvas-camera:${workspaceId}`
+        const key = this.snapshot.canvasId ? `${baseKey}:${this.snapshot.canvasId}` : baseKey
         const persistence = this.ports.session(workspaceId).persistence
 
         this.collaboration = new WorkspaceCanvasCollaboration({
@@ -707,10 +697,6 @@ export class WorkspaceCanvasSurface {
             setFollowedActor: actor => {
                 this.followedPanelOpen = actor?.panel?.isOpen
                 this.reflectPanelOpen()
-                this.controls.setFollowedMenu(
-                    Boolean(actor),
-                    actor?.menu,
-                )
                 renderer.setFollowedActor?.(actor)
             },
             setRemoteGeometry: geometry => renderer.setRemoteGeometry?.(geometry),

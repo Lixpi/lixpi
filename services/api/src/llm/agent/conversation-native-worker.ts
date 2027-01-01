@@ -47,6 +47,7 @@ import {
     ConversationNativeWorkerFundingLineage,
     type ConversationNativeWorkerFundingSource,
 } from './conversation-session.ts'
+import { conversationArtifactTargets } from './conversation-artifact-targets.ts'
 import { ConversationNativeTask } from './conversation-native-task.ts'
 import {
     type ConversationAccess,
@@ -930,6 +931,7 @@ export class ConversationNativeWorker {
                 settingsRevision: backing.settingsRevision,
                 clientMessageId: `native-work-${attemptId}`,
                 references: sourceTurn?.references ?? (taskSource?.userId === intent.actorUserId ? taskSource.references : []),
+                ...conversationArtifactTargets(sourceTurn ?? (taskSource?.userId === intent.actorUserId ? taskSource : undefined)),
                 fragment: sourceTurn?.fragment ?? taskFragment(
                     conversationTaskInstruction(task!, intent),
                 ),

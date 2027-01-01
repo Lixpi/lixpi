@@ -105,6 +105,8 @@
     flex-direction: column;
     min-height: 0;
     background: #{themeScope.token("sidebar-background", themePalette.$roles)};
+    font-size: 13px;
+    line-height: 20px;
     // No overflow clipping: the resize handle straddles the panel's inner
     // edge, and clipping would cut off its outer half. The body scrolls and
     // clips its own content.
@@ -114,11 +116,13 @@
 // shadow mirrored onto its left edge.
 .application-panel[data-side="left"] {
     left: 0;
+    border-inline-end: 1px solid color-mix(in srgb, currentColor 10%, transparent);
     box-shadow: #{themeScope.token("shadow-sidebar", themePalette.$roles)};
 }
 
 .application-panel[data-side="right"] {
     right: 0;
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 10%, transparent);
 }
 
 .application-panel[data-side="right"]::before {

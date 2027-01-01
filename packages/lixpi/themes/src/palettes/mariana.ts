@@ -45,6 +45,14 @@ export const marianaPalette = {
     cornflowerBlue: '#6699cc',
 } as const
 
+// Canvas overlays need concrete colors for both CSS and the GPU renderer.
+export const marianaSelectionPalette = {
+    skyBlue65: `${marianaPalette.skyBlue}a6`,
+    skyBlue12: `${marianaPalette.skyBlue}1f`,
+    skyBlue50: `${marianaPalette.skyBlue}80`,
+    skyBlue08: `${marianaPalette.skyBlue}14`,
+} as const
+
 // The texture runs from the thin tail to the rounded head.
 export const marianaSpinnerColors = [
     marianaPalette.tangerine,
@@ -62,6 +70,7 @@ export const marianaSpinnerColors = [
 export const marianaShadowPalette = {
     black14: 'rgb(0 0 0 / 14%)',
     black16: 'rgb(0 0 0 / 16%)',
+    black32: lixpiPalette.black32,
 } as const
 
 // Additional inks for the web application's scrollbar track and dragged thumb.

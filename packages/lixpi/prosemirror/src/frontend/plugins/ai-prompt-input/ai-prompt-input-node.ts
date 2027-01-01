@@ -1,5 +1,6 @@
 import {
     type EditorView,
+    type NodeView,
     type ViewMutationRecord,
 } from 'prosemirror-view'
 import {
@@ -126,12 +127,17 @@ type DropdownView = {
     getControlLabel?: () => string
 }
 
-export type AiPromptInputNodeViewOptions = {
-    services: Pick<EditorServices, 'models' | 'modelControls' | 'settings' | 'promptControls'>
+type PromptInputContentOptions = {
     onSubmit: () => void
     placeholderText?: string
     createContextTray?: () => HTMLElement | null
     composerActions?: HTMLElement
+    createSubmitButton: (controls: SubmitControls) => HTMLElement
+    createCapabilityControls?: (host: CapabilityControlsHost) => CapabilityControlsView
+}
+
+export type AiPromptInputNodeViewOptions = PromptInputContentOptions & {
+    services: Pick<EditorServices, 'models' | 'modelControls' | 'settings' | 'promptControls'>
     mountMediaModeSwitch?: (switchElement: HTMLElement) => void
     mountModelMenuControl?: (controlElement: HTMLElement) => void
     createModelProfileMenu?: (options: ModelProfileMenuOptions) => ModelProfileMenuView
@@ -177,8 +183,6 @@ export type AiPromptInputNodeViewOptions = {
         controls: VideoOptionControls,
         dropdownId: string,
     ) => DropdownView
-    createSubmitButton: (controls: SubmitControls) => HTMLElement
-    createCapabilityControls?: (host: CapabilityControlsHost) => CapabilityControlsView
 }
 
 export type CapabilityControlsHost = {
@@ -295,6 +299,152 @@ const getNodeAttr = (
     return node.attrs?.[attrName]
 }
 
+class PromptInputContentView implements NodeView {
+    readonly dom: HTMLElement
+    readonly contentDOM: HTMLElement
+    readonly controls: HTMLElement
+
+    private readonly surface: PromptInputSurface
+    private readonly contextTray: HTMLElement | null
+    private readonly submitButton: HTMLElement
+    private readonly capabilityControlsElement: HTMLElement
+    private readonly capabilityControls?: CapabilityControlsView
+    private readonly capabilityValidity = new Map<string, {
+        valid: boolean
+        message?: string
+    }>()
+
+    constructor(
+        private node: ProseMirrorNode,
+        view: EditorView,
+        getPos: () => number | undefined,
+        private readonly options: PromptInputContentOptions,
+    ) {
+        this.surface = new PromptInputSurface(view.dom.ownerDocument, options.placeholderText)
+        this.dom = this.surface.dom
+        this.contentDOM = this.surface.contentDOM
+        this.controls = this.surface.controls
+        this.contextTray = options.createContextTray?.() ?? null
+        this.submitButton = options.createSubmitButton({ onSubmit: options.onSubmit })
+        this.submitButton.dataset.helpTooltip = 'aria-description'
+        this.capabilityControlsElement = html`<div className="ai-prompt-capability-controls"></div>` as HTMLElement
+        this.capabilityControls = options.createCapabilityControls?.({
+            container: this.capabilityControlsElement,
+            getModuleIds: this.getModuleIds,
+            getPromptText: () => this.node.textContent,
+            getCapabilityInputs: () => parseCapabilityInputsAttr(
+                getNodeAttr(
+                    view,
+                    getPos,
+                    'capabilityInputs',
+                ),
+            ),
+            setCapabilityInputs: inputs => setNodeAttrs(
+                view,
+                getPos,
+                { capabilityInputs: serializeCapabilityInputsAttr(inputs) },
+            ),
+            setValidity: this.setCapabilityValidity,
+        })
+    }
+
+    mount(): void {
+        if (this.options.composerActions)
+            this.controls.appendChild(this.options.composerActions)
+
+        this.controls.appendChild(this.submitButton)
+        this.controls.dataset.scrollbars = 'auto'
+
+        if (this.contextTray) {
+            this.contextTray.dataset.scrollbars = 'auto'
+            this.dom.appendChild(this.contextTray)
+        }
+
+        this.dom.appendChild(this.surface.scroller)
+
+        if (this.capabilityControls)
+            this.dom.appendChild(this.capabilityControlsElement)
+
+        this.dom.appendChild(this.controls)
+        this.update(this.node)
+    }
+
+    ignoreMutation = (mutation: ViewMutationRecord): boolean => this.surface.ownsMutationTarget(mutation.target) || this.isControl(mutation.target)
+
+    update = (node: ProseMirrorNode): boolean => {
+        if (node.type.name !== aiPromptInputNodeType)
+            return false
+
+        this.node = node
+        this.surface.setEmpty(!hasAiPromptInputContent(node))
+        this.capabilityControls?.update()
+
+        return true
+    }
+
+    destroy = (): void => void this.capabilityControls?.destroy()
+
+    stopEvent = (event: Event): boolean => this.isControl(event.target as Node)
+
+    private isControl = (target: Node): boolean => this.controls.contains(target)
+        || (this.contextTray?.contains(target) ?? false)
+        || this.capabilityControlsElement.contains(target)
+
+    private getModuleIds = (): string[] => {
+        const moduleIds = new Set<string>()
+        this.node.descendants(child => {
+            if (
+                child.type.name === PROMPT_REFERENCE_NODE_TYPE
+                && child.attrs.referenceType === 'capability-module'
+                && typeof child.attrs.moduleId === 'string'
+            )
+                moduleIds.add(child.attrs.moduleId)
+        })
+
+        return [...moduleIds]
+    }
+
+    private setCapabilityValidity = (
+        toolId: string,
+        valid: boolean,
+        message?: string,
+    ): void => {
+        this.capabilityValidity.set(
+            toolId,
+            {
+                valid,
+                message,
+            },
+        )
+        const invalid = [...this.capabilityValidity.values()].find(value => !value.valid)
+
+        if (this.submitButton instanceof HTMLButtonElement)
+            this.submitButton.disabled = Boolean(invalid)
+
+        this.submitButton.ariaDisabled = String(
+            Boolean(invalid),
+        )
+        this.submitButton.ariaDescription = invalid?.message ?? null
+    }
+}
+
+export const createPlainPromptInputNodeView = (options: PromptInputContentOptions) =>
+(
+    node: ProseMirrorNode,
+    view: EditorView,
+    getPos: () => number | undefined,
+): NodeView => {
+    const content = new PromptInputContentView(
+        node,
+        view,
+        getPos,
+        options,
+    )
+    content.mount()
+
+    return content
+}
+
 type AddModelButtonControls = {
     capability: DefaultAiModelCapability
     getSelectedModelIds: () => string[]
@@ -369,11 +519,24 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             modelControls,
             settings,
         } = options.services
-        const surface = new PromptInputSurface(view.dom.ownerDocument, options.placeholderText)
-        const dom = surface.dom
-        const contextTrayEl = options.createContextTray?.() ?? null
-        const contentDOM = surface.contentDOM
-        const controlsEl = surface.controls
+        const content = new PromptInputContentView(
+            node,
+            view,
+            getPos,
+            {
+                ...options,
+                onSubmit: () => {
+                    // Reconcile API defaults before the submit plugin reads the attrs.
+                    updateModelDropdowns()
+                    options.onSubmit()
+                },
+            },
+        )
+        const {
+            dom,
+            contentDOM,
+            controls: controlsEl,
+        } = content
         modelControls.applyAiModelMenuStyleSettings(dom)
 
         // Build controls adapters that read/write ProseMirror node attrs. Each
@@ -484,15 +647,6 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             scheduleModelMenuReposition()
         }
 
-        const submitControls: SubmitControls = {
-            onSubmit: () => {
-                // Reconcile API-owned defaults into ProseMirror attrs immediately
-                // before either the button handler or submit plugin reads them.
-                updateModelDropdowns()
-                options.onSubmit()
-            },
-        }
-
         const reasoningConfigMatrix = modelControls.createMediaGenerationConfigMatrixView({
             mediaType: 'reasoning',
             getSelectedModelIds: () => getSelectedModelIds('aiReasoningModels'),
@@ -577,8 +731,6 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             },
             options.services,
         )
-        const submitButton = options.createSubmitButton(submitControls)
-        submitButton.dataset.helpTooltip = 'aria-description'
         const mediaModeSwitch = options.services.promptControls.createMediaModeSwitch({
             document: dom.ownerDocument,
             value: getMediaGenerationMode(),
@@ -590,74 +742,6 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             ),
         })
         const mediaModeSwitchHost = mediaModeSwitch.element
-        const capabilityControlsEl = html`<div className="ai-prompt-capability-controls"></div>` as HTMLDivElement
-        const capabilityValidity = new Map<string, {
-            valid: boolean
-            message?: string
-        }>()
-        const syncSubmitValidity = (): void => {
-            const invalid = [...capabilityValidity.values()].find(value => !value.valid)
-
-            if (submitButton instanceof HTMLButtonElement)
-                submitButton.disabled = Boolean(invalid)
-
-            submitButton.ariaDisabled = String(
-                Boolean(invalid),
-            )
-            submitButton.ariaDescription = invalid?.message ?? null
-        }
-        const getModuleIds = (): string[] => {
-            const moduleIds: string[] = []
-            const seen = new Set<string>()
-            node.descendants(child => {
-                if (
-                    child.type.name !== PROMPT_REFERENCE_NODE_TYPE
-                    || child.attrs.referenceType !== 'capability-module'
-                    || typeof child.attrs.moduleId !== 'string'
-                    || seen.has(child.attrs.moduleId)
-                )
-                    return
-
-                seen.add(child.attrs.moduleId)
-                moduleIds.push(child.attrs.moduleId)
-            })
-
-            return moduleIds
-        }
-        const capabilityControls = options.createCapabilityControls?.({
-            container: capabilityControlsEl,
-            getModuleIds,
-            getPromptText: () => node.textContent,
-            getCapabilityInputs: () => parseCapabilityInputsAttr(
-                getNodeAttr(
-                    view,
-                    getPos,
-                    'capabilityInputs',
-                ),
-            ),
-            setCapabilityInputs: inputs =>
-                setNodeAttrs(
-                    view,
-                    getPos,
-                    {
-                        capabilityInputs: serializeCapabilityInputsAttr(inputs),
-                    },
-                ),
-            setValidity: (
-                toolId,
-                valid,
-                message,
-            ) => {
-                capabilityValidity.set(
-                    toolId,
-                    {
-                        valid,
-                        ...(message ? { message } : {}),
-                    },
-                )
-                syncSubmitValidity()
-            },
-        })
         const modelDropdowns = [
             reasoningAddModel,
             imageAddModel,
@@ -987,25 +1071,12 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
         else
             controlsEl.appendChild(modelMenuTrigger)
 
-        if (options.composerActions)
-            controlsEl.appendChild(options.composerActions)
-
-        controlsEl.appendChild(submitButton)
-
         if (options.mountMediaModeSwitch)
             options.mountMediaModeSwitch(mediaModeSwitchHost)
         else
             dom.appendChild(mediaModeSwitchHost)
 
-        if (contextTrayEl)
-            dom.appendChild(contextTrayEl)
-
-        dom.appendChild(surface.scroller)
-
-        if (capabilityControls)
-            dom.appendChild(capabilityControlsEl)
-
-        dom.appendChild(controlsEl)
+        content.mount()
 
         const modelMenuItems: BubbleMenuItem[] = [
             {
@@ -1046,9 +1117,7 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
         // `ignoreMutation` skips these regions, so scroll containers inside them
         // can host the shared overlay scrollbar without editing the document.
         for (const region of [
-            controlsEl,
             mediaModeSwitchHost,
-            contextTrayEl,
             modelMenu.element,
         ]) {
             if (region)
@@ -1092,52 +1161,17 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
             true,
         )
 
-        const syncEmptyState = (n: ProseMirrorNode) => {
-            const empty = !hasAiPromptInputContent(n)
-            dom.dataset.empty = String(empty)
-        }
-
-        syncEmptyState(node)
-        capabilityControls?.update()
-
         return {
             dom,
             contentDOM,
-            ignoreMutation: (mutation: ViewMutationRecord) => {
-                if (surface.ownsMutationTarget(mutation.target as Node))
-                    return true
-
-                if (
-                    contextTrayEl
-                    && (mutation.target === contextTrayEl || contextTrayEl.contains(mutation.target as Node))
-                )
-                    return true
-
-                if (
-                    mutation.target === controlsEl
-                    || controlsEl.contains(mutation.target as Node)
-                )
-                    return true
-
-                if (modelMenu?.element.contains(mutation.target as Node))
-                    return true
-
-                if (
-                    mutation.target === mediaModeSwitchHost
-                    || mediaModeSwitchHost.contains(mutation.target as Node)
-                )
-                    return true
-
-                return false
-            },
+            ignoreMutation: (mutation: ViewMutationRecord) => content.ignoreMutation(mutation)
+                || (modelMenu?.element.contains(mutation.target) ?? false)
+                || mediaModeSwitchHost.contains(mutation.target),
             update: (updatedNode: ProseMirrorNode) => {
-                if (updatedNode.type.name !== aiPromptInputNodeType)
+                if (!content.update(updatedNode))
                     return false
 
-                node = updatedNode
-                syncEmptyState(updatedNode)
                 updateModelDropdowns()
-                capabilityControls?.update()
 
                 return true
             },
@@ -1163,30 +1197,11 @@ export const createAiPromptInputNodeView = (options: AiPromptInputNodeViewOption
                 mediaModeSwitch.destroy()
                 mediaModeSwitchHost.remove()
                 modelMenuTriggerPresentation.destroy()
-                capabilityControls?.destroy()
+                content.destroy()
             },
-            stopEvent: (e: Event) => {
-                // Prevent ProseMirror from stealing focus/clicks from controls
-                const target = e.target as Node
-                const isControl = controlsEl.contains(target)
-                const isModelMenu = modelMenu?.element.contains(target) ?? false
-                const isMediaModeSwitch = mediaModeSwitchHost.contains(target)
-                const isContextTray = Boolean(contextTrayEl?.contains(target))
-
-                if (isControl)
-                    return true
-
-                if (isModelMenu)
-                    return true
-
-                if (isMediaModeSwitch)
-                    return true
-
-                if (isContextTray)
-                    return true
-
-                return false
-            },
+            stopEvent: (event: Event) => content.stopEvent(event)
+                || (modelMenu?.element.contains(event.target as Node) ?? false)
+                || mediaModeSwitchHost.contains(event.target as Node),
         }
     }
 }

@@ -26,6 +26,7 @@ import {
     settleMediaGenerationRequestOnCanvas,
     upsertMediaLineagePlanToCanvas,
 } from '../../services/asset-canvas-projection.ts'
+import { runWithWorkspaceCanvas } from '../../services/workspace-canvas-scope.ts'
 import { PipelineEventLog } from './pipeline-event-log.ts'
 import {
     materializeAssetProvenance,
@@ -84,6 +85,7 @@ export type ChunkPayload = {
         generationRun?: MediaGenerationRunMeta
     }
     conversationAssetId: string
+    canvasId?: string
 }
 
 type PipelineChunkPayload = ChunkPayload & {
@@ -99,6 +101,7 @@ export type StreamPublisherOptions = {
     proseMirrorBaseVersion?: number
     proseMirrorInitialDoc?: object
     deferProseMirrorEnd?: boolean
+    placementCanvasId?: string
     canvasVisibleArea?: {
         width: number
         height: number
@@ -418,7 +421,10 @@ export class StreamPublisher {
         ) {
             const generationRun = content.generationRun
 
-            if (generationRun?.lineageAssignment) {
+            if (
+                this.options.placementCanvasId
+                && generationRun?.lineageAssignment
+            ) {
                 const errorMessage = content.error || content.text
                 this.enqueueCanvasProjection(
                     async () => {
@@ -565,6 +571,7 @@ export class StreamPublisher {
         const pipelineEventId = randomUUID()
         const pipelinePayload: PipelineChunkPayload = {
             ...payload,
+            ...(this.options.placementCanvasId ? { canvasId: this.options.placementCanvasId } : {}),
             pipelineEventId,
         }
 
@@ -653,7 +660,11 @@ export class StreamPublisher {
         }
 
         try {
-            await write()
+            await runWithWorkspaceCanvas(
+                this.workspaceId,
+                this.options.placementCanvasId,
+                write,
+            )
         } catch (error) {
             logCanvasProjectionError(errorContext, error)
         }
@@ -823,33 +834,34 @@ export class StreamPublisher {
         if (lineagePlan.generationRequestId)
             this.mediaGenerationRequestIds.add(lineagePlan.generationRequestId)
 
-        this.enqueueCanvasProjection(
-            async () => {
-                await this.options.assertCurrent?.()
-                const proseMirrorThreadContent = await this.getProseMirrorSnapshot()
-                const markerCanvasGeometry = await upsertMediaLineagePlanToCanvas({
-                    workspaceId: this.workspaceId,
-                    conversationAssetId: this.aiChatThreadId,
-                    lineagePlan,
-                    ...(proseMirrorThreadContent ? { proseMirrorThreadContent } : {}),
-                    ...(this.options.canvasVisibleArea ? { canvasVisibleArea: this.options.canvasVisibleArea } : {}),
-                    ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
-                })
-                const plannedMediaCanvasGeometry = await attachPlannedGeneratedAssetNodes({
-                    lineagePlan,
-                    workspaceId: this.workspaceId,
-                    conversationAssetId: this.aiChatThreadId,
-                    ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
-                })
-                await this.options.assertCurrent?.()
-                this.canvasGeometryResolved(
-                    plannedMediaCanvasGeometry ?? markerCanvasGeometry,
-                    generationRun,
-                    this.options.assertCurrent,
-                )
-            },
-            'failed to persist media lineage plan to canvas',
-        )
+        if (this.options.placementCanvasId)
+            this.enqueueCanvasProjection(
+                async () => {
+                    await this.options.assertCurrent?.()
+                    const proseMirrorThreadContent = await this.getProseMirrorSnapshot()
+                    const markerCanvasGeometry = await upsertMediaLineagePlanToCanvas({
+                        workspaceId: this.workspaceId,
+                        conversationAssetId: this.aiChatThreadId,
+                        lineagePlan,
+                        ...(proseMirrorThreadContent ? { proseMirrorThreadContent } : {}),
+                        ...(this.options.canvasVisibleArea ? { canvasVisibleArea: this.options.canvasVisibleArea } : {}),
+                        ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
+                    })
+                    const plannedMediaCanvasGeometry = await attachPlannedGeneratedAssetNodes({
+                        lineagePlan,
+                        workspaceId: this.workspaceId,
+                        conversationAssetId: this.aiChatThreadId,
+                        ...(this.options.assertCurrent && { assertCurrent: this.options.assertCurrent }),
+                    })
+                    await this.options.assertCurrent?.()
+                    this.canvasGeometryResolved(
+                        plannedMediaCanvasGeometry ?? markerCanvasGeometry,
+                        generationRun,
+                        this.options.assertCurrent,
+                    )
+                },
+                'failed to persist media lineage plan to canvas',
+            )
 
         this.publishChatContent(
             {
@@ -904,6 +916,9 @@ export class StreamPublisher {
         this.enqueueCanvasProjection(
             async () => {
                 try {
+                    if (!this.options.placementCanvasId)
+                        return
+
                     const proseMirrorThreadContent = await this.getProseMirrorSnapshot()
                     const canvasGeometry = await settleMediaGenerationRequestOnCanvas({
                         workspaceId: this.workspaceId,

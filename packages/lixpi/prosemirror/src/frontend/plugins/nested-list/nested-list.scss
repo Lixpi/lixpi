@@ -136,6 +136,8 @@
 .nested-list-item-row-underlay {
     grid-row: 1;
     grid-column: 1 / -1;
+    margin-inline: #{themeScope.token("components-navigation-row-feedback-margin-inline", themePalette.$roles)};
+    border-radius: #{themeScope.token("components-navigation-row-feedback-radius", themePalette.$roles)};
     z-index: 0;
     pointer-events: none;
 }
@@ -222,8 +224,6 @@
 .nested-list-item:not(.nested-list-active):has(> .nested-list-item-content > p:first-child:hover) > .nested-list-item-row-underlay,
 .nested-list-item:not(.nested-list-active):focus-visible > .nested-list-item-row-underlay {
     background: #{themeScope.token("components-navigation-row-feedback-hover-background", themePalette.$roles)};
-    margin-inline: #{themeScope.token("components-navigation-row-feedback-margin-inline", themePalette.$roles)};
-    border-radius: #{themeScope.token("components-navigation-row-feedback-radius", themePalette.$roles)};
 }
 
 .nested-list-item:not(.nested-list-active)[data-nested-list-hover="true"] > .nested-list-item-content > p:first-child,
@@ -319,8 +319,6 @@
 
 .nested-list-item.nested-list-active > .nested-list-item-row-underlay {
     background: #{themeScope.token("components-navigation-row-feedback-active-background", themePalette.$roles)};
-    margin-inline: #{themeScope.token("components-navigation-row-feedback-margin-inline", themePalette.$roles)};
-    border-radius: #{themeScope.token("components-navigation-row-feedback-radius", themePalette.$roles)};
 }
 
 .nested-list-item.nested-list-active > .nested-list-item-content > p:first-child {

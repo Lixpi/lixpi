@@ -114,10 +114,15 @@ describe('nested list row feedback', () => {
 
         expect(findRule(hoverUnderlay)).toMatch(/rgba\(95,\s*143,\s*207,\s*0\.14\)/)
         expect(findRule(selectedUnderlay)).toMatch(/rgba\(95,\s*143,\s*207,\s*0\.24\)/)
-        expect(findRule(selectedUnderlay)).toMatch(/margin-inline: 14px 8px/)
-        expect(findRule(selectedUnderlay)).toMatch(/border-radius: 8px/)
-        expect(findRule(hoverUnderlay)).toMatch(/margin-inline: 14px 8px/)
-        expect(findRule(hoverUnderlay)).toMatch(/border-radius: 8px/)
+        const underlay = findRule('.nested-list-item-row-underlay')
+        expect(underlay).toMatch(/margin-inline: 14px 8px/)
+        expect(underlay).toMatch(/border-radius: 8px/)
+
+        for (const rule of rules) {
+            if (rule.selectors.some(selector => selector.endsWith(' > .nested-list-item-row-underlay')))
+                expect(rule.body, rule.selectors.join(', ')).not.toMatch(/margin-inline|border-radius/)
+        }
+
         expect(findRule(hoverControls)).toMatch(/rgba\(66,\s*73,\s*79,\s*0\.62\)/)
         expect(findRule(selectedControls)).toMatch(/color:\s*#000/)
         expect(parentUnderlay.matches(selectedUnderlay)).toBe(true)

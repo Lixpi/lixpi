@@ -15,6 +15,7 @@ import { canvasComposerAccess } from './capability-system/canvas-composer-adapte
 import { createCanvasGenerationRecoveryAccess } from './capability-system/canvas-generation-recovery-adapter.ts'
 import { canvasHandoffAccess } from './capability-system/canvas-handoff-adapter.ts'
 import { canvasAgentAccess } from './capability-system/canvas-agent-adapter.ts'
+import { workspaceArtifactToolPorts } from './capability-system/workspace-artifact-tool-adapter.ts'
 import { canvasCollaboration } from './services/canvas-collaboration.ts'
 import {
     compositionAccess,
@@ -54,6 +55,8 @@ export const createDefaultCapabilityModuleCatalog = (dependencies: InstalledCapa
             new CanvasImageAdapter().access,
             compositionAccess,
             compositionRuntimeAccess,
+            undefined,
+            workspaceArtifactToolPorts,
         ),
     )
 

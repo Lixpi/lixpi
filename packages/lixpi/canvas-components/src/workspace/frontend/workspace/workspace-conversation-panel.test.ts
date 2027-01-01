@@ -515,8 +515,8 @@ const dispatchChatWheel = (
 // =============================================================================
 
 describe('WorkspaceConversationPanel canvas gestures', () => {
-    it.each(['center', 'left', 'right', 'detached'] as const)(
-        'zooms the canvas over %s chat while retaining ordinary text scrolling',
+    it.each(['center', 'left', 'right'] as const)(
+        'isolates pinch and scroll over %s chat from the canvas',
         async mode => {
             const f = fixture()
             const pane = document.createElement('main')
@@ -559,7 +559,6 @@ describe('WorkspaceConversationPanel canvas gestures', () => {
                         grabWidth: 20,
                     },
                 },
-                getViewport: () => viewport.getViewport(),
             })
 
             try {
@@ -581,16 +580,12 @@ describe('WorkspaceConversationPanel canvas gestures', () => {
 
                     const pinchIn = dispatchChatWheel(target, -20, true)
                     expect(pinchIn.defaultPrevented).toBe(true)
-                    expect(onTransformChange).toHaveBeenCalledOnce()
-                    const zoomed = viewport.getViewport()
-                    expect(zoomed.zoom).toBeGreaterThan(1)
-                    expect((275 - zoomed.x) / zoomed.zoom).toBeCloseTo(275)
-                    expect((200 - zoomed.y) / zoomed.zoom).toBeCloseTo(200)
+                    expect(onTransformChange).not.toHaveBeenCalled()
                     expect(messages.scrollTop).toBe(120)
 
                     const pinchOut = dispatchChatWheel(target, 20, true)
                     expect(pinchOut.defaultPrevented).toBe(true)
-                    expect(onTransformChange).toHaveBeenCalledTimes(2)
+                    expect(onTransformChange).not.toHaveBeenCalled()
                     expect(viewport.getViewport().zoom).toBeCloseTo(1)
                     expect(messages.scrollTop).toBe(120)
                 }

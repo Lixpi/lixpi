@@ -17,6 +17,7 @@ import { WorkspaceConversationController } from './workspace-conversation-contro
 import { WorkspaceConversationPanel } from './workspace-conversation-panel.ts'
 import { WorkspaceWorkflowSelector } from './workspace-workflow-selector.ts'
 import { WorkspaceConversationLayout } from './workspace-conversation-layout.ts'
+import { WorkspaceBrowser } from './workspace-browser.ts'
 import {
     workspaceCanvasScrollCapture,
     workspaceCanvasViewportOptions,
@@ -280,6 +281,8 @@ export class LixpiWorkspaceCanvas {
     private agentConversationPanel: WorkspaceConversationPanel | null = null
     private workflowSelector?: WorkspaceWorkflowSelector
     private conversationLayout: WorkspaceConversationLayout | null = null
+    private browser?: WorkspaceBrowser
+    private activeCanvasId?: string
     private contextDraftConversationId = 'new'
     private contextDraftInitialized = false
     private readonly DETACHED_CANVAS_PREFLIGHT_REATTACH_WINDOW_MS
@@ -488,7 +491,10 @@ export class LixpiWorkspaceCanvas {
                 readAsset: assetId => this.host.assets.read(assetId),
                 renditionPath: this.host.media.renditionPath,
             })
-            this.generationEvents = new CanvasGenerationEvents(error => console.error('[CANVAS] Generated media event failed:', error))
+            this.generationEvents = new CanvasGenerationEvents(
+                error => console.error('[CANVAS] Generated media event failed:', error),
+                () => this.activeCanvasId,
+            )
             this.generationPlacements = new WorkspaceGenerationPlacements({
                 readCanvasState: () => this.currentCanvasState,
                 hasStartedMedia: this.hasStartedGeneratedMediaForBranchMarkerNode,
@@ -1193,10 +1199,6 @@ export class LixpiWorkspaceCanvas {
                 runtime: this.canvasRuntime,
                 media: this.canvasMediaLayer,
                 layers: this.nodeLayerManager,
-                marqueeStyle: {
-                    borderColor: this.selectionStyles.marqueeBorderColor,
-                    backgroundColor: this.selectionStyles.marqueeBackgroundColor,
-                },
                 getState: () => this.currentCanvasState,
                 getNodeWorldPosition: node => this.getNodeWorldPosition(node),
                 getNodeGeometryOverride: nodeId => this.liveNodeOverrides.get(nodeId),
@@ -1478,6 +1480,7 @@ export class LixpiWorkspaceCanvas {
                     this.aiChatPanelState = {
                         ...this.aiChatPanelState,
                         topLevelMode,
+                        generatedOutputDetailsTarget: undefined,
                     }
                     this.persistAiChatSidebarState()
                 },
@@ -1487,7 +1490,15 @@ export class LixpiWorkspaceCanvas {
                     else
                         void this.closeAiChatPanel()
                 },
-                mountContent: this.outputDetails.mountContent,
+                mountContent: (host, mode) => {
+                    if (
+                        this.browser
+                        && (mode === 'artifacts' || (mode === 'aiThreads' && !this.aiChatPanelState.generatedOutputDetailsTarget))
+                    )
+                        return this.browser.mount(host, mode)
+
+                    return this.outputDetails.mountContent(host, mode)
+                },
                 acquirePanLock: () => this.panZoom?.lock() ?? (() => {}),
                 requestFrame: callback => this.window.requestAnimationFrame(callback),
                 cancelFrame: handle => this.window.cancelAnimationFrame(handle),
@@ -1522,7 +1533,7 @@ export class LixpiWorkspaceCanvas {
                     handoff: this.markerHandoff,
                     lineage: this.lineageProjection,
                     geometry: this.workspaceGeometry,
-                    apiGeometry: this.apiCanvasGeometry,
+                    apiGeometry: { applyApiCanvasGeometry: this.applyApiCanvasGeometry },
                     recovery: this.mediaOperationRecovery,
                     analysis: this.mediaAnalysis,
                     visuals: this.generationVisuals,
@@ -1827,7 +1838,6 @@ export class LixpiWorkspaceCanvas {
                 this.callbacks.own(releaseCommands)
 
             this.initializePanZoom()
-            this.watchModelMenu()
             this.canvasRuntime.setScrollCapture(this.options.scrollCapture ?? workspaceCanvasScrollCapture)
             this.canvasRuntime.setFitOptions(this.options.fit ?? {})
             this.setLocked(this.options.locked ?? false)
@@ -2221,7 +2231,6 @@ export class LixpiWorkspaceCanvas {
     private syncViewportInteractionState = (viewport: Viewport): void => {
         this.lastTransform = [viewport.x, viewport.y, viewport.zoom]
         this.paneRect = this.paneEl.getBoundingClientRect()
-        this.conversationLayout?.updateViewport()
     }
 
     private updateCurrentCanvasViewport = (viewport: Viewport): void => {
@@ -2430,9 +2439,6 @@ export class LixpiWorkspaceCanvas {
                     composerActions,
                     submitOnEnter: true,
                     requireReasoningModel: false,
-                    listLocalReasoningModels: this.host.conversations.listLocalReasoningModels,
-                    mountMediaModeSwitch: switchElement => this.options.mediaModeSwitchMountEl.replaceChildren(switchElement),
-                    mountModelMenuControl: controlElement => this.options.modelMenuControlMountEl.replaceChildren(controlElement),
                     promptReferenceCatalog: this.getPromptReferenceCatalogClient(),
                     promptReferencePreviewRenderer: this.context.getPromptReferencePreviewRenderer(),
                 }),
@@ -2580,11 +2586,27 @@ export class LixpiWorkspaceCanvas {
             this.conversationLayout = new WorkspaceConversationLayout({
                 pane: this.paneEl,
                 element: composer?.element ?? this.agentConversationPanel.element,
-                controls: this.options.conversationControls,
                 storage: this.host.storage,
                 settings: this.host.settings.rightSidePanel,
-                getViewport: this.getLiveViewport,
             })
+
+            if (
+                this.host.workspace.artifacts
+                && this.host.workspace.openArtifact
+            ) {
+                this.browser = new WorkspaceBrowser(
+                    this.paneEl.parentElement!,
+                    this.host,
+                    controller,
+                    this.agentConversationPanel.artifactCards,
+                    this.conversationLayout,
+                    this.options.onCreateCanvasDocument,
+                )
+                this.browser.sync()
+
+                if (this.aiChatPanelState.isOpen)
+                    this.outputDetails.render({ animateOpen: false })
+            }
         }
 
         void controller.initialize(this.currentCanvasState?.lastActiveConversationAssetId)
@@ -2594,10 +2616,13 @@ export class LixpiWorkspaceCanvas {
 
     private updateComposerRim = (): void => {
         const input = this.globalCanvasComposer?.input
-        const enabled = this.host.settings.aiPromptInput.useShiftingGradientBackground
-        input?.setGradient(enabled ? this.host.settings.gradient.styles.shiftingColors : null)
+        const {
+            useShiftingGradientBackground,
+            useGlassBorder,
+        } = this.host.settings.aiPromptInput
+        input?.setGradient(useShiftingGradientBackground ? this.host.settings.gradient.styles.shiftingColors : null)
         this.canvasMediaLayer?.setGlassTargets(input
-            && enabled
+            && useGlassBorder
             ? [{
                 id: 'workspace-global-composer',
                 element: input.element,
@@ -2626,6 +2651,7 @@ export class LixpiWorkspaceCanvas {
         excludedCanvasNodeIds = [],
         regeneration,
         sourceGenerationRequestId,
+        placementCanvasId,
     }: {
         thread: AiChatThread
         submittedData?: AiPromptComposerSubmitData
@@ -2633,6 +2659,7 @@ export class LixpiWorkspaceCanvas {
         excludedCanvasNodeIds?: string[]
         regeneration?: NonNullable<AiInteractionMediaGenerationRequest['regeneration']>
         sourceGenerationRequestId?: string
+        placementCanvasId?: string
     }): CanvasConversationRun => {
         const threadId = thread.threadId
         const runWorkspaceId = this.workspaceId
@@ -2650,6 +2677,7 @@ export class LixpiWorkspaceCanvas {
                         excludedCanvasNodeIds,
                         regeneration,
                         sourceGenerationRequestId,
+                        placementCanvasId,
                     },
                     {
                         mountEditor: this.editors.createConversation({
@@ -2802,6 +2830,11 @@ export class LixpiWorkspaceCanvas {
         ) {
             const threadId = options.sourceConversationAssetId
             const workspaceId = this.workspaceId
+            const placementCanvasId = this.activeCanvasId
+
+            if (!placementCanvasId)
+                throw new Error('CANVAS_REQUIRED')
+
             const asset = await this.host.assets.refresh(threadId, workspaceId)
 
             if ('error' in asset)
@@ -2810,6 +2843,7 @@ export class LixpiWorkspaceCanvas {
             if (
                 this.rendererDestroyed
                 || workspaceId !== this.workspaceId
+                || placementCanvasId !== this.activeCanvasId
             )
                 return
 
@@ -2828,6 +2862,7 @@ export class LixpiWorkspaceCanvas {
                 if (
                     this.rendererDestroyed
                     || workspaceId !== this.workspaceId
+                    || placementCanvasId !== this.activeCanvasId
                 )
                     return
 
@@ -2845,6 +2880,7 @@ export class LixpiWorkspaceCanvas {
                     excludedCanvasNodeIds: options.excludedCanvasNodeIds,
                     regeneration: options.regeneration,
                     sourceGenerationRequestId: options.sourceGenerationRequestId,
+                    placementCanvasId,
                 }).submitRegeneration()
 
                 return
@@ -3644,8 +3680,15 @@ export class LixpiWorkspaceCanvas {
     private pruneApiCanvasRemovedGeneratedMediaTrackers = (nodeIds: Iterable<string>): void =>
         void this.mediaTrackers.pruneApiCanvasRemovedGeneratedMediaTrackers(nodeIds)
 
-    private applyApiCanvasGeometry = (canvasGeometry: CanvasGeometryUpdate): void =>
-        void this.apiCanvasGeometry.applyApiCanvasGeometry(canvasGeometry)
+    private applyApiCanvasGeometry = (canvasGeometry: CanvasGeometryUpdate): void => {
+        if (
+            canvasGeometry.canvasId !== this.activeCanvasId
+            || (this.host.workspace.activeArtifact && !this.activeCanvasId)
+        )
+            return
+
+        this.apiCanvasGeometry.applyApiCanvasGeometry(canvasGeometry)
+    }
 
     private suspendPanZoomForNodePointer = (nodeId: string): void => void this.nodeGestures.suspendPanLock(nodeId)
 
@@ -3964,7 +4007,15 @@ export class LixpiWorkspaceCanvas {
             && !this.rightPanel?.element
             && this.rightPanel?.hasRendered
 
-        if (!this.rightPanel?.isClosing)
+        // The catalog belongs to the workspace and keeps its scroll position across canvas changes.
+        const keepBrowser = this.aiChatPanelState.isOpen
+            && !this.aiChatPanelState.generatedOutputDetailsTarget
+            && this.browser?.mountedMode === this.aiChatPanelState.topLevelMode
+
+        if (
+            !keepBrowser
+            && !this.rightPanel?.isClosing
+        )
             this.destroyActiveAiChatPanel(false)
 
         this.documentNodes.syncDocuments(this.currentDocuments)
@@ -3979,12 +4030,15 @@ export class LixpiWorkspaceCanvas {
         this.canvasMediaLayer?.sync(this.currentCanvasState)
         this.scheduleEdgesRender()
 
-        this.outputDetails.render({ animateOpen: shouldAnimatePanelOpenAfterRender })
+        if (!keepBrowser)
+            this.outputDetails.render({ animateOpen: shouldAnimatePanelOpenAfterRender })
 
         this.lastNodeStructureKey = getNodeStructureKey(this.currentCanvasState)
     }
 
     private releaseWorkspaceResources = (): void => {
+        this.browser?.destroy()
+        this.browser = undefined
         this.writeConversationContext()
         this.contextDraftConversationId = 'new'
         this.contextDraftInitialized = false
@@ -4313,65 +4367,6 @@ export class LixpiWorkspaceCanvas {
 
     setRemoteConnectors = (connectors: WorkspaceConnectionDrafts): void => void this.canvasMediaLayer?.setRemoteConnectors(connectors)
 
-    private modelMenuTrigger(): HTMLElement | null {
-        return this.options.modelMenuControlMountEl.querySelector<HTMLElement>('.ai-prompt-model-menu-trigger')
-    }
-
-    private watchModelMenu(): void {
-        if (!this.options.onPresenceChange)
-            return
-
-        let lastMenu = ''
-        const observer = new MutationObserver(() => {
-            const menu = this.getPresenceMenu()
-            const key = JSON.stringify(menu)
-
-            if (
-                key === lastMenu
-                || this.followedActor
-            )
-                return
-
-            lastMenu = key
-            this.options.onPresenceChange?.({ menu })
-        })
-        observer.observe(
-            this.options.modelMenuControlMountEl,
-            {
-                attributeFilter: ['aria-expanded', 'data-canvas-model-control'],
-                childList: true,
-                subtree: true,
-            },
-        )
-        this.callbacks.own(() => observer.disconnect())
-    }
-
-    private reflectModelMenu(
-        menu: CanvasCollaborationPresence['menu'],
-        readOnly: boolean,
-    ): void {
-        this.modelMenuTrigger()?.dispatchEvent(
-            new CustomEvent(
-                'lixpi:canvas-model-menu',
-                {
-                    detail: {
-                        open: menu?.kind === 'model-settings',
-                        readOnly,
-                        controlId: menu?.controlId,
-                    },
-                },
-            ),
-        )
-    }
-
-    getPresenceMenu = (): CanvasCollaborationPresence['menu'] =>
-        this.modelMenuTrigger()?.ariaExpanded === 'true'
-            ? {
-                kind: 'model-settings',
-                controlId: this.modelMenuTrigger()?.dataset.canvasModelControl,
-            }
-            : this.interactions.menu.getSnapshot()
-
     getPresencePanel = (): NonNullable<CanvasCollaborationPresence['panel']> => ({
         isOpen: this.aiChatPanelState.isOpen,
         mode: this.aiChatPanelState.topLevelMode,
@@ -4394,7 +4389,7 @@ export class LixpiWorkspaceCanvas {
             this.ownContextChips = [...this.aiChatPanelState.contextChips]
             this.ownInteraction = {
                 selection: this.selectionController.getSnapshot(),
-                menu: this.getPresenceMenu(),
+                menu: this.interactions.menu.getSnapshot(),
             }
             this.canvasRuntime.cancelInteraction('replaced')
             this.releaseFollowPan = this.panZoom?.lock() ?? null
@@ -4407,7 +4402,6 @@ export class LixpiWorkspaceCanvas {
             this.releaseFollowPan = null
             this.selectionController.setSnapshot(this.ownInteraction?.selection)
             this.interactions.menu.setSnapshot(this.ownInteraction?.menu)
-            this.reflectModelMenu(this.ownInteraction?.menu, false)
             this.ownInteraction = null
             this.aiChatPanelState.contextChips = this.ownContextChips?.filter(
                 nodeId => Boolean(
@@ -4424,7 +4418,6 @@ export class LixpiWorkspaceCanvas {
     private reflectFollowedActor(actor: CanvasCollaborationActor): void {
         this.selectionController.setSnapshot(actor.selection)
         this.interactions.menu.setSnapshot(actor.menu)
-        this.reflectModelMenu(actor.menu, true)
 
         this.reflectFollowedPanel()
         this.libraries.setFollowedView(true, actor.library)
@@ -4539,12 +4532,22 @@ export class LixpiWorkspaceCanvas {
         if (this.rendererDestroyed)
             return
 
+        const active = this.host.workspace.activeArtifact?.()
+        const canvasId = active?.kind === 'canvas' ? active.id : undefined
+        const canvasChanged = canvasId !== this.activeCanvasId
+        this.activeCanvasId = canvasId
+
+        if (canvasChanged)
+            this.aiChatPanelState.contextChips = []
+
         this.rendering.render(
             newCanvasState,
             newDocuments,
             newAiChatThreads,
             newWorkspaceId,
+            canvasChanged,
         )
+        this.browser?.sync()
 
         if (this.followedActor)
             this.reflectFollowedActor(this.followedActor)
@@ -4599,6 +4602,7 @@ export class LixpiWorkspaceCanvas {
             () => void (this.globalCanvasComposer = null),
             () => this.globalCanvasComposer?.destroy(),
             () => void (this.conversationLayout = null),
+            () => this.browser?.destroy(),
             () => this.conversationLayout?.destroy(),
             () => this.interactions?.destroy(),
             () => this.generationPlacements?.clear(),

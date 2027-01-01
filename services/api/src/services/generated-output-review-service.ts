@@ -14,6 +14,7 @@ import {
     removeOrphanBranchLineageMarkerFromCanvas,
 } from './asset-canvas-projection.ts'
 import { MediaGenerationRequestService } from './media-generation-request-service.ts'
+import { currentCanvasId } from './workspace-canvas-scope.ts'
 
 export class GeneratedOutputReviewService {
     private async removeRejectedOutputReferences({
@@ -147,6 +148,7 @@ export class GeneratedOutputReviewService {
                 return { error: 'GENERATED_OUTPUT_NOT_FOUND' }
 
             const canvasGeometry: CanvasGeometryUpdate = {
+                canvasId: currentCanvasId(request.workspaceId),
                 generationRequestId: workspace.canvasState.nodes.find(
                     node =>
                         node.nodeId === request.nodeId
@@ -351,6 +353,7 @@ export class GeneratedOutputReviewService {
                 return finalWorkspace
 
             const canvasGeometry: CanvasGeometryUpdate = {
+                canvasId: currentCanvasId(request.workspaceId),
                 generationRequestId: prepared.affectedNodes[0]?.generatedBy?.generationRequestId,
                 layoutRevision: finalWorkspace.canvasStateUpdatedAt ?? finalWorkspace.updatedAt,
                 nodes: finalWorkspace.canvasState.nodes.map(
@@ -417,6 +420,7 @@ export class GeneratedOutputReviewService {
             nodeSnapshots.map(node => node.nodeId),
         )
         const canvasGeometry: CanvasGeometryUpdate = {
+            canvasId: currentCanvasId(request.workspaceId),
             generationRequestId: mutation.affectedNodes[0]?.generatedBy?.generationRequestId,
             layoutRevision: persisted.canvasStateUpdatedAt,
             nodes: mutation.geometryNodes,

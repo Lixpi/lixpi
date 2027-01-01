@@ -65,6 +65,12 @@ export class WorkspaceViewportPersistence {
         return this.session.workspaceId
     }
 
+    private get storageKey(): string {
+        const { canvasId } = this.session
+
+        return getStashedViewportStorageKey(canvasId ? `${this.workspaceId}:${canvasId}` : this.workspaceId)
+    }
+
     get hasPendingViewport(): boolean {
         return this.pending !== null
     }
@@ -130,7 +136,7 @@ export class WorkspaceViewportPersistence {
 
         this.restored = true
         let raw: string | null
-        const key = getStashedViewportStorageKey(this.workspaceId)
+        const key = this.storageKey
 
         try {
             raw = this.ports.storage.get(key)
@@ -185,7 +191,7 @@ export class WorkspaceViewportPersistence {
 
         try {
             this.ports.storage.set(
-                getStashedViewportStorageKey(this.workspaceId),
+                this.storageKey,
                 encodeStashedViewport(viewport),
             )
         } catch {

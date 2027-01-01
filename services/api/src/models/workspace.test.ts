@@ -6,7 +6,17 @@ import {
     vi,
 } from 'vitest'
 
+import { runWithWorkspaceCanvas } from '../services/workspace-canvas-scope.ts'
+import { workspaceCanvasKey } from '../services/workspace-navigation/table-keys.ts'
 import Workspace from './workspace.ts'
+
+vi.mock('@lixpi/debug-tools', () => ({ err: vi.fn() }))
+
+const key = workspaceCanvasKey('workspace-1', 'canvas-1')
+const itOnCanvas = (
+    title: string,
+    work: () => Promise<unknown>,
+) => it(title, () => runWithWorkspaceCanvas('workspace-1', 'canvas-1', work))
 
 
 const dynamo = {
@@ -33,6 +43,7 @@ beforeEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
     dynamo.getItem.mockReset()
+    dynamo.transactWrite.mockReset()
     ;(globalThis as any).dynamoDBService = dynamo
 })
 
@@ -132,6 +143,7 @@ describe('Workspace.getWorkspace', () => {
                 workspaceId: 'workspace-1',
                 organizationId: 'org-1',
                 updatedAt: 10,
+                canvasStateUpdatedAt: 10,
                 canvasState: {
                     viewport: {
                         x: 1,
@@ -161,10 +173,7 @@ describe('Workspace.getWorkspace', () => {
             },
             canvasStateUpdatedAt: 10,
             canvasState: {
-                nodes: [{
-                    nodeId: 'n-1',
-                    type: 'image',
-                }],
+                nodes: [],
                 edges: [],
             },
         })
@@ -201,7 +210,7 @@ describe('Workspace.getWorkspace', () => {
 // =============================================================================
 
 describe('Workspace.mutateCanvasState', () => {
-    it('commits the request condition with canvas writes and stops retrying after cancellation', async () => {
+    itOnCanvas('commits the request condition with canvas writes and stops retrying after cancellation', async () => {
         dynamo.getItem.mockResolvedValue({
             updatedAt: 10,
             canvasStateUpdatedAt: 7,
@@ -248,7 +257,7 @@ describe('Workspace.mutateCanvasState', () => {
         expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toEqual(fence)
     })
 
-    it('increments the persisted revision when multiple writes happen in the same millisecond', async () => {
+    itOnCanvas('increments the persisted revision when multiple writes happen in the same millisecond', async () => {
         vi.useFakeTimers()
         vi.setSystemTime(1000)
         dynamo.getItem.mockResolvedValue({
@@ -287,7 +296,7 @@ describe('Workspace.mutateCanvasState', () => {
         })
     })
 
-    it('writes the mutator result with a canvasStateUpdatedAt condition and updates workspace meta', async () => {
+    itOnCanvas('writes the mutator result with a canvasStateUpdatedAt condition and updates workspace meta', async () => {
         dynamo.getItem.mockResolvedValue({
             updatedAt: 10,
             canvasStateUpdatedAt: 7,
@@ -328,10 +337,10 @@ describe('Workspace.mutateCanvasState', () => {
         expect(origin).toBe('testCanvasMutation')
         expect(operations[0]).toEqual(expect.objectContaining({
             type: 'update',
-            tableName: expect.stringContaining('Workspaces'),
-            key: { workspaceId: 'workspace-1' },
+            tableName: expect.stringContaining('Workspace-Tree'),
+            key,
             updateExpression: 'SET #canvasState = :canvasState, #updatedAt = :updatedAt, #canvasStateUpdatedAt = :canvasStateUpdatedAt',
-            conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
+            conditionExpression: '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)',
             expressionAttributeNames: {
                 '#canvasState': 'canvasState',
                 '#updatedAt': 'updatedAt',
@@ -361,9 +370,10 @@ describe('Workspace.mutateCanvasState', () => {
         }))
     })
 
-    it('does not write when the mutator reports no canvas change', async () => {
+    itOnCanvas('does not write when the mutator reports no canvas change', async () => {
         dynamo.getItem.mockResolvedValue({
             updatedAt: 10,
+            canvasStateUpdatedAt: 9,
             canvasState: {
                 viewport: {
                     x: 0,
@@ -384,85 +394,31 @@ describe('Workspace.mutateCanvasState', () => {
         })
 
         expect(changed.changed).toBe(false)
+        expect(changed.canvasStateUpdatedAt).toBe(9)
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('uses legacy updatedAt as the canvas save token when canvasStateUpdatedAt is missing', async () => {
-        dynamo.getItem.mockResolvedValue({
-            updatedAt: 10,
-            canvasState: {
-                viewport: {
-                    x: 0,
-                    y: 0,
-                    zoom: 1,
-                },
-                nodes: [],
-                edges: [],
-            },
-        })
-        dynamo.transactWrite.mockResolvedValue(undefined)
-
-        await Workspace.mutateCanvasState({
+    it('refuses unscoped graph mutations', async () => {
+        await expect(Workspace.mutateCanvasState({
             workspaceId: 'workspace-1',
-            mutate: (canvasState) => ({
-                changed: true,
-                canvasState: {
-                    ...canvasState,
-                    edges: [{
-                        edgeId: 'edge-1',
-                        sourceNodeId: 'a',
-                        targetNodeId: 'b',
-                    }],
-                },
-            }),
-        })
-
-        expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toEqual(expect.objectContaining({
-            conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
-            expressionAttributeValues: expect.objectContaining({
-                ':expectedCanvasStateUpdatedAt': 10,
-            }),
-        }))
+            mutate: vi.fn(),
+        })).rejects.toThrow('CANVAS_REQUIRED')
+        expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('guards rows without any canvas token using attribute_not_exists', async () => {
-        dynamo.getItem.mockResolvedValue({
-            canvasState: {
-                viewport: {
-                    x: 0,
-                    y: 0,
-                    zoom: 1,
-                },
-                nodes: [],
-                edges: [],
-            },
-        })
-        dynamo.transactWrite.mockResolvedValue(undefined)
-
-        await Workspace.mutateCanvasState({
+    itOnCanvas('ignores a deleted graph and never creates a missing row', async () => {
+        dynamo.getItem.mockResolvedValueOnce({ deletingAt: 1, canvasStateUpdatedAt: 4 })
+        const mutate = vi.fn()
+        const result = await Workspace.mutateCanvasState({
             workspaceId: 'workspace-1',
-            mutate: (canvasState) => ({
-                changed: true,
-                canvasState: {
-                    ...canvasState,
-                    edges: [{
-                        edgeId: 'edge-1',
-                        sourceNodeId: 'a',
-                        targetNodeId: 'b',
-                    }],
-                },
-            }),
+            mutate,
         })
-
-        expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toEqual(expect.objectContaining({
-            conditionExpression: '(attribute_not_exists(#canvasStateUpdatedAt) AND attribute_not_exists(#updatedAt)) AND attribute_not_exists(#deletingAt)',
-            expressionAttributeValues: expect.not.objectContaining({
-                ':expectedCanvasStateUpdatedAt': expect.anything(),
-            }),
-        }))
+        expect(result.canvasState).toBeNull()
+        expect(mutate).not.toHaveBeenCalled()
+        expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('re-reads and retries when a concurrent canvas write wins the canvasStateUpdatedAt condition', async () => {
+    itOnCanvas('re-reads and retries when a concurrent canvas write wins the canvasStateUpdatedAt condition', async () => {
         const conditionalFailure = transactionalConditionalFailure('stale canvas write')
         dynamo.getItem
             .mockResolvedValueOnce({
@@ -528,7 +484,7 @@ describe('Workspace.mutateCanvasState', () => {
         ])
     })
 
-    it('exhausts retries after repeated conditional-check failures and throws a deterministic error', async () => {
+    itOnCanvas('exhausts retries after repeated conditional-check failures and throws a deterministic error', async () => {
         const conditionalFailure = transactionalConditionalFailure('continuous stale canvas write')
 
         dynamo.getItem.mockResolvedValue({
@@ -575,7 +531,35 @@ describe('Workspace.mutateCanvasState', () => {
 // =============================================================================
 
 describe('Workspace.updateCanvasState', () => {
-    it('returns a strictly newer revision when the wall clock has not advanced', async () => {
+    it('persists chat tab state but rejects graph writes without a selected canvas', async () => {
+        const input = {
+            userId: 'user-1',
+            workspaceId: 'workspace-1',
+            expectedCanvasStateUpdatedAt: 9,
+            canvasState: {
+                viewport: { x: 0, y: 0, zoom: 1 },
+                nodes: [],
+                edges: [],
+                lastActiveConversationAssetId: 'conversation',
+            },
+        }
+        dynamo.getItem.mockResolvedValueOnce({ canvasStateUpdatedAt: 9 })
+        await expect(Workspace.updateCanvasState(input)).resolves.toMatchObject({ success: true })
+        expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toMatchObject({
+            key: { workspaceId: 'workspace-1' },
+            expressionAttributeValues: { ':canvasState': input.canvasState },
+        })
+        await expect(Workspace.updateCanvasState({
+            ...input,
+            canvasState: {
+                ...input.canvasState,
+                nodes: [{ type: 'branchOrigin', nodeId: 'node' } as never],
+            },
+        })).rejects.toThrow('CANVAS_REQUIRED')
+        expect(dynamo.transactWrite).toHaveBeenCalledOnce()
+    })
+
+    itOnCanvas('returns a strictly newer revision when the wall clock has not advanced', async () => {
         vi.useFakeTimers()
         vi.setSystemTime(1000)
         dynamo.getItem.mockResolvedValueOnce({
@@ -616,7 +600,7 @@ describe('Workspace.updateCanvasState', () => {
             .toMatchObject({ ':canvasStateUpdatedAt': 1001 })
     })
 
-    it('writes full canvas state with a canvasStateUpdatedAt condition when the client supplies a save token', async () => {
+    itOnCanvas('writes full canvas state with a canvasStateUpdatedAt condition when the client supplies a save token', async () => {
         dynamo.getItem.mockResolvedValueOnce({
             updatedAt: 10,
             canvasStateUpdatedAt: 10,
@@ -669,9 +653,9 @@ describe('Workspace.updateCanvasState', () => {
         expect(origin).toBe('updateWorkspaceCanvasState')
         expect(operations[0]).toEqual(expect.objectContaining({
             type: 'update',
-            key: { workspaceId: 'workspace-1' },
+            key,
             updateExpression: 'SET #canvasState = :canvasState, #updatedAt = :updatedAt, #canvasStateUpdatedAt = :canvasStateUpdatedAt',
-            conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
+            conditionExpression: '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)',
             expressionAttributeNames: {
                 '#canvasState': 'canvasState',
                 '#updatedAt': 'updatedAt',
@@ -693,13 +677,13 @@ describe('Workspace.updateCanvasState', () => {
         }))
     })
 
-    it('rejects stale full canvas saves instead of overwriting newer canonical state', async () => {
+    itOnCanvas('rejects stale full canvas saves instead of overwriting newer canonical state', async () => {
         const conditionalFailure = transactionalConditionalFailure('stale canvas write')
         dynamo.transactWrite.mockRejectedValueOnce(conditionalFailure)
         dynamo.getItem
             .mockResolvedValueOnce({
                 updatedAt: 12,
-                canvasStateUpdatedAt: 12,
+                canvasStateUpdatedAt: 10,
                 canvasState: {
                     viewport: {
                         x: 0,
@@ -739,37 +723,28 @@ describe('Workspace.updateCanvasState', () => {
         })
         expect(dynamo.transactWrite).toHaveBeenCalledTimes(1)
         expect(dynamo.getItem).toHaveBeenCalledWith(expect.objectContaining({
-            key: { workspaceId: 'workspace-1' },
+            key,
             origin: 'updateWorkspaceCanvasState:stale(workspace-1)',
         }))
     })
 
-    it('allows tokenless full canvas saves only for rows without any canvas token', async () => {
-        dynamo.transactWrite.mockResolvedValue(undefined)
-
-        await Workspace.updateCanvasState({
+    itOnCanvas('rejects saves without a matching revision', async () => {
+        dynamo.getItem.mockResolvedValueOnce({ canvasStateUpdatedAt: 11 })
+        const result = await Workspace.updateCanvasState({
             userId: 'user-1',
             workspaceId: 'workspace-1',
             canvasState: {
-                viewport: {
-                    x: 0,
-                    y: 0,
-                    zoom: 1,
-                },
+                viewport: { x: 0, y: 0, zoom: 1 },
                 nodes: [],
                 edges: [],
             },
         })
-
-        expect(dynamo.transactWrite.mock.calls[0][0].operations[0]).toEqual(expect.objectContaining({
-            conditionExpression: '(attribute_not_exists(#canvasStateUpdatedAt) AND attribute_not_exists(#updatedAt)) AND attribute_not_exists(#deletingAt)',
-            expressionAttributeValues: expect.not.objectContaining({
-                ':expectedCanvasStateUpdatedAt': expect.anything(),
-            }),
-        }))
+        expect(result).toMatchObject({ error: 'STALE_CANVAS_STATE' })
+        expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('rejects legacy canvas storage fields carried over from the pre-Asset data model', async () => {
+    itOnCanvas('rejects legacy canvas storage fields carried over from the pre-Asset data model', async () => {
+        dynamo.getItem.mockResolvedValueOnce({ canvasStateUpdatedAt: 10 })
         dynamo.transactWrite.mockResolvedValue(undefined)
 
         await expect(Workspace.updateCanvasState({
@@ -794,7 +769,8 @@ describe('Workspace.updateCanvasState', () => {
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('rejects media nodes that are missing an assetId', async () => {
+    itOnCanvas('rejects media nodes that are missing an assetId', async () => {
+        dynamo.getItem.mockResolvedValueOnce({ canvasStateUpdatedAt: 10 })
         dynamo.transactWrite.mockResolvedValue(undefined)
 
         await expect(Workspace.updateCanvasState({
@@ -818,7 +794,7 @@ describe('Workspace.updateCanvasState', () => {
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('rejects a canvas save that changes asset node membership', async () => {
+    itOnCanvas('rejects a canvas save that changes asset node membership', async () => {
         dynamo.getItem.mockResolvedValueOnce({
             updatedAt: 10,
             canvasStateUpdatedAt: 10,
@@ -866,19 +842,45 @@ describe('Workspace.updateCanvasState', () => {
 // =============================================================================
 
 describe('Workspace.getWorkspaceInternal', () => {
+    itOnCanvas('loads only the selected graph and rejects a missing or mismatched record', async () => {
+        const workspace = childMeta()
+        const graph = {
+            kind: 'canvas',
+            id: 'canvas-1',
+            workspaceId: workspace.workspaceId,
+            organizationId: workspace.organizationId,
+            canvasStateUpdatedAt: 22,
+            canvasState: { nodes: [{ nodeId: 'selected' }] },
+        }
+        const read = () => Workspace.getWorkspaceInternal({ workspaceId: workspace.workspaceId })
+        dynamo.getItem.mockResolvedValueOnce(workspace).mockResolvedValueOnce(graph)
+        await expect(read()).resolves.toMatchObject({
+            canvasStateUpdatedAt: 22,
+            name: workspace.name,
+            canvasState: { nodes: [{ nodeId: 'selected' }] },
+        })
+        expect(dynamo.getItem).toHaveBeenCalledWith(expect.objectContaining({ key }))
+
+        for (const invalid of [undefined, { ...graph, deletingAt: 4 }, { ...graph, organizationId: 'other' }]) {
+            dynamo.getItem.mockResolvedValueOnce(workspace).mockResolvedValueOnce(invalid)
+            await expect(read()).resolves.toBeNull()
+        }
+    })
+
     it('returns null for a workspace that does not exist', async () => {
         dynamo.getItem.mockResolvedValueOnce(undefined)
 
         await expect(Workspace.getWorkspaceInternal({ workspaceId: 'workspace-1' })).resolves.toBeNull()
     })
 
-    it('returns the raw workspace record without an access check', async () => {
+    it('returns chat with an empty graph without an access check', async () => {
         dynamo.getItem.mockResolvedValueOnce({
             workspaceId: 'workspace-1',
             accessList: [],
         })
 
-        await expect(Workspace.getWorkspaceInternal({ workspaceId: 'workspace-1' })).resolves.toEqual({
+        await expect(Workspace.getWorkspaceInternal({ workspaceId: 'workspace-1' })).resolves.toMatchObject({
+            canvasState: { nodes: [], edges: [] },
             workspaceId: 'workspace-1',
             accessList: [],
         })
@@ -886,7 +888,7 @@ describe('Workspace.getWorkspaceInternal', () => {
 })
 
 describe('Workspace.replaceWorkspaceContent', () => {
-    it('rejects legacy canvas storage fields before writing', async () => {
+    itOnCanvas('rejects legacy canvas storage fields before writing', async () => {
         await expect(Workspace.replaceWorkspaceContent({
             workspaceId: 'workspace-1',
             expectedCanvasStateUpdatedAt: 10,
@@ -908,7 +910,7 @@ describe('Workspace.replaceWorkspaceContent', () => {
         expect(dynamo.transactWrite).not.toHaveBeenCalled()
     })
 
-    it('replaces the workspace canvas state under the expected canvasStateUpdatedAt condition', async () => {
+    itOnCanvas('replaces the workspace canvas state under the expected canvasStateUpdatedAt condition', async () => {
         dynamo.transactWrite.mockResolvedValue(undefined)
 
         await Workspace.replaceWorkspaceContent({
@@ -932,9 +934,9 @@ describe('Workspace.replaceWorkspaceContent', () => {
         const { operations } = dynamo.transactWrite.mock.calls[0][0]
         expect(operations[0]).toEqual(expect.objectContaining({
             type: 'update',
-            key: { workspaceId: 'workspace-1' },
-            conditionExpression: '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)',
-            expressionAttributeValues: { ':expectedCanvasStateUpdatedAt': 10 },
+            key,
+            conditionExpression: '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)',
+            expressionAttributeValues: expect.objectContaining({ ':expectedCanvasStateUpdatedAt': 10 }),
         }))
         expect(operations[1]).toEqual(expect.objectContaining({
             type: 'update',

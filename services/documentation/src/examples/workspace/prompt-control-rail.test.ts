@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
 import { describe, expect, it } from 'vitest'
-import { WorkspacePromptControlRail } from './workspace-prompt-control-rail.ts'
+import { PromptControlRail } from './prompt-control-rail.ts'
 
-describe('WorkspacePromptControlRail ownership', () => {
+describe('Gallery prompt control rail', () => {
     it('replaces borrowed controls and rejects late mounts after destruction', () => {
-        const rail = new WorkspacePromptControlRail({ document })
+        const rail = new PromptControlRail(document)
         const mediaControl = document.createElement('button')
         const replacement = document.createElement('button')
         const modelControl = document.createElement('button')

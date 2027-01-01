@@ -26,10 +26,6 @@ export type WorkspaceCanvasSelectionPorts = {
     runtime: CanvasController
     media: WorkspaceMediaLayer
     layers: NodeLayerManager
-    marqueeStyle: {
-        borderColor: string
-        backgroundColor: string
-    }
     getState: () => CanvasState | null
     getNodeWorldPosition: (node: CanvasNode) => {
         x: number
@@ -74,7 +70,8 @@ export class WorkspaceCanvasSelection {
         this.selection = ports.runtime.selection
         this.overlay = ports.runtime.installSelectionOverlay({
             marquee: {
-                ...ports.marqueeStyle,
+                borderColor: 'var(--selection-marquee-border-color)',
+                backgroundColor: 'var(--selection-marquee-background-color)',
                 radius: 8,
             },
             onGroupPointerDown: event => {
@@ -100,7 +97,7 @@ export class WorkspaceCanvasSelection {
                     )
             },
             onChange: bounds => {
-                this.updateMarquee()
+                this.updateMarquee(bounds)
                 this.setNodes(
                     new Set(
                         this.getSelectableNodeIdsInRect(bounds),
@@ -368,10 +365,11 @@ export class WorkspaceCanvasSelection {
         return this.selection.nodeIds.size > 1 || this.selection.fromMarquee
     }
 
-    private updateMarquee(): void {
-        const bounds = this.marquee.bounds
-        this.ports.media.setMarqueeRect(bounds)
-        this.overlay.setMarquee(bounds)
+    private updateMarquee(bounds: Rect): void {
+        // The GPU draws above the media. Keep the DOM fallback out of that fill.
+        const ready = this.ports.media.getHealth() === 'ready'
+        this.ports.media.setMarqueeRect(ready ? bounds : null)
+        this.overlay.setMarquee(ready ? null : bounds)
     }
 
     private hideMarquee(): void {

@@ -16,45 +16,30 @@ import {
     alignCenterIcon,
     alignLeftIcon,
     alignRightIcon,
-    videoFullscreenExitGlyphIcon,
-    dragIcon,
 } from '@lixpi/ui-kit/svg'
-import {
-    type ViewportSnapshot,
-} from '@lixpi/canvas-engine/shared'
 import {
     type WorkspaceRightPanelSettings,
 } from './workspace-right-panel.ts'
 
-export type WorkspaceConversationLayoutMode = 'center' | 'left' | 'right' | 'detached'
-
-export type WorkspaceConversationControls = {
-    left: HTMLElement
-    right: HTMLElement
-}
+export type WorkspaceConversationLayoutMode = 'center' | 'left' | 'right'
 
 type LayoutState = {
     mode: WorkspaceConversationLayoutMode
     width: number
-    position: {
-        x: number
-        y: number
-    } | null
 }
 
 type LayoutOptions = {
+    // The canvas and chat share a parent with the workspace tabs.
     pane: HTMLElement
     element: HTMLElement
-    controls?: WorkspaceConversationControls
     storage: Pick<Storage, 'getItem' | 'setItem'>
     settings: Pick<WorkspaceRightPanelSettings, 'dimensions'>
-    getViewport: () => ViewportSnapshot
 }
 
 const storageKey = 'lixpi:conversation-layout'
 const changeEvent = 'lixpi:conversation-layout-change'
 const defaultWidth = 760
-const paneInset = 24
+const centerInset = 24
 const modes: {
     mode: WorkspaceConversationLayoutMode
     label: string
@@ -75,75 +60,65 @@ const modes: {
         label: 'Right',
         icon: alignRightIcon,
     },
-    {
-        mode: 'detached',
-        label: 'Detached',
-        icon: videoFullscreenExitGlyphIcon,
-    },
 ]
 
 const defaultState = (): LayoutState => ({
     mode: 'center',
     width: defaultWidth,
-    position: null,
 })
 
 export class WorkspaceConversationLayout {
-    private readonly document: Document
     private readonly window: Window
+    private readonly root: HTMLElement
     private readonly header: HTMLElement
-    private readonly moveHandle: HTMLButtonElement
     private readonly selector: BubbleMenuDropdown<WorkspaceConversationLayoutMode>
     private readonly toolbar: BubbleMenu
-    private readonly controls: HTMLElement
     private readonly resizeHandles = new Map<'left' | 'right', SidePanelInstance>()
-    private readonly borrowedControls: {
+    private readonly borrowedElements: {
         element: HTMLElement
         parent: ParentNode
         next: ChildNode | null
     }[] = []
     private readonly observer: ResizeObserver
     private readonly styles: ElementStyleLease
-    private readonly releaseResizeKeys: (() => void)[] = []
+    private readonly releaseListeners: (() => void)[] = []
+    private readonly paneWasInert: boolean
+    private readonly chatWasInert: boolean
     private state: LayoutState
+    private artifactOpen = false
     private renderedWidth = defaultWidth
-    private resizing: {
-        width: number
-        x: number
-    } | null = null
-    private releaseDrag: (() => void) | null = null
     private destroyed = false
 
     constructor(private readonly options: LayoutOptions) {
-        this.document = options.element.ownerDocument
-        this.window = this.document.defaultView!
+        const {
+            pane,
+            element,
+            settings,
+        } = options
+
+        if (!pane.parentElement)
+            throw new Error('The conversation layout needs a mounted canvas pane')
+
+        const document = element.ownerDocument
+        this.window = document.defaultView!
+        this.root = pane.parentElement
+        this.paneWasInert = pane.inert
+        this.chatWasInert = element.inert
         this.state = this.readState()
         this.styles = new ElementStyleLease(
-            options.element,
+            element,
             Object.fromEntries(
-                ['width', 'max-width', 'max-height', 'left', 'right', 'top', 'bottom', 'transform', 'transform-origin'].map(
+                ['width', 'max-width', 'max-height'].map(
                     property => [
                         property,
-                        options.element.style.getPropertyValue(property),
+                        element.style.getPropertyValue(property),
                     ],
                 ),
             ),
         )
-        const html = createDocumentHtml(this.document)
-        this.moveHandle = html`
-            <button
-                type="button"
-                className="bubble-menu-button workspace-conversation-layout-move"
-                aria-label="Move chat"
-                aria-description="Drag to move the chat on the canvas, or use the arrow keys."
-                data-help-tooltip="aria-description"
-                onpointerdown=${this.startDrag}
-                onkeydown=${this.moveWithKeyboard}
-                innerHTML=${dragIcon}
-            ></button>
-        ` as HTMLButtonElement
+        const html = createDocumentHtml(document)
         this.selector = new BubbleMenuDropdown({
-            document: this.document,
+            document,
             label: 'Chat layout',
             value: this.state.mode,
             options: modes.map(
@@ -158,8 +133,7 @@ export class WorkspaceConversationLayout {
                 }),
             ),
             onChange: mode => this.setMode(mode),
-            getBounds: () => this.options.pane.getBoundingClientRect(),
-            getScale: this.getScale,
+            getBounds: () => this.root.getBoundingClientRect(),
         })
         this.header = html`<div className="workspace-conversation-layout-header"></div>` as HTMLElement
         this.toolbar = new BubbleMenu({
@@ -168,72 +142,68 @@ export class WorkspaceConversationLayout {
             label: 'Chat layout controls',
             items: [
                 {
-                    element: this.moveHandle,
-                    context: ['layout'],
-                },
-                {
                     element: this.selector.element,
                     context: ['layout'],
                 },
             ],
         })
-        this.controls = html`<div className="workspace-conversation-layout-controls"></div>` as HTMLElement
 
-        for (const element of Object.values(options.controls ?? {})) {
-            if (element.parentNode)
-                this.borrowedControls.push({
-                    element,
-                    parent: element.parentNode,
-                    next: element.nextSibling,
-                })
+        this.borrow(element)
+        pane.before(element)
 
-            this.controls.append(element)
-        }
-
-        options.element.classList.add('workspace-conversation-layout')
-        options.element.prepend(this.header)
-        options.element.append(this.controls)
-        options.element.addEventListener('pointerdown', this.stopPropagation)
-        options.element.addEventListener('wheel', this.handleWheel)
-        this.window.addEventListener('storage', this.onStorage)
-        this.window.addEventListener(changeEvent, this.readGlobalChange)
+        this.root.classList.add('workspace-conversation-layout-root')
+        element.classList.add('workspace-conversation-layout')
+        element.prepend(this.header)
+        this.listen(
+            element,
+            'pointerdown',
+            this.stopPropagation,
+        )
+        this.listen(
+            element,
+            'wheel',
+            this.handleChatWheel,
+        )
+        this.listen(
+            this.window,
+            'storage',
+            this.onStorage,
+        )
+        this.listen(
+            this.window,
+            changeEvent,
+            this.readGlobalChange,
+        )
 
         for (const edge of ['left', 'right'] as const) {
             const handle = createSidePanel({
-                root: options.element,
+                root: element,
                 side: edge === 'left' ? 'right' : 'left',
                 ...uiKitSettings.applicationPanel.resizeHandle,
                 className: 'workspace-conversation-layout-resize',
-                minWidth: options.settings.dimensions.minWidth,
+                minWidth: settings.dimensions.minWidth,
                 defaultWidth,
                 getMaxWidth: this.getMaxWidth,
-                mapResizeDelta: delta => delta * (this.state.mode === 'center' ? 2 : 1) / this.getScale(),
-                onResizeStart: () => {
-                    this.selector.hide()
-                    this.resizing = {
-                        width: this.renderedWidth,
-                        x: this.state.position?.x ?? 0,
-                    }
-                },
-                onResize: width => this.resize(edge, width),
-                onResizeEnd: () => {
-                    this.resizing = null
-                    this.persist()
-                },
+                mapResizeDelta: delta => delta * (this.state.mode === 'center' ? 2 : 1),
+                onResizeStart: () => this.selector.hide(),
+                onResize: width => this.resize(width),
+                onResizeEnd: () => this.persist(),
             })
             handle.element.role = 'separator'
             handle.element.ariaOrientation = 'vertical'
             handle.element.ariaLabel = `Resize chat from ${edge}`
             handle.element.tabIndex = 0
-            const resizeKey = (event: KeyboardEvent): void => void this.resizeWithKeyboard(edge, event)
-            handle.element.addEventListener('keydown', resizeKey)
-            this.releaseResizeKeys.push(() => handle.element.removeEventListener('keydown', resizeKey))
+            this.listen(
+                handle.element,
+                'keydown',
+                event => this.resizeWithKeyboard(edge, event as KeyboardEvent),
+            )
             this.resizeHandles.set(edge, handle)
-            options.element.append(handle.element)
+            element.append(handle.element)
         }
 
         this.observer = new ResizeObserver(() => this.refresh())
-        this.observer.observe(options.pane)
+        this.observer.observe(this.root)
 
         this.refresh()
     }
@@ -245,25 +215,24 @@ export class WorkspaceConversationLayout {
         )
             return
 
-        this.releaseDrag?.()
         this.selector.hide()
-
-        if (
-            mode === 'detached'
-            && !this.state.position
-        ) {
-            const rect = this.options.element.getBoundingClientRect()
-            const pane = this.options.pane.getBoundingClientRect()
-            const viewport = this.options.getViewport()
-            this.state.position = {
-                x: (rect.left - pane.left - viewport.x) / viewport.zoom,
-                y: (rect.top - pane.top - viewport.y) / viewport.zoom,
-            }
-        }
-
         this.state.mode = mode
+
         this.refresh()
         this.persist()
+    }
+
+    // Set `data-artifact-kind` on the root first. Call this again when the kind
+    // changes while content stays open.
+    setArtifactOpen(open: boolean): void {
+        if (this.destroyed)
+            return
+
+        if (open !== this.artifactOpen)
+            this.selector.hide()
+
+        this.artifactOpen = open
+        this.refresh()
     }
 
     refresh(): void {
@@ -273,111 +242,65 @@ export class WorkspaceConversationLayout {
         const {
             element,
             pane,
+            settings,
         } = this.options
-        element.dataset.conversationLayout = this.state.mode
+        const { mode } = this.state
+        const maxWidth = this.getMaxWidth()
+        const paneActive = this.artifactOpen && this.root.dataset.artifactKind !== 'document'
         this.renderedWidth = Math.min(
-            Math.max(this.options.settings.dimensions.minWidth, this.state.width),
-            this.getMaxWidth(),
+            Math.max(settings.dimensions.minWidth, this.state.width),
+            maxWidth,
         )
-        this.moveHandle.hidden = this.state.mode !== 'detached'
+        this.root.dataset.conversationLayout = mode
+        this.root.dataset.artifactOpen = String(this.artifactOpen)
+        element.dataset.conversationLayout = mode
+        element.inert = this.chatWasInert || this.artifactOpen
+        pane.inert = this.paneWasInert || !paneActive
+        pane.classList.toggle('workspace-pane-inactive', !paneActive)
         applyStyle(
             element,
             {
                 width: `${this.renderedWidth}px`,
                 maxWidth: 'none',
-                maxHeight: `${Math.max(0, pane.clientHeight - paneInset)}px`,
+                maxHeight: 'none',
             },
         )
 
         for (const [edge, handle] of this.resizeHandles) {
             handle.setWidth(this.renderedWidth, { silent: true })
-            handle.element.hidden = this.state.mode === edge
+            handle.element.hidden = mode === edge
             handle.element.ariaValueMin = String(
-                Math.min(
-                    this.options.settings.dimensions.minWidth,
-                    this.getMaxWidth(),
+                Math.round(
+                    Math.min(settings.dimensions.minWidth, maxWidth),
                 ),
             )
             handle.element.ariaValueMax = String(
-                this.getMaxWidth(),
+                Math.round(maxWidth),
             )
             handle.element.ariaValueNow = String(
                 Math.round(this.renderedWidth),
             )
         }
 
-        this.selector.setValue(this.state.mode)
-
-        this.updateViewport(true)
-    }
-
-    updateViewport(refreshDocked = false): void {
-        if (
-            this.destroyed
-            || (!refreshDocked && this.state.mode !== 'detached')
-        )
-            return
-
-        const { element } = this.options
-        const { mode } = this.state
-
-        if (mode === 'detached') {
-            const viewport = this.options.getViewport()
-
-            if (!this.state.position)
-                this.state.position = {
-                    x: ((this.options.pane.clientWidth - this.renderedWidth * viewport.zoom) / 2 - viewport.x) / viewport.zoom,
-                    y: (paneInset - viewport.y) / viewport.zoom,
-                }
-
-            applyStyle(
-                element,
-                {
-                    left: '0px',
-                    right: 'auto',
-                    top: '0px',
-                    bottom: 'auto',
-                    transform: `translate(${viewport.x + this.state.position.x * viewport.zoom}px, ${viewport.y + this.state.position.y * viewport.zoom}px) scale(${viewport.zoom})`,
-                    transformOrigin: 'top left',
-                },
-            )
-        } else {
-            applyStyle(
-                element,
-                {
-                    left: mode === 'right'
-                        ? 'auto'
-                        : mode === 'left'
-                            ? '0px'
-                            : '50%',
-                    right: mode === 'right' ? '0px' : 'auto',
-                    top: '0px',
-                    bottom: `${paneInset}px`,
-                    transform: mode === 'center' ? 'translateX(-50%)' : 'none',
-                    transformOrigin: 'top left',
-                },
-            )
-        }
+        this.selector.setValue(mode)
 
         if (this.selector.isOpen)
             this.selector.reposition()
     }
 
-    private getScale = (): number => (this.state.mode === 'detached' ? this.options.getViewport().zoom : 1)
+    // The root's inline padding is the space a docked browser panel claims.
+    private getAvailableWidth(): number {
+        const {
+            paddingLeft,
+            paddingRight,
+        } = this.window.getComputedStyle(this.root)
 
-    private getMaxWidth = (): number => Math.max(0, this.options.pane.clientWidth - paneInset * 2)
+        return Math.max(0, this.root.clientWidth - (Number.parseFloat(paddingLeft) || 0) - (Number.parseFloat(paddingRight) || 0))
+    }
 
-    private resize(
-        edge: 'left' | 'right',
-        width: number,
-    ): void {
-        if (
-            this.state.mode === 'detached'
-            && edge === 'left'
-            && this.state.position
-        )
-            this.state.position.x = (this.resizing?.x ?? this.state.position.x) + (this.resizing?.width ?? this.renderedWidth) - width
+    private getMaxWidth = (): number => Math.max(0, this.getAvailableWidth() - centerInset * 2)
 
+    private resize(width: number): void {
         this.state.width = width
         this.refresh()
     }
@@ -396,99 +319,35 @@ export class WorkspaceConversationLayout {
             this.getMaxWidth(),
             Math.max(this.options.settings.dimensions.minWidth, this.renderedWidth + direction * 10),
         )
-        this.resize(edge, width)
+        this.resize(width)
         this.persist()
     }
 
-    private startDrag = (event: PointerEvent): void => {
-        if (
-            event.button !== 0
-            || this.state.mode !== 'detached'
-            || !this.state.position
-        )
-            return
-
-        event.preventDefault()
-        event.stopPropagation()
-        this.releaseDrag?.()
-        this.selector.hide()
-        const start = { ...this.state.position }
-        const viewport = this.options.getViewport()
-        const lease = new ElementStyleLease(
-            this.document.body,
-            {
-                cursor: 'grabbing',
-                'user-select': 'none',
-            },
-        )
-        const move = (next: PointerEvent): void => {
-            if (next.pointerId !== event.pointerId)
-                return
-
-            this.state.position = {
-                x: start.x + (next.clientX - event.clientX) / viewport.zoom,
-                y: start.y + (next.clientY - event.clientY) / viewport.zoom,
-            }
-            this.updateViewport()
-        }
-        const finish = (): void => {
-            this.releaseDrag?.()
-            this.persist()
-        }
-        const end = (next: PointerEvent): void => {
-            if (next.pointerId === event.pointerId)
-                finish()
-        }
-        this.releaseDrag = () => {
-            this.releaseDrag = null
-            this.document.removeEventListener('pointermove', move)
-            this.document.removeEventListener('pointerup', end)
-            this.document.removeEventListener('pointercancel', end)
-            this.moveHandle.removeEventListener('lostpointercapture', finish)
-            this.window.removeEventListener('blur', finish)
-
-            if (this.moveHandle.hasPointerCapture?.(event.pointerId))
-                this.moveHandle.releasePointerCapture(event.pointerId)
-
-            lease.destroy()
-        }
-        this.document.addEventListener('pointermove', move)
-        this.document.addEventListener('pointerup', end)
-        this.document.addEventListener('pointercancel', end)
-        this.moveHandle.addEventListener('lostpointercapture', finish)
-        this.window.addEventListener('blur', finish)
-        this.moveHandle.setPointerCapture?.(event.pointerId)
+    private borrow(element: HTMLElement): void {
+        if (element.parentNode)
+            this.borrowedElements.push({
+                element,
+                parent: element.parentNode,
+                next: element.nextSibling,
+            })
     }
 
-    private moveWithKeyboard = (event: KeyboardEvent): void => {
-        if (
-            this.state.mode !== 'detached'
-            || !this.state.position
-        )
-            return
-
-        const delta = {
-            ArrowLeft: [-10, 0],
-            ArrowRight: [10, 0],
-            ArrowUp: [0, -10],
-            ArrowDown: [0, 10],
-        }[event.key]
-
-        if (!delta)
-            return
-
-        event.preventDefault()
-        event.stopPropagation()
-        this.state.position.x += delta[0]
-        this.state.position.y += delta[1]
-        this.updateViewport()
-        this.persist()
+    private listen(
+        target: EventTarget,
+        type: string,
+        listener: (event: Event) => void,
+    ): void {
+        target.addEventListener(type, listener)
+        this.releaseListeners.push(() => target.removeEventListener(type, listener))
     }
 
-    private handleWheel = (event: WheelEvent): void => {
-        // Trackpad pinch uses Ctrl+wheel; ordinary wheel input belongs to the chat.
-        if (!event.ctrlKey)
-            event.stopPropagation()
+    private handleChatWheel = (event: Event): void => {
+        event.stopPropagation()
+
+        // Trackpad pinch uses Ctrl+wheel. The canvas is no longer under the
+        // chat, so an unhandled pinch would zoom the whole page.
+        if ((event as WheelEvent).ctrlKey)
+            event.preventDefault()
     }
 
     private stopPropagation = (event: Event): void => void event.stopPropagation()
@@ -497,25 +356,15 @@ export class WorkspaceConversationLayout {
         try {
             const value = JSON.parse(this.options.storage.getItem(storageKey) ?? 'null')
 
-            if (
-                !value
-                || !modes.some(option => option.mode === value.mode)
-            )
+            if (!value)
                 return defaultState()
 
             return {
-                mode: value.mode,
+                mode: modes.find(option => option.mode === value.mode)?.mode ?? 'center',
                 width: Number.isFinite(value.width)
                     && value.width > 0
                     ? value.width
                     : defaultWidth,
-                position: Number.isFinite(value.position?.x)
-                    && Number.isFinite(value.position?.y)
-                    ? {
-                        x: value.position.x,
-                        y: value.position.y,
-                    }
-                    : null,
             }
         } catch {
             return defaultState()
@@ -534,14 +383,18 @@ export class WorkspaceConversationLayout {
         } catch {}
     }
 
-    private onStorage = (event: StorageEvent): void => {
+    private onStorage = (event: Event): void => {
+        const { key } = event as StorageEvent
+
         if (
-            event.key === storageKey
-            || event.key === null
+            key === storageKey
+            || key === null
         )
             this.readGlobalChange()
     }
 
+    // The preference is shared between workspaces. Open content is not, so a
+    // chat centered elsewhere leaves the content here open.
     private readGlobalChange = (): void => {
         const next = this.readState()
 
@@ -557,17 +410,13 @@ export class WorkspaceConversationLayout {
             return
 
         this.destroyed = true
-        this.releaseDrag?.()
         this.observer.disconnect()
-        this.window.removeEventListener('storage', this.onStorage)
-        this.window.removeEventListener(changeEvent, this.readGlobalChange)
-        this.options.element.removeEventListener('pointerdown', this.stopPropagation)
-        this.options.element.removeEventListener('wheel', this.handleWheel)
+
+        for (const release of this.releaseListeners)
+            release()
+
         this.selector.destroy()
         this.toolbar.destroy()
-
-        for (const release of this.releaseResizeKeys)
-            release()
 
         for (const handle of this.resizeHandles.values()) {
             handle.destroy()
@@ -578,17 +427,26 @@ export class WorkspaceConversationLayout {
             element,
             parent,
             next,
-        } of this.borrowedControls.reverse()) {
+        } of this.borrowedElements.reverse()) {
             if (next?.parentNode === parent)
                 next.before(element)
             else
                 parent.append(element)
         }
 
-        this.controls.remove()
+        const {
+            element,
+            pane,
+        } = this.options
         this.header.remove()
-        this.options.element.classList.remove('workspace-conversation-layout')
-        delete this.options.element.dataset.conversationLayout
+        element.classList.remove('workspace-conversation-layout')
+        delete element.dataset.conversationLayout
+        element.inert = this.chatWasInert
+        pane.inert = this.paneWasInert
+        pane.classList.remove('workspace-pane-inactive')
+        this.root.classList.remove('workspace-conversation-layout-root')
+        delete this.root.dataset.conversationLayout
+        delete this.root.dataset.artifactOpen
         this.styles.destroy()
     }
 }

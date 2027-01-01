@@ -39,6 +39,7 @@ type Revision2Manifest = {
   workspace: {
     name: string
     canvasState: CanvasState
+    artifacts: Array<WorkspaceArtifact & { canvasState?: CanvasState, canvasStateUpdatedAt?: number }>
     createdAt: number
     updatedAt: number
   }
@@ -57,11 +58,13 @@ type Revision2Manifest = {
 
 ACL rows and external catalog grants are not exported as importable authority.
 
+`workspace.artifacts` is required, even when empty. The root canvas state belongs to chat and has no graph content. Each named canvas includes its graph. A standalone document points to its content Asset by ID. A document inside a canvas appears only through that graph.
+
 ## Export enumeration
 
 Export seeds Asset IDs from:
 
-- every Asset-backed canvas node;
+- standalone document IDs and Asset-backed nodes from each content canvas;
 - conversation IDs on branch markers/generated metadata;
 - conversation panel tabs and `lastActiveConversationAssetId`;
 - the target workspace’s `Assets-Meta` catalog partition;
@@ -106,9 +109,9 @@ Invalid archives return 400 with the target Workspace unchanged.
 
 ## Clone/remap behavior
 
-Every import creates new Asset IDs, even when the same archive is imported repeatedly. Node IDs remain placement/topology IDs and are preserved.
+Every import creates new canvas and Asset IDs. Node IDs remain local to their canvas. The importer remaps catalog links, conversation IDs and canvas prefixes in membership references.
 
-The importer remaps:
+The importer also remaps these references.
 
 - `CanvasNode.assetId`;
 - conversation panel tab `refId` and `lastActiveConversationAssetId`;
@@ -133,7 +136,7 @@ Lineage-only dependencies that were not placed on the source canvas and had no s
 
 Receiving conversations become paused. Pending renditions become stable failed rendition entries; media becomes ready, degraded, failed, or cancelled based on the portable bytes. After canvas replacement commits, degraded imported media is queued for durable reconstruction of any missing revision-2 renditions. Creating/deleting runtime states are not resumed as live work.
 
-After all Assets exist, import replaces the target canvas state. It then detaches previous target-workspace references and removes catalogs owned by the replaced workspace. User/organization-scoped Assets survive elsewhere.
+Import replaces the catalog and named graphs together with the workspace state. The replacement transaction has a 100-operation limit. Four operations are reserved. Each removed canvas uses three operations, each new canvas uses two and each removed or new standalone document uses one. An oversized replacement fails with `WORKSPACE_ARCHIVE_TRANSACTION_TOO_LARGE` before cloning Assets. After replacement, import detaches previous workspace references and removes the old workspace catalogs. Assets in use elsewhere survive.
 
 If import fails before canvas replacement, created workspace/catalog references are detached and queued Asset maintenance cleans the clones. Unreferenced staging Blobs are collected later.
 

@@ -3,12 +3,37 @@
 // parent's children, and the sort key orders them by position. Two entries
 // that received the same position from concurrent inserts are ordered by id.
 
-export const canvasRoomKey = (workspaceId: string): {
+export const workspaceArtifactKey = (
+    workspaceId: string,
+    id: string,
+): {
+    pk: string
+    sk: string
+} => ({
+    pk: `WORKSPACE_ARTIFACTS#${workspaceId}`,
+    sk: id,
+})
+
+export const workspaceCanvasKey = (
+    workspaceId: string,
+    canvasId: string,
+): {
+    pk: string
+    sk: string
+} => ({
+    pk: `ARTIFACTS#${workspaceId}`,
+    sk: `canvas#${canvasId}`,
+})
+
+export const canvasRoomKey = (
+    workspaceId: string,
+    canvasId?: string,
+): {
     pk: string
     sk: string
 } => ({
     pk: `CANVAS#${workspaceId}`,
-    sk: 'COLLABORATION',
+    sk: canvasId ? `COLLABORATION#${canvasId}` : 'COLLABORATION',
 })
 
 export const WORKSPACE_TREE_ROOT_PARENT = 'ROOT'

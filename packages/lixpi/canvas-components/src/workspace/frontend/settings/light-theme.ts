@@ -148,6 +148,7 @@ const presetProperties = (
     return {
         ...componentStyleProperties(preset, settings),
         '--canvas-lixpi-prompt-rim': appearance.composer.input.inputFloating.base.rim,
+        '--canvas-lixpi-prompt-rim-effect': appearance.composer.workspace.workspaceCanvasGlobalComposer.base.rimEffect,
         '--canvas-lixpi-gradient-first': appearance.shiftingGradient.shiftingColors[0],
         '--canvas-lixpi-gradient-second': appearance.shiftingGradient.shiftingColors[1],
         '--canvas-lixpi-gradient-third': appearance.shiftingGradient.shiftingColors[2],
@@ -303,6 +304,7 @@ export const createLixpiCanvasThemeFromCss = (
             {
                 colors: theme.colors,
                 controls: theme.controls,
+                selection: theme.selection,
                 states: theme.states,
                 typography: theme.typography,
             },

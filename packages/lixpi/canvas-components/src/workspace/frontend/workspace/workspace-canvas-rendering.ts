@@ -107,6 +107,7 @@ export class WorkspaceCanvasRendering {
         documents: WorkspaceCanvasDocument[],
         incomingThreads: WorkspaceCanvasConversation[] = [],
         nextWorkspaceId?: string,
+        canvasChanged = false,
     ): void {
         const transition = planWorkspaceRenderTransition({
             currentRouteWorkspaceId: this.ports.getWorkspaceId(),
@@ -115,9 +116,9 @@ export class WorkspaceCanvasRendering {
             incomingCanvasState: incomingState,
             loadingStatus: this.ports.getLoadingStatus(),
         })
-        const workspaceChanged = transition.shouldTreatAsWorkspaceChanged
+        const workspaceChanged = transition.shouldTreatAsWorkspaceChanged || canvasChanged
 
-        if (workspaceChanged)
+        if (transition.shouldTreatAsWorkspaceChanged)
             this.ports.releaseWorkspaceResources()
 
         this.ports.setWorkspaceId(transition.routeWorkspaceId)
@@ -286,7 +287,7 @@ export class WorkspaceCanvasRendering {
 
         this.ports.reattachRuns()
 
-        if (workspaceChanged)
+        if (transition.shouldTreatAsWorkspaceChanged)
             this.ports.createComposer()
     }
 

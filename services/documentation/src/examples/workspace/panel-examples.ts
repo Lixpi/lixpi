@@ -10,10 +10,7 @@ import {
     WorkspaceRightPanel,
     type WorkspacePromptEditorIntegration,
 } from '@lixpi/canvas-components/workspace'
-import {
-    WorkspacePromptComposer,
-    WorkspacePromptControlRail,
-} from '@lixpi/canvas-components/workspace/composer'
+import { WorkspacePromptComposer } from '@lixpi/canvas-components/workspace/composer'
 import {
     WorkspaceContextTrays,
     createContextPreviewTile,
@@ -48,7 +45,6 @@ import {
     FixtureEditor,
     mountConversationEditor,
     mountPromptEditor,
-    promptEditorIntegrationSource,
 } from './fixture-editor.ts'
 import { createCanvasFixture } from './node-fixtures.ts'
 import { ensureArtifactStyles } from './artifact-fixtures.ts'
@@ -337,16 +333,8 @@ export class ConversationExample extends PanelExample {
             const stage = html`<div className="workspace-canvas canvas-workspace-composer-stage"></div>` as HTMLDivElement
             this.frame.stage.append(stage)
             const nodes = createCanvasFixture(this.fixtures).nodes
-            const rail = new WorkspacePromptControlRail({
-                document: host.ownerDocument,
-                modelMenuHoverBackground: 'var(--canvas-surface-hover)',
-            })
-            this.lifetime.own(() => rail.destroy())
-            stage.append(rail.element)
             const integration: WorkspacePromptEditorIntegration = {
                 submitOnEnter: true,
-                mountMediaModeSwitch: rail.mountMediaModeSwitch,
-                mountModelMenuControl: rail.mountModelMenuControl,
                 promptReferenceCatalog: this.fixtureHost.host.capabilities.promptCatalog(workspaceId, organizationId),
                 promptReferencePreviewRenderer: {
                     getNode: reference => nodes.find(node => 'assetId' in node && node.assetId === reference.assetId),
@@ -491,30 +479,27 @@ export class ConversationExample extends PanelExample {
             )
             this.frame.code(
                 () => [
-                    ...promptEditorIntegrationSource,
-                    "import { WorkspacePromptComposer, WorkspacePromptControlRail, type WorkspacePromptComposerOptions } from '@lixpi/canvas-components/workspace/composer'",
-                    "import { type WorkspaceConversationController } from '@lixpi/canvas-components/workspace'",
+                    "import { WorkspacePromptComposer, type WorkspacePromptComposerOptions } from '@lixpi/canvas-components/workspace/composer'",
+                    "import { type WorkspaceConversationController, type WorkspacePromptEditorIntegration } from '@lixpi/canvas-components/workspace'",
+                    "import { type CanvasThemeSource } from '@lixpi/canvas-components/theme'",
+                    "import { FixturePromptEditor } from './fixture-editor.ts'",
                     '',
-                    '// Native workspace layout styles position both the composer and its responsive rail.',
                     'const mount = (',
                     '    host: HTMLElement,',
                     '    options: WorkspacePromptComposerOptions,',
-                    '    integration: Omit<WorkspacePromptEditorIntegration, "mountMediaModeSwitch" | "mountModelMenuControl">,',
+                    '    integration: WorkspacePromptEditorIntegration,',
                     '    conversation: HTMLElement,',
                     '    theme: CanvasThemeSource,',
                     ') => {',
                     '    host.classList.add("workspace-canvas")',
-                    '    const rail = new WorkspacePromptControlRail({ document: host.ownerDocument })',
                     '    const composer = new WorkspacePromptComposer({',
                     '        ...options,',
                     '        mountEditor: request => new FixturePromptEditor(request, {',
                     '            ...integration, submitOnEnter: true,',
-                    '            mountMediaModeSwitch: rail.mountMediaModeSwitch,',
-                    '            mountModelMenuControl: rail.mountModelMenuControl,',
                     '        }, theme),',
                     '    })',
                     '    const unmountConversation = composer.mountConversation(conversation)',
-                    '    host.append(rail.element, composer.element)',
+                    '    host.append(composer.element)',
                     `    composer.input.restoreContent(${JSON.stringify(
                         this.draftDocument(),
                         null,
@@ -523,7 +508,6 @@ export class ConversationExample extends PanelExample {
                     '    return () => {',
                     '        unmountConversation()',
                     '        composer.destroy()',
-                    '        rail.destroy()',
                     '    }',
                     '}',
                     '// The caller still owns the conversation panel/controller and its transport ports.',

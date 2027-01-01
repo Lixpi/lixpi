@@ -205,6 +205,10 @@ export type PanelTheme = {
             }
         }
         row: {
+            workspace: {
+                marginInline: string
+                radius: string
+            }
             feedback: {
                 marginInline: string
                 radius: string

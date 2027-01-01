@@ -18,7 +18,7 @@ export type CanvasToolExecution = Pick<AgentExecution, 'continuationEpoch' | 'cr
     owner:CanvasToolOwner
     invocationId?: string
     allowWorkspaceImageSources?: boolean
-    turn:Pick<AgentExecution['turn'],'fragment'>
+    turn:Pick<AgentExecution['turn'],'fragment' | 'canvasId' | 'documentId'>
     documentEffectFence?: (
         assetId:string,
         version:number,

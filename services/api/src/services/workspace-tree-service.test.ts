@@ -7,6 +7,7 @@ import {
 } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+    clearWorkspace: vi.fn(),
     removeAllWorkspaceReferences: vi.fn(),
     cleanupMediaRequests: vi.fn(),
     deleteWorkspaceConfiguration: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('@lixpi/debug-tools', () => ({
     log: vi.fn(),
 }))
 vi.mock('../models/asset.ts', () => ({ default: { removeAllWorkspaceReferences: mocks.removeAllWorkspaceReferences } }))
+vi.mock('./workspace-artifacts.ts', () => ({ workspaceArtifacts: { clearWorkspace: mocks.clearWorkspace } }))
 vi.mock('../models/organization.ts', () => ({ default: { getSelfMembership: mocks.getSelfMembership } }))
 vi.mock('./media-generation-request-service.ts', () => ({
     MediaGenerationRequestService: class {
@@ -92,6 +94,7 @@ describe('API workspace tree deletion ports', () => {
             sk: 'AGENT_CONFIGURATION',
         }])
         expect(mocks.cleanupMediaRequests).toHaveBeenCalledWith('ws-1')
+        expect(mocks.clearWorkspace).toHaveBeenCalledWith('ws-1')
         expect(mocks.removeAllWorkspaceReferences).toHaveBeenCalledWith({
             workspaceId: 'ws-1',
             requester: {

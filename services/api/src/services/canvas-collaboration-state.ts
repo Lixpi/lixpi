@@ -6,6 +6,7 @@ import {
     type CanvasCollaborationLease,
     type CanvasCollaborationQueueEntry,
 } from '@lixpi/constants'
+import { currentCanvasId } from './workspace-canvas-scope.ts'
 
 export type CanvasParticipant = {
     actor: CanvasCollaborationActor
@@ -65,6 +66,7 @@ export const makeCanvasRoomEvent = (
     canvasRevision: number,
 ): CanvasCollaborationEvent => ({
     workspaceId,
+    canvasId: currentCanvasId(workspaceId),
     revision: state.revision,
     canvasRevision,
     actors: Object.values(state.participants).map(

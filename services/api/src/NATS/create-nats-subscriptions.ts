@@ -8,6 +8,25 @@ import {
 import {
     type NatsSubjectSubscription,
 } from '@lixpi/nats-service'
+import { runWithWorkspaceCanvas } from '../services/workspace-canvas-scope.ts'
+
+const scopedHandler = (handler: NatsSubjectSubscription['handler']): NatsSubjectSubscription['handler'] =>
+(data, message) => {
+    if (typeof data?.workspaceId !== 'string')
+        return handler(data, message)
+
+    if (
+        data.canvasId !== undefined
+        && (typeof data.canvasId !== 'string' || !/^[A-Za-z0-9_.:-]{1,192}$/.test(data.canvasId))
+    )
+        return { error: 'INVALID_CANVAS_ID' }
+
+    return runWithWorkspaceCanvas(
+        data.workspaceId,
+        data.canvasId,
+        () => handler(data, message),
+    )
+}
 
 export const createNatsSubscriptions = <Group extends ContractGroup>(
     group: Group,
@@ -41,7 +60,7 @@ export const createNatsSubscriptions = <Group extends ContractGroup>(
                     ...(contract.permissions.sub ? { sub: { allow: [...contract.permissions.sub.allow] } } : {}),
                 },
             }),
-            handler,
+            handler: scopedHandler(handler),
         }
     })
 }

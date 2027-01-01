@@ -249,7 +249,7 @@ describe('sandbox MCP relay', () => {
                 id: 5,
                 result: {
                     serverInfo: { name: 'lixpi' },
-                    instructions: expect.stringMatching(/search_chart_catalog.*templateId.*definition/),
+                    instructions: expect.stringMatching(/Deliver ordinary content, media and charts in the conversation.*explicitly requested canvas or document changes.*list_workspace_artifacts.*standalone document tools.*search_chart_catalog.*templateId.*definition/),
                 },
             })
             secondPeer.send(rpc(5, 'ping'))

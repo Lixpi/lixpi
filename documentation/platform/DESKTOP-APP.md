@@ -24,7 +24,7 @@ The window starts at `about:blank`. Before navigating to web-ui, the app checks 
 
 ## Links, new windows and downloads
 
-A desktop app has no tabs, so the window decides where each kind of request goes:
+The Web UI manages workspace tabs for chat, canvases and documents inside the Tauri window. For links and requests to open another window, the desktop shell uses the following rules.
 
 - Navigation inside web-ui, including the trip through the sign-in page, stays in the window.
 - A request to open a new window on the API's origin, such as the workspace export, is saved as a download.
@@ -37,7 +37,9 @@ LocalAuth0 uses the local HTTPS gateway at `https://localhost:3446`, so hidden-f
 
 Only the main window on the configured web-ui origin can use the three title bar commands described below.
 
-The window remembers its size and position between launches.
+The window remembers its size and position between launches. On macOS, Lixpi remembers when the window fills the available height, even at partial width. AppKit can temporarily reserve a strip at the bottom of the screen and leave the window shorter when the space becomes available again. Lixpi keeps the original height through these notifications as long as the screen bounds stay the same.
+
+If only the bottom edge rises by at most 10% of the window height, Lixpi waits until the original height fits, then checks both rectangles again on the next AppKit turn before restoring it. Dragging the edge sets a new height. Moving the window, changing its width, changing screen bounds or entering full screen cancels a pending correction.
 
 The macOS app keeps Chromium cookies, site storage and form data in memory. The global context has an empty cache path and the main window gets an off-the-record request context. Startup checks that the window has no persistent cache path before opening the web UI. CEF uses its built-in `SecretStorage::Mock` provider to skip the macOS Keychain lookup entirely. Its constant is public, so it must never protect persisted data. Chromium keeps runtime files and `cef.log` under `~/Library/Caches/com.lixpi.desktop/cef-session`. The old `cef-protected` profile and `Lixpi Safe Storage` item are left alone.
 
@@ -47,7 +49,9 @@ The native cache uses AES-256-GCM from `ring` with a random per-install key. Its
 
 ## Title bar
 
-On macOS the window has no native title bar. web-ui fills the whole window, starting at its top edge, and the traffic lights float over the page's top-left corner. Tauri's overlay title bar style sets this up, and the app moves the buttons so they sit centred in the page's title-bar row. After attaching and laying out the initial CEF view, the runtime reapplies that position on the next AppKit run-loop turn, because native startup layout can reset the earlier placement. Existing resize, focus and appearance handlers continue to maintain the same position.
+On macOS, Tauri's overlay title bar lets web-ui fill the whole window. The traffic lights float over the page's top-left corner. The runtime positions them after attaching the CEF view, but AppKit can reset the buttons when it restores the saved window size or lays out the title bar again after page load.
+
+Lixpi watches the middle button's frame and checks its position after startup, page loads, resizes and appearance updates. It combines pending checks into one measurement on the next AppKit turn. If the button is more than half a point from the centre of the oval on either axis, Lixpi asks Tauri to restore the group. AppKit controls the button spacing and the system sharing indicator. Lixpi skips the check during a live resize, in full screen and while the window is minimized.
 
 Tauri attaches the oval to the native content view before showing the window. The layer sits above Chromium and below the macOS buttons, so the blank startup page, loading overlay, reload popover and sign-in redirects cannot cover it. It has no hit target. The layer hides in full screen and returns with the buttons.
 
@@ -98,6 +102,10 @@ Choose **Debug mode: On** in **Build the macOS desktop app**, or set `LIXPI_DESK
 ```
 
 Page logs drain through a persistent Chromium DevTools-protocol observer. The worker tracks one evaluation request, matches its allocated ID, and waits up to ten seconds for its response. A missing result during navigation is retired before the next poll, so it cannot leave capture waiting forever or accumulate pending callbacks. The native callback only queues the result; it never unregisters itself. This avoids the one-shot evaluation observer in CEF runtime alpha.7, whose callback can destroy its own locked mutex. Console capture and token redaction remain enabled independently of profiling.
+
+Diagnostics builds log the native window and usable screen rectangles in screen points as `window geometry`. AppKit measures from the bottom left. `ScreenChanged` can mean that only the usable area changed. `EndLiveResize` marks the end of a drag, and `Deferred` shows the second check before a correction. When the bottom edge rises within the correction range outside a live resize, `window resize callers` records up to 24 stack frames from the original AppKit notification.
+
+`native window controls` records the oval's frame. `native window buttons` records the three button centres in points from the window's top-left corner before any correction. The middle button should sit at `(46, 26)`. If a line reports `displaced=true`, check the following measurements to see whether the buttons returned to the centre.
 
 Chromium writes native warnings and failures to `~/Library/Caches/com.lixpi.desktop/cef-session/cef.log`. For a native crash, inspect that file alongside the app's diagnostics and the corresponding macOS report in `~/Library/Logs/DiagnosticReports/`.
 

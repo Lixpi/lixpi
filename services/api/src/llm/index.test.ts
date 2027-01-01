@@ -146,7 +146,10 @@ describe('API media dispatch facade', () => {
         }
 
         try {
-            await module.stopMediaGenerationMatrix(request)
+            await module.stopMediaGenerationMatrix({
+                ...request,
+                placementCanvasId: 'canvas-1',
+            })
 
             expect(requested.signal.aborted).toBe(true)
             expect(await requested.completion).toMatchObject({ message: 'MEDIA_WORKFLOW_STOPPED' })
@@ -172,7 +175,10 @@ describe('API media dispatch facade', () => {
         }
         mocks.settleTranscript.mockRejectedValueOnce(failure)
 
-        await expect(module.stopMediaGenerationMatrix(request)).rejects.toMatchObject({
+        await expect(module.stopMediaGenerationMatrix({
+            ...request,
+            placementCanvasId: 'canvas-1',
+        })).rejects.toMatchObject({
             name: 'AggregateError',
             message: 'MEDIA_CANCELLATION_SETTLEMENT_FAILED',
             errors: [failure],

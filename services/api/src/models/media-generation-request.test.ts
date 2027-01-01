@@ -19,6 +19,8 @@ vi.mock('./workspace.ts', () => ({
 }))
 
 import MediaGenerationRequestModel from './media-generation-request.ts'
+import { runWithWorkspaceCanvas } from '../services/workspace-canvas-scope.ts'
+import { workspaceCanvasKey } from '../services/workspace-navigation/table-keys.ts'
 
 const dynamo = {
     getItem: vi.fn(),
@@ -79,7 +81,11 @@ describe('MediaGenerationRequest.create', () => {
     })
 
     it('atomically writes the request, meta projection, owner access, and workspace access', async () => {
-        await MediaGenerationRequestModel.create(request)
+        await runWithWorkspaceCanvas(
+            request.workspaceId,
+            'open-canvas',
+            () => MediaGenerationRequestModel.create(request),
+        )
 
         expect(dynamo.transactWrite).toHaveBeenCalledTimes(1)
         const transaction = dynamo.transactWrite.mock.calls[0][0]
@@ -113,6 +119,29 @@ describe('MediaGenerationRequest.create', () => {
                 }),
             }),
         ]))
+    })
+
+    it('admits placement only while the named canvas exists and is active', async () => {
+        const placedRequest = {
+            ...request,
+            placementCanvasId: 'named-canvas',
+        }
+        await runWithWorkspaceCanvas(
+            request.workspaceId,
+            'open-canvas',
+            () => MediaGenerationRequestModel.create(placedRequest),
+        )
+
+        const { operations } = dynamo.transactWrite.mock.calls[0][0]
+        expect(operations[0]).toMatchObject({
+            type: 'check',
+            key: workspaceCanvasKey(request.workspaceId, placedRequest.placementCanvasId),
+            conditionExpression: 'attribute_exists(#pk) AND attribute_not_exists(#deletingAt)',
+        })
+        expect(operations[1]).toMatchObject({
+            type: 'put',
+            item: placedRequest,
+        })
     })
 })
 

@@ -9,6 +9,10 @@ import {
 } from '@lixpi/constants'
 import Workspace from './workspace.ts'
 import {
+    activeCanvasFences,
+    runWithWorkspaceCanvas,
+} from '../services/workspace-canvas-scope.ts'
+import {
     type TransactOperation,
 } from '@lixpi/dynamodb-service'
 
@@ -62,6 +66,11 @@ export const createMediaGenerationRequest = async (
     )
     await dynamoDBService.transactWrite({
         operations: [
+            ...runWithWorkspaceCanvas(
+                request.workspaceId,
+                request.placementCanvasId,
+                () => activeCanvasFences(request.workspaceId),
+            ),
             // Admission advances the Asset revision so a migration that
             // scanned before the new legacy request must retry.
             ...(legacyConversationLeaseId ? [{

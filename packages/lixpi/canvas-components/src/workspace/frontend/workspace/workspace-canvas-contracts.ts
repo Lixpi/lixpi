@@ -105,12 +105,7 @@ export type WorkspaceCanvasOptions = {
     sidePanel?: boolean
     paneEl: HTMLDivElement
     viewportEl: HTMLDivElement
-    mediaModeSwitchMountEl: HTMLDivElement
-    modelMenuControlMountEl: HTMLDivElement
-    conversationControls?: {
-        left: HTMLElement
-        right: HTMLElement
-    }
+    onCreateCanvasDocument?: (title: string) => Promise<void>
     workspaceId: string
     canvasState: CanvasState | null
     documents: WorkspaceCanvasDocument[]

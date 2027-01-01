@@ -75,6 +75,7 @@ export class WorkspaceConversationPanel {
     private readonly create: HTMLButtonElement
     private readonly collapse: HTMLButtonElement
     private readonly messages: HTMLElement
+    readonly artifactCards: HTMLElement
     private readonly state: HTMLElement
     private readonly newMessages: HTMLButtonElement
     private readonly queue: HTMLElement
@@ -175,6 +176,12 @@ export class WorkspaceConversationPanel {
                 <span>Conversation name</span>
                 ${this.title}
             </label>
+        ` as HTMLElement
+        this.artifactCards = this.html`
+            <div
+                className="workspace-artifact-cards"
+                aria-live="polite"
+            ></div>
         ` as HTMLElement
         this.messages = this.html`
             <div
@@ -289,7 +296,7 @@ export class WorkspaceConversationPanel {
                 aria-label="Conversation with Lixpi"
                 onpointerdown=${(event: PointerEvent) => event.stopPropagation()}
             >
-                ${this.origin}${this.messages}${this.newMessages}${this.queue}${this.handoff?.element}${this.sessionPanel?.element}${this.footer}
+                ${this.origin}${this.messages}${this.newMessages}${this.artifactCards}${this.queue}${this.handoff?.element}${this.sessionPanel?.element}${this.footer}
             </section>
         ` as HTMLElement
         const menuContent = this.html`

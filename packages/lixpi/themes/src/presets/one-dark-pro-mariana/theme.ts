@@ -2,6 +2,7 @@ import { defineTheme } from '../../define-theme.ts'
 import { lixpiPalette } from '../../palettes/lixpi.ts'
 import {
     marianaPalette,
+    marianaSelectionPalette,
     marianaSpinnerColors,
 } from '../../palettes/mariana.ts'
 import { createSharedComponentValues } from '../../shared/components.ts'
@@ -28,6 +29,12 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
         chat,
     } = components
 
+    components.canvasSelection = {
+        border: marianaSelectionPalette.skyBlue65,
+        fill: marianaSelectionPalette.skyBlue12,
+        overlayBorder: marianaSelectionPalette.skyBlue50,
+        overlayFill: marianaSelectionPalette.skyBlue08,
+    }
     components.introPage.iconColor = lixpiPalette.fernSage
     components.loadingSpinner.colors = [...marianaSpinnerColors]
 
@@ -126,7 +133,9 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
     controls.modelMenuTriggerSummary.base.foreground = text.secondary
     controls.modelMenuControlLabel.base.foreground = text.muted
     controls.bubbleMenuContent.base.shadow = shadow.card
-    workspace.workspaceCanvasGlobalComposer.base.shadow = shadow.card
+    workspace.workspaceCanvasGlobalComposer.base.rimEffect = 'none'
+    workspace.workspaceCanvasGlobalComposer.base.rimWidth = '1px'
+    workspace.workspaceCanvasGlobalComposer.base.shadow = 'none'
     workspace.workspaceConversationPanel.base.shadow = shadow.card
     workspace.workspaceConversationPanel.base.backgroundOpacity = '0%'
     workspace.workspaceConversationPanel.base.resizeHandleColor = palette.slateGray
@@ -159,7 +168,7 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
         helpTooltipColor: text.body,
     }
 
-    components.shiftingGradient.shiftingColors = [surface.page, surface.inset, surface.card, border.default]
+    components.shiftingGradient.shiftingColors = [palette.slateBlue, palette.gunmetal, palette.stormGray, palette.steelGray]
 
     const {
         elements,

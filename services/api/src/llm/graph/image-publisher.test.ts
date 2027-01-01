@@ -81,10 +81,30 @@ const baseGenerationRun = {
     },
 } as const
 
-const makePublisher = (generationRun: any = baseGenerationRun, ...rest: any[]) => {
+const makePublisher = (
+    generationRun: any = baseGenerationRun,
+    onProseMirrorContent?: ConstructorParameters<typeof ImagePublisher>[6],
+    assertCurrent?: ConstructorParameters<typeof ImagePublisher>[12],
+    placementCanvasId: string | null = 'canvas-1',
+) => {
     const published: Published[] = []
     const nats = makeNats(published)
-    const publisher = new ImagePublisher(nats, 'org-1', 'ws-1', 'thread-1', 'Google', generationRun, ...rest)
+    const publisher = new ImagePublisher(
+        nats,
+        'org-1',
+        'ws-1',
+        'thread-1',
+        'Google',
+        generationRun,
+        onProseMirrorContent,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        assertCurrent,
+        placementCanvasId ?? undefined,
+    )
 
     return {
         publisher,
@@ -172,6 +192,29 @@ describe('ImagePublisher', () => {
         }))
     })
 
+    it('settles and publishes a chat image without attaching it to a canvas', async () => {
+        const {
+            publisher,
+            published,
+        } = makePublisher(baseGenerationRun, undefined, undefined, null)
+        await publisher.partial('', 0)
+        await publisher.complete({
+            imageBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64'),
+            responseId: 'response-1',
+            revisedPrompt: 'draw it',
+            imageModelId: 'gemini-2.5-flash-image',
+        })
+
+        expect(generatedAssetStorageMocks.attachGeneratedAssetNode).not.toHaveBeenCalled()
+        expect(generatedAssetStorageMocks.settleGeneratedAssetOriginal).toHaveBeenCalledOnce()
+        expect(published.map(event => event.payload.content.status)).toEqual([
+            STREAM_STATUS.IMAGE_PARTIAL,
+            STREAM_STATUS.IMAGE_COMPLETE,
+        ])
+        expect(published.at(-1)?.payload).not.toHaveProperty('canvasId')
+        expect(published.at(-1)?.payload.content).not.toHaveProperty('canvasGeometry')
+    })
+
     it('does not send IMAGE_COMPLETE after the request stops during canvas attachment', async () => {
         const abort = new AbortController()
         const assertCurrent = async (): Promise<void> => abort.signal.throwIfAborted()
@@ -180,11 +223,6 @@ describe('ImagePublisher', () => {
             published,
         } = makePublisher(
             baseGenerationRun,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
             undefined,
             assertCurrent,
         )

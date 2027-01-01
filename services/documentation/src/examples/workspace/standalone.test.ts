@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { documentationDomains } from '../../catalog/domains.ts'
 import { standaloneComponentExamples } from './catalog.ts'
 import { mountWorkspaceExample } from './index.ts'
 
+vi.mock('@lixpi/ui-primitives/gradients', async importOriginal => ({
+    ...await importOriginal<typeof import('@lixpi/ui-primitives/gradients')>(),
+    createShiftingGradientBackground: () => ({
+        triggerAnimation: () => {},
+        destroy: () => {},
+    }),
+}))
+
 describe('Standalone canvas components', () => {
     it('gives each component a direct navigation entry', () => {
-        expect(standaloneComponentExamples).toHaveLength(8)
+        expect(standaloneComponentExamples).toHaveLength(7)
 
         for (const example of standaloneComponentExamples) {
             const pages = documentationDomains.filter(domain => domain.examples.includes(example.id))
@@ -25,18 +33,31 @@ describe('Standalone canvas components', () => {
         try {
             const stage = example.frame.stage
             expect(stage.querySelector('.workspace-pane')).toBeNull()
-            expect(Boolean(stage.querySelector('.workspace-canvas-action-panel-left'))).toBe(id === 'workspace-document-actions')
-            expect(Boolean(stage.querySelector('.workspace-canvas-right-control-rail'))).toBe(id === 'workspace-prompt-controls')
+            expect(stage.querySelector('.workspace-canvas-action-panel-left')).toBeNull()
+            expect(Boolean(stage.querySelector('.documentation-prompt-control-rail'))).toBe(id === 'workspace-prompt-controls')
 
             if (id === 'workspace-prompt-controls') {
                 expect(stage.querySelector('.ai-prompt-media-mode-switch')).toBeTruthy()
                 expect(stage.querySelector('.ai-prompt-model-menu-trigger')?.textContent).toContain('1:1')
             }
+        } finally {
+            example.destroy()
+            host.remove()
+        }
+    })
 
-            if (id === 'workspace-document-actions') {
-                stage.querySelector<HTMLButtonElement>('[aria-label="Add Image"]')?.click()
-                expect(stage.querySelector('.workspace-image-submenu')).toBeTruthy()
-            }
+    it('mounts the conversation composer with a submit button', async () => {
+        const host = document.createElement('div')
+        document.body.append(host)
+        const example = await mountWorkspaceExample(host, 'workspace-conversation')
+
+        try {
+            const stage = example.frame.stage
+            expect(stage.querySelector('[aria-label="Submit prompt"]')).toBeTruthy()
+            expect(stage.querySelector('.documentation-prompt-control-rail')).toBeNull()
+            expect(stage.querySelector('.ai-prompt-media-mode-switch')).toBeNull()
+            expect(stage.querySelector('.ai-prompt-model-menu-trigger')).toBeNull()
+            expect(stage.querySelector('[aria-label="New Document"], [aria-label="Add Image"]')).toBeNull()
         } finally {
             example.destroy()
             host.remove()

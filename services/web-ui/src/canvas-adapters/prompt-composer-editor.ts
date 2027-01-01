@@ -1,4 +1,5 @@
 import {
+    createPromptSubmitButton,
     type AiPromptComposerConfig,
     type PromptComposerEditorRequest,
     type PromptComposerEditor,
@@ -13,10 +14,7 @@ import {
     type PromptComposerHandle,
     type WorkspacePromptCatalog,
 } from '@lixpi/prosemirror/frontend/editor'
-import {
-    createDefaultPromptControlFactories,
-    type PromptControlFactories,
-} from '$src/editor/prompt-control-factories.ts'
+import { createInstalledCapabilityControls } from '$src/installed-capabilities.ts'
 import {
     type WebUiEditorEnvironment,
 } from '$src/editor/web-ui-editor.ts'
@@ -26,7 +24,7 @@ export type PromptComposerEditorOptions = {
     environment: WebUiEditorEnvironment
     submitOnEnter?: boolean
     requireReasoningModel?: boolean
-    controlFactories?: PromptControlFactories
+    composerActions?: HTMLElement
     promptReferenceCatalog?: WorkspacePromptCatalog
     promptReferencePreviewRenderer?: PromptReferencePreviewRenderer
 }
@@ -58,7 +56,11 @@ class PromptComposerEditorAdapter implements PromptComposerEditor {
                         onSubmitError: request.onSubmitError,
                         submitOnEnter: options.submitOnEnter,
                         requireReasoningModel: options.requireReasoningModel,
-                        controls: options.controlFactories ?? createDefaultPromptControlFactories(),
+                        controls: {
+                            composerActions: options.composerActions,
+                            createSubmitButton: ({ onSubmit }) => createPromptSubmitButton(request.host.ownerDocument, onSubmit).element,
+                            createCapabilityControls: createInstalledCapabilityControls,
+                        },
                     },
                 },
             }),
