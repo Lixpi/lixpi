@@ -83,8 +83,12 @@ export class WorkspacePromptComposer {
                     })
                 },
                 onSubmit: data => {
-                    if (!this.previewing)
-                        return options.onSubmit(data)
+                    if (this.previewing)
+                        return
+
+                    this.input.triggerGradientAnimation()
+
+                    return options.onSubmit(data)
                 },
                 onSubmitError: options.onSubmitError,
             })

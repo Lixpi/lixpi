@@ -126,7 +126,7 @@ describe('theme registry', () => {
         expect(roles['components-dropdown-menu-dark-surface-foreground']).toBe(roles['text-secondary'])
     })
 
-    it('uses a solid Mariana input and visible resize handles over a transparent transcript', () => {
+    it('keeps the dark composer surface solid inside its shifting rim and the transcript transparent', () => {
         const {
             components,
             border,
@@ -140,7 +140,7 @@ describe('theme registry', () => {
             references,
         } = components.composer
         expect(input.inputFloating.base).toMatchObject({
-            rim: 'solid',
+            rim: 'shifting',
             rimColor: border.default,
         })
         expect(input.inputWrapper.base.background).toBe(surface.inset)

@@ -6,6 +6,8 @@ import {
     it,
     vi,
 } from 'vitest'
+import { oneDarkProMarianaTheme } from '@lixpi/themes'
+import { createLixpiUiSettings } from '../settings/ui-settings.ts'
 import {
     WorkspacePromptComposer,
     type WorkspacePromptComposerOptions,
@@ -14,11 +16,18 @@ import {
     type PromptComposerEditorRequest,
 } from './ai-prompt-composer.ts'
 
+const gradient = vi.hoisted(() => ({
+    triggerAnimation: vi.fn(),
+    destroy: vi.fn(),
+}))
+vi.mock('@lixpi/ui-primitives/gradients', () => ({ createShiftingGradientBackground: () => gradient }))
+
 const owners: WorkspacePromptComposer[] = []
 afterEach(() => {
     for (const owner of owners.splice(0)) owner.destroy()
 
     document.body.replaceChildren()
+    vi.clearAllMocks()
 })
 
 const fixture = (raw: string | null = null) => {
@@ -74,6 +83,36 @@ const fixture = (raw: string | null = null) => {
 }
 
 describe('Workspace prompt composer', () => {
+    it('shifts the dark rim once per local submission without animating a followed draft', async () => {
+        const f = fixture()
+        const settings = createLixpiUiSettings(oneDarkProMarianaTheme)
+        f.options.appearance = {
+            popoverBoxShadow: settings.dropdown.styles.popoverBoxShadow,
+            useShiftingGradientBackground: settings.aiPromptInput.useShiftingGradientBackground,
+            gradientColors: settings.gradient.styles.shiftingColors,
+        }
+        const composer = f.mount()
+        const submit = f.requests[0]!.onSubmit
+        expect(gradient.triggerAnimation).not.toHaveBeenCalled()
+
+        const pending = Promise.withResolvers<void>()
+        f.options.onSubmit = vi.fn(() => pending.promise)
+        const result = submit({} as never)
+        expect(gradient.triggerAnimation).toHaveBeenCalledOnce()
+        pending.resolve()
+        await result
+
+        composer.setFollowedDraft(true, null)
+        await submit({} as never)
+        expect(gradient.triggerAnimation).toHaveBeenCalledOnce()
+        expect(f.options.onSubmit).toHaveBeenCalledOnce()
+
+        composer.setFollowedDraft(false, null)
+        await submit({} as never)
+        expect(gradient.triggerAnimation).toHaveBeenCalledTimes(2)
+        expect(f.options.onSubmit).toHaveBeenCalledTimes(2)
+    })
+
     it('restores and stores the workspace draft independently of canvas persistence', () => {
         const f = fixture('{"type":"doc"}')
         const composer = f.mount()

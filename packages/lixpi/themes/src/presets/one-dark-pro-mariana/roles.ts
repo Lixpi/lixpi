@@ -249,7 +249,7 @@ export const createMarianaRoles = (palette: MarianaColors) =>
             foreground: palette.paleSilver,
         },
         shadow: {
-            sidebar: `2px 0 4px -2px ${marianaShadowPalette.black55}`,
+            sidebar: `2px 0 4px -2px ${marianaShadowPalette.black14}`,
             topbar: `0 2px 4px -2px ${marianaShadowPalette.black14}`,
             card: `0 2px 5px -2px ${marianaShadowPalette.black16}`,
             control: `0 1px 3px -1px ${marianaShadowPalette.black14}`,
