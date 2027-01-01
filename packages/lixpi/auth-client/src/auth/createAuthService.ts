@@ -21,6 +21,7 @@ export const createAuthService = (
             logoutReturnTo: config.logoutReturnTo,
             redirectUri: config.redirectUri,
             storageKey: config.mock.storageKey,
+            sessionCache: config.sessionCache,
         },
         store,
     )

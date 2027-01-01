@@ -110,53 +110,36 @@ const feedbackTagColors = (status: keyof typeof lixpiLightTheme.feedback.tags): 
 const TRACE_TAG_POSITIVE_COLORS = feedbackTagColors('success')
 const TRACE_TAG_DANGER_COLORS = feedbackTagColors('danger')
 const TRACE_TAG_CAUTION_COLORS = feedbackTagColors('warning')
-const TRACE_TAG_VIOLET_COLORS = {
-    fill: settings.gradient.styles.shiftingColors[1],
-    fillActive: settings.gradient.styles.shiftingColors[1],
-    fillHover: settings.gradient.styles.shiftingColors[3],
-    stroke: lixpiLightTheme.feedback.tags.success.border,
-    strokeActive: lixpiLightTheme.feedback.tags.success.border,
-    text: lixpiLightTheme.text.secondary,
-    closeHover: lixpiLightTheme.feedback.tags.success.closeHover,
-} as const satisfies TagPillColors
+const categoricalTag = (
+    fill: string,
+    fillHover: string,
+): TagPillColors => ({
+    ...TRACE_TAG_POSITIVE_COLORS,
+    fill,
+    fillActive: fill,
+    fillHover,
+    text: 'var(--theme-text-secondary)',
+})
+const gradientColor = (index: number): string => `var(--theme-components-shifting-gradient-shifting-colors-${index})`
+const TRACE_TAG_VIOLET_COLORS = categoricalTag(
+    gradientColor(1),
+    gradientColor(3),
+)
 const TRACE_CATEGORICAL_TAG_COLORS = [
-    {
-        fill: settings.gradient.styles.shiftingColors[2],
-        fillActive: settings.gradient.styles.shiftingColors[2],
-        fillHover: settings.gradient.styles.shiftingColors[1],
-        stroke: lixpiLightTheme.feedback.tags.success.border,
-        strokeActive: lixpiLightTheme.feedback.tags.success.border,
-        text: lixpiLightTheme.text.secondary,
-        closeHover: lixpiLightTheme.feedback.tags.success.closeHover,
-    },
-    {
-        fill: lixpiLightTheme.feedback.tags.success.background,
-        fillActive: lixpiLightTheme.feedback.tags.success.background,
-        fillHover: lixpiLightTheme.feedback.tags.success.hover,
-        stroke: lixpiLightTheme.feedback.tags.success.border,
-        strokeActive: lixpiLightTheme.feedback.tags.success.border,
-        text: lixpiLightTheme.text.secondary,
-        closeHover: lixpiLightTheme.feedback.tags.success.closeHover,
-    },
+    categoricalTag(
+        gradientColor(2),
+        gradientColor(1),
+    ),
+    categoricalTag(TRACE_TAG_POSITIVE_COLORS.fill, TRACE_TAG_POSITIVE_COLORS.fillHover),
     TRACE_TAG_VIOLET_COLORS,
-    {
-        fill: settings.gradient.styles.shiftingColors[3],
-        fillActive: settings.gradient.styles.shiftingColors[3],
-        fillHover: settings.gradient.styles.shiftingColors[0],
-        stroke: lixpiLightTheme.feedback.tags.success.border,
-        strokeActive: lixpiLightTheme.feedback.tags.success.border,
-        text: lixpiLightTheme.text.secondary,
-        closeHover: lixpiLightTheme.feedback.tags.success.closeHover,
-    },
-    {
-        fill: settings.gradient.styles.shiftingColors[0],
-        fillActive: settings.gradient.styles.shiftingColors[0],
-        fillHover: lixpiLightTheme.feedback.tags.warning.background,
-        stroke: lixpiLightTheme.feedback.tags.success.border,
-        strokeActive: lixpiLightTheme.feedback.tags.success.border,
-        text: lixpiLightTheme.text.secondary,
-        closeHover: lixpiLightTheme.feedback.tags.success.closeHover,
-    },
+    categoricalTag(
+        gradientColor(3),
+        gradientColor(0),
+    ),
+    categoricalTag(
+        gradientColor(0),
+        TRACE_TAG_CAUTION_COLORS.fill,
+    ),
 ] as const satisfies readonly TagPillColors[]
 
 // The trace stores raw provider ids (`openai:gpt-image-2`). The provider prefix

@@ -737,7 +737,7 @@ export class AgentModelConfigurationPreferences {
                 >New profile (not saved)</option>
             `
             : null
-        this.profileSelect.replaceChildren(...options, ...(draftOption ? [draftOption] : []))
+        this.profileSelect.replaceChildren(...(draftOption ? [...options, draftOption] : options).flat())
         this.reflect()
     }
 

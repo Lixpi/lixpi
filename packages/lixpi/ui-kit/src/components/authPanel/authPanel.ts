@@ -1,6 +1,6 @@
 import { html } from '@lixpi/ui-primitives/dom'
 import { createButton } from '../button/button.ts'
-import { lixpiLightTheme } from '@lixpi/themes'
+import { documentTheme } from '@lixpi/themes/browser'
 import {
     createShiftingGradientBackground,
     type ShiftingGradientBackground,
@@ -27,7 +27,8 @@ export type AuthPanelConfig = {
 export class AuthPanel {
     readonly dom: HTMLElement
     private readonly buttons: HTMLButtonElement[]
-    private readonly background: ShiftingGradientBackground
+    private background: ShiftingGradientBackground
+    private readonly themeObserver: MutationObserver
 
     constructor(config: AuthPanelConfig) {
         this.buttons = config.actions.map(
@@ -86,11 +87,34 @@ export class AuthPanel {
                 </aside>
             </section>
         ` as HTMLElement
-        this.background = createShiftingGradientBackground(
-            this.dom.querySelector<HTMLElement>('.auth-panel-brand')!,
+        const brand = this.dom.querySelector<HTMLElement>('.auth-panel-brand')!
+        const document = this.dom.ownerDocument
+        let preset = documentTheme(document)
+        const paintBrand = () =>
+            createShiftingGradientBackground(
+                brand,
+                {
+                    colors: [...preset.components.authPanel.brandGradient],
+                },
+            )
+
+        this.background = paintBrand()
+        // The brand is canvas-rendered, so switching device appearance while
+        // signed out needs a new palette alongside the CSS update.
+        this.themeObserver = new MutationObserver(() => {
+            const next = documentTheme(document)
+
+            if (next === preset)
+                return
+
+            preset = next
+            this.background.destroy()
+            this.background = paintBrand()
+        })
+        this.themeObserver.observe(
+            document.documentElement,
             {
-                // Match company-website/src/components/HeroSection.svelte at the renderer's initial phase.
-                colors: [...lixpiLightTheme.components.authPanel.brandGradient],
+                attributeFilter: ['data-color-theme'],
             },
         )
     }
@@ -106,6 +130,7 @@ export class AuthPanel {
     }
 
     destroy(): void {
+        this.themeObserver.disconnect()
         this.background.destroy()
         this.dom.remove()
     }

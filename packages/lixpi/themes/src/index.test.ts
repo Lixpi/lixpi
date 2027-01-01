@@ -69,6 +69,7 @@ describe('theme registry', () => {
         expect(typescriptExports).toEqual([
             ['.', './src/index.ts'],
             ['./browser', './src/application-theme-binding.ts'],
+            ['./first-paint', './src/first-paint.ts'],
         ])
         const generatedExports = entrypoints.filter(([, path]) => path.startsWith('./dist/scss/'))
         expect(generatedExports.length).toBeGreaterThan(0)

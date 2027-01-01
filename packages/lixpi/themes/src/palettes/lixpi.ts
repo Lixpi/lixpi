@@ -1,3 +1,6 @@
+export const lightOutlineShadowColor = '#4E5B6C'
+export const lightOutlineColors = ['#ff0084', '#ff39b0', '#fc75c6', '#eba0f5', '#f1c2e9', '#e0d6ff', '#eaeaff', '#DAD7F1', '#E8E4F6'] as const
+
 export const lixpiPalette = {
     white: '#ffffff',
     whiteHslChannels: '0 0% 100%',

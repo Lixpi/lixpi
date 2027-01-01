@@ -8,7 +8,6 @@ import {
     type ExecutionTrace,
 } from '@lixpi/constants'
 
-import { settings } from "$src/settings.ts"
 import { lixpiLightTheme } from "@lixpi/themes"
 
 import {
@@ -118,10 +117,10 @@ describe('executionTraceDetails — formatters', () => {
         expect(getExecutionTraceTagPillColors("passed").fillActive).toContain("--theme-feedback-tag-success-background")
         expect(getExecutionTraceTagPillColors("failed").fillActive).toContain("--theme-feedback-tag-danger-background")
         expect(getExecutionTraceTagPillColors("pending").fillActive).toContain("--theme-feedback-tag-warning-background")
-        expect(getExecutionTraceTagPillColors("identity", 0).fillActive).toBe(settings.gradient.styles.shiftingColors[2])
-        expect(getExecutionTraceTagPillColors('style', 1).fillActive).toBe(lixpiLightTheme.feedback.tags.success.background)
+        expect(getExecutionTraceTagPillColors("identity", 0).fillActive).toBe('var(--theme-components-shifting-gradient-shifting-colors-2)')
+        expect(getExecutionTraceTagPillColors('style', 1).fillActive).toBe(`var(--theme-feedback-tag-success-background, ${lixpiLightTheme.feedback.tags.success.background})`)
         expect(getExecutionTraceTagPillColors('pose', 2).fillActive)
-            .toBe(settings.gradient.styles.shiftingColors[1])
+            .toBe('var(--theme-components-shifting-gradient-shifting-colors-1)')
     })
 
     it('identifies UUID-bearing internal values even when they have a provider prefix', () => {
@@ -281,9 +280,9 @@ describe('createExecutionTraceDetail — rendered content', () => {
         ])
         const tagBackground = detail.element.querySelector('.execution-trace-value-tag .tag-pill-background')
         expect(tagBackground?.getAttribute('fill')).not.toBe('transparent')
-        expect(tagBackground?.getAttribute('stroke')).toBe('transparent')
+        expect(tagBackground?.getAttribute('stroke')).toContain('--theme-feedback-tag-success-border')
         expect((tagBackground as SVGElement | null)?.style.getPropertyValue('fill')).not.toBe('')
-        expect((tagBackground as SVGElement | null)?.style.getPropertyValue('stroke')).toBe('transparent')
+        expect((tagBackground as SVGElement | null)?.style.getPropertyValue('stroke')).toContain('--theme-feedback-tag-success-border')
         const firstValueTag = detail.element.querySelector<SVGSVGElement>(
             '.execution-trace-value-item .execution-trace-value-tag',
         )
@@ -292,12 +291,12 @@ describe('createExecutionTraceDetail — rendered content', () => {
         expect(firstValueTag?.getAttribute('data-help-tooltip')).toBe('aria-label')
         expect(firstValueTag?.getAttribute('title')).toBeNull()
         expect(firstValueTag?.style.width).toBe(`${firstValueTag?.getAttribute('width')}px`)
-        expect(firstValueTag?.style.backgroundColor).toBe(settings.gradient.styles.shiftingColors[2])
+        expect(firstValueTag?.style.backgroundColor).toBe('var(--theme-components-shifting-gradient-shifting-colors-2)')
         expect(firstValueTag?.style.getPropertyPriority('background')).toBe('important')
         expect(firstValueTag?.style.borderRadius).toBe('var(--theme-feedback-tag-radius)')
         expect(lixpiLightTheme.feedback.tagPresentation.radius).toBe('9px')
         expect(firstValueTag?.style.boxShadow).toBe('var(--theme-feedback-tag-shadow)')
-        expect(firstValueTag?.style.getPropertyValue('--feedback-tag-border-color')).toBe('transparent')
+        expect(firstValueTag?.style.getPropertyValue('--feedback-tag-border-color')).toContain('--theme-feedback-tag-success-border')
         expect(firstValueTag?.querySelector('.tag-pill-label')?.getAttribute('font-size')).toBe('11')
         expect(firstValueTag?.querySelector('.tag-pill-label')?.getAttribute('y')).toBe('9')
         expect(firstValueTag?.querySelector('.tag-pill-label')?.getAttribute('dominant-baseline')).toBe('central')
@@ -305,9 +304,9 @@ describe('createExecutionTraceDetail — rendered content', () => {
             '.execution-trace-value-item .tag-pill-background',
         )].map(node => node.getAttribute('fill'))
         expect(valueTagFills.slice(0, 3)).toEqual([
-            settings.gradient.styles.shiftingColors[2],
-            lixpiLightTheme.feedback.tags.success.background,
-            settings.gradient.styles.shiftingColors[1],
+            'var(--theme-components-shifting-gradient-shifting-colors-2)',
+            `var(--theme-feedback-tag-success-background, ${lixpiLightTheme.feedback.tags.success.background})`,
+            'var(--theme-components-shifting-gradient-shifting-colors-1)',
         ])
         expect(new Set(valueTagFills).size).toBeGreaterThan(2)
         expect(detail.element.querySelectorAll('.execution-trace-value-item-tags')).toHaveLength(2)

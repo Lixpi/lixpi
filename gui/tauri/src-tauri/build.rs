@@ -43,7 +43,12 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    tauri_build::build();
+    let manifest = tauri_build::AppManifest::new().commands(&["set_window_controls_theme", "desktop_session"]);
+    if let Err(error) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)) {
+        eprintln!("Could not build the desktop configuration: {error}");
+
+        return ExitCode::FAILURE;
+    }
 
     ExitCode::SUCCESS
 }

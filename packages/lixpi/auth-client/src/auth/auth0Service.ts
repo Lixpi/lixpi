@@ -1,4 +1,9 @@
-import { Auth0Client } from '@auth0/auth0-spa-js'
+import {
+    Auth0Client,
+    type ICache,
+} from '@auth0/auth0-spa-js'
+
+import { ScopedAuthSessionCache } from './sessionCache.ts'
 
 import {
     type AuthStateStore,
@@ -6,8 +11,28 @@ import {
     type WebClientAuthService,
 } from './types.ts'
 
+const createSdkCache = (sessionCache: ScopedAuthSessionCache): ICache => ({
+    async get<T>(key: string): Promise<T | undefined> {
+        const value = await sessionCache.get(key)
+
+        return value === null ? undefined : JSON.parse(value) as T
+    },
+    set<T>(
+        key: string,
+        value: T,
+    ): Promise<void> {
+        return sessionCache.set(
+            key,
+            JSON.stringify(value),
+        )
+    },
+    remove: sessionCache.remove,
+    allKeys: () => sessionCache.keys(),
+})
+
 class Auth0Service implements WebClientAuthService {
     private auth0: Auth0Client | null = null
+    private sessionCache?: ScopedAuthSessionCache
 
     constructor(
         private readonly config: WebClientAuthConfig,
@@ -18,6 +43,13 @@ class Auth0Service implements WebClientAuthService {
         this.store.setMetaValues({ isLoading: true })
 
         try {
+            if (this.config.sessionCache)
+                this.sessionCache = new ScopedAuthSessionCache(
+                    this.config.sessionCache,
+                    'auth0',
+                    this.config,
+                )
+
             this.auth0 = new Auth0Client({
                 domain: this.config.domain,
                 clientId: this.config.clientId,
@@ -26,7 +58,9 @@ class Auth0Service implements WebClientAuthService {
                 // transaction. Standard tenants must not depend on iframe
                 // cookies or wait for an iframe timeout on signed-out visits.
                 useRefreshTokensFallback: this.usesHostedLogin,
-                cacheLocation: 'localstorage',
+                ...(this.sessionCache
+                    ? { cache: createSdkCache(this.sessionCache) }
+                    : { cacheLocation: 'localstorage' }),
                 authorizationParams: {
                     redirect_uri: this.config.redirectUri,
                     audience: this.config.audience,
@@ -106,6 +140,10 @@ class Auth0Service implements WebClientAuthService {
         }
 
         const user = await client.getUser()
+
+        if (this.sessionCache?.active === false)
+            return
+
         this.store.setMetaValues({
             isLoading: false,
             isAuthenticated: true,
@@ -149,9 +187,7 @@ class Auth0Service implements WebClientAuthService {
                 // ends its session, then opens this transaction directly,
                 // without loading the application between logout and login.
                 ...(logoutFirst ? {
-                    openUrl: (url: string) => this.getClient().logout({
-                        logoutParams: { returnTo: url },
-                    }),
+                    openUrl: (url: string) => this.logoutFromProvider(url),
                 } : {}),
                 authorizationParams: {
                     redirect_uri: this.config.redirectUri,
@@ -247,20 +283,34 @@ class Auth0Service implements WebClientAuthService {
             return
         }
 
-        await this.getClient().logout({
-            logoutParams: {
-                returnTo: this.config.logoutReturnTo,
-            },
-        })
+        await this.logoutFromProvider(this.config.logoutReturnTo)
         this.setLoggedOut()
+    }
+
+    private async logoutFromProvider(returnTo: string): Promise<void> {
+        if (this.sessionCache)
+            await this.sessionCache.stopWrites()
+
+        await this.getClient().logout({
+            logoutParams: { returnTo },
+        })
     }
 
     async clearSession(): Promise<void> {
         this.setLoggedOut()
+
+        if (this.sessionCache)
+            await this.sessionCache.stopWrites()
+
         await this.getClient().logout({ openUrl: false })
     }
 
     async getTokenSilently(forceRefresh = false): Promise<string | false> {
+        const sessionCache = this.sessionCache
+
+        if (sessionCache?.active === false)
+            return false
+
         try {
             // An expired ID token or missing remembered-session cookie does
             // not invalidate the refresh token in this origin's SDK cache.
@@ -269,12 +319,19 @@ class Auth0Service implements WebClientAuthService {
             if (token)
                 await this.updateAuthData()
 
+            if (
+                sessionCache
+                && !sessionCache.active
+            )
+                return false
+
             return token ?? false
         } catch {
             this.setLoggedOut()
 
             if (
                 !forceRefresh
+                && (sessionCache?.active ?? true)
                 && this.usesHostedLogin
             )
                 await this.automaticLogin(false)

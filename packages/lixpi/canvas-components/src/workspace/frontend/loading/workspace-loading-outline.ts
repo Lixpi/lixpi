@@ -1,3 +1,4 @@
+import { documentTheme } from '@lixpi/themes/browser'
 import {
     getAdaptiveBoundedZoomScalingOptions,
     scaleCanvasControlsWorldSizeForZoom,
@@ -59,9 +60,16 @@ export type WorkspaceLoadingOutlineConfig = {
 
 export type WorkspaceLoadingOutlineInstance = LoadingLease
 
-export const getWorkspaceLoadingPresentation = (settings: WorkspaceLoadingSettings): Pick<LoadingOverlayOptions, 'outline' | 'errorTitle' | 'retryLabel'> => {
+export const getWorkspaceLoadingPresentation = (
+    settings: WorkspaceLoadingSettings,
+    appearance: Pick<WorkspaceLoadingOutlineSettings, 'colors' | 'glassMaterial'> = settings.workspaceLoadingOutline,
+): Pick<LoadingOverlayOptions, 'outline' | 'errorTitle' | 'retryLabel'> => {
     const animation = settings.mediaNode.inProgressOutlineAnimation
     const loading = settings.workspaceLoadingOutline
+    const glassMaterial = {
+        ...animation.styles.glassMaterial,
+        ...appearance.glassMaterial,
+    }
     const getStrokeScale = () => scaleCanvasControlsWorldSizeForZoom(
         1,
         1,
@@ -87,24 +95,73 @@ export const getWorkspaceLoadingPresentation = (settings: WorkspaceLoadingSettin
                 snakeWidthTaperPower: animation.snakeWidthTaperPower,
                 snakeLengthFraction: loading.snakeLengthFraction,
                 snakeHeadRoundLengthFraction: animation.snakeHeadRoundLengthFraction,
-                edgeFeatherFraction: animation.styles.glassMaterial.edgeFeatherFraction,
+                edgeFeatherFraction: glassMaterial.edgeFeatherFraction,
                 durationMs: loading.animationDurationMs,
             },
             texture: new TravelingSnakeGlassMaterial(
-                animation.styles.snakeColors,
+                appearance.colors ?? animation.styles.snakeColors,
                 animation.styles.snakeTailAlpha,
-                animation.styles.glassMaterial,
+                glassMaterial,
             ).bake(),
         },
     }
 }
 
-export const createWorkspaceLoadingLayer = (config: Pick<WorkspaceLoadingOutlineConfig, 'paneEl' | 'settings' | 'onError'>): LoadingLayer =>
-    new LoadingLayer({
-        root: config.paneEl.ownerDocument.body,
-        ...getWorkspaceLoadingPresentation(config.settings),
-        onError: config.onError ?? (error => console.error('Failed to initialize workspace loading outline:', error)),
-    })
+type LoadingLayerConfig = Pick<WorkspaceLoadingOutlineConfig, 'paneEl' | 'settings' | 'onError'>
+
+class WorkspaceLoadingLayer extends LoadingLayer {
+    private readonly observer?: MutationObserver
+
+    constructor({
+        paneEl,
+        settings,
+        onError,
+    }: LoadingLayerConfig) {
+        const document = paneEl.ownerDocument
+        const root = document.documentElement
+        const loading = settings.workspaceLoadingOutline
+        const followDocument = root.dataset.colorTheme && !loading.colors
+        let preset = documentTheme(document)
+        const presentation = () =>
+            getWorkspaceLoadingPresentation(
+                settings,
+                {
+                    ...loading,
+                    colors: followDocument ? preset.components.loadingSpinner.colors : loading.colors,
+                },
+            )
+
+        super({
+            root: document.body,
+            ...presentation(),
+            onError: onError ?? (error => console.error('Failed to initialize workspace loading outline:', error)),
+        })
+
+        // A first-paint preference can change as the account loads. Repaint
+        // only the strip so a running slowdown keeps its place.
+        if (followDocument) {
+            this.observer = new MutationObserver(() => {
+                const next = documentTheme(document)
+
+                if (next === preset)
+                    return
+
+                preset = next
+                this.setAppearance(
+                    presentation(),
+                )
+            })
+            this.observer.observe(root, { attributeFilter: ['data-color-theme'] })
+        }
+    }
+
+    override destroy(): void {
+        this.observer?.disconnect()
+        super.destroy()
+    }
+}
+
+export const createWorkspaceLoadingLayer = (config: LoadingLayerConfig): LoadingLayer => new WorkspaceLoadingLayer(config)
 
 export const createWorkspaceLoadingOutline = (config: WorkspaceLoadingOutlineConfig): WorkspaceLoadingOutlineInstance => {
     const layer = config.layer ?? createWorkspaceLoadingLayer(config)

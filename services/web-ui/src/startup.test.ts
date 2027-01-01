@@ -15,6 +15,7 @@ import {
     type WebClientServiceInstance,
 } from '@lixpi/web-client-service-factory'
 import {
+    planLoadingSpin,
     type LoadingOverlayOptions,
 } from '@lixpi/canvas-components/loading'
 import { WebUiStartup } from './startup.ts'
@@ -46,7 +47,7 @@ const session: AuthClientSession = {
     refreshToken: async () => 'test-token',
 }
 
-const harness = () => {
+const harness = (previewLoading = false) => {
     const pending = Promise.withResolvers<AuthClientSession | null>()
     const auth = createAuthClient({ features: {
         auth: false,
@@ -62,6 +63,7 @@ const harness = () => {
     const startup = new WebUiStartup({
         auth,
         target: document.body,
+        previewLoading,
         loadWorkspace,
     })
     startups.push(startup)
@@ -85,6 +87,22 @@ afterEach(async () => {
 })
 
 describe('public web UI startup', () => {
+    it('holds the local preview through the built-in slowdown without starting a session', async () => {
+        const {
+            startup,
+            auth,
+        } = harness(true)
+        await startup.start()
+
+        expect(auth.initializeSession).not.toHaveBeenCalled()
+        expect(document.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Loading Lixpi')
+        const { outline } = overlayOptions[0]
+        const initial = outline.durationMs ?? outline.style.durationMs
+        const plan = planLoadingSpin(initial, outline.spinCycle)
+        expect(plan.slowingTurnDurationsMs[0]).toBe(initial)
+        expect(Math.min(...plan.repeatingTurnDurationsMs)).toBeGreaterThan(initial)
+    })
+
     it('uses application loading settings instead of fresh canvas defaults', async () => {
         const original = settings.workspaceLoadingOutline
         settings.workspaceLoadingOutline = {

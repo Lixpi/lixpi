@@ -1,3 +1,5 @@
+import { lixpiPalette } from './lixpi.ts'
+
 // Upstream One Dark Pro Flat Mariana, revision 3811dee855519f81d12102f054024f432942e8cc.
 // Copyright Mohammad Yaghobi and Binaryify. See LICENSE and LICENSE.OneDarkPro.txt.
 export const marianaPalette = {
@@ -43,11 +45,24 @@ export const marianaPalette = {
     cornflowerBlue: '#6699cc',
 } as const
 
+// The texture runs from the thin tail to the rounded head.
+export const marianaSpinnerColors = [
+    marianaPalette.tangerine,
+    '#fa963e',
+    '#f39c45',
+    '#e4a253',
+    '#c8a065',
+    '#a2ae68',
+    '#89a965',
+    lixpiPalette.lightFernSage,
+    lixpiPalette.fernSage,
+] as const
+
 // Additional inks for the web application's shadows.
 export const marianaShadowPalette = {
     black14: 'rgb(0 0 0 / 14%)',
     black16: 'rgb(0 0 0 / 16%)',
-    black22: 'rgb(0 0 0 / 22%)',
+    black55: 'rgb(0 0 0 / 55%)',
 } as const
 
 // Additional inks for the web application's scrollbar track and dragged thumb.

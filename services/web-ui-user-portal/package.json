@@ -16,6 +16,7 @@
     "dependencies": {
         "@lixpi/auth-client": "workspace:*",
         "@lixpi/ui-kit": "workspace:*",
+        "@lixpi/themes": "workspace:*",
         "@lixpi/constants": "workspace:*",
         "@lixpi/nats-service": "workspace:*",
         "@lixpi/user-portal": "workspace:*",

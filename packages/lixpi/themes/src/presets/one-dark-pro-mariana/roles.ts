@@ -81,8 +81,8 @@ export const createMarianaRoles = (palette: MarianaColors) =>
             page: palette.charcoal,
             card: palette.graphiteBlue,
             inset: palette.deepCharcoal,
-            hover: palette.charcoalBlue,
-            active: palette.graphiteBlue,
+            hover: palette.gunmetal,
+            active: palette.slateBlue,
         },
         text: {
             body: palette.paleSilver,
@@ -147,7 +147,7 @@ export const createMarianaRoles = (palette: MarianaColors) =>
                 backdrop: palette.charcoal,
                 opaqueBackdrop: palette.charcoal,
                 sectionLabel: palette.apricot,
-                separator: `linear-gradient(${palette.midnightGray}, ${palette.midnightGray})`,
+                separator: `linear-gradient(${palette.slateBlue}, ${palette.slateBlue})`,
                 resizeHandleWidth: '0px',
             },
             topbar: {
@@ -170,15 +170,30 @@ export const createMarianaRoles = (palette: MarianaColors) =>
                 radius: '0',
                 fontSize: '0.875rem',
                 fontWeight: 500,
-                hover: palette.charcoalBlue,
-                active: palette.graphiteBlue,
+                hover: palette.gunmetal,
+                active: palette.slateBlue,
             },
         },
         control: {
             button: {
-                background: palette.steelGray,
-                hover: palette.deepGraphite,
-                foreground: palette.pearlGray,
+                primary: {
+                    background: palette.silverBlue,
+                    hover: palette.paleSilver,
+                    foreground: palette.deepCharcoal,
+                },
+                secondary: {
+                    background: palette.gunmetal,
+                    hover: palette.slateBlue,
+                    foreground: palette.pearlGray,
+                },
+                neutral: {
+                    background: palette.steelGray,
+                    foreground: palette.pearlGray,
+                },
+            },
+            actionPanel: {
+                background: palette.gunmetal,
+                hover: palette.steelGray,
             },
             bubbleMenu: {
                 background: palette.charcoalBlue,
@@ -194,11 +209,11 @@ export const createMarianaRoles = (palette: MarianaColors) =>
                 placeholder: palette.stormGray,
             },
             slidingSwitch: {
-                track: palette.charcoalBlue,
-                indicator: palette.graphiteBlue,
-                inactive: palette.silverBlue,
-                hovered: palette.paleSilver,
-                selected: palette.paleSilver,
+                track: palette.gunmetal,
+                indicator: palette.steelGray,
+                inactive: palette.paleBlueGray,
+                hovered: palette.pearlGray,
+                selected: palette.pearlGray,
                 disabled: palette.stormGray,
                 closeHover: palette.slateBlue,
                 shadow: 'none',
@@ -234,7 +249,7 @@ export const createMarianaRoles = (palette: MarianaColors) =>
             foreground: palette.paleSilver,
         },
         shadow: {
-            sidebar: `2px 0 4px -2px ${marianaShadowPalette.black22}`,
+            sidebar: `2px 0 4px -2px ${marianaShadowPalette.black55}`,
             topbar: `0 2px 4px -2px ${marianaShadowPalette.black14}`,
             card: `0 2px 5px -2px ${marianaShadowPalette.black16}`,
             control: `0 1px 3px -1px ${marianaShadowPalette.black14}`,

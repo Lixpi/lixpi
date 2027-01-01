@@ -6,6 +6,7 @@ import {
     createRouteViewOutlet,
     type RouteViewOutletInstance,
 } from '@lixpi/web-client-service-factory'
+import { withThemePreference } from '@lixpi/themes/browser'
 import { html } from '@lixpi/ui-primitives/dom'
 import { lixpiLogo } from '@lixpi/ui-kit/svg'
 import { gentelellaClasses } from '@lixpi/ui-kit-gentelella/class-names'
@@ -53,7 +54,9 @@ class Layout implements LayoutInstance {
             footerContent: config.workspaceUrl ? html`
                 <a
                     className=${gentelellaClasses.layout.navigationLink}
-                    href=${config.context.createSessionHandoffUrl(config.workspaceUrl)}
+                    href=${withThemePreference(
+                        config.context.createSessionHandoffUrl(config.workspaceUrl),
+                    )}
                 >Back to workspace</a>
             ` as HTMLAnchorElement : undefined,
             onNavigate: path => config.context.router.navigateTo(path),

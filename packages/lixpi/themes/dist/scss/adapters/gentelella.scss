@@ -98,7 +98,12 @@
             text-transform: var(--theme-components-navigation-section-heading-base-text-transform);
         }
 
-        .brand-icon, .sidebar-user .avatar, .btn-primary {
+        .brand-icon, .sidebar-user .avatar {
+            color: var(--theme-button-neutral-text);
+            background: var(--theme-button-neutral-background);
+        }
+
+        .btn-primary {
             color: var(--theme-button-text);
             background: var(--theme-button-background);
         }

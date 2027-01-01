@@ -60,6 +60,8 @@ export const resolveLixpiCanvasTheme = <Settings extends LixpiCanvasSettings>(
         },
     }
     next.workspaceLoadingOutline = {
+        colors: effects.loadingOutline.colors,
+        glassMaterial: effects.loadingOutline.glassMaterial,
         diameter: effects.loadingOutline.diameter,
         animationDurationMs: effects.loadingOutline.durationMs,
         spinCycle: { ...effects.loadingOutline.spinCycle },

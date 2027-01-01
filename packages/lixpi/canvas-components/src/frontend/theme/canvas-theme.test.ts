@@ -6,10 +6,12 @@ import {
     it,
     vi,
 } from 'vitest'
+import { oneDarkProMarianaTheme } from '@lixpi/themes'
 import {
     bindCanvasTheme,
     CanvasThemeStore,
     canvasThemeProperties,
+    createCanvasDefaultsFromPreset,
     createCanvasTheme,
     createCanvasThemeFromCss,
     resolveCanvasThemeColor,
@@ -47,7 +49,7 @@ describe('canvas theme contract', () => {
             ['text-muted', '#123456'],
             ['border', '#123456'],
             ['accent', '#123456'],
-            ['background', '#123456'],
+            ['background', '#202530'],
             ['success', '#123456'],
             ['warning', '#123456'],
             ['danger', '#123456'],
@@ -62,12 +64,24 @@ describe('canvas theme contract', () => {
         const fromCss = createCanvasThemeFromCss(root)
 
         expect(fromCss.colors.background).toBe('transparent')
-        expect(createCanvasThemeFromCss(root, { inheritPageBackground: true }).colors.background).toBe('#123456')
+        expect(fromCss.states.loadingScrim).toBe('color-mix(in srgb, #202530 90%, transparent)')
+        expect(createCanvasThemeFromCss(root, { inheritPageBackground: true }).colors.background).toBe('#202530')
         expect(fromCss.controls.typography.fontSize).toBe(11)
         expect(fromCss.controls.slidingSwitch.track).toBe('rgba(1, 2, 3, 0.4)')
-        expect(fromCss.colors.onAccent).toBe('#123456')
+        expect(fromCss.colors.onAccent).toBe('#202530')
         expect(createCanvasTheme({ colors: { background: '#abcdef' } }).colors.background).toBe('#abcdef')
         expect(new CanvasThemeStore(fromCss).value.colors.background).toBe('transparent')
+    })
+
+    it('derives the dark loading scrim from the preset and supports a custom scrim', () => {
+        const darkTheme = createCanvasDefaultsFromPreset(oneDarkProMarianaTheme)
+        expect(canvasThemeProperties(darkTheme)['--canvas-loading-scrim']).toBe(
+            `color-mix(in srgb, ${oneDarkProMarianaTheme.surface.page} 90%, transparent)`,
+        )
+
+        const customScrim = 'rgba(18, 32, 48, 0.8)'
+        const customTheme = createCanvasTheme({ states: { loadingScrim: customScrim } })
+        expect(canvasThemeProperties(customTheme)['--canvas-loading-scrim']).toBe(customScrim)
     })
 
     it('creates independent themes, deep-merges objects, and replaces arrays', () => {

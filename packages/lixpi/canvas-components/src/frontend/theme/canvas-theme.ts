@@ -1,3 +1,4 @@
+import { loadingScrim } from '@lixpi/themes'
 import { normalizeHexColor } from '@lixpi/ui-primitives/gradients'
 import {
     type ConnectionSettings,
@@ -268,6 +269,8 @@ export const createCanvasThemeFromCss = (
         return value
     }
 
+    const surface = read('surface')
+
     return createCanvasTheme({
         name: styles.getPropertyValue('--theme-name').trim() || root.closest<HTMLElement>('[data-color-theme]')?.dataset.colorTheme || 'Host theme',
         colorScheme: styles.colorScheme === 'dark'
@@ -321,9 +324,17 @@ export const createCanvasThemeFromCss = (
                 lineFocusColor: 'var(--canvas-accent)',
             },
         },
+        states: {
+            loadingScrim: optional(
+                'loading-scrim',
+                loadingScrim(
+                    optional('background', surface),
+                ),
+            ),
+        },
         colors: {
             background: options.inheritPageBackground ? read('background') : defaults.colors.background,
-            surface: read('surface'),
+            surface,
             raised: read('surface-secondary'),
             hover: read('surface-hover'),
             text: read('text'),

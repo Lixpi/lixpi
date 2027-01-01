@@ -236,7 +236,8 @@ export type Settings = LixpiCanvasSettings & {
     contentDescriptor: ContentDescriptorSettings
 }
 
-export const createLixpiUiSettings = (theme: ApplicationTheme = lixpiLightTheme): Settings => {
+export const createLixpiUiSettings = (preset?: ApplicationTheme): Settings => {
+    const theme = preset ?? lixpiLightTheme
     const components = structuredClone(theme.components)
     const rightPanel = components.rightPanel.geometry
 
@@ -244,6 +245,8 @@ export const createLixpiUiSettings = (theme: ApplicationTheme = lixpiLightTheme)
         ...createLixpiCanvasSettings(),
         // Shared by startup, workspace switches, and pending document/artifact content.
         workspaceLoadingOutline: {
+            // Before a workspace has a preset, the loading layer follows the document.
+            colors: preset ? components.loadingSpinner.colors : undefined,
             // Screen-pixel diameter of the loading circle.
             diameter: 100,
             // How long one full 360° turn of the spinner takes, in

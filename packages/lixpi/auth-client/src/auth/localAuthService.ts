@@ -1,5 +1,7 @@
 import { html } from '@lixpi/ui-primitives/dom'
 
+import { ScopedAuthSessionCache } from './sessionCache.ts'
+
 import {
     type AuthStateStore,
     type LocalAuthConfig,
@@ -33,10 +35,19 @@ const createState = (): string => Array.from(
 const isLocalPath = (path: string): boolean => path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\')
 
 class LocalAuthService implements WebClientAuthService {
+    private readonly sessionCache?: ScopedAuthSessionCache
+
     constructor(
         private readonly config: LocalAuthConfig,
         private readonly store: AuthStateStore,
-    ) {}
+    ) {
+        if (config.sessionCache)
+            this.sessionCache = new ScopedAuthSessionCache(
+                config.sessionCache,
+                'localauth0',
+                config,
+            )
+    }
 
     async init(): Promise<void> {
         this.store.setMetaValues({ isLoading: true })
@@ -95,7 +106,9 @@ class LocalAuthService implements WebClientAuthService {
                 const accessToken = params.get('access_token')
 
                 if (accessToken) {
-                    localStorage.setItem(this.storageKey, accessToken)
+                    if (!this.sessionCache)
+                        localStorage.setItem(this.storageKey, accessToken)
+
                     window.history.replaceState(
                         {},
                         document.title,
@@ -103,10 +116,15 @@ class LocalAuthService implements WebClientAuthService {
                             params.get('state'),
                         ) ?? window.location.pathname,
                     )
+
+                    if (this.sessionCache)
+                        await this.sessionCache.set(this.storageKey, accessToken)
                 }
             }
 
-            const token = localStorage.getItem(this.storageKey)
+            const token = this.sessionCache
+                ? await this.sessionCache.get(this.storageKey)
+                : localStorage.getItem(this.storageKey)
 
             if (
                 token
@@ -178,6 +196,15 @@ class LocalAuthService implements WebClientAuthService {
     confirmAccess = (): void => {}
 
     async clearSession(): Promise<void> {
+        if (this.sessionCache) {
+            const stopped = this.sessionCache.stopWrites()
+            this.setLoggedOut()
+            await stopped
+            await this.sessionCache.remove(this.storageKey)
+
+            return
+        }
+
         localStorage.removeItem(this.storageKey)
         this.setLoggedOut()
     }
@@ -257,7 +284,6 @@ class LocalAuthService implements WebClientAuthService {
                     return
                 }
 
-                localStorage.setItem(this.storageKey, accessToken)
                 resolve(accessToken)
             })
 
@@ -283,7 +309,10 @@ class LocalAuthService implements WebClientAuthService {
     }
 
     async getTokenSilently(forceRefresh = false): Promise<string | false> {
-        const token = localStorage.getItem(this.storageKey)
+        const sessionCache = this.sessionCache
+        const token = sessionCache
+            ? await sessionCache.get(this.storageKey)
+            : localStorage.getItem(this.storageKey)
 
         if (!token) {
             this.setLoggedOut()
@@ -298,7 +327,17 @@ class LocalAuthService implements WebClientAuthService {
             return token
 
         try {
-            return await this.refreshTokenViaIframe()
+            const refreshed = await this.refreshTokenViaIframe()
+
+            if (!sessionCache) {
+                localStorage.setItem(this.storageKey, refreshed)
+
+                return refreshed
+            }
+
+            await sessionCache.set(this.storageKey, refreshed)
+
+            return sessionCache.active ? refreshed : false
         } catch {
             await this.clearSession()
 

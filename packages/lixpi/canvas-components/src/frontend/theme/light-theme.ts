@@ -1,5 +1,8 @@
 import {
+    lightOutlineColors,
+    lightOutlineShadowColor,
     lixpiLightTheme,
+    loadingScrim,
     type ApplicationTheme,
 } from '@lixpi/themes'
 import {
@@ -16,8 +19,8 @@ const createLightEffects = () => {
     effects.glassBorder.shadowColor = '#415061'
     effects.glassBorder.materialColors = ['#ffffff', '#f7fbff', '#edf4ff', '#ffffff']
     effects.glassBorder.glassMaterial.shadowColor = '#415061'
-    effects.generationOutline.colors = ['#ff0084', '#ff39b0', '#fc75c6', '#eba0f5', '#f1c2e9', '#e0d6ff', '#eaeaff', '#DAD7F1', '#E8E4F6']
-    effects.generationOutline.glassMaterial.shadowColor = '#4E5B6C'
+    effects.generationOutline.colors = [...lightOutlineColors]
+    effects.generationOutline.glassMaterial.shadowColor = lightOutlineShadowColor
     effects.circularGlass.fallbackColors = ['#06133A', '#0A49A7', '#1768D9', '#55A7FF']
     effects.circularGlass.material.shadowColor = '#03070B'
 
@@ -80,8 +83,7 @@ export const createCanvasDefaultsFromPreset = (preset: ApplicationTheme): Canvas
         },
         states: {
             disabledOpacity: 0.5,
-            // A white frost over the blurred workspace while it loads.
-            loadingScrim: 'rgba(255, 255, 255, 0.9)',
+            loadingScrim: loadingScrim(preset.surface.page),
         },
         selection: {
             border: 'rgba(176, 173, 224, 0.88)',

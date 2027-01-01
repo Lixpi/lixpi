@@ -21,6 +21,7 @@ import {
 import {
     type LoadingLease,
 } from '@lixpi/canvas-components/loading'
+import { withThemePreference } from '@lixpi/themes/browser'
 import { html } from '@lixpi/ui-primitives/dom'
 import {
     createApplicationPanel,
@@ -121,7 +122,9 @@ class NavigationSidePanel implements NavigationSidePanelInstance {
             onSelect: option => {
                 if (option.action === 'profile')
                     window.open(
-                        this.auth.createSessionHandoffUrl(config.userPortalUrl),
+                        withThemePreference(
+                            this.auth.createSessionHandoffUrl(config.userPortalUrl),
+                        ),
                         '_blank',
                         'noopener,noreferrer',
                     )

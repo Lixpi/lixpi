@@ -1,3 +1,4 @@
+import { themeFirstPaint } from '@lixpi/themes/first-paint'
 import { createWebClientViteConfig } from '@lixpi/web-client-service-factory/vite'
 
 export default createWebClientViteConfig({
@@ -13,6 +14,7 @@ export default createWebClientViteConfig({
         '@lixpi/svg-primitives',
     ],
     overrides: {
+        plugins: [themeFirstPaint()],
         server: {
             proxy: {
                 '/shape-library/compositions/charts/': {

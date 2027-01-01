@@ -6,15 +6,28 @@
 @use "@lixpi/themes/scope" as themeScope;
 @use "@lixpi/themes/dist/scss/lixpi-light/palette" as themePalette;
 
-.user-portal-shell {
-    --sidebar-w: 224px;
+body {
+    background: var(--theme-background);
+    color: var(--theme-text);
+}
+
+.user-portal-shell,
+.user-portal-controls {
     --body-bg: var(--theme-background);
     --bg-surface: var(--theme-surface);
+    --bg-surface-secondary: var(--theme-surface-secondary);
     --text: var(--theme-text);
     --text-primary: var(--theme-heading);
     --text-secondary: var(--theme-text-secondary);
     --text-muted: var(--theme-text-muted);
+    --text-disabled: var(--theme-text-disabled);
     --border-color: var(--theme-border);
+    --border-color-light: var(--theme-border-subtle);
+    --primary: var(--theme-accent);
+}
+
+.user-portal-shell {
+    --sidebar-w: 224px;
     min-height: 100dvh;
     color: var(--theme-text);
     background: var(--theme-background);
@@ -25,10 +38,10 @@
 // The sidebar body follows the shared Lixpi navigation roles, the same ones
 // the workspace navigation panel uses. A shadow marks its boundary.
 .user-portal-shell .sidebar {
-    background: #{themeScope.token("navigation-backdrop-opaque", themePalette.$roles)};
+    background: var(--theme-navigation-backdrop-opaque);
     border: 0;
-    box-shadow: #{themeScope.token("shadow-sidebar", themePalette.$roles)};
-    color: #{themeScope.token("text", themePalette.$roles)};
+    box-shadow: var(--theme-shadow-sidebar);
+    color: var(--theme-text);
 }
 .user-portal-shell .sidebar-brand {
     min-height: 80px;
@@ -84,18 +97,25 @@
     border-radius: #{themeScope.token("navigation-item-radius", themePalette.$roles)};
     font-size: #{themeScope.token("navigation-item-font-size", themePalette.$roles)};
     font-weight: #{themeScope.token("font-weight", themePalette.$roles)};
-    color: #{themeScope.token("text-secondary", themePalette.$roles)};
+    color: var(--theme-text-secondary);
     transition:
         hoverTransition(background-color),
         hoverTransition(color);
 }
-.user-portal-shell .nav-link:hover {
-    background: #{themeScope.token("navigation-hover", themePalette.$roles)};
-    color: #{themeScope.token("text", themePalette.$roles)};
+.user-portal-shell .nav-link:hover,
+.user-portal-shell .nav-link:focus-visible {
+    background: var(--theme-navigation-hover);
+    color: var(--theme-text);
+}
+.user-portal-shell .nav-link:focus-visible,
+.user-portal-preference-actions a:focus-visible,
+.user-portal-controls a:focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: 2px;
 }
 .user-portal-shell .nav-link.active {
-    background: #{themeScope.token("navigation-active", themePalette.$roles)};
-    color: #{themeScope.token("heading", themePalette.$roles)};
+    background: var(--theme-navigation-active);
+    color: var(--theme-heading);
     font-weight: #{themeScope.token("navigation-item-font-weight", themePalette.$roles)};
 }
 .user-portal-shell .sidebar-footer {
@@ -133,8 +153,8 @@
     padding: 8px 14px;
     border: 1px solid var(--theme-border);
     border-radius: 7px;
-    background: var(--theme-surface);
-    color: var(--theme-text);
+    background: var(--theme-button-secondary-background);
+    color: var(--theme-button-secondary-text);
     font-family: inherit;
     font-size: 14px;
     font-weight: 500;
@@ -145,10 +165,12 @@
         hoverTransition(background-color),
         hoverTransition(border-color);
 
-    &:hover:not(:disabled) {
-        background: var(--theme-surface-hover);
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
+        background: var(--theme-button-secondary-hover);
         border-color: var(--theme-divider);
     }
+
     &:focus-visible {
         outline: 2px solid var(--theme-accent);
         outline-offset: 3px;
@@ -167,11 +189,18 @@
     border-color: var(--theme-button-background);
     color: var(--theme-button-text);
 
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
         background: var(--theme-button-hover);
         border-color: var(--theme-button-hover);
     }
 }
+.user-portal-shell .btn-spinner,
+.user-portal-controls .btn-spinner {
+    border-color: currentColor;
+    border-top-color: transparent;
+}
+
 .user-portal-shell .form-control,
 .user-portal-controls .form-control {
     min-height: 46px;
@@ -192,6 +221,37 @@
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-accent), transparent 80%);
         outline: none;
     }
+}
+.user-portal-shell select.form-control,
+.user-portal-controls select.form-control {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 13px;
+}
+.user-portal-shell .form-control:disabled,
+.user-portal-controls .form-control:disabled {
+    border-color: var(--theme-border);
+    background: var(--theme-surface-secondary);
+    color: var(--theme-text-muted);
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+.user-portal-preference-actions a,
+.user-portal-controls a:not(.btn) {
+    color: var(--theme-link);
+    transition: hoverTransition(color);
+
+    &:hover,
+    &:focus-visible {
+        color: var(--theme-heading);
+    }
+}
+.user-portal-preference-actions code,
+.user-portal-controls code {
+    border-color: var(--theme-border-subtle);
+    background: var(--theme-code-background);
+    color: var(--theme-code-text);
 }
 
 .user-portal-user-content {

@@ -1,4 +1,5 @@
-# Keep the distributed theme Sass while other build output stays ignored.
+# Keep the distributed Sass and native theme projections.
 !/dist/
 /dist/*
 !/dist/scss/
+!/dist/desktop/

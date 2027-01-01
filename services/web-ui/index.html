@@ -14,22 +14,7 @@
             content="light dark"
         />
         <title>Lixpi</title>
-        <script>
-            try {
-                if (sessionStorage.getItem('lixpi:desktop-startup-scheme') === 'dark')
-                    document.documentElement.dataset.desktopStartupScheme = 'dark'
-            } catch {}
-        </script>
         <style>
-            html[data-title-bar="overlay"][data-desktop-startup] {
-                --desktop-startup-background: #ffffff;
-                background-color: var(--desktop-startup-background);
-            }
-
-            html[data-title-bar="overlay"][data-desktop-startup][data-desktop-startup-scheme="dark"] {
-                --desktop-startup-background: #282c34;
-            }
-
             #desktop-startup-frame {
                 display: none;
             }
@@ -44,7 +29,7 @@
                 margin: 0;
                 padding: 0;
                 border: 0;
-                background-color: var(--desktop-startup-background);
+                background-color: var(--theme-background);
             }
 
             html[data-title-bar="overlay"][data-desktop-startup="reloading"] #desktop-startup-frame {

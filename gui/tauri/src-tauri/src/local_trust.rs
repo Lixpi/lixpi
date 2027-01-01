@@ -25,6 +25,7 @@ use tauri_runtime_cef::{
         ImplBrowser,
         ImplBrowserHost,
         ImplPreferenceManager,
+        ImplRequestContext,
         ImplValue,
         JsonParserOptions,
     },
@@ -81,6 +82,10 @@ fn verify_profile(webview: &tauri_runtime_cef::Webview) -> Result<(), String> {
         .host()
         .and_then(|host| host.request_context())
         .ok_or("the browser has no request context")?;
+    if !CefString::from(&context.cache_path()).to_string().is_empty() {
+        return Err("Chromium created a persistent browser profile for the in-memory session".to_owned());
+    }
+
     let name = CefString::from(PREFERENCE);
     if context.has_preference(Some(&name)) == 0 {
         return Err(format!("{PREFERENCE} is not registered"));

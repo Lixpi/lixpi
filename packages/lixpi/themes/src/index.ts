@@ -67,6 +67,10 @@ export {
     lixpiPalette,
     marianaPalette,
 }
+export {
+    lightOutlineColors,
+    lightOutlineShadowColor,
+} from './palettes/lixpi.ts'
 export { marianaShadowPalette } from './palettes/mariana.ts'
 export {
     defineTheme,
@@ -74,7 +78,10 @@ export {
 } from './define-theme.ts'
 export { type ApplicationTheme } from './template/application.ts'
 export { type ComponentTheme } from './template/components.ts'
-export { themeStylesheetRoles } from './projections/scss-roles.ts'
+export {
+    loadingScrim,
+    themeStylesheetRoles,
+} from './projections/scss-roles.ts'
 export {
     adaptGentelella,
     gentelellaStylesheetRules,

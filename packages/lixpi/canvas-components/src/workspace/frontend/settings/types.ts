@@ -116,6 +116,8 @@ export type MediaNodeSettings = {
 }
 
 export type WorkspaceLoadingOutlineSettings = {
+    colors?: string[]
+    glassMaterial?: Partial<GlassMaterialStyle>
     diameter: number
     animationDurationMs: number
     spinCycle: LoadingSpinCycle

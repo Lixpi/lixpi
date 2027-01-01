@@ -95,7 +95,11 @@ const gentelellaStyleRules = (role: (name: ThemeRole) => string): Record<string,
         'letter-spacing': role('components-navigation-section-heading-base-letter-spacing'),
         'text-transform': role('components-navigation-section-heading-base-text-transform'),
     },
-    '& .brand-icon, & .sidebar-user .avatar, & .btn-primary': {
+    '& .brand-icon, & .sidebar-user .avatar': {
+        'color': role('button-neutral-text'),
+        'background': role('button-neutral-background'),
+    },
+    '& .btn-primary': {
         'color': role('button-text'),
         'background': role('button-background'),
     },

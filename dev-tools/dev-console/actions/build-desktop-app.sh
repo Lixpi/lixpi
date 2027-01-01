@@ -26,16 +26,25 @@ else
     "${COMPOSE[@]}" --progress plain build lixpi-tauri-macos-builder
 fi
 
-LIXPI_DESKTOP_TARGET="${LIXPI_CONSOLE_OPTION_TARGET:-aarch64-apple-darwin}" LIXPI_DESKTOP_DIAGNOSTICS="${LIXPI_CONSOLE_OPTION_DEBUG:-false}" LIXPI_DESKTOP_PROFILING="${LIXPI_CONSOLE_OPTION_PROFILING:-false}" LIXPI_DESKTOP_HOT_RELOAD="${LIXPI_CONSOLE_OPTION_HOT_RELOAD:-true}" "${COMPOSE[@]}" run --rm lixpi-tauri-macos-builder
+# Keep the executable and framework off Docker Desktop's shared mount while
+# the builder writes and signs them. Export the finished bundle to a fresh
+# directory on the Mac before replacing the previous build.
+mkdir -p gui/tauri/dist
+staging="$(mktemp -d gui/tauri/dist/staging-XXXXXXXX)"
+builder="lixpi-desktop-${staging##*/}"
+cleanup_desktop_builder() {
+    docker container rm --volumes "${builder}" >/dev/null 2>&1 || true
+    rmdir "${staging}" 2>/dev/null || true
+}
+trap cleanup_desktop_builder EXIT
 
-# The container can't replace a bundle that has been launched, because macOS
-# keeps programs without App Management access from changing it. The host
-# swaps the freshly assembled bundle into place instead.
-staged=gui/tauri/dist/staging/Lixpi.app
+LIXPI_DESKTOP_TARGET="${LIXPI_CONSOLE_OPTION_TARGET:-aarch64-apple-darwin}" LIXPI_DESKTOP_DIAGNOSTICS="${LIXPI_CONSOLE_OPTION_DEBUG:-false}" LIXPI_DESKTOP_PROFILING="${LIXPI_CONSOLE_OPTION_PROFILING:-false}" LIXPI_DESKTOP_HOT_RELOAD="${LIXPI_CONSOLE_OPTION_HOT_RELOAD:-true}" "${COMPOSE[@]}" run --name "${builder}" -v /usr/src/desktop/dist lixpi-tauri-macos-builder
+docker cp "${builder}:/usr/src/desktop/dist/staging/Lixpi.app" "${staging}/"
+
+staged="${staging}/Lixpi.app"
 installed=gui/tauri/dist/Lixpi.app
-[[ -d "${staged}" ]] || { echo "The build did not assemble ${staged}." >&2; exit 1; }
+[[ -x "${staged}/Contents/MacOS/Lixpi" ]] || { echo "The build did not assemble ${staged}." >&2; exit 1; }
 rm -rf "${installed}"
 mv "${staged}" "${installed}"
-rmdir gui/tauri/dist/staging
 
 echo "Open it with: open ${installed}"

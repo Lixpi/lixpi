@@ -16,11 +16,8 @@ minimum_system_version="$(jq -er '.bundle.macOS.minimumSystemVersion' "${config}
 copyright="$(jq -er '.bundle.copyright' "${config}")"
 [[ -f "${binary}" && -f "${helper_binary}" && -d "${framework}" ]] || { echo "The app, CEF helper or Chromium framework is missing." >&2; exit 2; }
 cd "${source_dir}"
-# macOS stops any program without App Management access, Docker's file
-# sharing included, from changing an app bundle once it has been launched. The
-# container therefore never touches dist/${product_name}.app: it assembles the
-# bundle in a staging folder nobody opens, and the dev console's host action
-# swaps it into place.
+# The dev console mounts a private volume at dist. It copies the signed
+# app out of the stopped builder before replacing the previous build.
 staging="${project_dir}/dist/staging"
 app="${staging}/${product_name}.app"
 
@@ -114,4 +111,4 @@ done
 # macOS can recognize later local builds by their signing identity.
 # Distribution still requires Developer ID signing and notarization.
 rcodesign sign --pem-file "${signing_identity}" "${signing[@]}" "${app}"
-echo "Assembled gui/tauri/dist/staging/${product_name}.app"
+echo "Assembled ${app} in the desktop builder."

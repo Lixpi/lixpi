@@ -5,7 +5,11 @@ import {
 } from '@lixpi/constants'
 import { createCanvasConnectorSettings } from '@lixpi/canvas-components/connectors'
 import { createCanvasEffectsTheme } from '@lixpi/canvas-components/theme'
-import { lixpiLightTheme } from '@lixpi/themes'
+import {
+    lightOutlineColors,
+    lightOutlineShadowColor,
+    lixpiLightTheme,
+} from '@lixpi/themes'
 import {
     type LixpiCanvasPalette,
     type LixpiCanvasSettings,
@@ -79,7 +83,7 @@ export const createLixpiCanvasSettings = (palette: Partial<LixpiCanvasPalette> =
 
             styles: {
                 // Box shadow applied to media nodes in their default state. Keep this subtler than the selected shadow so selection remains the stronger visual state.
-                defaultBoxShadow: '0 1px 6px rgba(0, 0, 0, 0.15)',
+                defaultBoxShadow: lixpiLightTheme.shadow.card,
                 // Box shadow applied when a media node is selected. Increasing this makes selected media read as more prominent on the canvas.
                 selectedBoxShadow: '0 2px 12px rgba(0, 0, 0, 0.3)',
                 // Canvas-unit corner radius for media pixels and browser-composited media surfaces on the workspace canvas.
@@ -153,10 +157,10 @@ export const createLixpiCanvasSettings = (palette: Partial<LixpiCanvasPalette> =
                 },
                 styles: {
                     snakeTailAlpha: effects.generationOutline.tailAlpha,
-                    snakeColors: ['#ff0084', '#ff39b0', '#fc75c6', '#eba0f5', '#f1c2e9', '#e0d6ff', '#eaeaff', '#DAD7F1', '#E8E4F6'],
+                    snakeColors: [...lightOutlineColors],
                     glassMaterial: {
                         ...effects.generationOutline.glassMaterial,
-                        shadowColor: '#4E5B6C',
+                        shadowColor: lightOutlineShadowColor,
                     },
                 },
             },

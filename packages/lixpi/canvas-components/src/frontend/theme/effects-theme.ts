@@ -34,6 +34,8 @@ export type CanvasGenerationOutlineTheme = Omit<TravelingOutlineStyle, 'edgeFeat
 }
 
 export type CanvasLoadingOutlineTheme = {
+    colors?: string[]
+    glassMaterial?: Partial<GlassMaterialStyle>
     diameter: number
     durationMs: number
     spinCycle: LoadingSpinCycle
