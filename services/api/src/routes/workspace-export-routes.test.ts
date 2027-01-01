@@ -235,7 +235,10 @@ describe('Workspace export route', () => {
             createdAt: 10,
             updatedAt: 11,
         }
-        mocks.queryItems.mockResolvedValueOnce({ items: [{ ...entry, deletionRequested: true }] })
+        mocks.queryItems.mockResolvedValueOnce({ items: [{
+            ...entry,
+            deletionRequested: true,
+        }] })
         mocks.getItem.mockResolvedValueOnce({
             ...entry,
             workspaceId: 'workspace-1',
@@ -402,17 +405,26 @@ describe('Workspace import route', () => {
                 operations: [
                     expect.objectContaining({
                         type: 'delete',
-                        key: { pk: 'WORKSPACE_ARTIFACTS#workspace-1', sk: 'old' },
+                        key: {
+                            pk: 'WORKSPACE_ARTIFACTS#workspace-1',
+                            sk: 'old',
+                        },
                         expressionAttributeValues: { ':expected': 12 },
                     }),
                     expect.objectContaining({
                         type: 'delete',
-                        key: { pk: 'ARTIFACTS#workspace-1', sk: 'canvas#old' },
+                        key: {
+                            pk: 'ARTIFACTS#workspace-1',
+                            sk: 'canvas#old',
+                        },
                         expressionAttributeValues: { ':expected': 29 },
                     }),
                     expect.objectContaining({
                         type: 'delete',
-                        key: { pk: 'CANVAS#workspace-1', sk: 'COLLABORATION#old' },
+                        key: {
+                            pk: 'CANVAS#workspace-1',
+                            sk: 'COLLABORATION#old',
+                        },
                     }),
                 ],
             }),
@@ -439,7 +451,12 @@ describe('Workspace import route', () => {
             ...emptyManifest(),
             workspace: {
                 ...emptyManifest().workspace,
-                artifacts: [{ kind: 'document', id, title, ...timestamp }],
+                artifacts: [{
+                    kind: 'document',
+                    id,
+                    title,
+                    ...timestamp,
+                }],
             },
             assets: [{
                 assetId: id,
@@ -478,7 +495,11 @@ describe('Workspace import route', () => {
                 surfaceIds: [`document#${id}`],
                 ...timestamp,
             }],
-            blobs: [{ blobHash, byteSize: bytes.byteLength, mimeType: 'application/json' }],
+            blobs: [{
+                blobHash,
+                byteSize: bytes.byteLength,
+                mimeType: 'application/json',
+            }],
         }
         const zip = new AdmZip()
         zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest)))
@@ -493,7 +514,10 @@ describe('Workspace import route', () => {
         await runRouteAuthAndAccess(route, req, res)
         await route.stack.at(-1).handle(req, res)
 
-        expect(res.json).toHaveBeenCalledWith({ success: true, importedAssets: 1 })
+        expect(res.json).toHaveBeenCalledWith({
+            success: true,
+            importedAssets: 1,
+        })
         const created = mocks.assetCreate.mock.calls[0]![0]
         expect(created.assetId).not.toBe(id)
         expect(created.workspaceReference.surfaceIds).toEqual([`document#${created.assetId}`])

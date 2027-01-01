@@ -155,7 +155,11 @@ describe('Canvas collaboration requests', () => {
             action: 'presence',
             sequence: 1,
             mainCameraAt: Date.now(),
-            camera: { x: 27, y: 13, zoom: 1 },
+            camera: {
+                x: 27,
+                y: 13,
+                zoom: 1,
+            },
         })
         const lease = await canvasCollaboration.handle('alice', {
             ...first,

@@ -407,7 +407,10 @@ describe('Workspace.mutateCanvasState', () => {
     })
 
     itOnCanvas('ignores a deleted graph and never creates a missing row', async () => {
-        dynamo.getItem.mockResolvedValueOnce({ deletingAt: 1, canvasStateUpdatedAt: 4 })
+        dynamo.getItem.mockResolvedValueOnce({
+            deletingAt: 1,
+            canvasStateUpdatedAt: 4,
+        })
         const mutate = vi.fn()
         const result = await Workspace.mutateCanvasState({
             workspaceId: 'workspace-1',
@@ -537,7 +540,11 @@ describe('Workspace.updateCanvasState', () => {
             workspaceId: 'workspace-1',
             expectedCanvasStateUpdatedAt: 9,
             canvasState: {
-                viewport: { x: 0, y: 0, zoom: 1 },
+                viewport: {
+                    x: 0,
+                    y: 0,
+                    zoom: 1,
+                },
                 nodes: [],
                 edges: [],
                 lastActiveConversationAssetId: 'conversation',
@@ -553,7 +560,10 @@ describe('Workspace.updateCanvasState', () => {
             ...input,
             canvasState: {
                 ...input.canvasState,
-                nodes: [{ type: 'branchOrigin', nodeId: 'node' } as never],
+                nodes: [{
+                    type: 'branchOrigin',
+                    nodeId: 'node',
+                } as never],
             },
         })).rejects.toThrow('CANVAS_REQUIRED')
         expect(dynamo.transactWrite).toHaveBeenCalledOnce()
@@ -734,7 +744,11 @@ describe('Workspace.updateCanvasState', () => {
             userId: 'user-1',
             workspaceId: 'workspace-1',
             canvasState: {
-                viewport: { x: 0, y: 0, zoom: 1 },
+                viewport: {
+                    x: 0,
+                    y: 0,
+                    zoom: 1,
+                },
                 nodes: [],
                 edges: [],
             },
@@ -861,7 +875,13 @@ describe('Workspace.getWorkspaceInternal', () => {
         })
         expect(dynamo.getItem).toHaveBeenCalledWith(expect.objectContaining({ key }))
 
-        for (const invalid of [undefined, { ...graph, deletingAt: 4 }, { ...graph, organizationId: 'other' }]) {
+        for (const invalid of [undefined, {
+            ...graph,
+            deletingAt: 4,
+        }, {
+            ...graph,
+            organizationId: 'other',
+        }]) {
             dynamo.getItem.mockResolvedValueOnce(workspace).mockResolvedValueOnce(invalid)
             await expect(read()).resolves.toBeNull()
         }
@@ -880,7 +900,10 @@ describe('Workspace.getWorkspaceInternal', () => {
         })
 
         await expect(Workspace.getWorkspaceInternal({ workspaceId: 'workspace-1' })).resolves.toMatchObject({
-            canvasState: { nodes: [], edges: [] },
+            canvasState: {
+                nodes: [],
+                edges: [],
+            },
             workspaceId: 'workspace-1',
             accessList: [],
         })

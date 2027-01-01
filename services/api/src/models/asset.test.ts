@@ -438,7 +438,10 @@ describe('Asset.attachWorkspaceReference', () => {
         dynamo.getItem
             .mockResolvedValueOnce(asset)
             .mockResolvedValueOnce({ organizationId: asset.organizationId })
-            .mockResolvedValueOnce({ ...reference, nodeIds: ['canvas-2#node-1'] })
+            .mockResolvedValueOnce({
+                ...reference,
+                nodeIds: ['canvas-2#node-1'],
+            })
         await expect(AssetModel.attachWorkspaceReference({
             workspaceId: 'workspace-1',
             assetId: asset.assetId,
@@ -632,7 +635,10 @@ describe('Asset.attachWorkspaceReference', () => {
             },
         })
 
-        expect(result).toEqual({ ...reference, nodeIds: ['node-1'] })
+        expect(result).toEqual({
+            ...reference,
+            nodeIds: ['node-1'],
+        })
         expect(dynamo.transactWrite).toHaveBeenCalledTimes(1)
         const transaction = dynamo.transactWrite.mock.calls[0][0]
         expect(transaction.origin).toBe('Asset.attachWorkspaceReference.canvasMutation')

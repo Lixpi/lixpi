@@ -797,14 +797,22 @@ class CanvasAgentAdapter {
         signal.throwIfAborted()
         const leave = AccountRequestContext.prepareCleanup(async () => {
             try {
-                await runWithWorkspaceCanvas(actor.workspaceId, canvasId, async () => await canvasCollaboration.leaveAgent(actor))
+                await runWithWorkspaceCanvas(
+                    actor.workspaceId,
+                    canvasId,
+                    async () => await canvasCollaboration.leaveAgent(actor),
+                )
             } catch (error) {
                 warn('Canvas agent departure failed', error)
             }
         })
         const renew = async () => {
             try {
-                await runWithWorkspaceCanvas(actor.workspaceId, canvasId, async () => await canvasCollaboration.syncAgentCanvas(actor))
+                await runWithWorkspaceCanvas(
+                    actor.workspaceId,
+                    canvasId,
+                    async () => await canvasCollaboration.syncAgentCanvas(actor),
+                )
             } catch (error) {
                 warn('Canvas agent heartbeat failed', error)
             }

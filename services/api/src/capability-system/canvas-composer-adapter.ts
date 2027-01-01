@@ -234,7 +234,12 @@ export const canvasComposerAccess: CanvasComposerAccess = async context => {
             )
                 throw new Error('CONVERSATION_NOT_FOUND')
 
-            AgentExecutionScope.assertPermissions(execution, 'execute', [], [targetId])
+            AgentExecutionScope.assertPermissions(
+                execution,
+                'execute',
+                [],
+                [targetId],
+            )
             const renamed = await AssetModel.updateMetadata({
                 assetId: targetId,
                 title,

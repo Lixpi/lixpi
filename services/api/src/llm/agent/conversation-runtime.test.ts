@@ -1832,7 +1832,10 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
         const test = await runtimeFixture()
         fixture.respond.mockResolvedValueOnce(answer('A cat poem.'))
         const documentId = 'eed5c783-7297-4f91-a391-ff7ef64d924e'
-        const accepted = await test.service.submit({ ...test.request('reply', 'Write a cat poem.'), documentId }, 'user')
+        const accepted = await test.service.submit({
+            ...test.request('reply', 'Write a cat poem.'),
+            documentId,
+        }, 'user')
 
         expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
         expect(fixture.respond).toHaveBeenCalledOnce()
@@ -2179,7 +2182,10 @@ describe('conversation runtime with durable ownership and checkpoints', { timeou
             return answer('Moved the document.')
         })
 
-        const accepted = await test.service.submit({ ...test.request('canvas-geometry-request', instruction), canvasId }, 'user')
+        const accepted = await test.service.submit({
+            ...test.request('canvas-geometry-request', instruction),
+            canvasId,
+        }, 'user')
 
         expect(await test.runtime.execute(await test.dispatch(accepted))).toBe('done')
         expect((await test.meta()).run?.state).toBe('completed')

@@ -48,7 +48,11 @@ const canvasGeometry = {
 
 describe('routeSegmentEventToCanvas', () => {
     let events: CanvasGenerationEvents
-    const routeSegmentEventToCanvas = (event: CanvasMediaSegment, options?: CanvasMediaSegmentOptions) => events.route(event, options)
+    const routeSegmentEventToCanvas = (event: CanvasMediaSegment, options?: CanvasMediaSegmentOptions) =>
+        events.route({
+            canvasId: 'canvas',
+            ...event,
+        }, options)
     afterEach(() => events.destroy())
     let imageCallbacks: ReturnType<typeof createImageCallbacks>
     let videoCallbacks: ReturnType<typeof createVideoCallbacks>
@@ -58,7 +62,7 @@ describe('routeSegmentEventToCanvas', () => {
         videoCallbacks = createVideoCallbacks()
         events = new CanvasGenerationEvents(error => {
             throw error
-        })
+        }, () => 'canvas')
         events.subscribeImages(imageCallbacks)
         events.subscribeVideos(videoCallbacks)
     })
@@ -250,8 +254,8 @@ describe('routeSegmentEventToCanvas', () => {
 
 describe('canvas generation subscription lifetime', () => {
     it('keeps independent canvas subscriptions even when one owner closes', () => {
-        const first = new CanvasGenerationEvents(vi.fn())
-        const second = new CanvasGenerationEvents(vi.fn())
+        const first = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
+        const second = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const firstListener = vi.fn()
         const secondListener = vi.fn()
         first.subscribeImages({ onImageErrorToCanvas: firstListener })
@@ -259,6 +263,7 @@ describe('canvas generation subscription lifetime', () => {
         first.destroy()
         const event = {
             type: 'image_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
             error: 'failed',
         }
@@ -271,19 +276,21 @@ describe('canvas generation subscription lifetime', () => {
     })
 
     it('adds listeners without replacing existing listeners and releases only the requested one', () => {
-        const owner = new CanvasGenerationEvents(vi.fn())
+        const owner = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const first = vi.fn()
         const second = vi.fn()
         const release = owner.subscribeVideos({ onVideoErrorToCanvas: first })
         owner.subscribeVideos({ onVideoErrorToCanvas: second })
         owner.route({
             type: 'video_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
         })
         release()
         release()
         owner.route({
             type: 'video_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
         })
         expect(first).toHaveBeenCalledTimes(1)
@@ -292,13 +299,14 @@ describe('canvas generation subscription lifetime', () => {
     })
 
     it('does not call a listener removed during the same event dispatch', () => {
-        const owner = new CanvasGenerationEvents(vi.fn())
+        const owner = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const second = vi.fn()
         let release = () => {}
         owner.subscribeImages({ onImageErrorToCanvas: () => release() })
         release = owner.subscribeImages({ onImageErrorToCanvas: second })
         owner.route({
             type: 'image_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
         })
         expect(second).not.toHaveBeenCalled()
@@ -306,7 +314,7 @@ describe('canvas generation subscription lifetime', () => {
     })
 
     it('isolates mutable payloads between subscribers and from the source event', () => {
-        const owner = new CanvasGenerationEvents(vi.fn())
+        const owner = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const second = vi.fn()
         owner.subscribeImages({
             onCanvasGeometryResolvedToCanvas: payload => void (payload.canvasGeometry.nodes.length = 0),
@@ -314,6 +322,7 @@ describe('canvas generation subscription lifetime', () => {
         owner.subscribeImages({ onCanvasGeometryResolvedToCanvas: second })
         const event = {
             type: 'canvas_geometry_resolved',
+            canvasId: 'canvas',
             threadId: 'conversation',
             canvasGeometry: {
                 layoutRevision: 2,
@@ -338,7 +347,7 @@ describe('canvas generation subscription lifetime', () => {
 
     it('reports synchronous and asynchronous failures without skipping sibling subscriptions', async () => {
         const reportError = vi.fn()
-        const owner = new CanvasGenerationEvents(reportError)
+        const owner = new CanvasGenerationEvents(reportError, () => 'canvas')
         const received = vi.fn()
         owner.subscribeImages({
             onImageErrorToCanvas: () => {
@@ -353,6 +362,7 @@ describe('canvas generation subscription lifetime', () => {
         owner.subscribeImages({ onImageErrorToCanvas: received })
         owner.route({
             type: 'image_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
         })
         await Promise.resolve()
@@ -362,11 +372,12 @@ describe('canvas generation subscription lifetime', () => {
     })
 
     it('maps general stream failure into the canvas failure callback', () => {
-        const owner = new CanvasGenerationEvents(vi.fn())
+        const owner = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const failed = vi.fn()
         owner.subscribeImages({ onImageErrorToCanvas: failed })
         owner.route({
             status: 'ERROR',
+            canvasId: 'canvas',
             conversationAssetId: 'conversation',
             error: 'request failed',
         })
@@ -379,7 +390,7 @@ describe('canvas generation subscription lifetime', () => {
     })
 
     it('stops secondary resolver-error callbacks when a primary callback disposes the owner', () => {
-        const owner = new CanvasGenerationEvents(vi.fn())
+        const owner = new CanvasGenerationEvents(vi.fn(), () => 'canvas')
         const failed = vi.fn()
         owner.subscribeImages({
             onMediaBranchResolutionErrorToCanvas: () => owner.destroy(),
@@ -387,6 +398,7 @@ describe('canvas generation subscription lifetime', () => {
         })
         owner.route({
             type: 'image_branch_resolution_error',
+            canvasId: 'canvas',
             threadId: 'conversation',
         })
         expect(failed).not.toHaveBeenCalled()

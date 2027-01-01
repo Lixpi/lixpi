@@ -59,7 +59,10 @@ const setup = (
         streamText?: string
         observations?: NativeAgentObservationLog
         retryObservation?: true
-        artifactTargets?: { canvasId?: string; documentId?: string }
+        artifactTargets?: {
+            canvasId?: string
+            documentId?: string
+        }
     } = {},
 ) => {
     const requests: ConversationParticipantExecutionRequest[] = []
@@ -196,8 +199,14 @@ const setup = (
 
 describe('native participant execution', () => {
     it('adds the submitted workspace targets to the native harness prompt', async () => {
-        const { executor, start } = setup(false, undefined, false, new Set(), {
-            artifactTargets: { canvasId: 'submitted-canvas', documentId: 'submitted-document' },
+        const {
+            executor,
+            start,
+        } = setup(false, undefined, false, new Set(), {
+            artifactTargets: {
+                canvasId: 'submitted-canvas',
+                documentId: 'submitted-document',
+            },
         })
 
         await executor.offer(delivery)

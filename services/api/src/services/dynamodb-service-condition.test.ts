@@ -36,13 +36,13 @@ describe('Workspace model canvas state update contract', () => {
 
         expectSourceToContain(
             source,
-            "return '(#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt OR (attribute_not_exists(#canvasStateUpdatedAt) AND #updatedAt = :expectedCanvasStateUpdatedAt)) AND attribute_not_exists(#deletingAt)'",
-            'getCanvasStateWriteCondition',
+            "conditionExpression: '#canvasStateUpdatedAt = :expectedCanvasStateUpdatedAt AND attribute_not_exists(#deletingAt)'",
+            'canvasWriteOperations',
         )
-        expectSourceToContain(
+        expectSourceNotToContain(
             source,
-            "return '(attribute_not_exists(#canvasStateUpdatedAt) AND attribute_not_exists(#updatedAt)) AND attribute_not_exists(#deletingAt)'",
-            'getCanvasStateWriteCondition',
+            'attribute_not_exists(#canvasStateUpdatedAt)',
+            'canvasWriteOperations',
         )
         expectSourceNotToContain(
             source,

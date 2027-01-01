@@ -167,7 +167,7 @@ export class WorkspaceBrowser {
                 () => this.remove(entry),
                 'workspace-browser-action workspace-browser-confirm',
             )
-            row.append(this.html`<div className="workspace-browser-actions">${keep}${confirm}</div>`)
+            row.append(this.html`<div className="workspace-browser-actions">${keep}${confirm}</div>` as HTMLElement)
 
             return row
         }
@@ -192,13 +192,13 @@ export class WorkspaceBrowser {
                 aria-hidden="true"
                 innerHTML=${pencilIcon}
             ></span>
-        `)
+        ` as HTMLElement)
         remove.prepend(this.html`
             <span
                 aria-hidden="true"
                 innerHTML=${trashBinIcon}
             ></span>
-        `)
+        ` as HTMLElement)
         const menu = this.html`
             <div
                 className="workspace-browser-menu"
@@ -689,7 +689,7 @@ export class WorkspaceBrowser {
                 this.error
                 && !this.page
             )
-                this.cards.append(this.html`<span role="alert">${this.error}</span>`)
+                this.cards.append(this.html`<span role="alert">${this.error}</span>` as HTMLElement)
         }
 
         const active = this.records.find(row => row.id === selected)
@@ -748,19 +748,19 @@ export class WorkspaceBrowser {
                     'aria-current',
                     String(!selected && current === thread.id),
                 )
-                button.replaceChildren(this.html`<span className="workspace-browser-name">${thread.title}</span>`)
+                button.replaceChildren(this.html`<span className="workspace-browser-name">${thread.title}</span>` as HTMLElement)
 
                 if (
                     running
                     || thread.unread
                 )
-                    button.append(this.html`<span className="workspace-browser-state">${running ? 'Working' : 'Unread'}</span>`)
+                    button.append(this.html`<span className="workspace-browser-state">${running ? 'Working' : 'Unread'}</span>` as HTMLElement)
 
                 list.append(button)
             }
 
             if (!threads.length)
-                list.append(this.html`<p>No conversations yet.</p>`)
+                list.append(this.html`<p>No conversations yet.</p>` as HTMLElement)
 
             return
         }
@@ -787,7 +787,7 @@ export class WorkspaceBrowser {
             )
 
             if (!entries.length)
-                list.append(this.html`<p>${kind === 'canvas' ? 'No canvases yet.' : 'No standalone documents yet.'}</p>`)
+                list.append(this.html`<p>${kind === 'canvas' ? 'No canvases yet.' : 'No standalone documents yet.'}</p>` as HTMLElement)
 
             for (const entry of entries)
                 list.append(
