@@ -7,7 +7,10 @@ import {
     createUserService,
     CurrentUserRefresh,
 } from '@lixpi/auth-client'
-import { ApplicationThemeBinding } from '@lixpi/themes/browser'
+import {
+    ApplicationThemeBinding,
+    accountThemePreference,
+} from '@lixpi/themes/browser'
 import { createWorkspaceLoadingLayer } from '@lixpi/canvas-components/workspace/loading'
 import { createLixpiCanvasSettings } from '@lixpi/canvas-components/workspace/settings/canvas'
 import {
@@ -104,7 +107,11 @@ class UserPortal implements WebClientServiceInstance {
             routing: { routes: this.catalog.routes },
             createResources: [
                 ({ dependencies: { auth } }) => new ApplicationThemeBinding({
-                    subscribePreference: listener => auth.userStore.subscribe(state => listener(state.data.preferences?.appearance)),
+                    subscribePreference: listener => auth.userStore.subscribe(
+                        state => listener(
+                            accountThemePreference(state.data),
+                        ),
+                    ),
                 }),
                 ({ dependencies: {
                     auth,

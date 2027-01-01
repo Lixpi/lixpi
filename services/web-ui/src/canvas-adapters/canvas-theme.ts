@@ -2,6 +2,7 @@ import {
     lixpiLightTheme,
     oneDarkProMarianaTheme,
 } from '@lixpi/themes'
+import { documentTheme } from '@lixpi/themes/browser'
 import { CanvasThemeStore } from '@lixpi/canvas-components/theme'
 import {
     createLixpiLightCanvasTheme,
@@ -10,7 +11,11 @@ import {
 } from '$src/settings.ts'
 
 export const canvasThemeStore = new CanvasThemeStore(
-    createLixpiLightCanvasTheme(),
+    typeof document === 'undefined'
+        ? createLixpiLightCanvasTheme()
+        : createLixpiCanvasThemeFromPreset(
+            documentTheme(document),
+        ),
 )
 let initialized = false
 

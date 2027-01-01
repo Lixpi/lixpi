@@ -39,6 +39,7 @@ services:
             LIXPI_DESKTOP_HOT_RELOAD: ${LIXPI_DESKTOP_HOT_RELOAD}
         volumes:
             - ../../../../gui/tauri:/usr/src/desktop:cached
+            - ../../../../packages/lixpi/themes/dist/desktop:/usr/src/lixpi-themes:ro
             - caddy-certs:/usr/src/caddy-certs:ro
             - tauri-builder-cargo-registry:/usr/local/cargo/registry
             - tauri-builder-cargo-target:/cargo-target

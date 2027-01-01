@@ -29,6 +29,7 @@ type StartupConfig = {
     auth: AuthClientInstance
     target: HTMLElement
     onStartupSettled?: () => void
+    previewLoading?: boolean
     loadWorkspace: (config: WorkspaceConfig) => Promise<WebClientServiceInstance>
 }
 
@@ -62,6 +63,13 @@ export class WebUiStartup {
             label: 'Loading Lixpi',
             visible: true,
         })
+
+        if (this.config.previewLoading) {
+            this.config.onStartupSettled?.()
+
+            return
+        }
+
         let session: AuthClientSession | null
 
         try {

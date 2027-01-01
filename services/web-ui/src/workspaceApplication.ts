@@ -1,5 +1,8 @@
 import { configureUiKit } from '@lixpi/ui-kit'
-import { ApplicationThemeBinding } from '@lixpi/themes/browser'
+import {
+    ApplicationThemeBinding,
+    accountThemePreference,
+} from '@lixpi/themes/browser'
 import { AuthPanel } from '@lixpi/ui-kit/components/auth-panel'
 import { lixpiLogo } from '@lixpi/ui-kit/svg'
 import { createHelpTooltipProvider } from '@lixpi/ui-kit/components/help-tooltip'
@@ -133,7 +136,11 @@ export const createWorkspaceApplication = (
         createResources: [
             ({ router }) => keepStartupLoadingUntilFirstView(router, config.onReady),
             ({ dependencies: { auth } }) => new ApplicationThemeBinding({
-                subscribePreference: listener => auth.userStore.subscribe(state => listener(state.data.preferences?.appearance)),
+                subscribePreference: listener => auth.userStore.subscribe(
+                    state => listener(
+                        accountThemePreference(state.data),
+                    ),
+                ),
                 onChange: preset => {
                     configureUiKit(
                         createLixpiUiSettings(preset),

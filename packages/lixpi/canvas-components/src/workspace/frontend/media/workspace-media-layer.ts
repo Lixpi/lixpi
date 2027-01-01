@@ -277,8 +277,8 @@ export class WorkspaceMediaLayer {
     }
 
     private getOutlineAppearance(): ReturnType<typeof getWorkspaceLoadingPresentation>['outline'] {
-        const outline = getWorkspaceLoadingPresentation(this.options.settings).outline
         const animation = this.options.settings.mediaNode.inProgressOutlineAnimation
+        const outline = getWorkspaceLoadingPresentation(this.options.settings, { colors: animation.styles.snakeColors }).outline
 
         return {
             ...outline,

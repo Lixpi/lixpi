@@ -9,6 +9,7 @@ import {
     vi,
 } from 'vitest'
 
+import { ActionPanelRegistry } from '@lixpi/ui-kit/components/action-panel'
 import { OVERLAY_TITLE_BAR } from '$src/components/windowTitleBar/title-bar-mode.ts'
 import {
     START_DRAGGING_COMMAND,
@@ -64,6 +65,7 @@ describe('WindowTitleBar', () => {
         titleBar = null
         document.body.replaceChildren()
         delete root.dataset.titleBar
+        delete root.dataset.nativeWindowControls
         root.removeAttribute('data-window-fullscreen')
         root.style.removeProperty('--window-title-bar-height')
         delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
@@ -83,6 +85,21 @@ describe('WindowTitleBar', () => {
         expect(titleBar).toBeNull()
         expect(document.body.children).toHaveLength(0)
         expect(invoke).not.toHaveBeenCalled()
+    })
+
+    it('keeps one glass rim target and drag handling when AppKit owns the control surface', () => {
+        root.dataset.nativeWindowControls = 'true'
+        mountOverlay()
+        const panel = document.querySelector('.window-controls-panel')
+        const registry = ActionPanelRegistry.for(document)
+
+        expect(panel?.ariaHidden).toBe('true')
+        expect(registry.list().filter(target => target.element === panel)).toHaveLength(1)
+        press(document.body, 12)
+        expect(invoke).toHaveBeenCalledWith(START_DRAGGING_COMMAND)
+        titleBar?.destroy()
+        titleBar = null
+        expect(registry.list().some(target => target.element === panel)).toBe(false)
     })
 
     it('wraps the traffic lights in an action panel oval painted by the canvas theme', () => {

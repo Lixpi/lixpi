@@ -33,9 +33,13 @@ IDBD Explorer loads this stylesheet from its HTML head so its first paint alread
 
 The workspace and the Gentelella sidebar share Mariana's text, hover and active colors. `createMarianaTheme` maps those roles to navigation rows and dropdown menus for both TypeScript and Sass. The transcript sits directly over the canvas. Hovering a resize handle reveals a 1px slate gray line. The composer keeps its solid background and border.
 
+The loading spinner runs from tangerine orange at the thin tail to the login gradient's fern green at the head. The intro robot uses the same fern green through `components.introPage.iconColor`. Both presets use the same taper, shading, transparency and motion.
+
 Navigation section headings use the shared `components.navigation.sectionHeading` profile: 14px text with a 1.5 line height, weight 500, normal letter spacing, no text transform, and 16px 20px 4px padding. The theme supplies their font family and section-label color. The Gentelella adapter and documentation service read the same profile, while Mariana keeps its apricot labels and existing font stack.
 
 BubbleMenu colors live in each preset's `control.bubbleMenu` roles. The light preset shares the composer image/video switch's pale blue and dark icon palette; Mariana uses its sliding switch's charcoal and graphite surfaces with light icon colors. The stylesheet projection exposes these roles as `--theme-bubble-menu-*`, which the shared menu consumes through its component settings.
+
+Mariana uses gunmetal for the canvas switches and title bar control pills, with a brighter steel-gray selection. Primary buttons use a light blue-gray fill with dark labels. Secondary buttons use gunmetal and slate blue with light labels. The sidebar uses separate hover and active colors and a darker edge shadow to distinguish it from the canvas.
 
 Panel widths, resize targets, toggle geometry and slide timing live in the shared panel values. Every application panel, in the web UI and the documentation service alike, reads them through `uiKitSettings.applicationPanel`, which no application overrides.
 

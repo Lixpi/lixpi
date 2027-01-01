@@ -85,7 +85,8 @@ class WindowTitleBar implements WindowTitleBarInstance {
             className: 'window-controls-panel',
         })
         this.controlsPanel.element.ariaHidden = 'true'
-        // Painted by the canvas theme, like the panel toggles it lines up with.
+        // Keep the glass rim registered for native windows. Older Tauri
+        // builds also use the panel's themed surface and shadow.
         this.releaseTheme = bindCanvasTheme(this.controlsPanel.element, canvasThemeStore)
         target.append(this.controlsPanel.element)
         // Capture runs before the canvas and every other page listener, so a

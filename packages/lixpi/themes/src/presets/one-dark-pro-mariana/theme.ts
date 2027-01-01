@@ -1,5 +1,9 @@
 import { defineTheme } from '../../define-theme.ts'
-import { marianaPalette } from '../../palettes/mariana.ts'
+import { lixpiPalette } from '../../palettes/lixpi.ts'
+import {
+    marianaPalette,
+    marianaSpinnerColors,
+} from '../../palettes/mariana.ts'
 import { createSharedComponentValues } from '../../shared/components.ts'
 import { createMarianaRoles } from './roles.ts'
 
@@ -23,6 +27,28 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
         composer,
         chat,
     } = components
+
+    components.introPage.iconColor = lixpiPalette.fernSage
+    components.loadingSpinner.colors = [...marianaSpinnerColors]
+
+    const { authPanel } = components
+    authPanel.authPanel.base.background = surface.page
+    authPanel.authPanel.base.foreground = text.body
+    authPanel.authPanel.base.fontFamily = roles.typography.body.fontFamily
+    authPanel.eyebrow.base.foreground = navigation.sidebar.sectionLabel
+    authPanel.title.base.foreground = text.heading
+    authPanel.description.base.foreground = text.secondary
+    authPanel.footer.base.foreground = text.muted
+    authPanel.notice.base.background = surface.card
+    authPanel.notice.base.border = `1px solid ${border.default}`
+    authPanel.notice.base.foreground = text.body
+    authPanel.brand.base.background = surface.inset
+    authPanel.brand.base.foreground = text.heading
+    authPanel.brandGradient = [surface.inset, surface.card, surface.page, surface.hover]
+    authPanel.brandUnderlay.base.background = 'none'
+    authPanel.brandOverlay.base.shadow = 'none'
+    authPanel.wordmark.base.foreground = text.heading
+    authPanel.brandCaption.base.foreground = text.secondary
 
     components.navigation.row.feedback = {
         marginInline: '0',
@@ -153,16 +179,16 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
     styles.tooltipBoxShadow = shadow.card
     styles.tooltipColor = text.body
     styles.videoBackground = surface.inset
-    styles.videoGlyphBackground = control.button.background
-    styles.videoGlyphColor = control.button.foreground
+    styles.videoGlyphBackground = control.button.neutral.background
+    styles.videoGlyphColor = control.button.neutral.foreground
     styles.documentColor = text.body
     styles.documentSkeletonLineBackground = border.default
     styles.documentIconColor = text.secondary
     styles.documentTextColor = text.secondary
     styles.popoverTitleColor = text.heading
     styles.popoverTextColor = text.secondary
-    styles.removeButtonBackground = control.button.background
-    styles.removeButtonColor = control.button.foreground
+    styles.removeButtonBackground = control.button.neutral.background
+    styles.removeButtonColor = control.button.neutral.foreground
     styles.removeButtonBoxShadow = shadow.control
 
     const chip = editor.referenceChip.onDark
@@ -202,23 +228,23 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
     thread.ink = text.body
     thread.responseForeground = text.body
     thread.strongForeground = text.strong
-    thread.userMessageBubbleColor = control.button.background
-    thread.userMessageBubbleSolidColor = control.button.background
-    thread.userMessageTextColor = control.button.foreground
+    thread.userMessageBubbleColor = control.button.neutral.background
+    thread.userMessageBubbleSolidColor = control.button.neutral.background
+    thread.userMessageTextColor = control.button.neutral.foreground
     thread.sendIcon.base.fill = text.body
     thread.generatedMediaRunPill.base.background = surface.card
     thread.lineageEvent.base.foreground = text.secondary
-    thread.lineageEventIcon.base.background = control.button.background
-    thread.lineageEventIcon.base.foreground = control.button.foreground
+    thread.lineageEventIcon.base.background = control.button.neutral.background
+    thread.lineageEventIcon.base.foreground = control.button.neutral.foreground
     thread.lineageEventIcon.base.border = border.default
     thread.spinnerRing.base.border = border.default
     thread.spinnerRing.base.borderTopColor = text.body
     thread.spinnerText.base.foreground = text.secondary
     thread.addToCanvasBtn.base = {
-        background: control.button.background,
-        foreground: control.button.foreground,
+        background: control.button.primary.background,
+        foreground: control.button.primary.foreground,
     }
-    thread.addToCanvasBtn.hover.background = control.button.hover
+    thread.addToCanvasBtn.hover.background = control.button.primary.hover
     thread.generatedImagePrompt.base.foreground = text.body
     thread.generatedImagePrompt.base.background = surface.inset
     thread.generatedImagePrompt.base.borderTop = border.default

@@ -1,3 +1,12 @@
-#!/usr/bin/env sh
-set -eu
-exec zig cc -target "${LIXPI_CEF_ZIG_TARGET}" -isysroot "${SDKROOT}" "$@"
+#!/usr/bin/env bash
+set -euo pipefail
+# cc-rs also passes Apple's target triple when compiling C dependencies.
+# Zig uses the architecture spelling selected in environment.sh.
+args=()
+for arg in "$@"; do
+    case "${arg}" in
+        --target=arm64-apple-macosx*|--target=x86_64-apple-macosx*) continue ;;
+    esac
+    args+=("${arg}")
+done
+exec zig cc -target "${LIXPI_CEF_ZIG_TARGET}" -isysroot "${SDKROOT}" "${args[@]}"

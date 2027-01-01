@@ -2,6 +2,9 @@ import {
     type ApplicationTheme,
 } from '../template/application.ts'
 
+// Both canvas renderers and document-level loading overlays use this tint.
+export const loadingScrim = (background: string): string => `color-mix(in srgb, ${background} 90%, transparent)`
+
 type KebabCase<Value extends string> = Value extends `${infer First}${infer Rest}`
     ? `${First extends Lowercase<First> ? First : `-${Lowercase<First>}`}${KebabCase<Rest>}`
     : Value
@@ -112,6 +115,7 @@ export const themeStylesheetRoles = (theme: ApplicationTheme) => ({
     'dropdown-selected': theme.control.dropdown.selected,
     'dropdown-disabled': theme.control.dropdown.disabled,
     background: theme.surface.page,
+    'loading-scrim': loadingScrim(theme.surface.page),
     surface: theme.surface.card,
     'surface-secondary': theme.surface.inset,
     'surface-hover': theme.surface.hover,
@@ -162,9 +166,16 @@ export const themeStylesheetRoles = (theme: ApplicationTheme) => ({
     'feedback-tag-danger-text': theme.feedback.tags.danger.foreground,
     'feedback-tag-danger-border': theme.feedback.tags.danger.border,
     'feedback-tag-danger-close-hover': theme.feedback.tags.danger.closeHover,
-    'button-background': theme.control.button.background,
-    'button-hover': theme.control.button.hover,
-    'button-text': theme.control.button.foreground,
+    'button-background': theme.control.button.primary.background,
+    'button-hover': theme.control.button.primary.hover,
+    'button-text': theme.control.button.primary.foreground,
+    'button-secondary-background': theme.control.button.secondary.background,
+    'button-secondary-hover': theme.control.button.secondary.hover,
+    'button-secondary-text': theme.control.button.secondary.foreground,
+    'button-neutral-background': theme.control.button.neutral.background,
+    'button-neutral-text': theme.control.button.neutral.foreground,
+    'action-panel-background': theme.control.actionPanel.background,
+    'action-panel-hover': theme.control.actionPanel.hover,
     'selection-background': theme.selection.background,
     'selection-text': theme.selection.foreground,
     'scrollbar-track': theme.control.scrollbar.track,

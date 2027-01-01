@@ -58,12 +58,12 @@ $button-sizes: xxx-small, xx-small, x-small, x-medium, xx-medium, xxx-medium, x-
 }
 
 .button[data-variant="secondary"] {
-    color: #{themeScope.token("text", themePalette.$roles)};
-    background: #{themeScope.token("surface-hover", themePalette.$roles)};
+    color: #{themeScope.token("button-secondary-text", themePalette.$roles)};
+    background: #{themeScope.token("button-secondary-background", themePalette.$roles)};
 }
 
 .button[data-variant="secondary"]:is(:hover, :focus-visible):not(:disabled) {
-    background: #{themeScope.token("surface-active", themePalette.$roles)};
+    background: #{themeScope.token("button-secondary-hover", themePalette.$roles)};
 }
 
 .button:disabled {

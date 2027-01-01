@@ -174,9 +174,24 @@ export const createLixpiLightRoles = (palette: LixpiColors) =>
         },
         control: {
             button: {
-                background: palette.steelBlue,
-                hover: palette.nightBlue,
-                foreground: palette.offWhite,
+                primary: {
+                    background: palette.steelBlue,
+                    hover: palette.nightBlue,
+                    foreground: palette.offWhite,
+                },
+                secondary: {
+                    background: palette.cloud,
+                    hover: palette.black09,
+                    foreground: palette.slate,
+                },
+                neutral: {
+                    background: palette.steelBlue,
+                    foreground: palette.offWhite,
+                },
+            },
+            actionPanel: {
+                background: palette.white,
+                hover: palette.cloud,
             },
             bubbleMenu: {
                 background: palette.cornflowerBlue14,

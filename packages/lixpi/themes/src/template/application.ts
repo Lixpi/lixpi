@@ -164,9 +164,24 @@ export type ApplicationTheme = {
     }
     control: {
         button: {
+            primary: {
+                background: string
+                hover: string
+                foreground: string
+            }
+            secondary: {
+                background: string
+                hover: string
+                foreground: string
+            }
+            neutral: {
+                background: string
+                foreground: string
+            }
+        }
+        actionPanel: {
             background: string
             hover: string
-            foreground: string
         }
         bubbleMenu: {
             background: string

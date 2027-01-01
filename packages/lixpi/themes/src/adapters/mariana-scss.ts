@@ -77,7 +77,6 @@ export const oneDarkProMarianaStylesheetRoles = withStylesheetAliases(
     ),
     {
         'code-background': 'background',
-        'button-text': 'heading',
         'syntax-comment': 'text-muted',
         'text-strong': 'heading',
         link: 'accent-secondary',

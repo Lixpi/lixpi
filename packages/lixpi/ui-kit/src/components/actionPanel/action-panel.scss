@@ -19,7 +19,7 @@
     height: var(--action-panel-size);
     min-width: var(--action-panel-size);
     padding: 0 4px;
-    background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised, #{themeScope.token("surface", themePalette.$roles)}));
+    background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised, #{themeScope.token("action-panel-background", themePalette.$roles)}));
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     border-radius: var(--canvas-lixpi-rail-radius, var(--canvas-control-radius, 9999px));
@@ -57,7 +57,7 @@
     &:focus-visible,
     &.active {
         // The same paint as the selected segment of the prompt's image and video switch.
-        background: var(--canvas-lixpi-switch-indicator, var(--canvas-surface-hover, #{themeScope.token("surface-hover", themePalette.$roles)}));
+        background: var(--canvas-lixpi-switch-indicator, var(--canvas-surface-hover, #{themeScope.token("action-panel-hover", themePalette.$roles)}));
         color: var(--canvas-text, #{themeScope.token("text", themePalette.$roles)});
         outline: none;
     }

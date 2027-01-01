@@ -1,9 +1,18 @@
 import {
     type PanelTheme,
 } from '../template/panels.ts'
-import { lixpiPalette as palette } from '../palettes/lixpi.ts'
+import {
+    lightOutlineColors,
+    lixpiPalette as palette,
+} from '../palettes/lixpi.ts'
 
 export const panelValues: PanelTheme = {
+    introPage: {
+        iconColor: palette.sageGreen,
+    },
+    loadingSpinner: {
+        colors: [...lightOutlineColors],
+    },
     contextPreview: {
         elements: {
             image: {

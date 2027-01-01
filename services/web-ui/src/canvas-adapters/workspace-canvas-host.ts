@@ -2,6 +2,7 @@ import {
     type WorkspaceCanvasHost,
 } from '@lixpi/canvas-components/workspace'
 import { NATS_SUBJECTS } from '@lixpi/constants'
+import { withThemePreference } from '@lixpi/themes/browser'
 import {
     type AuthClientInstance,
 } from '@lixpi/auth-client'
@@ -309,7 +310,9 @@ export const createWorkspaceCanvasHost = ({
 
                 window.open(
                     auth.createSessionHandoffUrl(
-                        url.toString(),
+                        withThemePreference(
+                            url.toString(),
+                        ),
                     ),
                     '_blank',
                     'noopener,noreferrer',

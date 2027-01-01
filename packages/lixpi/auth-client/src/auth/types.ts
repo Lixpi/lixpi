@@ -6,6 +6,16 @@ import {
     type BaseStore,
 } from '@lixpi/web-client-service-factory'
 
+export type AuthSessionCache = {
+    get: (key: string) => Promise<string | null>
+    set: (
+        key: string,
+        value: string,
+    ) => Promise<void>
+    remove: (key: string) => Promise<void>
+    keys: () => Promise<string[]>
+}
+
 export type WebClientAuthConfig = {
     audience: string
     clientId: string
@@ -13,6 +23,7 @@ export type WebClientAuthConfig = {
     logoutReturnTo: string
     redirectUri: string
     requireExplicitLogin?: boolean
+    sessionCache?: AuthSessionCache
 }
 
 export type LocalAuthConfig = WebClientAuthConfig & {

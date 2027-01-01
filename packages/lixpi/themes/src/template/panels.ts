@@ -1,5 +1,11 @@
 // Complete appearance values for these component domains. No defaults are supplied here.
 export type PanelTheme = {
+    introPage: {
+        iconColor: string
+    }
+    loadingSpinner: {
+        colors: string[]
+    }
     contextPreview: {
         elements: {
             image: {

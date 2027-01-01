@@ -1,14 +1,14 @@
+@use "@lixpi/ui-kit/styles/action-panel";
+@use "@lixpi/ui-kit/styles/application-panel";
+
 // The title bar variables (`--window-title-bar-control-top`,
 // `--window-title-bar-active`, `--window-title-bar-inset` and the traffic
 // light geometry) are defined with the shared application panel in
 // `@lixpi/ui-kit/styles/application-panel`, because the panel toggles share
 // this row. The rules here place only the traffic light oval.
 
-// The traffic lights sit in an action panel, the same size as the panel
-// toggles beside them. Above the panel surfaces and below the toggles. It
-// holds no buttons of its own: the native buttons draw on top. The compound
-// selector outranks the shared action panel rules whatever order the
-// stylesheets load in.
+// The oval matches the panel toggles beside it. macOS draws the buttons.
+// The compound selector keeps this placement independent of stylesheet order.
 .action-panel.window-controls-panel {
     --action-panel-size: var(--window-title-bar-control-size);
     // The oval's inline padding matches the buttons' vertical padding in it.
@@ -19,8 +19,17 @@
     left: calc(var(--window-controls-start) - var(--window-controls-panel-padding));
     width: calc(var(--window-controls-width) + 2 * var(--window-controls-panel-padding));
     padding: 0;
-    z-index: 10035;
+    // Older shells draw this panel in Chromium. Keep it above the startup
+    // frame and the full-window loading layer.
+    z-index: 20001;
     pointer-events: none;
+}
+
+// AppKit supplies the fill and shadow for the entire window lifetime.
+// Keep the registered element for the canvas rim and backdrop blur only.
+:root[data-native-window-controls] .action-panel.window-controls-panel {
+    background: none;
+    box-shadow: none;
 }
 
 :root[data-window-fullscreen] .window-controls-panel {

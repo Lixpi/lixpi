@@ -5,6 +5,7 @@ import '$src/sass/styles.scss'
 import '@lixpi/ui-kit/styles/auth-panel'
 import '@lixpi/canvas-components/styles/loading-overlay'
 import { mountDesktopReloadFrame } from './desktop-reload-frame.ts'
+import { createDesktopSessionCache } from './desktop-session-cache.ts'
 import { configureShapeLibraryEndpoint } from './shape-library-endpoint.ts'
 import { WebUiStartup } from './startup.ts'
 import { mountWindowTitleBar } from '$src/components/windowTitleBar/windowTitleBar.ts'
@@ -53,6 +54,7 @@ const auth = createAuthClient({
         audience: import.meta.env.VITE_AUTH0_AUDIENCE,
         redirectUri: import.meta.env.VITE_AUTH0_REDIRECT_URI,
         logoutReturnTo: import.meta.env.VITE_AUTH0_LOGIN_URL,
+        sessionCache: createDesktopSessionCache(window),
         mock: {
             domain: import.meta.env.VITE_MOCK_AUTH0_DOMAIN,
             enabled: import.meta.env.VITE_MOCK_AUTH === 'true',
@@ -63,6 +65,8 @@ const auth = createAuthClient({
 const startup = new WebUiStartup({
     auth,
     onStartupSettled: mountDesktopReloadFrame(window),
+    // Keep the loading lease through the spinner's built-in slowdown on demand.
+    previewLoading: import.meta.env.DEV && new URLSearchParams(window.location.search).has('spinnerPreview'),
     target: document.getElementById('app')!,
     loadWorkspace: async config => {
         const { beginWorkspaceConnection } = await connectionModule

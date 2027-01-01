@@ -1,4 +1,5 @@
 import { getNatsUserSubjectToken } from '@lixpi/constants'
+import { withThemePreference } from '@lixpi/themes/browser'
 import {
     type AuthClientInstance,
 } from '@lixpi/auth-client'
@@ -62,7 +63,9 @@ export class OnboardingService {
 
             destination.searchParams.set('organization', organizationId)
             this.navigate(
-                this.auth.createSessionHandoffUrl(destination.href),
+                this.auth.createSessionHandoffUrl(
+                    withThemePreference(destination.href),
+                ),
             )
 
             return false

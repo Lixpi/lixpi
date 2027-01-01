@@ -7,6 +7,8 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
     gentelellaStylesheetRules,
+    lixpiLightTheme,
+    oneDarkProMarianaTheme,
     themeStylesheetRoles,
     themeNames,
     getThemeStylesheet,
@@ -131,6 +133,42 @@ const emitTheme = (
         ].join('\n'),
     )
 }
+
+// AppKit needs the same surface as the mounted action panel before Chromium
+// has a document. Fail generation if a new CSS value cannot be projected.
+const nativeControls = (theme: ApplicationTheme): string => {
+    const surface = theme.components.composer.controls.mediaModeSwitch.base.background
+    const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/iu.exec(surface)
+    const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/u.exec(surface)
+    const shadow = /^0 (\d+)px (\d+)px(?: -(\d+)px)? (?:rgba\(0, 0, 0, ([\d.]+)\)|rgb\(0 0 0 \/ (\d+)%\))$/u.exec(theme.shadow.card)
+
+    if (
+        !(hex || rgba)
+        || !shadow
+    )
+        throw new Error(`Unsupported native window controls for ${theme.name}: ${surface}, ${theme.shadow.card}`)
+
+    const channels = hex
+        ? hex.slice(1).map(value => Number.parseInt(value, 16))
+        : rgba?.slice(1, 4).map(Number)
+    const alpha = Number(rgba?.[4] ?? 1)
+    const opacity = shadow[4] ? Number(shadow[4]) : Number(shadow[5]) / 100
+
+    return `const ${theme.colorScheme.toUpperCase()}: Paint = Paint {
+    rgb: [${channels?.join(', ')}],
+    alpha: ${alpha.toFixed(2)},
+    shadow_offset: ${shadow[1]}.0,
+    shadow_radius: ${(Number(shadow[2]) / 2).toFixed(1)},
+    shadow_inset: ${shadow[3] ?? 0}.0,
+    shadow_opacity: ${opacity.toFixed(2)},
+};
+`
+}
+
+emit(
+    '../dist/desktop/window-controls.rs',
+    [lixpiLightTheme, oneDarkProMarianaTheme].map(nativeControls).join('\n'),
+)
 
 for (const name of themeNames) {
     const stylesheet = getThemeStylesheet(name)

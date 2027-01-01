@@ -8,6 +8,8 @@ mod keyboard;
 #[cfg(target_os = "macos")]
 mod local_trust;
 mod origins;
+#[cfg(any(target_os = "macos", test))]
+mod session;
 mod startup_navigation;
 #[cfg(target_os = "macos")]
 mod storage;
@@ -28,7 +30,6 @@ use tauri::{
     AppHandle,
     WebviewUrl,
     WebviewWindowBuilder,
-    WindowEvent,
     webview::{
         NewWindowResponse,
         PageLoadEvent,
@@ -61,7 +62,11 @@ pub fn run() -> tauri::Result<()> {
     let setup_startup = native_startup.clone();
     let app = builder
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE)
+                .build(),
+        )
         .menu(app_menu::build)
         .setup(move |app| {
             #[cfg(all(feature = "diagnostics", target_os = "macos"))]
@@ -70,7 +75,9 @@ pub fn run() -> tauri::Result<()> {
             let origins = Origins::from_build()?;
             let web_ui = origins.web_ui.clone();
             app.on_menu_event(move |app, event| window_commands::run_menu_item(app, event.id().as_ref(), &web_ui));
-            title_bar::allow_window_dragging(app.handle(), &origins.web_ui)?;
+            title_bar::allow_title_bar_commands(app.handle(), &origins.web_ui)?;
+            #[cfg(target_os = "macos")]
+            session::install(app.handle(), &origins.web_ui)?;
 
             open_main_window(app.handle(), origins)?;
 
@@ -93,7 +100,9 @@ fn runtime_builder() -> tauri::Result<tauri::Builder> {
             .certificate_errors(tauri_runtime_cef::CertificateErrorPolicy::Cancel),
     )?;
 
-    Ok(tauri::Builder::default().runtime(local_trust::configure(runtime)))
+    Ok(tauri::Builder::default()
+        .runtime(local_trust::configure(runtime))
+        .invoke_handler(tauri::generate_handler![title_bar::set_window_controls_theme, session::desktop_session]))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -155,13 +164,15 @@ fn open_main_window(
         Some(script) => builder.initialization_script(script),
         None => builder,
     };
-    // web-ui draws the title bar row, and the traffic lights sit over it.
+    // Attach the native control surface before the window can be seen.
     #[cfg(target_os = "macos")]
     let builder = builder
+        .incognito(true)
+        .visible(false)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(title_bar::TRAFFIC_LIGHTS)
-        .initialization_script(title_bar::initialization_script());
+        .initialization_script(title_bar::initialization_script(&web_ui, title_bar::startup_scheme()));
 
     #[cfg(feature = "diagnostics")]
     let diagnostics = diagnostics::Diagnostics::new(app);
@@ -192,30 +203,16 @@ fn open_main_window(
         page_loads.page_load(&payload);
     });
     let window = builder.build()?;
+
     #[cfg(feature = "diagnostics")]
     diagnostics.record("Chromium window created");
 
-    let resized_window = window.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Resized(_)) {
-            title_bar::reflect_fullscreen(&resized_window);
-        }
-    });
-
     #[cfg(target_os = "macos")]
-    keyboard::install(window.clone());
-
-    #[cfg(target_os = "macos")]
-    {
-        let trust = local_trust::verify(&window);
+    prepare_native_window(
+        &window,
         #[cfg(feature = "diagnostics")]
-        record_startup(&diagnostics, &trust);
-
-        trust?;
-    }
-
-    #[cfg(all(feature = "diagnostics", target_os = "macos"))]
-    Arc::clone(&diagnostics).watch(window.clone());
+        &diagnostics,
+    )?;
 
     if startup.trust_verified() {
         #[cfg(feature = "diagnostics")]
@@ -223,6 +220,32 @@ fn open_main_window(
 
         startup_navigation::schedule(window, web_ui)?;
     }
+
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn prepare_native_window(
+    window: &tauri::WebviewWindow,
+    #[cfg(feature = "diagnostics")] diagnostics: &Arc<diagnostics::Diagnostics>,
+) -> tauri::Result<()> {
+    title_bar::install(
+        window,
+        #[cfg(feature = "diagnostics")]
+        Arc::clone(diagnostics),
+    )?;
+    window.show()?;
+    // CEF only requests initial activation for windows created visible.
+    window.set_focus()?;
+    keyboard::install(window.clone());
+    let trust = local_trust::verify(window);
+    #[cfg(feature = "diagnostics")]
+    record_startup(diagnostics, &trust);
+
+    trust?;
+
+    #[cfg(feature = "diagnostics")]
+    Arc::clone(diagnostics).watch(window.clone());
 
     Ok(())
 }
@@ -238,7 +261,7 @@ fn record_startup(
         "runtime Chromium {version}; native profiling enabled={}",
         cfg!(feature = "profiling")
     ));
-    diagnostics.record("encrypted browser storage: Lixpi Safe Storage system keychain; cef-protected profile");
+    diagnostics.record("browser storage: memory only, no Keychain provider, native app session cache");
 
     match trust {
         Ok(()) if local_trust::has_authority() => {

@@ -11,8 +11,10 @@ import {
 } from '@lixpi/canvas-components/theme'
 import { createLixpiUiSettings } from './ui-settings.ts'
 
-const componentStyleProperties = (preset: ApplicationTheme = lixpiLightTheme): Record<`--${string}`, string> => {
-    const settings = createLixpiUiSettings(preset)
+const componentStyleProperties = (
+    preset: ApplicationTheme = lixpiLightTheme,
+    settings = createLixpiUiSettings(preset),
+): Record<`--${string}`, string> => {
     const appearance = preset.components
     const branch = settings.mediaBranchLineage.branchOrigin.styles
     const circle = settings.mediaBranchLineage.mediaModelCircle.styles
@@ -134,14 +136,17 @@ export const createLixpiCanvasTheme = (theme: CanvasTheme): CanvasTheme =>
 
 // Both registered presets project composer, menu and transcript values through
 // the same mapping. Custom canvas themes can still supply semantic properties.
-const presetProperties = (preset: ApplicationTheme): Record<`--${string}`, string> => {
+const presetProperties = (
+    preset: ApplicationTheme,
+    settings: ReturnType<typeof createLixpiUiSettings>,
+): Record<`--${string}`, string> => {
     const appearance = preset.components
     const menu = appearance.composer.modelMenu
     const modeSwitch = appearance.composer.modeSwitch
     const controls = preset.control
 
     return {
-        ...componentStyleProperties(preset),
+        ...componentStyleProperties(preset, settings),
         '--canvas-lixpi-prompt-rim': appearance.composer.input.inputFloating.base.rim,
         '--canvas-lixpi-gradient-first': appearance.shiftingGradient.shiftingColors[0],
         '--canvas-lixpi-gradient-second': appearance.shiftingGradient.shiftingColors[1],
@@ -193,6 +198,20 @@ const presetProperties = (preset: ApplicationTheme): Record<`--${string}`, strin
     }
 }
 
+const loadingOutline = (settings: ReturnType<typeof createLixpiUiSettings>) => {
+    const loading = settings.workspaceLoadingOutline
+    const { styles } = settings.mediaNode.inProgressOutlineAnimation
+
+    return {
+        diameter: loading.diameter,
+        durationMs: loading.animationDurationMs,
+        spinCycle: { ...loading.spinCycle },
+        snakeLengthFraction: loading.snakeLengthFraction,
+        colors: loading.colors ?? styles.snakeColors,
+        glassMaterial: styles.glassMaterial,
+    }
+}
+
 // Established production presentation, independent of application services and stores.
 export const createLixpiLightCanvasTheme = (preset: ApplicationTheme = lixpiLightTheme): CanvasTheme => {
     const settings = createLixpiUiSettings(preset)
@@ -231,15 +250,10 @@ export const createLixpiLightCanvasTheme = (preset: ApplicationTheme = lixpiLigh
                         tailAlpha: outline.styles.snakeTailAlpha,
                         glassMaterial: outline.styles.glassMaterial,
                     },
-                    loadingOutline: {
-                        diameter: settings.workspaceLoadingOutline.diameter,
-                        durationMs: settings.workspaceLoadingOutline.animationDurationMs,
-                        spinCycle: { ...settings.workspaceLoadingOutline.spinCycle },
-                        snakeLengthFraction: settings.workspaceLoadingOutline.snakeLengthFraction,
-                    },
+                    loadingOutline: loadingOutline(settings),
                 },
                 properties: {
-                    ...presetProperties(preset),
+                    ...presetProperties(preset, settings),
                     '--canvas-lixpi-badge-provider': badge.modelBadgeProviderColor,
                     '--canvas-lixpi-badge-model': badge.modelBadgeModelColor,
                     '--canvas-lixpi-media-info': badge.infoButtonColor,
@@ -254,11 +268,14 @@ export const createLixpiCanvasThemeFromPreset = (preset: ApplicationTheme): Canv
     if (preset.name === lixpiLightTheme.name)
         return createLixpiLightCanvasTheme(preset)
 
+    const settings = createLixpiUiSettings(preset)
+
     return createLixpiCanvasTheme(
         mergeCanvasTheme(
             createCanvasDefaultsFromPreset(preset),
             {
-                properties: presetProperties(preset),
+                properties: presetProperties(preset, settings),
+                effects: { loadingOutline: loadingOutline(settings) },
                 connectors: {
                     styles: {
                         lineDefaultColor: 'var(--canvas-text-muted)',
@@ -286,6 +303,7 @@ export const createLixpiCanvasThemeFromCss = (
             {
                 colors: theme.colors,
                 controls: theme.controls,
+                states: theme.states,
                 typography: theme.typography,
             },
         )
