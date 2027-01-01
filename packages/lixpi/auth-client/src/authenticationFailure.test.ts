@@ -10,6 +10,29 @@ afterEach(() => {
 })
 
 describe('sign-in entry', () => {
+    it('cleans up the illustration when a failed redirect replaces the panel and when the view closes', async () => {
+        const remove = vi.fn()
+        const mountIllustration = vi.fn(() => remove)
+        const view = new AuthenticationFailure(
+            async () => {
+                throw new Error('Redirect failed')
+            },
+            {
+                variant: 'workspace',
+                mountIllustration,
+            },
+        )
+        const target = document.createElement('div')
+
+        view.show(target)
+        expect(mountIllustration).toHaveBeenCalledWith(target.querySelector('.auth-panel-illustration'))
+        target.querySelector('button')!.click()
+        await vi.waitFor(() => expect(mountIllustration).toHaveBeenCalledTimes(2))
+        expect(remove).toHaveBeenCalledOnce()
+        view.destroy()
+        expect(remove).toHaveBeenCalledTimes(2)
+    })
+
     it('offers one sign-in entry and blocks repeated clicks while a redirect is pending', async () => {
         const pending = Promise.withResolvers<void>()
         const retry = vi.fn(() => pending.promise)

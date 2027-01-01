@@ -198,7 +198,12 @@ describe('public web UI startup', () => {
         pending.resolve(null)
         await started
         expect(document.querySelector('[role="status"]')).toBeNull()
-        expect(document.querySelector('h1')?.textContent).toBe('Welcome to Lixpi')
+        expect(document.querySelector('.auth-panel-eyebrow')?.textContent).toBe('YOUR RESEARCH COMPANION')
+        expect(document.querySelector('h1')?.textContent).toBe('Continue your work')
+        expect(document.querySelector('.auth-panel')?.getAttribute('data-variant')).toBe('workspace')
+        expect(document.querySelector('.auth-panel-illustration')?.getAttribute('aria-hidden')).toBe('true')
+        expect(document.querySelector('.auth-panel-footer')).toBeNull()
+        expect(document.querySelector('.auth-panel-brand-caption')).toBeNull()
         const buttons = document.querySelectorAll('button')
         expect(Array.from(buttons, button => button.textContent)).toEqual(['Sign in'])
         buttons[0].click()
@@ -343,7 +348,7 @@ describe('public web UI startup', () => {
         const started = startup.start()
         pending.resolve(session)
         await started
-        expect(document.querySelector('h1')?.textContent).toBe('Welcome to Lixpi')
+        expect(document.querySelector('h1')?.textContent).toBe('Continue your work')
         expect(document.body.textContent).toContain('Sign-in could not be completed. Please try again.')
         expect(Array.from(document.querySelectorAll('button'), button => button.textContent)).toEqual(['Sign in'])
     })

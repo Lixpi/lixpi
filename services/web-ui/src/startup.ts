@@ -14,6 +14,7 @@ import { lixpiLogo } from '@lixpi/ui-kit/svg'
 import {
     type WebClientServiceInstance,
 } from '@lixpi/web-client-service-factory'
+import { mountSignInCanvas } from '$src/components/signInCanvas/signInCanvas.ts'
 import { settings } from '$src/settings.ts'
 
 type WorkspaceConfig = {
@@ -45,7 +46,13 @@ export class WebUiStartup {
     private destroyed = false
 
     constructor(private readonly config: StartupConfig) {
-        this.signIn = new AuthenticationFailure(() => config.auth.login(true))
+        this.signIn = new AuthenticationFailure(
+            () => config.auth.login(true),
+            {
+                variant: 'workspace',
+                mountIllustration: mountSignInCanvas,
+            },
+        )
     }
 
     start(): Promise<void> {

@@ -19,7 +19,9 @@ export type AuthPanelConfig = {
     description: string
     logo?: string
     message?: string
+    mountIllustration?: (root: HTMLElement) => () => void
     title: string
+    variant?: 'default' | 'workspace'
 }
 
 // Shared presentation for authentication and account setup. The host owns
@@ -28,9 +30,21 @@ export class AuthPanel {
     readonly dom: HTMLElement
     private readonly buttons: HTMLButtonElement[]
     private background: ShiftingGradientBackground
+    private readonly removeIllustration?: () => void
     private readonly themeObserver: MutationObserver
 
     constructor(config: AuthPanelConfig) {
+        const illustration = config.variant === 'workspace'
+            && config.mountIllustration
+            ? html`
+                <div
+                    className="auth-panel-illustration"
+                    aria-hidden="true"
+                    inert
+                ></div>
+            ` as HTMLElement
+            : null
+
         this.buttons = config.actions.map(
             action => createButton({
                 label: action.label,
@@ -43,13 +57,15 @@ export class AuthPanel {
         this.dom = html`
             <section
                 className="auth-panel"
+                data-variant=${config.variant ?? 'default'}
                 aria-label=${config.title}
                 tabindex="-1"
             >
+                ${illustration}
                 <div className="auth-panel-main">
                     <div className="auth-panel-mobile-brand">${config.brand}</div>
                     <div className="auth-panel-content">
-                        <p className="auth-panel-eyebrow">YOUR CREATIVE WORKSPACE</p>
+                        <p className="auth-panel-eyebrow">${config.variant === 'workspace' ? 'YOUR RESEARCH COMPANION' : 'YOUR CREATIVE WORKSPACE'}</p>
                         <h1 className="auth-panel-title">${config.title}</h1>
                         <p className="auth-panel-description">${config.description}</p>
                         ${
@@ -63,7 +79,11 @@ export class AuthPanel {
                         ${config.content ?? null}
                         <div className="auth-panel-actions">${this.buttons}</div>
                     </div>
-                    <p className="auth-panel-footer">Your ideas. Room to grow.</p>
+                    ${
+                        config.variant !== 'workspace' ? html`
+                            <p className="auth-panel-footer">Your ideas. Room to grow.</p>
+                        ` : null
+                    }
                 </div>
                 <aside
                     className="auth-panel-brand"
@@ -82,11 +102,19 @@ export class AuthPanel {
                             }
                             <span className="auth-panel-wordmark">${config.brand}</span>
                         </div>
-                        <p className="auth-panel-brand-caption">A little space for your next big idea.</p>
+                        ${
+                            config.variant !== 'workspace' ? html`
+                                <p className="auth-panel-brand-caption">A little space for your next big idea.</p>
+                            ` : null
+                        }
                     </div>
                 </aside>
             </section>
         ` as HTMLElement
+
+        if (illustration)
+            this.removeIllustration = config.mountIllustration?.(illustration)
+
         const brand = this.dom.querySelector<HTMLElement>('.auth-panel-brand')!
         const document = this.dom.ownerDocument
         let preset = documentTheme(document)
@@ -130,6 +158,7 @@ export class AuthPanel {
     }
 
     destroy(): void {
+        this.removeIllustration?.()
         this.themeObserver.disconnect()
         this.background.destroy()
         this.dom.remove()
