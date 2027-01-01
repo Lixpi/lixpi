@@ -62,7 +62,6 @@ export const marianaSpinnerColors = [
 export const marianaShadowPalette = {
     black14: 'rgb(0 0 0 / 14%)',
     black16: 'rgb(0 0 0 / 16%)',
-    black55: 'rgb(0 0 0 / 55%)',
 } as const
 
 // Additional inks for the web application's scrollbar track and dragged thumb.

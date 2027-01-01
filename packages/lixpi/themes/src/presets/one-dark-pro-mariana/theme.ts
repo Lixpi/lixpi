@@ -98,7 +98,6 @@ export const createMarianaTheme = (palette: Parameters<typeof createMarianaRoles
         references,
         workspace,
     } = composer
-    input.inputFloating.base.rim = 'solid'
     input.inputFloating.base.rimColor = border.default
     input.inputFloating.base.shadow = shadow.card
     input.inputWrapper.base.background = surface.inset

@@ -89,8 +89,8 @@
     overflow-x: auto;
     scrollbar-width: thin;
     overscroll-behavior-inline: contain;
-    border-radius: var(--canvas-control-radius, 9999px);
-    background: var(--canvas-surface-raised, #fff);
+    border-radius: var(--canvas-lixpi-switch-radius, 9999px);
+    background: var(--canvas-lixpi-switch-surface, var(--canvas-surface-raised));
 }
 
 .workspace-canvas-page-switch,
