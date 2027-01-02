@@ -41,6 +41,7 @@ const version = (
 }
 
 type WorkspacePersistenceConfig = {
+    canvasId?: string
     auth: AuthTokenProvider
     router: Pick<WebClientRouterService, 'getRouteParams'>
     isCollaborating?: (workspaceId: string) => boolean
@@ -50,12 +51,17 @@ type WorkspacePersistenceConfig = {
 const ownsActiveStore = (
     workspaceId: string,
     router: WorkspacePersistenceConfig['router'],
+    canvasId?: string,
 ): boolean => {
+    const active = workspaceStore.getData('activeArtifact')
+
     return workspaceStore.getData('workspaceId') === workspaceId
+        && (active?.kind === 'canvas' ? active.id : undefined) === canvasId
         && router.getRouteParams().workspaceId === workspaceId
 }
 
 export const createWorkspacePersistencePorts = ({
+    canvasId,
     auth,
     router,
     getCollaborationSessionId,
@@ -64,7 +70,11 @@ export const createWorkspacePersistencePorts = ({
     return {
         mergeConcurrentWrites: isCollaborating,
         read: workspaceId => {
-            if (!ownsActiveStore(workspaceId, router))
+            if (!ownsActiveStore(
+                workspaceId,
+                router,
+                canvasId,
+            ))
                 return null
 
             return {
@@ -84,6 +94,7 @@ export const createWorkspacePersistencePorts = ({
                 {
                     token: await auth.getTokenSilently(),
                     workspaceId: request.workspaceId,
+                    ...(canvasId ? { canvasId } : {}),
                     ...(sessionId ? { sessionId } : {}),
                     canvasState: request.canvasState,
                     ...(request.persistViewport ? { persistViewport: true } : {}),
@@ -118,6 +129,7 @@ export const createWorkspacePersistencePorts = ({
                 {
                     token: await auth.getTokenSilently(),
                     workspaceId,
+                    ...(canvasId ? { canvasId } : {}),
                 },
                 WORKSPACE_ROUTE_LOAD_REQUEST_TIMEOUT_MS,
             )
@@ -131,7 +143,11 @@ export const createWorkspacePersistencePorts = ({
             const incoming = normalizeWorkspaceCanvasState(result.canvasState)
             const canvasState: CanvasState = (
                 isCollaborating?.(workspaceId)
-                && ownsActiveStore(workspaceId, router)
+                && ownsActiveStore(
+                    workspaceId,
+                    router,
+                    canvasId,
+                )
             )
                 ? preserveWorkspaceCanvasPresentation(
                     incoming,
@@ -145,7 +161,11 @@ export const createWorkspacePersistencePorts = ({
             } satisfies WorkspaceCanvasSnapshot
         },
         publish: publication => {
-            if (!ownsActiveStore(publication.workspaceId, router))
+            if (!ownsActiveStore(
+                publication.workspaceId,
+                router,
+                canvasId,
+            ))
                 return
 
             const patch = {

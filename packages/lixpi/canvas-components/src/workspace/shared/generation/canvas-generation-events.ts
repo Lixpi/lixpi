@@ -12,6 +12,7 @@ export type CanvasMediaSegment = {
     status?: string
     conversationAssetId?: string
     workspaceId?: string
+    canvasId?: string
     threadId?: string
     generationRequestId?: string
     capabilityRunEvent?: CapabilityRunEvent
@@ -412,7 +413,10 @@ export class CanvasGenerationEvents {
     private readonly videoListeners = new Set<AiGeneratedVideoCallbacks>()
     private destroyed = false
 
-    constructor(private readonly reportError: (error: unknown) => void) {}
+    constructor(
+        private readonly reportError: (error: unknown) => void,
+        private readonly readCanvasId: () => string | undefined,
+    ) {}
 
     subscribeImages(callbacks: AiGeneratedImageCallbacks): () => void {
         return this.subscribe(this.imageListeners, callbacks)
@@ -426,7 +430,13 @@ export class CanvasGenerationEvents {
         event: CanvasMediaSegment,
         options: CanvasMediaSegmentOptions = {},
     ): void {
-        if (this.destroyed)
+        const canvasId = event.canvasGeometry?.canvasId ?? event.canvasId
+
+        if (
+            this.destroyed
+            || !canvasId
+            || canvasId !== this.readCanvasId()
+        )
             return
 
         for (const listener of [...this.imageListeners]) {

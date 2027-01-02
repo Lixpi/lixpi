@@ -51,7 +51,10 @@ const settings = (): WorkspaceCanvasHost['settings'] => ({
     videoControls: {},
     helpTooltip: { interactiveHideDelayMs: 0 },
     dropdown: { styles: { popoverBoxShadow: '' } },
-    aiPromptInput: { useShiftingGradientBackground: false },
+    aiPromptInput: {
+        useShiftingGradientBackground: false,
+        useGlassBorder: false,
+    },
     gradient: { styles: { shiftingColors: [] } },
 })
 
@@ -61,10 +64,15 @@ describe('workspace canvas theme', () => {
         const light = createLixpiCanvasThemeFromPreset(lixpiLightTheme)
         const mariana = resolveWorkspaceCanvasTheme(dark, createLixpiUiSettings(lixpiLightTheme))
         expect(mariana.aiPromptInput.useShiftingGradientBackground).toBe(true)
+        expect(mariana.aiPromptInput.useGlassBorder).toBe(false)
+        expect(mariana.selection.styles.marqueeBackgroundColor).toBe(oneDarkProMarianaTheme.components.canvasSelection.fill)
+        expect(mariana.selection.styles.overlayBackgroundColor).toBe(oneDarkProMarianaTheme.components.canvasSelection.overlayFill)
         expect(mariana.gradient.styles.shiftingColors).toEqual(oneDarkProMarianaTheme.components.shiftingGradient.shiftingColors)
         expect(mariana.aiChatThread.contextPreview.styles.tooltipBackground).toBe(oneDarkProMarianaTheme.surface.inset)
         const restored = resolveWorkspaceCanvasTheme(light, mariana)
         expect(restored.aiPromptInput.useShiftingGradientBackground).toBe(true)
+        expect(restored.aiPromptInput.useGlassBorder).toBe(true)
+        expect(restored.selection.styles).toEqual(createLixpiUiSettings(lixpiLightTheme).selection.styles)
         expect(restored.gradient.styles.shiftingColors).toEqual(lixpiLightTheme.components.shiftingGradient.shiftingColors)
     })
 

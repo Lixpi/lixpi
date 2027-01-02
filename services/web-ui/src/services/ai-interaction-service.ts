@@ -517,13 +517,15 @@ export default class AiInteractionService {
                 aiProvider,
                 conversationAssetId: this.conversationAssetId,
                 usesServerProseMirror: true,
+                ...(typeof data.canvasId === 'string' ? { canvasId: data.canvasId } : {}),
                 ...(generationRun ? { generationRun } : {}),
             }
 
             if (content.status === STREAM_STATUS.CAPABILITY_RUN_EVENT) {
-                this.emitSegment(
-                    toCapabilityRunEventSegment(content as CapabilityRunEventStreamPayload),
-                )
+                this.emitSegment({
+                    ...toCapabilityRunEventSegment(content as CapabilityRunEventStreamPayload),
+                    ...segmentBase,
+                })
 
                 return
             }
@@ -712,13 +714,11 @@ export default class AiInteractionService {
                     workspaceId: this.workspaceId,
                     responseId: content.responseId,
                     revisedPrompt: content.revisedPrompt,
+                    ...segmentBase,
                     aiProvider: aiProvider || '',
-                    usesServerProseMirror: true,
                     imageModelProvider: content.imageModelProvider || content.aiProvider || '',
                     imageModelId: content.imageModelId || '',
                     ...(content.canvasGeometry ? { canvasGeometry: content.canvasGeometry } : {}),
-                    ...(generationRun ? { generationRun } : {}),
-                    conversationAssetId: this.conversationAssetId,
                 })
 
                 return
@@ -851,6 +851,8 @@ export default class AiInteractionService {
         mediaBranchCandidateSnapshot,
         workspaceContextSnapshot,
         canvasVisibleArea,
+        canvasId,
+        placementCanvasId,
     }: SendChatMessageOptions) {
         const user = this.userStore.getData()
 
@@ -874,6 +876,8 @@ export default class AiInteractionService {
             token: await this.auth.getTokenSilently(),
             workspaceId: this.workspaceId,
             conversationAssetId: this.conversationAssetId,
+            ...(canvasId ? { canvasId } : {}),
+            ...(placementCanvasId ? { placementCanvasId } : {}),
             aiReasoningModels: reasoningModelIds,
             organizationId: this.organizationId,
         }

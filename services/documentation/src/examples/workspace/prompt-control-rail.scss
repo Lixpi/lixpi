@@ -1,0 +1,51 @@
+@use "@lixpi/ui-primitives/styles/transitions" as *;
+
+.documentation-prompt-control-stage {
+    display: grid;
+    place-items: center;
+}
+
+.documentation-prompt-control-rail.action-panel {
+    padding: 0;
+    transition: hoverTransition(background-color);
+}
+
+.documentation-prompt-control-rail:has(> .documentation-prompt-model-panel > .ai-prompt-model-menu-trigger:hover),
+.documentation-prompt-control-rail:has(> .documentation-prompt-model-panel > .ai-prompt-model-menu-trigger:focus-visible),
+.documentation-prompt-control-rail:has(> .documentation-prompt-model-panel > .ai-prompt-model-menu-trigger.is-active) {
+    background: var(--canvas-surface-hover, #eef0f4);
+}
+
+.documentation-prompt-mode-panel {
+    width: calc(2 * var(--action-panel-size) - 4px);
+    height: 100%;
+    flex: 0 0 auto;
+    border-radius: inherit;
+    background: var(--canvas-surface-raised, #fff);
+}
+
+.documentation-prompt-control-rail > .documentation-prompt-mode-panel > .ai-prompt-media-mode-switch {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.documentation-prompt-model-panel {
+    display: flex;
+    min-width: 0;
+    height: 100%;
+    flex: 0 1 auto;
+    border-radius: inherit;
+}
+
+.documentation-prompt-control-rail > .documentation-prompt-model-panel > .ai-prompt-model-menu-trigger {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    flex: 0 1 auto;
+    border-radius: inherit;
+    background: transparent;
+}

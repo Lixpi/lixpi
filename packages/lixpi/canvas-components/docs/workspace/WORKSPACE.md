@@ -11,7 +11,7 @@ The [package reference](README.md) describes individual owners and public entryp
 
 ## Host composition
 
-`WorkspaceCanvasSurface` mounts the toolbar, workspace shell and renderer through typed ports. `LixpiWorkspaceCanvas` composes nodes, geometry, generation presentation, menus, panels and effects. The application supplies store reads/subscriptions, authenticated transport, browser storage, catalogs, external navigation and generic editor construction.
+`WorkspaceCanvasSurface` mounts the workspace shell and renderer through typed ports. `LixpiWorkspaceCanvas` composes nodes, geometry, generation presentation, menus, panels and effects. The application supplies store reads/subscriptions, authenticated transport, browser storage, catalogs, external navigation and generic editor construction.
 
 Host adapters live in [web-ui canvas-adapters](../../../../../services/web-ui/src/canvas-adapters). The [view](../../../../../services/web-ui/src/components/workspaceCanvasView/workspaceCanvasView.ts) mounts and disposes the package. It does not implement collisions, node rendering or canvas persistence policy.
 
@@ -88,7 +88,9 @@ Edges describe relationships and lineage, not implicit AI context. Selected edge
 
 ## Details, libraries and context
 
-Each canvas owns one right panel. Its persisted state contains open/mode/width, context chips and a selected output or branch-marker target. Hydration validates that the selected node still exists and has the expected kind. The panel surface is the shared UI-kit ApplicationPanel, mounted on the right as an overlay, so it looks like the navigation panel and every other application panel; it owns resizing, toggle motion and the backdrop. The package owns the mode switch and workspace content in its body and supplies only the conversation's default width.
+AI Threads lists conversations. Selecting or starting a conversation brings the Chat tab forward. Artifacts lists canvases and standalone documents. Select an artifact to open or focus its tab. The right panel stays open until you close it, and reopening it leaves the active tab in place. Closing a tab leaves the artifact in the workspace.
+
+Use the plus beside Documents to create a standalone document or select a canvas under **Document location**. Both use the same Asset document authority. The actions menu on each row offers Rename and Delete. Deleting a canvas requires confirmation and includes its documents.
 
 Generated-output details combine editable Asset metadata, description/tags, scope, identity, storage/renditions, Artifact metrics and immutable producing-turn provenance. The history starts below metadata and uses one vertical scroll body. Media info, active progress, accepted history and branch clicks open the same entrypoint.
 
@@ -110,7 +112,7 @@ Editor factories supply the shared ProseMirror authority driver. Each placement 
 
 ## Persistence and disposal
 
-`WorkspaceCanvasSessionHub` retains one write session per workspace. Canvas saves and attach/detach operations share that session's ordered lane. Accepted replies update their originating session even after navigation; direct UI callbacks still require the original view/scene. Store adapters publish only to the matching active workspace and distinguish authoritative from local state.
+`WorkspaceCanvasSessionHub` retains a write session for each workspace and canvas pair. Canvas saves and membership changes share that session’s queue. A reply can update its original session after navigation. Only the active workspace and canvas can update the displayed graph.
 
 The workspace surface keeps each participant's camera separate from the shared graph. It stores a world-space center and zoom in tab-scoped storage keyed by user and workspace. The follow picker shows one entry for each human account and one for each agent. Following a human uses the device with their most recent input. Following another participant projects that center into the local pane and mirrors their selection, canvas menus, model settings and their dropdowns, formatting popups, text selection, right-panel navigation and playback. A followed fullscreen video uses the pane's available space. Authorized followers load the active transcript through the conversation read API and receive the composer's unsent draft and caret through a session-scoped encrypted inbox. Following also mirrors the selected output details and pinned context. Returning to My view restores the local presentation. Shared graph revisions leave the viewer's own camera, panel and active conversation in place.
 

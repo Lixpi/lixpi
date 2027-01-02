@@ -58,6 +58,10 @@ import { AgentToolInvocation } from '../llm/agent/agent-tool-invocation.ts'
 import { workspaceAgentConfiguration } from '../llm/agent/workspace-agent-configuration-adapters.ts'
 import { workspaceAgentConfigurationKey } from '../llm/agent/workspace-agent-configuration.ts'
 import {
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+} from '../services/workspace-canvas-scope.ts'
+import {
     apiDocumentKinds,
     documentKindForAsset,
 } from '../prosemirror/document-kinds.ts'
@@ -109,7 +113,7 @@ const resolveWorkspaceWrite = async <T>(write: () => Promise<T>): Promise<T> => 
 }
 
 class CanvasAgentAdapter {
-    private readonly actors = new WeakMap<CanvasToolOwner, Promise<CollaborationActor>>()
+    private readonly actors = new WeakMap<CanvasToolOwner, Map<string, Promise<CollaborationActor>>>()
 
     readonly access: CanvasAgentAccess = async context => {
         const execution = CanvasToolScope.current()
@@ -130,6 +134,11 @@ class CanvasAgentAdapter {
         )
             throw new Error('AGENT_CANVAS_SCOPE_DENIED')
 
+        const canvasId = currentCanvasId(workspaceId)
+
+        if (!canvasId)
+            throw new Error('CANVAS_TARGET_REQUIRED')
+
         const scope = {
             workspaceId,
             organizationId,
@@ -148,12 +157,13 @@ class CanvasAgentAdapter {
         const requestId = createHash('sha256').update(
             JSON.stringify([
                 workspaceId,
+                canvasId,
                 conversationAssetId,
                 context.runId,
                 AgentToolInvocation.current(),
             ]),
         ).digest('hex')
-        const actor = await this.actor(owner)
+        const actor = await this.actor(owner, canvasId)
         const assertCurrent = async () =>
             await canvasLeaseTransaction.exit(async () => {
                 owner.abort.signal.throwIfAborted()
@@ -767,8 +777,12 @@ class CanvasAgentAdapter {
         return session
     }
 
-    private async actor(owner: CanvasToolOwner): Promise<CollaborationActor> {
-        const existing = this.actors.get(owner)
+    private async actor(
+        owner: CanvasToolOwner,
+        canvasId: string,
+    ): Promise<CollaborationActor> {
+        const actors = this.actors.get(owner) ?? new Map<string, Promise<CollaborationActor>>()
+        const existing = actors.get(canvasId)
 
         if (existing)
             return await existing
@@ -783,14 +797,22 @@ class CanvasAgentAdapter {
         signal.throwIfAborted()
         const leave = AccountRequestContext.prepareCleanup(async () => {
             try {
-                await canvasCollaboration.leaveAgent(actor)
+                await runWithWorkspaceCanvas(
+                    actor.workspaceId,
+                    canvasId,
+                    async () => await canvasCollaboration.leaveAgent(actor),
+                )
             } catch (error) {
                 warn('Canvas agent departure failed', error)
             }
         })
         const renew = async () => {
             try {
-                await canvasCollaboration.syncAgentCanvas(actor)
+                await runWithWorkspaceCanvas(
+                    actor.workspaceId,
+                    canvasId,
+                    async () => await canvasCollaboration.syncAgentCanvas(actor),
+                )
             } catch (error) {
                 warn('Canvas agent heartbeat failed', error)
             }
@@ -816,12 +838,13 @@ class CanvasAgentAdapter {
 
             return actor
         })()
-        this.actors.set(owner, joined)
+        actors.set(canvasId, joined)
+        this.actors.set(owner, actors)
 
         try {
             return await joined
         } catch (error) {
-            this.actors.delete(owner)
+            actors.delete(canvasId)
 
             throw error
         }

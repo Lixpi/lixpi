@@ -24,6 +24,7 @@ import {
 import {
     aiPromptInputNodeType,
     createAiPromptInputNodeView,
+    createPlainPromptInputNodeView,
     hasAiPromptInputContent,
     parseAiModelSelectionAttr,
     parseCapabilityInputsAttr,
@@ -81,6 +82,19 @@ export type AiPromptInputPluginOptions = {
     createCapabilityControls?: Parameters<typeof createAiPromptInputNodeView>[0]['createCapabilityControls']
     placeholderText: string
 }
+
+export type PlainAiPromptInputPluginOptions = Pick<AiPromptInputPluginOptions,
+    | 'services'
+    | 'onSubmit'
+    | 'onSubmitError'
+    | 'submitOnEnter'
+    | 'requireReasoningModel'
+    | 'createContextTray'
+    | 'composerActions'
+    | 'createSubmitButton'
+    | 'createCapabilityControls'
+    | 'placeholderText'
+> & { createModelDropdown?: never }
 
 class KeyboardHandler {
     static isModEnter(event: KeyboardEvent): boolean {
@@ -215,27 +229,9 @@ const clearInputContent = (view: EditorView): void => {
     view.dispatch(tr)
 }
 
-export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): Plugin => {
+export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions | PlainAiPromptInputPluginOptions): Plugin => {
     const {
-        services,
         onSubmit,
-        createContextTray,
-        composerActions,
-        mountMediaModeSwitch,
-        mountModelMenuControl,
-        createModelProfileMenu,
-        createModelDropdown,
-        createModelMultiSelect,
-        createImageModelDropdown,
-        createImageModelMultiSelect,
-        createImageSizeDropdown,
-        createVideoModelDropdown,
-        createVideoModelMultiSelect,
-        createVideoAspectDropdown,
-        createVideoResolutionDropdown,
-        createVideoDurationDropdown,
-        createSubmitButton,
-        createCapabilityControls,
         placeholderText,
     } = options
     let modelProfileId: string | undefined
@@ -336,6 +332,10 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
     const handleSubmit = (view: EditorView): void => void submitAccepted(view)
 
     let editorViewRef: EditorView | null = null
+    const submitFromNodeView = (): void => {
+        if (editorViewRef)
+            handleSubmit(editorViewRef)
+    }
 
     return new Plugin({
         key: AI_PROMPT_INPUT_PLUGIN_KEY,
@@ -408,33 +408,17 @@ export const createAiPromptInputPlugin = (options: AiPromptInputPluginOptions): 
                 return DecorationSet.create(state.doc, decorations)
             },
             nodeViews: {
-                [aiPromptInputNodeType]: createAiPromptInputNodeView({
-                    services,
-                    onSubmit: () => {
-                        if (editorViewRef)
-                            handleSubmit(editorViewRef)
-                    },
-                    placeholderText,
-                    createContextTray,
-                    composerActions,
-                    mountMediaModeSwitch,
-                    mountModelMenuControl,
-                    createModelProfileMenu,
-                    getSelectedModelProfileId: () => modelProfileId,
-                    setSelectedModelProfileId: profileId => void (modelProfileId = profileId),
-                    createModelDropdown,
-                    createModelMultiSelect,
-                    createImageModelDropdown,
-                    createImageModelMultiSelect,
-                    createImageSizeDropdown,
-                    createVideoModelDropdown,
-                    createVideoModelMultiSelect,
-                    createVideoAspectDropdown,
-                    createVideoResolutionDropdown,
-                    createVideoDurationDropdown,
-                    createSubmitButton,
-                    createCapabilityControls,
-                }),
+                [aiPromptInputNodeType]: options.createModelDropdown
+                    ? createAiPromptInputNodeView({
+                        ...options,
+                        onSubmit: submitFromNodeView,
+                        getSelectedModelProfileId: () => modelProfileId,
+                        setSelectedModelProfileId: profileId => void (modelProfileId = profileId),
+                    })
+                    : createPlainPromptInputNodeView({
+                        ...options,
+                        onSubmit: submitFromNodeView,
+                    }),
             },
         },
 

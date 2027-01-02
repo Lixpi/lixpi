@@ -9,7 +9,7 @@ Import `CanvasRenderer` from `@lixpi/canvas-engine/frontend/rendering`. Supply a
 
 ## Scopes and layers
 
-Each renderer owns three ordered layers: connectors, media, then foreground. Each layer contains world-space and screen-space groups, in that order. World groups receive the viewport translation and uniform zoom; screen groups retain pixel coordinates. `updateGroup` adds local translation, scale, rotation and sibling order. Children inherit their parent transform.
+Each renderer owns three ordered layers: connectors, media, then foreground. Each layer contains world-space and screen-space groups, in that order. World groups receive the viewport translation and uniform zoom; screen groups retain pixel coordinates. `updateGroup` adds local translation, scale, rotation, opacity and sibling order. Children inherit the parent transform and multiply their opacity by the group's `alpha`, which ranges from 0 to 1.
 
 Create a scope for a component or effect. Its `resources` allocate opaque handles; callers never receive backend objects. Handles belong to one renderer and cannot be transferred between renderers. A scope can sample borrowed textures and capture borrowed layers, but it cannot mutate or release another scope's allocations. Releasing a parent releases its descendants. Release an independently allocated texture or material only after its consumers stop using it.
 

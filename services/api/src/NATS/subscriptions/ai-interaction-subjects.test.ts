@@ -9,8 +9,10 @@ import {
 import {
     getAiInteractionResponseSubject,
     NATS_SUBJECTS,
+    type MediaGenerationRequest,
 } from '@lixpi/constants'
 import { MediaBranchAmbiguityError } from '@lixpi/agent-runtime/media/graph/media-branch-resolver'
+import { currentCanvasId } from '../../services/workspace-canvas-scope.ts'
 
 const mocks = vi.hoisted(() => ({
     nats: {
@@ -127,6 +129,7 @@ vi.mock('@lixpi/capability-system/backend', async (importOriginal) => ({
 
 import {
     aiInteractionSubjects,
+    resumeAiInteractionMediaGenerationRequest,
     setLlmModule,
 } from './ai-interaction-subjects.ts'
 
@@ -229,7 +232,7 @@ describe('AI interaction message routing', () => {
         mocks.aiModel.getAiModel.mockResolvedValue({ modelVersion: '1' })
         mocks.workspace.getWorkspace.mockResolvedValue(workspace)
         mocks.organization.getOrganization.mockResolvedValue({ organizationId: 'org-1' })
-        mocks.mediaRequestModel.getAuthorized.mockResolvedValue(undefined)
+        mocks.mediaRequestModel.getAuthorized.mockResolvedValue({ error: 'NOT_FOUND' })
         mocks.mediaRequestService.create.mockImplementation(async (input: any) => ({
             ...input,
             status: input.unresolvedBindings.length > 0 ? 'awaiting_reference_resolution' : 'submitted',
@@ -260,6 +263,7 @@ describe('AI interaction message routing', () => {
     it('invokes the media generation matrix path when generation request metadata exists', async () => {
         await getHandler(SUBJECTS.CHAT_SEND_MESSAGE)({
             ...baseMessageData,
+            canvasId: 'open-canvas',
             mediaGenerationRequest: {
                 generationRequestId: 'request-1',
                 reasoningModelIds: ['openai:gpt-4'],
@@ -281,6 +285,7 @@ describe('AI interaction message routing', () => {
                 generationRequestId: 'request-1',
             },
         }))
+        expect(mocks.mediaRequestService.create.mock.calls[0]?.[0].placementCanvasId).toBeUndefined()
         expect(mocks.llmModule.process).not.toHaveBeenCalled()
         expect(mocks.nats.publish).toHaveBeenCalledWith(
             `${SUBJECTS.CHAT_SEND_MESSAGE_RESPONSE}.org-1.conv-1`,
@@ -290,6 +295,75 @@ describe('AI interaction message routing', () => {
                 requestRevision: 1,
             }),
         )
+    })
+
+    it('admits media placement on the named canvas even if another canvas is open', async () => {
+        mocks.workspace.getWorkspace.mockImplementationOnce(async () => {
+            expect(currentCanvasId('workspace-1')).toBe('named-canvas')
+
+            return workspace
+        })
+        await getHandler(SUBJECTS.CHAT_SEND_MESSAGE)({
+            ...baseMessageData,
+            canvasId: 'open-canvas',
+            placementCanvasId: 'named-canvas',
+            mediaGenerationRequest: {
+                generationRequestId: 'request-1',
+                reasoningModelIds: ['openai:gpt-4'],
+                imageModelIds: ['OpenAI:gpt-image-1'],
+                videoModelIds: [],
+            },
+        })
+        await flushPromises()
+
+        expect(mocks.mediaRequestService.create).toHaveBeenCalledWith(expect.objectContaining({ placementCanvasId: 'named-canvas' }))
+        expect(mocks.llmModule.processMediaGenerationMatrix).toHaveBeenCalledWith(expect.objectContaining({ placementCanvasId: 'named-canvas' }))
+    })
+
+    it('restores the admitted placement canvas when reference resolution resumes a request', async () => {
+        const request = {
+            generationRequestId: 'request-1',
+            workspaceId: 'workspace-1',
+            placementCanvasId: 'named-canvas',
+            organizationId: 'org-1',
+            userId: 'user-1',
+            conversationAssetId: 'conv-1',
+            status: 'submitted',
+            unresolvedBindings: [],
+            resolvedReferences: [],
+            bindings: [],
+            runs: [],
+        } as MediaGenerationRequest
+        mocks.mediaRequestModel.getAuthorized.mockResolvedValueOnce(request)
+        mocks.mediaRequestService.getCheckpoint.mockResolvedValueOnce({
+            configuration: {
+                resumePayload: {
+                    ...baseMessageData,
+                    canvasId: 'open-canvas',
+                    placementCanvasId: 'old-target',
+                    mediaGenerationRequest: {
+                        generationRequestId: request.generationRequestId,
+                        reasoningModelIds: ['openai:gpt-4'],
+                        imageModelIds: ['OpenAI:gpt-image-1'],
+                        videoModelIds: [],
+                    },
+                },
+            },
+        })
+        mocks.workspace.getWorkspace.mockImplementationOnce(async () => {
+            expect(currentCanvasId(request.workspaceId)).toBe(request.placementCanvasId)
+
+            return workspace
+        })
+
+        await resumeAiInteractionMediaGenerationRequest({
+            request,
+            user: { userId: request.userId },
+        })
+        await flushPromises()
+
+        expect(mocks.mediaRequestService.create).not.toHaveBeenCalled()
+        expect(mocks.llmModule.processMediaGenerationMatrix).toHaveBeenCalledWith(expect.objectContaining({ placementCanvasId: 'named-canvas' }))
     })
 
     it('loads the original accepted instruction for an authorized legacy canvas regeneration', async () => {
@@ -1153,6 +1227,7 @@ describe('AI interaction message routing', () => {
     })
 
     it('forwards stop for both LLM chat and media-generation workflows', async () => {
+        mocks.mediaRequestModel.getAuthorized.mockResolvedValueOnce({ conversationAssetId: 'conv-1' })
         const result = await getHandler(SUBJECTS.CHAT_STOP_MESSAGE)({
             user: { userId: 'user-1' },
             workspaceId: 'workspace-1',
@@ -1178,6 +1253,7 @@ describe('AI interaction message routing', () => {
     })
 
     it('starts durable cancellation without waiting for provider shutdown', async () => {
+        mocks.mediaRequestModel.getAuthorized.mockResolvedValueOnce({ conversationAssetId: 'conv-1' })
         let finishMatrixStop!: () => void
         mocks.llmModule.stopMediaGenerationMatrix.mockReturnValueOnce(
             new Promise<void>((resolve) => void (finishMatrixStop = resolve)),

@@ -51,8 +51,8 @@ dirs = "6"
 tauri-runtime-cef = { version = "=3.0.0-alpha.7", path = "/opt/tauri-upstream/tauri-runtime-cef", features = ["devtools"] }
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSColor", "NSEvent", "NSView", "NSWindow", "NSResponder", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSGeometry", "NSString", "NSUserDefaults", "objc2-core-foundation"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSColor", "NSControl", "NSEvent", "NSScreen", "NSView", "NSWindow", "NSResponder", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSThread", "NSUserDefaults", "objc2-core-foundation"] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGPath"] }
 

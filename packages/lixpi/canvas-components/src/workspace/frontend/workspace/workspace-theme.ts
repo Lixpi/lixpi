@@ -160,6 +160,11 @@ export const resolveWorkspaceCanvasTheme = <Settings extends WorkspaceCanvasAppe
     if (rim)
         next.aiPromptInput.useShiftingGradientBackground = rim === 'shifting'
 
+    const rimEffect = theme.properties?.['--canvas-lixpi-prompt-rim-effect']
+
+    if (rimEffect)
+        next.aiPromptInput.useGlassBorder = rimEffect === 'glass'
+
     next.gradient.styles.shiftingColors = resolveCanvasThemeColors(
         theme,
         [

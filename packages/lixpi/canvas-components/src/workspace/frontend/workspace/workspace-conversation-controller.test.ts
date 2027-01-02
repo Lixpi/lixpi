@@ -115,6 +115,27 @@ const sessionFixture = () => {
 }
 
 describe('WorkspaceConversationController', () => {
+    it('keeps the artifact selected at submission while the first conversation starts', async () => {
+        const {
+            controller,
+            ports,
+        } = harness()
+        let active: ReturnType<NonNullable<WorkspaceConversationPorts['activeArtifact']>> = { canvasId: 'first' }
+        ports.activeArtifact = () => active
+        vi.mocked(ports.create).mockImplementationOnce(async () => {
+            active = { documentId: 'notes' }
+
+            return snapshot('created')
+        })
+        const message = { type: 'aiUserMessage' }
+        await controller.submit(message, [], createConversationSettings().models)
+        expect(ports.submit).toHaveBeenCalledWith(expect.objectContaining({ canvasId: 'first' }))
+        await controller.submit(message, [], createConversationSettings().models)
+        expect(ports.submit).toHaveBeenLastCalledWith(expect.objectContaining({ documentId: 'notes' }))
+        expect(vi.mocked(ports.submit).mock.lastCall?.[0]).not.toHaveProperty('canvasId')
+        controller.destroy()
+    })
+
     it('saves the canonical local reasoning model before submitting the conversation turn', async () => {
         const {
             controller,

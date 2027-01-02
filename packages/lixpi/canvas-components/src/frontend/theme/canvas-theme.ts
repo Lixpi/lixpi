@@ -278,6 +278,12 @@ export const createCanvasThemeFromCss = (
             ? 'dark'
             : 'light',
         effects: createCanvasEffectsTheme(),
+        selection: {
+            border: optional('components-canvas-selection-border', defaults.selection.border),
+            fill: optional('components-canvas-selection-fill', defaults.selection.fill),
+            overlayBorder: optional('components-canvas-selection-overlay-border', defaults.selection.overlayBorder),
+            overlayFill: optional('components-canvas-selection-overlay-fill', defaults.selection.overlayFill),
+        },
         typography: {
             panelFontSize: Number.parseFloat(
                 optional(

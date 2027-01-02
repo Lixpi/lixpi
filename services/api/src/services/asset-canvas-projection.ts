@@ -52,6 +52,7 @@ import {
 import AssetModel, { getAssetRecord } from '../models/asset.ts'
 import Workspace from '../models/workspace.ts'
 import { settings } from '../settings.ts'
+import { currentCanvasId } from './workspace-canvas-scope.ts'
 
 type MarkerNode = BranchOriginCanvasNode | BranchForkCanvasNode | BranchLineCanvasNode
 type GeneratedMediaNode = ImageCanvasNode | VideoCanvasNode
@@ -1318,6 +1319,7 @@ const geometryDiff = (
 }
 
 export const buildAssetCanvasGeometryUpdate = ({
+    workspaceId,
     state,
     layoutRevision,
     generationRequestId,
@@ -1325,6 +1327,7 @@ export const buildAssetCanvasGeometryUpdate = ({
     removedNodeIds = [],
     removedEdgeIds = [],
 }: {
+    workspaceId: string
     state: CanvasState
     layoutRevision: number
     generationRequestId: string
@@ -1357,6 +1360,7 @@ export const buildAssetCanvasGeometryUpdate = ({
     )
 
     return {
+        canvasId: currentCanvasId(workspaceId),
         generationRequestId,
         layoutRevision,
         nodes: geometryNodes,
@@ -1419,6 +1423,7 @@ export const upsertMediaLineagePlanToCanvas = async (params: {
         return null
 
     return buildAssetCanvasGeometryUpdate({
+        workspaceId: params.workspaceId,
         state: result.canvasState,
         layoutRevision: result.canvasStateUpdatedAt,
         generationRequestId: params.lineagePlan.generationRequestId,
@@ -1462,6 +1467,7 @@ export const refreshMediaGenerationRequestCanvasGeometry = async (params: {
         return null
 
     return buildAssetCanvasGeometryUpdate({
+        workspaceId: params.workspaceId,
         state: result.canvasState,
         layoutRevision: result.canvasStateUpdatedAt,
         generationRequestId: params.generationRequestId,
@@ -1526,6 +1532,7 @@ export const settleMediaGenerationRequestOnCanvas = async (params: {
         return null
 
     return buildAssetCanvasGeometryUpdate({
+        workspaceId: params.workspaceId,
         state: result.canvasState,
         layoutRevision: result.canvasStateUpdatedAt,
         generationRequestId: params.generationRequestId,
@@ -1701,6 +1708,7 @@ export const settleFailedGeneratedMediaRunOnCanvas = async (params: {
             }
 
             return buildAssetCanvasGeometryUpdate({
+                workspaceId: params.workspaceId,
                 state: balancedFailureState,
                 layoutRevision: canvasStateUpdatedAt,
                 generationRequestId: params.generationRun.generationRequestId,
@@ -2567,8 +2575,12 @@ export const removeMediaGenerationRequestFromCanvas = async ({
             userId: requester.userId,
         })
 
-        if ('error' in workspace)
+        if ('error' in workspace) {
+            if (workspace.error === 'NOT_FOUND')
+                return null
+
             throw new Error(workspace.error)
+        }
 
         const assetNode = workspace.canvasState.nodes.find(
             node => isGeneratedOutputForRequest(
@@ -2732,6 +2744,7 @@ export const removeMediaGenerationRequestFromCanvas = async ({
         const layoutRevision = workspace.canvasStateUpdatedAt ?? workspace.updatedAt
 
         return {
+            canvasId: currentCanvasId(workspaceId),
             generationRequestId,
             layoutRevision,
             nodes: workspace.canvasState.nodes.map(

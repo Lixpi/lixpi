@@ -13,6 +13,7 @@ import {
     createShiftingGradientBackground,
 } from './shiftingGradientRenderer.ts'
 import { Easing } from '../animation/index.ts'
+import { FreeformGradientRenderer } from './freeformGradient.ts'
 
 // The 8 phase positions (mirrored from source to verify against)
 const EXPECTED_PHASE_POSITIONS = [
@@ -1189,6 +1190,97 @@ describe('ShiftingGradientRenderer — phase position coverage', () => {
 // =============================================================================
 // ANIMATION PROGRESS INTERPOLATION
 // =============================================================================
+
+describe('ShiftingGradientRenderer — sweep', () => {
+    const animate = () => {
+        let now = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => now)
+        const paint = vi.spyOn(FreeformGradientRenderer, 'paintImageData')
+        const background = createShiftingGradientBackground(document.createElement('div'))
+        const frame = (time: number) => {
+            now = time
+            vi.mocked(requestAnimationFrame).mock.calls.at(-1)![0](now)
+            const [, colors, points] = paint.mock.calls.at(-1)!
+
+            return {
+                colors,
+                points,
+            }
+        }
+
+        return {
+            background,
+            frame,
+        }
+    }
+
+    it('eases through a half turn and blends the palette independently of the anchor positions', () => {
+        const {
+            background,
+            frame,
+        } = animate()
+        background.triggerAnimation('sweep')
+        const start = frame(0)
+        const early = frame(300)
+        const middle = frame(600)
+        const late = frame(900)
+        const end = frame(1200)
+        expect(start.points).toEqual(gatherPositions(INITIAL_PHASE))
+        expect(end.points).toEqual(gatherPositions(0))
+        expect(start.colors).toEqual(EXPECTED_COLORS)
+        expect(end.colors).toEqual([...EXPECTED_COLORS.slice(1), EXPECTED_COLORS[0]])
+
+        for (const [index, point] of start.points.entries()) {
+            expect(middle.points[index].x).toBeCloseTo(1 - point.y)
+            expect(middle.points[index].y).toBeCloseTo(point.x)
+
+            for (const channel of ['r', 'g', 'b'] as const) {
+                const from = start.colors[index][channel]
+                const to = end.colors[index][channel]
+                expect(middle.colors[index][channel]).toBeCloseTo((from + to) / 2)
+                expect(early.colors[index][channel] + late.colors[index][channel]).toBeCloseTo(from + to)
+            }
+        }
+
+        const distance = (a: typeof start, b: typeof start) =>
+            Math.hypot(a.points[0].x - b.points[0].x, a.points[0].y - b.points[0].y)
+        expect(distance(start, early)).toBeLessThan(distance(early, middle))
+        expect(distance(late, end)).toBeCloseTo(distance(start, early))
+        background.destroy()
+    })
+
+    it('cycles through the supplied palette without accumulating color or position drift', () => {
+        const {
+            background,
+            frame,
+        } = animate()
+        const initial = frame(0)
+
+        for (let turn = 1; turn <= 4; turn++) {
+            background.triggerAnimation('sweep')
+            const settled = frame(turn * 1200)
+            expect(settled.colors).toEqual(expect.arrayContaining(initial.colors))
+            expect(settled.points).toEqual(expect.arrayContaining(initial.points))
+        }
+
+        expect(frame(4800)).toEqual(initial)
+        background.destroy()
+    })
+
+    it('keeps the displayed colors and positions when a second sweep starts mid-flight', () => {
+        const {
+            background,
+            frame,
+        } = animate()
+        background.triggerAnimation('sweep')
+        const before = frame(450)
+        background.triggerAnimation('sweep')
+        expect(frame(450)).toEqual(before)
+        expect(frame(1050).colors).not.toEqual(before.colors)
+        expect(frame(1650).colors).toEqual([...EXPECTED_COLORS.slice(2), ...EXPECTED_COLORS.slice(0, 2)])
+        background.destroy()
+    })
+})
 
 describe('ShiftingGradientRenderer — animation progress', () => {
     it('intermediate progress produces pixels between start and end states', () => {

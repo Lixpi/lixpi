@@ -15,6 +15,8 @@ mod startup_navigation;
 mod storage;
 mod title_bar;
 mod window_commands;
+#[cfg(any(target_os = "macos", test))]
+mod window_height;
 
 use std::sync::Arc;
 

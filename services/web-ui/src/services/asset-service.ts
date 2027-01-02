@@ -685,6 +685,7 @@ export class AssetService {
     }
 
     async attach(payload: {
+        canvasId?: string
         assetId: string
         workspaceId: string
         nodeId?: string
@@ -695,6 +696,7 @@ export class AssetService {
     }
 
     async detach(payload: {
+        canvasId?: string
         assetId: string
         workspaceId?: string
         nodeId?: string

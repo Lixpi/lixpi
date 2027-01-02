@@ -15,6 +15,7 @@ import { workspaceAgentConfigurationKey } from '../llm/agent/workspace-agent-con
 import { MediaGenerationRequestService } from './media-generation-request-service.ts'
 import { createAssetRequesterForWorkspaceUser } from './workspace-reference-scope.ts'
 import { workspaceTreeRepository } from './workspace-tree.ts'
+import { workspaceArtifacts } from './workspace-artifacts.ts'
 
 const emptyCanvasState = (): CanvasState => ({
     viewport: {
@@ -87,6 +88,7 @@ export const workspaceTreeService = (): WorkspaceTreeService =>
                     ),
                 })
                 info(`Removed ${removedAssetReferences} Asset references for ${workspace.workspaceId}`)
+                await workspaceArtifacts.clearWorkspace(workspace.workspaceId)
             },
         },
         createWorkspaceContent: () => {

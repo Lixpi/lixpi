@@ -4,30 +4,98 @@
 
 $workspace-conversation-content-inset: 20px;
 
+// Keep the chat mounted while its tab is inactive so drafts survive tab changes.
+.workspace-conversation-layout-root,
+.workspace-canvas.workspace-conversation-layout-root {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: center;
+}
+
+.workspace-conversation-layout-root > .workspace-pane,
+.workspace-conversation-layout-root > .workspace-artifact-document {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.workspace-conversation-layout-root > .workspace-pane {
+    overflow: clip;
+    isolation: isolate;
+}
+
+.workspace-conversation-layout-root > .workspace-pane:not(.workspace-pane-inactive) .workspace-document-node:not(.is-resizing) > .document-node-editor {
+    pointer-events: auto;
+}
+
+// A hidden canvas keeps its size, so its renderer never measures zero.
+.workspace-conversation-layout-root > .workspace-pane.workspace-pane-inactive {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.workspace-conversation-layout-root > .workspace-artifact-document {
+    box-sizing: border-box;
+    min-height: 0;
+    overflow: auto;
+}
+
+.workspace-conversation-layout-root > .workspace-artifact-document[hidden],
+.workspace-conversation-layout-root[data-artifact-open="false"] > .workspace-artifact-document {
+    display: none;
+}
+
+.workspace-conversation-layout-root > .workspace-conversation-layout,
+.workspace-conversation-layout-root > .workspace-conversation-layout.workspace-conversation-panel {
+    position: relative;
+    inset: auto;
+    transform: none;
+    order: 0;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    padding-block: calc(var(--workspace-page-controls-top, 0px) + var(--workspace-page-controls-height, 0px)) 24px;
+}
+
+.workspace-conversation-layout-root:is([data-artifact-open="true"], [data-tab-loading]) > .workspace-conversation-layout,
+.workspace-conversation-layout-root:is([data-artifact-open="true"], [data-tab-loading]) > .workspace-conversation-layout.workspace-conversation-panel {
+    display: none;
+}
+
+.workspace-conversation-layout-root[data-artifact-open="true"] {
+    padding-block-start: var(--workspace-page-controls-top);
+}
+
+.workspace-canvas-pages:has(> .workspace-canvas:is([data-artifact-open="true"], [data-tab-loading])) > :is(.workspace-canvas-page-switch, .workspace-canvas-follow) {
+    display: none;
+}
+
+.workspace-conversation-layout-root[data-conversation-layout="left"] {
+    justify-content: flex-start;
+}
+
+.workspace-conversation-layout-root[data-conversation-layout="right"] {
+    justify-content: flex-end;
+}
+
 .workspace-conversation-layout > .workspace-canvas-global-composer {
     width: auto;
     margin-inline: calc($workspace-conversation-content-inset - var(--ai-prompt-input-ring-width));
 }
 
-.workspace-conversation-layout > .workspace-canvas-global-context-chips {
+.workspace-conversation-layout-root > .workspace-conversation-layout > .workspace-canvas-global-context-chips {
     margin-bottom: 0;
 }
 
-.workspace-conversation-layout,
-.workspace-conversation-layout.workspace-conversation-panel {
-    position: absolute;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    gap: 8px;
-}
-
-.workspace-conversation-layout:not([data-conversation-layout="detached"]) > .workspace-conversation-panel {
+.workspace-conversation-layout > .workspace-conversation-panel {
     flex: 1 1 auto;
-}
-
-.workspace-conversation-layout:not([data-conversation-layout="detached"]) > .workspace-conversation-layout-header {
-    margin-bottom: auto;
 }
 
 .workspace-conversation-layout-header {
@@ -36,18 +104,9 @@ $workspace-conversation-content-inset: 20px;
     align-items: center;
     justify-content: flex-end;
     min-height: 28px;
+    margin-bottom: auto;
     padding: 0 16px;
     gap: 8px;
-}
-
-.workspace-conversation-layout-move {
-    margin-right: auto;
-    cursor: grab;
-    touch-action: none;
-}
-
-.workspace-conversation-layout-move:active {
-    cursor: grabbing;
 }
 
 .workspace-conversation-layout-resize > .side-panel-resize-handle-line {
@@ -57,58 +116,86 @@ $workspace-conversation-content-inset: 20px;
     transition: transitions.hoverTransition(opacity);
 }
 
-.workspace-conversation-layout-resize:hover > .side-panel-resize-handle-line {
+.workspace-conversation-layout-resize:hover > .side-panel-resize-handle-line,
+.workspace-conversation-layout-resize:focus-visible > .side-panel-resize-handle-line {
     opacity: 1;
 }
 
-.workspace-conversation-layout-move[hidden],
 .workspace-conversation-layout-resize[hidden] {
     display: none;
 }
 
-.workspace-conversation-layout-controls {
-    display: contents;
-}
-
-.workspace-conversation-layout-controls > .workspace-canvas-left-control-rail,
-.workspace-conversation-layout-controls > .workspace-canvas-right-control-rail {
-    bottom: calc((var(--workspace-canvas-composer-pill-height) - var(--workspace-canvas-action-panel-size)) / 2);
-}
-
-.workspace-conversation-layout-controls > .workspace-canvas-left-control-rail {
-    left: auto;
-    right: calc(100% + var(--workspace-canvas-action-panel-gap));
-}
-
-.workspace-conversation-layout-controls > .workspace-canvas-right-control-rail {
-    max-width: none;
-    left: calc(100% + var(--workspace-canvas-action-panel-gap));
-    right: auto;
-}
-
-.workspace-conversation-layout[data-conversation-layout="left"] > .workspace-conversation-layout-controls,
-.workspace-conversation-layout[data-conversation-layout="right"] > .workspace-conversation-layout-controls {
+.workspace-tabs {
     position: absolute;
+    inset-block-start: var(--window-title-bar-control-top, 9px);
+    // On macOS a collapsed navigation panel leaves the traffic lights here.
+    --workspace-window-inset: max(0px, calc(94px * var(--window-title-bar-active, 0) - var(--application-panel-left-dock-width, 0px)));
+    inset-inline: calc(58px + var(--workspace-window-inset)) calc(var(--application-panel-right-dock-width, 0px) + 58px);
+    z-index: 9991;
     display: flex;
-    flex-direction: row;
     align-items: center;
-    gap: var(--workspace-canvas-action-panel-gap);
-    bottom: calc((var(--workspace-canvas-composer-pill-height) - var(--workspace-canvas-action-panel-size)) / 2);
+    height: var(--window-title-bar-control-size, 34px);
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 
-.workspace-conversation-layout[data-conversation-layout="left"] > .workspace-conversation-layout-controls {
-    left: calc(100% + var(--workspace-canvas-action-panel-gap));
+.workspace-tabs[hidden] {
+    display: none;
 }
 
-.workspace-conversation-layout[data-conversation-layout="right"] > .workspace-conversation-layout-controls {
-    right: calc(100% + var(--workspace-canvas-action-panel-gap));
+// WebKit can drop a click if the switch redraws the path under the pointer
+// on hover. Let the segment and its close target receive the click directly.
+.workspace-tabs .tag-pill-group,
+.workspace-tabs .tag-pill-close-icon {
+    pointer-events: none;
 }
 
-.workspace-conversation-layout[data-conversation-layout="left"] > .workspace-conversation-layout-controls > .workspace-canvas-left-control-rail,
-.workspace-conversation-layout[data-conversation-layout="left"] > .workspace-conversation-layout-controls > .workspace-canvas-right-control-rail,
-.workspace-conversation-layout[data-conversation-layout="right"] > .workspace-conversation-layout-controls > .workspace-canvas-left-control-rail,
-.workspace-conversation-layout[data-conversation-layout="right"] > .workspace-conversation-layout-controls > .workspace-canvas-right-control-rail {
-    position: relative;
-    flex: 0 0 auto;
-    inset: auto;
+.workspace-tabs .tag-pill-close {
+    pointer-events: auto;
+}
+
+.workspace-canvas-pages:has(> .workspace-canvas > .workspace-tabs:not([hidden])),
+.workspace-conversation-layout-root:has(> .workspace-tabs:not([hidden])) {
+    --workspace-page-controls-top: calc(max(var(--window-title-bar-inset, 0px), 2 * var(--window-title-bar-control-top, 9px) + var(--window-title-bar-control-size, 34px)) + 8px);
+}
+
+// Keep the outgoing canvas sized while the host finishes saving the session.
+.workspace-conversation-layout-root[data-tab-loading] > :is(.workspace-pane, .workspace-artifact-document, .workspace-zoom-indicator) {
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.workspace-tab-status {
+    position: absolute;
+    z-index: 9991;
+    inset-block-start: var(--workspace-page-controls-top);
+    inset-inline: 16px;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    padding: 6px 12px;
+    border-radius: 8px;
+    color: var(--canvas-text);
+    background: var(--canvas-surface-hover);
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+
+.workspace-conversation-layout-root[data-tab-loading] > .workspace-tab-status {
+    inset-block-start: 50%;
+    color: var(--canvas-text-muted);
+    background: transparent;
+    animation: workspace-tab-status-appear 120ms ease 160ms backwards;
+}
+
+@keyframes workspace-tab-status-appear {
+    from {
+        opacity: 0;
+    }
+}
+
+.workspace-conversation-layout-root[data-artifact-open="false"] > .workspace-zoom-indicator,
+.workspace-conversation-layout-root[data-artifact-kind="document"] > .workspace-zoom-indicator {
+    display: none;
 }

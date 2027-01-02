@@ -21,6 +21,12 @@ export type ButtonSizeGeometry = {
 }
 
 export type ControlTheme = {
+    canvasSelection: {
+        border: string
+        fill: string
+        overlayBorder: string
+        overlayFill: string
+    }
     dropdown: {
         menu: {
             trigger: {

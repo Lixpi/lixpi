@@ -123,6 +123,7 @@ export type CanvasGenerationPreflight = {
 
 export type CanvasConversationRunOptions = CanvasGenerationSubmitOptions & {
     workspaceId: string
+    placementCanvasId?: string
     thread: CanvasConversationThread
     submittedData?: AiPromptComposerSubmitData
 }
@@ -349,6 +350,7 @@ export class CanvasConversationRun {
             thread: { threadId },
             workspaceId,
             regeneration,
+            placementCanvasId,
         } = this.options
 
         try {
@@ -418,7 +420,10 @@ export class CanvasConversationRun {
                 })
                 : undefined
 
-            if (mediaBranchCandidateSnapshot) {
+            if (
+                placementCanvasId
+                && mediaBranchCandidateSnapshot
+            ) {
                 const placementAnchorNodeId = mediaBranchCandidateSnapshot.candidates.find(
                     candidate => candidate.candidateId === mediaBranchCandidateSnapshot.activeTargetCandidateId,
                 )?.nodeId
@@ -452,6 +457,10 @@ export class CanvasConversationRun {
 
             await this.transport.send({
                 ...(generationRequestId ? { generationRequestId } : {}),
+                ...(placementCanvasId ? {
+                    canvasId: placementCanvasId,
+                    placementCanvasId,
+                } : {}),
                 aiReasoningModels: data.aiReasoningModels ?? [],
                 mediaGenerationMode: data.mediaGenerationMode,
                 useMultipleReasoningModels: data.useMultipleReasoningModels,

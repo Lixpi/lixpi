@@ -12,6 +12,10 @@ import {
     type ApplicationPanelInstance,
 } from '@lixpi/ui-kit/components/application-panel'
 import {
+    createButton,
+    type ButtonInstance,
+} from '@lixpi/ui-kit/components/button'
+import {
     createSlidingSwitch,
     type SlidingSwitchInstance,
 } from '@lixpi/ui-kit/components/sliding-switch'
@@ -29,7 +33,9 @@ export type WorkspaceRightPanelSettings = {
 }
 
 export type WorkspaceRightPanelOptions = {
+    // Supplies the canvas control sizes the mode switch follows.
     pane: HTMLElement
+    // The browser docks on the right of the chat.
     widthHost: HTMLElement
     settings: WorkspaceRightPanelSettings
     switchSettings: {
@@ -64,7 +70,23 @@ export type WorkspaceRightPanelRenderOptions = {
     preserveModeSwitch?: boolean
 }
 
-const modes: CanvasRightSidePanelMode[] = ['capabilities', 'artifacts', 'media', 'aiThreads']
+type BrowserMode = Extract<CanvasRightSidePanelMode, 'aiThreads' | 'artifacts'>
+
+const browserModes: {
+    label: string
+    value: BrowserMode
+}[] = [
+    {
+        label: 'AI Threads',
+        value: 'aiThreads',
+    },
+    {
+        label: 'Artifacts',
+        value: 'artifacts',
+    },
+]
+
+const isBrowserMode = (mode: CanvasRightSidePanelMode): mode is BrowserMode => browserModes.some(({ value }) => value === mode)
 
 // The surface stays mounted, parked off its edge while closed. Content mounts
 // into its body while the panel is open and is released when it closes.
@@ -74,7 +96,10 @@ export class WorkspaceRightPanel {
     private widthStyles: ElementStyleLease | null = null
     private panel: ApplicationPanelInstance | null = null
     private mounted = false
-    private modeSwitch: SlidingSwitchInstance<CanvasRightSidePanelMode> | null = null
+    private modeSwitch: SlidingSwitchInstance<BrowserMode> | null = null
+    private returnButton: ButtonInstance | null = null
+    // The browser a contextual view, such as media, goes back to.
+    private returnMode: BrowserMode = 'artifacts'
     private renderedMode: CanvasRightSidePanelMode | null = null
     private rendered = false
     private opening = false
@@ -111,12 +136,13 @@ export class WorkspaceRightPanel {
 
         const { settings } = this.options
         const panel = createApplicationPanel({
-            container: this.options.pane,
+            container: this.options.widthHost,
+            content: this.options.widthHost,
             side: 'right',
-            label: 'Conversation panel',
+            label: 'Workspace browser',
             open: false,
             body: 'content',
-            placement: 'overlay',
+            placement: 'push',
             defaultWidth: settings.defaultDimensions.width,
             minWidth: settings.dimensions.minWidth,
             // Content scope for the conversation rules, and canvas gesture opt-outs.
@@ -141,6 +167,7 @@ export class WorkspaceRightPanel {
             },
         })
         this.panel = panel
+        panel.header.textContent = 'Workspace'
 
         // Clicks in the panel belong to the panel, not to the canvas under it.
         for (const type of ['mousedown', 'click']) {
@@ -192,13 +219,17 @@ export class WorkspaceRightPanel {
             return
         }
 
+        const mode = state.topLevelMode
+
         if (
             this.opening
             && this.mounted
+            && this.renderedMode === mode
         )
             return
 
-        const preserve = Boolean(options.preserveModeSwitch || (this.modeTimer !== null && this.modeSwitch && this.mounted))
+        const preserve = isBrowserMode(mode)
+            && Boolean(options.preserveModeSwitch || (this.modeTimer !== null && this.modeSwitch && this.mounted))
         const wasMounted = this.mounted && !this.closing
         const animate = !wasMounted
             && this.rendered
@@ -212,20 +243,25 @@ export class WorkspaceRightPanel {
 
         try {
             const panel = this.ensure()
-            const html = createDocumentHtml(this.options.pane.ownerDocument)
-            const switchElement = preservedSwitch ?? this.createModeSwitch(state.topLevelMode)
-            panel.body.appendChild(switchElement)
-            const hostClass = state.topLevelMode === 'capabilities'
+            const html = createDocumentHtml(this.options.widthHost.ownerDocument)
+
+            if (isBrowserMode(mode)) {
+                this.returnMode = mode
+                panel.body.appendChild(preservedSwitch ?? this.createModeSwitch(mode))
+            } else
+                panel.body.appendChild(
+                    this.createReturnControl(),
+                )
+
+            const hostClass = mode === 'capabilities'
                 ? 'workspace-right-panel-capability-host workspace-right-panel-media-host'
-                : state.topLevelMode === 'artifacts'
-                    ? 'workspace-right-panel-artifact-host workspace-right-panel-media-host'
-                    : state.topLevelMode === 'media'
-                        ? 'workspace-right-panel-media-host'
-                        : 'workspace-right-panel-details-host'
+                : mode === 'artifacts'
+                    ? 'workspace-right-panel-artifact-host'
+                    : 'workspace-right-panel-media-host'
             // The thread mounts straight into the body, a flex column, so its
             // editor is the flex child that scrolls, as it did when it
             // mounted straight into the panel.
-            const host = state.topLevelMode === 'aiThreads' ? panel.body : (html`<div className=${hostClass}></div>` as HTMLDivElement)
+            const host = mode === 'aiThreads' ? panel.body : (html`<div className=${hostClass}></div>` as HTMLDivElement)
 
             if (host !== panel.body)
                 panel.body.appendChild(host)
@@ -233,12 +269,12 @@ export class WorkspaceRightPanel {
             this.content.own(
                 this.options.mountContent(
                     host,
-                    state.topLevelMode,
+                    mode,
                     this.content.signal,
                 ),
             )
             this.mounted = true
-            this.renderedMode = state.topLevelMode
+            this.renderedMode = mode
             this.rendered = true
             this.suppressResize = false
 
@@ -361,6 +397,11 @@ export class WorkspaceRightPanel {
             this.options.cancelFrame(this.resizeFrame)
 
         this.resizeFrame = null
+        const returnButton = this.returnButton
+        this.returnButton = null
+
+        if (returnButton)
+            cleanup.own(() => returnButton.destroy())
 
         if (!preserveModeSwitch) {
             this.clearModeTimer()
@@ -384,7 +425,7 @@ export class WorkspaceRightPanel {
     private maxWidth(): number {
         return Math.max(
             this.options.settings.dimensions.minWidth,
-            this.options.pane.getBoundingClientRect().width - this.options.settings.dimensions.maxPaneMargin,
+            this.options.widthHost.getBoundingClientRect().width - this.options.settings.dimensions.maxPaneMargin,
         )
     }
 
@@ -462,15 +503,36 @@ export class WorkspaceRightPanel {
         this.modeTimer = null
     }
 
-    private createModeSwitch(mode: CanvasRightSidePanelMode): HTMLDivElement {
-        const html = createDocumentHtml(this.options.pane.ownerDocument)
+    private createReturnControl(): HTMLDivElement {
+        const document = this.options.widthHost.ownerDocument
+        const html = createDocumentHtml(document)
+        const label = browserModes.find(({ value }) => value === this.returnMode)!.label
+        this.returnButton = createButton({
+            label: `Back to ${label}`,
+            document,
+            onClick: () => {
+                if (this.lifetime.signal.aborted)
+                    return
+
+                this.options.onModeChange(this.returnMode)
+
+                if (this.renderedMode !== this.options.getState().topLevelMode)
+                    this.render()
+            },
+        })
+
+        return html`<div className="workspace-right-panel-return">${this.returnButton.element}</div>` as HTMLDivElement
+    }
+
+    private createModeSwitch(mode: BrowserMode): HTMLDivElement {
+        const html = createDocumentHtml(this.options.widthHost.ownerDocument)
         const element = html`<div className="workspace-right-panel-mode-switch"></div>` as HTMLDivElement
         const svg = select(element)
             .append('svg:svg')
             .attr('class', 'workspace-right-panel-mode-switch-svg')
-            .attr('aria-label', 'Right side panel mode')
+            .attr('aria-label', 'Workspace browser view')
         const settings = this.options.switchSettings
-        this.modeSwitch = createSlidingSwitch<CanvasRightSidePanelMode>(
+        this.modeSwitch = createSlidingSwitch<BrowserMode>(
             svg,
             {
                 id: `workspace-right-panel-mode-${crypto.randomUUID()}`,
@@ -483,19 +545,7 @@ export class WorkspaceRightPanel {
                 unselectedOptionColor: 'var(--canvas-text-muted, rgba(49, 59, 78, 0.68))',
                 hoveredOptionColor: 'var(--canvas-text, #1a2744)',
                 selectedOptionColor: 'var(--canvas-text, #1a2744)',
-                options: [{
-                    label: 'Capabilities',
-                    value: 'capabilities',
-                }, {
-                    label: 'Artifacts',
-                    value: 'artifacts',
-                }, {
-                    label: 'Media',
-                    value: 'media',
-                }, {
-                    label: 'AI Threads',
-                    value: 'aiThreads',
-                }],
+                options: browserModes,
                 selectedValue: mode,
                 transition: {
                     durationMs: settings.transitionDurationMs,
@@ -506,20 +556,11 @@ export class WorkspaceRightPanel {
                     if (this.lifetime.signal.aborted)
                         return
 
-                    const previous = this.options.getState().topLevelMode
-
-                    if (nextMode === previous)
+                    if (nextMode === this.options.getState().topLevelMode)
                         return
 
                     this.clearModeTimer()
-                    const distance = Math.max(
-                        1,
-                        Math.abs(modes.indexOf(nextMode) - modes.indexOf(previous)),
-                    )
-                    const duration = Math.max(
-                        settings.transitionMinDurationMs,
-                        Math.round(settings.transitionDurationMs / (1 + (distance - 1) * settings.transitionDistanceSpeedupFactor)),
-                    )
+                    const duration = Math.max(settings.transitionMinDurationMs, settings.transitionDurationMs)
                     const timerVersion = this.modeTimerVersion
                     this.modeTimer = this.options.setTimer(() => {
                         if (timerVersion === this.modeTimerVersion)

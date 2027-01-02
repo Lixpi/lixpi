@@ -209,7 +209,6 @@ const loadAiPromptComposer = (): string => readSourceFile('../../packages/lixpi/
 
 const loadWorkspaceComposerStyles = (): string => readSourceFile('../../packages/lixpi/canvas-components/src/workspace/frontend/composer/workspace-prompt-composer.scss')
 
-const loadWorkspacePromptControlRail = (): string => readSourceFile('../../packages/lixpi/canvas-components/src/workspace/frontend/composer/workspace-prompt-control-rail.ts')
 
 describe('Branch prompt-reference theme integration', () => {
     it('uses a lighter Capability accent on the dark branch message without changing marker layout', () => {
@@ -1177,7 +1176,8 @@ describe('Workspace canvas — generated video canvas state', () => {
 
     it('mounts details through the package right-panel content port', () => {
         const content = extractFunctionBody(ts, 'mountContent')
-        expectSourceToContain(ts, 'mountContent: this.outputDetails.mountContent,')
+        expectSourceToContain(ts, 'this.outputDetails.mountContent(host, mode)')
+        expectSourceToContain(ts, 'this.browser.mount(host, mode)')
         expectExcerptToContain(content, 'createGeneratedOutputDetailsSidebar({', 'right sidebar')
         expectExcerptToContain(content, 'host.appendChild(this.activePanel.element)', 'right sidebar')
         expectSourceNotToContain(ts, 'generatedMediaInfoPanelLayerEl')
@@ -1851,9 +1851,7 @@ describe('Right side panel — TS infrastructure', () => {
         expectSourceNotToContain(composer, 'open-prompt-z-index')
     })
 
-    it('raises the global composer above its action panels only while a reference picker is visible', () => {
-        const scss = loadScss()
-        const actionPanel = extractBlock(scss, '.workspace-canvas-left-control-rail')
+    it('raises the global composer only while a reference picker is visible', () => {
         const composerScss = loadWorkspaceComposerStyles()
         const composerHost = extractBlock(composerScss, '.workspace-canvas-global-composer-host')
         const composerHostWithPicker = extractBlock(
@@ -1861,81 +1859,22 @@ describe('Right side panel — TS infrastructure', () => {
             '.workspace-canvas-global-composer-host:has(.prompt-reference-picker-visible)',
         )
 
-        expectExcerptToContain(actionPanel, 'z-index: 9991;', '.workspace-canvas-left-control-rail')
         expectExcerptToContain(composerHost, 'z-index: 9990;', '.workspace-canvas-global-composer-host')
         expectExcerptToContain(composerHostWithPicker, 'z-index: 9992;', 'visible picker composer host')
         expectSourceNotToContain(ts, "zIndex: '9990',")
     })
 
-    it('places document and upload controls on the left and the icon switch plus model control on the composer’s right', () => {
-        const ts = loadTs()
-        const scss = loadScss()
-        const workspaceCanvasViewSource = loadWorkspaceCanvasView()
-        const railSource = loadWorkspacePromptControlRail()
-        const canvasMediaLayer = loadPixiMediaLayer()
-        const leftRailItems = extractBlock(scss, '.workspace-canvas-action-panel-left')
-        const rightRail = extractBlock(scss, '.workspace-canvas-right-control-rail')
-        const modelMenuHoverBackground = extractBlock(scss, '.workspace-canvas-model-menu-hover-background')
-        const modelMenuPanel = extractBlock(scss, '.workspace-canvas-model-menu-panel')
-        const modelMenuTrigger = extractBlock(
-            scss,
-            '.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger',
-        )
-        const modelMenuHoverBackgroundActive = extractBlockContainingSelector(
-            scss,
-            '.workspace-canvas-right-control-rail:has(> .workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger:hover) > .workspace-canvas-model-menu-hover-background',
-        )
-        const rightRailStart = railSource.indexOf("className: 'workspace-canvas-right-control-rail'")
-        const rightRailMarkup = railSource
+    it('keeps the prompt selectors and floating creation buttons out of the workspace', () => {
+        const source = loadTs() + loadWorkspaceCanvasView()
+        const styles = loadScss()
 
-        expectSourceNotToContain(
-            workspaceCanvasViewSource,
-            'workspace-canvas-media-library-panel',
-        )
-        expectSourceToContain(railSource, 'workspace-canvas-right-control-rail')
-        expectSourceToContain(railSource, 'className="workspace-canvas-model-menu-hover-background"')
-        expectSourceToContain(railSource, 'className="workspace-canvas-media-mode-panel"')
-        expectSourceToContain(railSource, 'className="workspace-canvas-model-menu-panel"')
-        expectSourceNotToContain(railSource, 'workspace-canvas-action-panel workspace-canvas-model-menu-panel')
-        expectSourceNotToContain(workspaceCanvasViewSource, 'workspace-canvas-action-panel-right')
-        expectSourceNotToContain(workspaceCanvasViewSource, 'workspace-canvas-media-mode-panel-right')
-        expect(rightRailStart).toBeGreaterThan(-1)
-        expect(rightRailMarkup.indexOf('this.mediaModeSwitchMount,')).toBeLessThan(
-            rightRailMarkup.indexOf('this.modelMenuControlMount,'),
-        )
-        expectSourceToContain(railSource, 'createActionPanel({')
+        for (const token of ['WorkspacePromptControlRail', 'mountMediaModeSwitch', 'mountModelMenuControl', 'showToolbars', 'toggleUploadMenu'])
+            expectSourceNotToContain(source, token)
 
-        expectExcerptToContain(leftRailItems, 'flex: 0 0 auto;', 'left action panel')
-        expectExcerptToContain(rightRail, 'left: calc(', 'right control rail')
-        expectExcerptToContain(rightRail, 'display: flex;', 'right control rail')
-        expectExcerptToContain(rightRail, 'gap: 2px;', 'right control rail')
-        expectExcerptToContain(rightRail, 'padding: 0;', 'right control rail')
-        expectExcerptToContain(modelMenuHoverBackground, 'position: absolute;', 'model menu hover background')
-        expectExcerptToContain(modelMenuHoverBackground, 'inset: 0;', 'model menu hover background')
-        expectExcerptToContain(modelMenuHoverBackground, 'pointer-events: none;', 'model menu hover background')
-        expectExcerptToContain(modelMenuHoverBackgroundActive, 'background: var(--canvas-surface-hover, var(--ai-prompt-model-menu-trigger-active-background, #eef0f4));', 'model menu hover state')
-        expectSourceToContain(scss, '--workspace-canvas-media-mode-panel-width: calc(2 * var(--canvas-control-height, 40px) - 4px);')
-        expectExcerptToContain(modelMenuPanel, 'padding: 0;', 'model menu panel')
-        expectExcerptToContain(modelMenuTrigger, 'width: 100%;', 'model menu trigger')
-        expectExcerptToContain(modelMenuTrigger, 'height: 100%;', 'model menu trigger')
-        expectExcerptToContain(modelMenuTrigger, 'border-radius: inherit;', 'model menu trigger')
-        expectExcerptToContain(modelMenuTrigger, 'background: transparent;', 'model menu trigger')
-        expectSourceToContain(
-            scss,
-            '.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger:hover,\n.workspace-canvas-model-menu-panel > .ai-prompt-model-menu-trigger.is-active {\n    background: transparent;\n}',
-        )
-        expectSourceNotToContain(scss, '.workspace-floating-toolbar-tooltip')
-        expectSourceToContain(canvasMediaLayer, 'ActionPanelRegistry.for(this.options.paneEl.ownerDocument).list()')
-
-        expectSourceToContain(ts, 'modelMenuControlMountEl: HTMLDivElement')
-        expectSourceToContain(
-            ts,
-            'mountMediaModeSwitch: switchElement => this.options.mediaModeSwitchMountEl.replaceChildren(switchElement),',
-        )
-        expectSourceToContain(
-            ts,
-            'mountModelMenuControl: controlElement => this.options.modelMenuControlMountEl.replaceChildren(controlElement),',
-        )
+        expectSourceNotToContain(styles, '.workspace-canvas-left-control-rail')
+        expectSourceNotToContain(styles, '.workspace-canvas-right-control-rail')
+        expectSourceNotToContain(styles, '.workspace-image-submenu')
+        expectSourceToContain(loadPixiMediaLayer(), 'ActionPanelRegistry.for(this.options.paneEl.ownerDocument).list()')
     })
 
     it('opens the panel without requiring an existing thread and creates standalone history on submit', () => {
@@ -2092,8 +2031,8 @@ describe('Right side panel — TS infrastructure', () => {
         expectSourceNotToContain(workspaceCanvasViewSource, 'mediaFoloderIcon')
         expectSourceToContain(workspaceCanvasViewSource, 'workspace-zoom-indicator')
         expectSourceNotToContain(workspaceCanvasViewSource, 'workspace-canvas-utility-capsule')
-        expectSourceToContain(scss, '.workspace-canvas-right-side-panel-open .workspace-zoom-indicator')
-        expectSourceToContain(scss, 'right: calc(var(--workspace-right-side-panel-width) + 5px)')
+        expectSourceNotToContain(scss, '.workspace-canvas-right-side-panel-open .workspace-zoom-indicator')
+        expectSourceToContain(loadRightPanel(), "placement: 'push'")
         // The conversation panel's surface is the shared application panel;
         // its own stylesheet styles only the content inside it.
         const rightPanelCss = await compileThemedStylesheet(resolve(import.meta.dirname, '../../packages/lixpi/canvas-components/src/workspace/frontend/workspace/workspace-right-panel.scss'))
@@ -2333,7 +2272,7 @@ describe('Workspace canvas — multi-selection and group drag', () => {
         expectSourceToContain(ts, 'ports.runtime.installMarquee({')
         expectSourceToContain(ts, 'private handleMouseDown = (event: MouseEvent): void')
         expectSourceToContain(ts, "ports.pane.addEventListener('mousedown', this.handleMouseDown, true)")
-        expectSourceToContain(ts, 'this.overlay.setMarquee(bounds)')
+        expectSourceToContain(ts, 'this.overlay.setMarquee(ready ? null : bounds)')
         expectSourceToContain(ts, 'getIntersectingNodeIds(')
         expectSourceToContain(ts, 'private getSelectableNodeIdsInRect(rect: Rect): string[]')
         expectSourceNotToContain(ts, ['rectIntersectsContext', 'RegionCl', 'oud'].join(''))
@@ -2341,9 +2280,10 @@ describe('Workspace canvas — multi-selection and group drag', () => {
 
     it('renders and styles the marquee selection rectangle', () => {
         const interactionStyles = readSourceFile('../../packages/lixpi/canvas-engine/src/frontend/runtime/interaction.scss')
-        expectSourceToContain(ts, 'this.overlay.setMarquee(bounds)')
-        expectSourceToContain(ts, 'borderColor: this.selectionStyles.marqueeBorderColor,')
-        expectSourceToContain(ts, 'backgroundColor: this.selectionStyles.marqueeBackgroundColor,')
+        expectSourceToContain(ts, 'this.overlay.setMarquee(ready ? null : bounds)')
+        expectSourceToContain(ts, 'this.ports.media.setMarqueeRect(ready ? bounds : null)')
+        expectSourceToContain(ts, "borderColor: 'var(--selection-marquee-border-color)'")
+        expectSourceToContain(ts, "backgroundColor: 'var(--selection-marquee-background-color)'")
         const marqueeStyles = extractBlock(interactionStyles, '.canvas-selection-marquee')
         expectExcerptToContain(marqueeStyles, 'pointer-events: none')
         expectExcerptToContain(marqueeStyles, 'z-index: 10001')
@@ -2503,10 +2443,7 @@ describe('Workspace canvas — collision resolution ownership', () => {
     const workspaceCanvasViewSource = loadWorkspaceCanvasView()
     const collisionTs = readSourceFile('../../packages/lixpi/canvas-engine/src/shared/collision/resolve-collisions.ts', 'packages/lixpi/canvas-engine/src/shared/collision/resolve-collisions.ts')
 
-    it('keeps toolbar insertion collision logic out of the canvas view', () => {
-        // Toolbar/upload/URL-import insertion is now unified through
-        // addAssetToCanvas, which routes both replace-placeholder and fresh
-        // insertion through the renderer instead of a separate document/image path.
+    it('keeps Asset insertion collision logic out of the canvas view', () => {
         expectSourceToContain(workspaceCanvasViewSource, 'this.renderer?.replaceUploadPlaceholder(placeholderId, node, false)')
         expectSourceToContain(workspaceCanvasViewSource, 'renderer?.insertNodeAtViewportCenter(node, {}, false)')
         expectSourceNotToContain(workspaceCanvasViewSource, ['context', 'RegionNode'].join(''))
@@ -2517,7 +2454,7 @@ describe('Workspace canvas — collision resolution ownership', () => {
         expectSourceNotToContain(workspaceCanvasViewSource, ['rectIntersectsContext', 'RegionCl', 'oud'].join(''))
     })
 
-    it('routes toolbar insertion through the workspace renderer collision path', () => {
+    it('routes document insertion through the workspace renderer collision path', () => {
         expectSourceToContain(ts, 'insertNodeAtViewportCenter = (node: WorkspaceCanvasNodeInsertion, statePatch: WorkspaceCanvasInsertionStatePatch = {}, commit = true) => {')
         expectSourceToContain(ts, 'position: this.getCenteredInsertionPosition(node.dimensions),')
         expectSourceToContain(ts, 'nodes: this.resolveTopLevelNodeCollisions([...baseCanvasState.nodes, preparedNode]),')
@@ -2675,7 +2612,7 @@ describe('Image loading — PIXI ownership and URL resolution strategy', () => {
         expect(/render = \([^)]*newWorkspaceId\?: string/.test(ts)).toBe(true)
         expectSourceToContain(ts, 'const transition = planWorkspaceRenderTransition({')
         expectSourceToContain(ts, 'this.ports.setWorkspaceId(transition.routeWorkspaceId)')
-        expectSourceToContain(ts, 'this.rendering.render(newCanvasState, newDocuments, newAiChatThreads, newWorkspaceId)')
+        expectSourceToContain(ts, 'this.rendering.render(newCanvasState, newDocuments, newAiChatThreads, newWorkspaceId, canvasChanged,)')
         expectSourceToContain(ts, 'renderedWorkspaceId')
     })
 })
@@ -2758,7 +2695,7 @@ describe('Marquee selection — stale group overlay suppressed during active mar
         expect(change).toBeDefined()
         expectExcerptToContain(activation!, 'this.overlay.setGroup(null)')
         expectExcerptToContain(activation!, 'if (this.selection.nodeIds.size > 0) this.setNodes(new Set())')
-        expectExcerptToContain(change!, 'this.updateMarquee()')
+        expectExcerptToContain(change!, 'this.updateMarquee(bounds)')
         expectExcerptToContain(change!, 'this.setNodes(new Set(this.getSelectableNodeIdsInRect(bounds)), true)')
     })
 

@@ -1054,6 +1054,7 @@ export type ProviderVerificationSession = {
 export type MediaGenerationRequest = {
     generationRequestId: string
     workspaceId: string
+    placementCanvasId?: string
     organizationId: string
     userId: string
     conversationAssetId: string
@@ -1134,6 +1135,7 @@ export type CanvasNodeGeometry = {
 // locally cancelled a request can ignore late upserts while still accepting the
 // authoritative removal update.
 export type CanvasGeometryUpdate = {
+    canvasId?: string
     generationRequestId?: string
     layoutRevision: number
     nodes: CanvasNodeGeometry[]
@@ -2200,6 +2202,32 @@ export type CanvasState = {
     aiChatPanel?: CanvasAiChatPanelState
 }
 
+export type WorkspaceArtifact = {
+    kind: 'canvas' | 'document'
+    id: string
+    title: string
+    createdAt: number
+    updatedAt: number
+    conversationAssetId?: string
+    deletionRequested?: boolean
+}
+
+export type WorkspaceArtifactRequest = {
+    workspaceId: string
+    action: 'list' | 'create' | 'rename' | 'requestDelete' | 'delete' | 'cancelDelete'
+    kind?: WorkspaceArtifact['kind']
+    id?: string
+    title?: string
+    conversationAssetId?: string
+    requestId?: string
+    confirmed?: boolean
+}
+
+export type WorkspaceArtifactResult = {
+    artifacts: WorkspaceArtifact[]
+    artifact?: WorkspaceArtifact
+}
+
 export type Workspace = {
     workspaceId: string
     organizationId: string
@@ -2439,6 +2467,8 @@ export type AiInteractionChatSendMessagePayload = {
     sourceGenerationRequestId?: string
     mediaBranchCandidateSnapshot?: MediaBranchCandidateSnapshot
     mediaGenerationRequest?: AiInteractionMediaGenerationRequest
+    canvasId?: string
+    placementCanvasId?: string
     // Explicit composer context attached to this submitted turn.
     workspaceContextSnapshot?: WorkspaceContextSnapshot
     canvasVisibleArea?: {
@@ -2834,11 +2864,13 @@ type CanvasCollaborationAction =
 
 export type CanvasCollaborationRequest = CanvasCollaborationAction & {
     workspaceId: string
+    canvasId?: string
     sessionId: string
 }
 
 export type CanvasCollaborationEvent = {
     workspaceId: string
+    canvasId?: string
     mainCamera?: CanvasCollaborationMainCamera
     revision: number
     canvasRevision: number
@@ -2850,6 +2882,7 @@ export type CanvasCollaborationEvent = {
 
 export type CanvasCollaborationPresenceEvent = {
     workspaceId: string
+    canvasId?: string
     mainCamera?: CanvasCollaborationMainCamera
     presence: Omit<CanvasCollaborationPresence, keyof CanvasCollaborationComposerPresence> & {
         actorId: string
@@ -2860,6 +2893,7 @@ export type CanvasCollaborationPresenceEvent = {
 
 export type CanvasCollaborationComposerEvent = {
     workspaceId: string
+    canvasId?: string
     recipientActorId: string
     composerPresence: CanvasCollaborationComposerPresence & {
         actorId: string
@@ -2876,6 +2910,7 @@ export type CanvasCollaborationSnapshot = CanvasCollaborationEvent & {
 
 export type CanvasCollaborationPresenceAck = {
     workspaceId: string
+    canvasId?: string
     actorId: string
     presenceSequence: number
 }

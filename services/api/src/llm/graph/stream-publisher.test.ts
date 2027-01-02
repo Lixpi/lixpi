@@ -652,7 +652,7 @@ describe('StreamPublisher extraction progress', () => {
                 createdAt: 1,
             },
         } as const
-        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', failedGenerationRun)
+        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', failedGenerationRun, { placementCanvasId: 'canvas-1' })
 
         publisher.imageGenerationError('The selected provider rejected the request.')
         await flushPipelinePublishes()
@@ -695,7 +695,7 @@ describe('StreamPublisher extraction progress', () => {
             edgeSnapshots: [],
         } as any
         canvasProjectionMocks.settleFailedGeneratedMediaRunOnCanvas.mockResolvedValueOnce(failedGeometry)
-        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', failedGenerationRun)
+        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', failedGenerationRun, { placementCanvasId: 'canvas-1' })
 
         publisher.error('The reasoning provider could not prepare this media request.')
         await publisher.drainPendingWrites()
@@ -743,7 +743,7 @@ describe('StreamPublisher extraction progress', () => {
                 createdAt: 1,
             },
         } as const
-        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', cancelledRun)
+        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', cancelledRun, { placementCanvasId: 'canvas-1' })
 
         publisher.beginMediaGenerationRequestCancellation('request-1')
         publisher.imageGenerationError('Abort')
@@ -773,7 +773,7 @@ describe('StreamPublisher extraction progress', () => {
 
     it('deduplicates media request completion calls and avoids duplicate settle writes', async () => {
         const nats = makeFakeNats()
-        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic')
+        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', undefined, { placementCanvasId: 'canvas-1' })
 
         publisher.mediaLineagePlanned({ generationRequestId: 'request-1' } as any)
         publisher.completeKnownMediaGenerationRequests()
@@ -799,6 +799,7 @@ describe('StreamPublisher extraction progress', () => {
                         status: STREAM_STATUS.MEDIA_GENERATION_REQUEST_COMPLETE,
                         generationRequestId: 'request-1',
                     }),
+                    canvasId: 'canvas-1',
                     pipelineEventId: expect.any(String),
                     pipelineStreamSeq: expect.any(Number),
                 },
@@ -824,7 +825,7 @@ describe('StreamPublisher extraction progress', () => {
             callOrder.push('canvas-settle-end')
         })
 
-        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic')
+        const publisher = new StreamPublisher(nats.fake, 'ws1', 'thread1', 'Anthropic', undefined, { placementCanvasId: 'canvas-1' })
         publisher.mediaGenerationRequestComplete('request-2')
         await publisher.drainPendingWrites()
 
@@ -914,6 +915,7 @@ describe('StreamPublisher trace payloads', () => {
             'thread1',
             'Anthropic',
             generationRun,
+            { placementCanvasId: 'canvas-1' },
         )
         publisher.mediaBranchResolved({ resolved: true } as any)
         publisher.mediaLineagePlanned({ lineage: 'plan' } as any, {
@@ -983,7 +985,10 @@ describe('StreamPublisher trace payloads', () => {
             'thread1',
             'Anthropic',
             generationRun,
-            { assertCurrent },
+            {
+                assertCurrent,
+                placementCanvasId: 'canvas-1',
+            },
         )
         canvasProjectionMocks.upsertMediaLineagePlanToCanvas.mockImplementationOnce(async () => {
             markerStarted.resolve()

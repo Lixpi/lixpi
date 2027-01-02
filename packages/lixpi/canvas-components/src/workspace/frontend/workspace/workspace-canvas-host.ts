@@ -17,6 +17,9 @@ import {
     type CanvasGeometryUpdate,
     type LoadingStatus,
     type MediaGenerationRequest,
+    type WorkspaceArtifact,
+    type WorkspaceArtifactRequest,
+    type WorkspaceArtifactResult,
 } from '@lixpi/constants'
 import {
     type CapabilityArtifactFrontendRegistry,
@@ -80,7 +83,10 @@ export type WorkspaceCanvasAppearance = LixpiCanvasSettings & {
     videoControls: WorkspaceVideoControlsSettings
     helpTooltip: { interactiveHideDelayMs: number }
     dropdown: { styles: { popoverBoxShadow: string } }
-    aiPromptInput: { useShiftingGradientBackground: boolean }
+    aiPromptInput: {
+        useShiftingGradientBackground: boolean
+        useGlassBorder: boolean
+    }
     gradient: { styles: { shiftingColors: string[] } }
 }
 
@@ -209,6 +215,12 @@ export type WorkspaceCanvasHost = {
     generation: WorkspaceCanvasGenerationPorts
     conversations: WorkspaceConversationPorts
     workspace: {
+        artifacts?: (request: WorkspaceArtifactRequest) => Promise<WorkspaceArtifactResult>
+        activeArtifact?: () => WorkspaceArtifact | null
+        openArtifact?: (
+            workspaceId: string,
+            artifact: WorkspaceArtifact | null,
+        ) => Promise<void>
         organizationId: () => string
         userId: () => string
         loadingStatus: () => LoadingStatus

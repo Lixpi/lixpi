@@ -17,6 +17,7 @@ import {
 } from './freeformGradient.ts'
 
 export type ShiftingGradientColorSet = FreeformGradientHexColorSet
+export type ShiftingGradientMotion = 'step' | 'sweep'
 
 export type ShiftingGradientBackgroundOptions = {
     colors?: ShiftingGradientColorSet
@@ -40,6 +41,7 @@ type SubscribedCanvas = {
 const BITMAP_WIDTH = FreeformGradientRenderer.bitmapSize.width
 const BITMAP_HEIGHT = FreeformGradientRenderer.bitmapSize.height
 const ANIMATION_DURATION_MS = 500
+const SWEEP_DURATION_MS = 1200
 export const DEFAULT_SHIFTING_GRADIENT_COLORS: ShiftingGradientColorSet = ['#FFF5FA', '#F5EFF9', '#E6E9F6', '#F3E4F2']
 
 const createCanvasElement = (
@@ -53,6 +55,26 @@ const createCanvasElement = (
     return canvas
 }
 
+// Opposite anchors would meet in the middle if we interpolated their x and y directly.
+const sweepPoint = (
+    start: FreeformGradientPoint,
+    end: FreeformGradientPoint,
+    progress: number,
+): FreeformGradientPoint => {
+    const startAngle = Math.atan2(start.y - 0.5, start.x - 0.5)
+    const endAngle = Math.atan2(end.y - 0.5, end.x - 0.5)
+    const turn = 2 * Math.PI
+    const angle = startAngle + ((endAngle - startAngle + turn) % turn) * progress
+    const startRadius = Math.hypot(start.x - 0.5, start.y - 0.5)
+    const endRadius = Math.hypot(end.x - 0.5, end.y - 0.5)
+    const radius = startRadius + (endRadius - startRadius) * progress
+
+    return {
+        x: 0.5 + radius * Math.cos(angle),
+        y: 0.5 + radius * Math.sin(angle),
+    }
+}
+
 export class ShiftingGradientRenderer {
     private destroyed = false
     private patternRevision = 0
@@ -62,6 +84,9 @@ export class ShiftingGradientRenderer {
     private imageData: ImageData
     private subscribedCanvases: Map<HTMLCanvasElement, SubscribedCanvas> = new Map()
     private colors: FreeformGradientColor[]
+    private startPositions: FreeformGradientPoint[] = FreeformGradientRenderer.getPhasePositions(FreeformGradientRenderer.initialPhase)
+    private startColors: FreeformGradientColor[]
+    private motion: ShiftingGradientMotion = 'step'
     private currentPhase: number = FreeformGradientRenderer.initialPhase
     private animationProgress: number = 1
     private animationStartTime: number = 0
@@ -76,6 +101,7 @@ export class ShiftingGradientRenderer {
 
     constructor(colors: ShiftingGradientColorSet = DEFAULT_SHIFTING_GRADIENT_COLORS) {
         this.colors = FreeformGradientRenderer.parseHexColors(colors)
+        this.startColors = this.colors
         this.phaseTo = this.currentPhase
         this.phaseFrom = (this.phaseTo + 1) % FreeformGradientRenderer.phasePositions.length
 
@@ -183,12 +209,24 @@ export class ShiftingGradientRenderer {
         this.drawToCanvas(canvas, entry.ctx)
     }
 
-    nextPhase(): void {
+    nextPhase(motion: ShiftingGradientMotion = 'step'): void {
         if (this.destroyed)
             return
 
-        this.phaseTo = FreeformGradientRenderer.getPreviousPhase(this.currentPhase)
-        this.phaseFrom = (this.phaseTo + 1) % FreeformGradientRenderer.phasePositions.length
+        // A second trigger can arrive before the previous frame has settled.
+        this.startPositions = this.getInterpolatedPositions()
+        this.startColors = this.getInterpolatedColors()
+        this.motion = motion
+        this.phaseFrom = this.currentPhase
+
+        if (motion === 'sweep') {
+            const phaseCount = FreeformGradientRenderer.phasePositions.length
+            this.phaseTo = (this.phaseFrom + phaseCount / 2) % phaseCount
+            // Each anchor takes its neighbor's color as it moves, keeping the same palette.
+            this.colors = this.colors.map((_, index) => this.colors[(index + 1) % this.colors.length])
+        } else
+            this.phaseTo = FreeformGradientRenderer.getPreviousPhase(this.phaseFrom)
+
         this.currentPhase = this.phaseTo
         this.animationProgress = 0
         this.animationStartTime = performance.now()
@@ -210,8 +248,11 @@ export class ShiftingGradientRenderer {
 
             if (this.animationProgress < 1) {
                 const elapsed = performance.now() - this.animationStartTime
-                const rawProgress = Math.min(elapsed / ANIMATION_DURATION_MS, 1)
-                this.animationProgress = this.easingInterpolator(rawProgress)
+                const duration = this.motion === 'sweep' ? SWEEP_DURATION_MS : ANIMATION_DURATION_MS
+                const rawProgress = Math.min(elapsed / duration, 1)
+                this.animationProgress = this.motion === 'sweep'
+                    ? (1 - Math.cos(Math.PI * rawProgress)) / 2
+                    : this.easingInterpolator(rawProgress)
                 this.renderGradient()
             }
 
@@ -223,13 +264,46 @@ export class ShiftingGradientRenderer {
     }
 
     private getInterpolatedPositions(): FreeformGradientPoint[] {
-        const previous = FreeformGradientRenderer.getPhasePositions(this.phaseFrom)
+        const progress = this.animationProgress
         const current = FreeformGradientRenderer.getPhasePositions(this.currentPhase)
 
-        return previous.map(
-            (start, index) => ({
-                x: start.x + (current[index].x - start.x) * this.animationProgress,
-                y: start.y + (current[index].y - start.y) * this.animationProgress,
+        if (progress === 1)
+            return current
+
+        if (progress === 0)
+            return this.startPositions
+
+        return this.startPositions.map((start, index) => {
+            const end = current[index]
+
+            if (this.motion === 'sweep')
+                return sweepPoint(
+                    start,
+                    end,
+                    progress,
+                )
+
+            return {
+                x: start.x + (end.x - start.x) * progress,
+                y: start.y + (end.y - start.y) * progress,
+            }
+        })
+    }
+
+    private getInterpolatedColors(): FreeformGradientColor[] {
+        const progress = this.animationProgress
+
+        if (
+            progress === 1
+            || this.startColors === this.colors
+        )
+            return this.colors
+
+        return this.startColors.map(
+            (color, index) => ({
+                r: color.r + (this.colors[index].r - color.r) * progress,
+                g: color.g + (this.colors[index].g - color.g) * progress,
+                b: color.b + (this.colors[index].b - color.b) * progress,
             }),
         )
     }
@@ -237,7 +311,7 @@ export class ShiftingGradientRenderer {
     private renderGradient(): void {
         FreeformGradientRenderer.paintImageData(
             this.imageData,
-            this.colors,
+            this.getInterpolatedColors(),
             this.getInterpolatedPositions(),
         )
         this.offscreenCtx.putImageData(
@@ -542,10 +616,9 @@ export class ShiftingGradientBackground {
         }
     }
 
-    // Callers can pass this callback directly to controls.
-    triggerAnimation = (): void => {
+    triggerAnimation = (motion?: ShiftingGradientMotion): void => {
         if (!this.destroyed)
-            this.renderer.nextPhase()
+            this.renderer.nextPhase(motion)
     }
 
     destroy(): void {

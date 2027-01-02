@@ -10,12 +10,14 @@ import {
 } from '../slidingSwitch/index.ts'
 import {
     createTagPill,
+    type TagPillCloseVisibility,
     type TagPillRenderState,
 } from '../tagPill/index.ts'
 
 export type SlidingTabsSwitchTab<Value extends string = string> = {
     label: string
     value: Value
+    icon?: string
     closable?: boolean
     disabled?: boolean
     ariaLabel?: string
@@ -32,6 +34,7 @@ export type SlidingTabsSwitchConfig<Value extends string = string> = Partial<Sli
     selectedValue?: Value
     className?: string
     minTabWidth?: number
+    closeVisibility?: TagPillCloseVisibility
     transition?: Partial<SlidingSwitchTransitionConfig>
     activeTabBoxShadow?: string
     activeTabInsetShadow?: SlidingSwitchIndicatorInsetShadow
@@ -110,6 +113,7 @@ class SlidingTabsSwitch<Value extends string = string> implements SlidingTabsSwi
             selectedAriaAttribute: 'aria-selected',
             observeParentResize: true,
             renderOption: (optionParent, state) => {
+                const icon = this.config.tabs[state.index]?.icon
                 const pill = createTagPill(
                     optionParent,
                     {
@@ -119,12 +123,20 @@ class SlidingTabsSwitch<Value extends string = string> implements SlidingTabsSwi
                         width: state.width,
                         height: state.height,
                         label: state.option.label,
+                        icon,
+                        ...(icon ? {
+                            labelAlign: 'start',
+                            closePlacement: 'end',
+                            horizontalPadding: 10,
+                            iconSize: 15,
+                            iconGap: 6,
+                        } as const : {}),
                         selected: state.selected,
                         hovered: state.hovered,
                         disabled: state.disabled,
                         closable: state.closable,
                         surface: 'content',
-                        closeVisibility: 'hover',
+                        closeVisibility: this.config.closeVisibility ?? 'hover',
                         closeAriaLabel: state.option.closeAriaLabel,
                         onClose: (_id, event) => state.onClose(event),
                         ...this.optionAppearance(state),
@@ -204,6 +216,7 @@ class SlidingTabsSwitch<Value extends string = string> implements SlidingTabsSwi
 
         return {
             textColor: textColor ?? state.color,
+            iconColor: textColor ?? state.color,
             fontFamily: this.appearance.fontFamily ?? state.fontFamily,
             fontSize: this.appearance.fontSize ?? state.fontSize,
             fontWeight: this.appearance.fontWeight ?? state.fontWeight,

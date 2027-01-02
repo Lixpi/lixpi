@@ -93,13 +93,14 @@ const event = (type: string, overrides: Partial<CanvasMediaSegment> = {}): Canva
     return {
         type,
         workspaceId: 'workspace',
+        canvasId: 'canvas',
         conversationAssetId: 'thread',
         generationRun: run,
         ...overrides,
     }
 }
 const setup = (nodes: CanvasNode[] = [], sharedEvents?: CanvasGenerationEvents) => {
-    const events = sharedEvents ?? new CanvasGenerationEvents(error => callbackErrors.push(error))
+    const events = sharedEvents ?? new CanvasGenerationEvents(error => callbackErrors.push(error), () => 'canvas')
 
     if (!sharedEvents)
         ownedEvents.push(events)
@@ -419,7 +420,7 @@ describe('workspace generation handlers', () => {
     })
 
     it('removes its own subscriptions without interrupting another canvas sharing the event source', () => {
-        const events = new CanvasGenerationEvents(() => {})
+        const events = new CanvasGenerationEvents(() => {}, () => 'canvas')
         const first = setup([], events)
         const second = setup([], events)
         first.owner.destroy()

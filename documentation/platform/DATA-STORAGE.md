@@ -13,7 +13,7 @@ The active runtime has no document table, chat-thread table, media-library table
 
 | Record | Owns | Does not own |
 |---|---|---|
-| `Workspace` | Canvas viewport, node geometry, edges, panel tabs, local context chips | Titles, descriptors, bytes, document snapshots, Asset lifecycle |
+| `Workspace` | Conversations, artifact catalog, canvas graphs and panel state | Media bytes, document snapshots |
 | `Asset` | Stable identity, global title, scope, owner, optional media/document/lineage components, states, revision, edit lease | Binary bytes and large JSON documents |
 | `Asset-Meta` | Compact list projection ordered by `updatedAt` | ACLs, references, full documents, rendition maps |
 | `Asset-Search` | Thin scope/category/normalized-title autocomplete projection | Authorization, full Assets, conversation rows |
@@ -77,7 +77,7 @@ Each organization retains a canonical ProseMirror navigation document. Workspace
 | `Workspace-Tree-Locks` | `organizationId` | none | none |
 | `Workspaces-Access-List` | `userId` | `workspaceId` | LSI `createdAt`, LSI `updatedAt`, GSI `workspaceId-userId` (projection ALL) |
 
-`Workspace-Tree` holds five record shapes:
+`Workspace-Tree` stores navigation data and workspace artifacts.
 
 | Record | Partition | Sort key | Value |
 |---|---|---|---|
@@ -86,6 +86,9 @@ Each organization retains a canonical ProseMirror navigation document. Workspace
 | Mutation receipt | `ORG#<org>#NAVIGATION` | `MUTATION#<mutationId>` | Published revision reference, user id and SHA-256 request hash |
 | Authenticated navigation write admission | `USER#<userId>#NAVIGATION` | `WRITE_ADMISSION` | Next-admission timestamp, shared across organizations and API replicas |
 | Immutable document chunk | `ORG#<org>#NAVIGATION#REVISION#<revisionId>` | Eight-digit chunk ordinal | Total chunk count and text |
+| Artifact catalog | `WORKSPACE_ARTIFACTS#<workspaceId>` | `<id>` | Kind, title, timestamps, optional originating conversation and deletion state |
+| Content canvas | `ARTIFACTS#<workspaceId>` | `canvas#<canvasId>` | Workspace and organization IDs, graph and conditional revision |
+| Canvas room | `CANVAS#<workspaceId>` | `COLLABORATION#<canvasId>` | Participant presence, views and edit coordination |
 
 Document JSON is split into 32,000 UTF-16-character chunks, keeping even a worst-case UTF-8 chunk below the DynamoDB item limit. The repository writes chunks in batches of sixteen. A head points only to a complete revision. Historical revisions and unreferenced staged chunks are retained; automatic garbage collection is not implemented.
 
@@ -163,7 +166,7 @@ The model caps total Asset projection scopes at 32 so the authority mutation plu
 Reference keys are typed:
 
 - `catalog#<scope>#<scopeOwnerId>` keeps an Asset in a catalog.
-- `workspace#<workspaceId>` stores `nodeIds[]` and `surfaceIds[]` for that workspace.
+- `workspace#<workspaceId>` stores `nodeIds[]` and `surfaceIds[]` for that workspace. Canvas references use `<canvasId>#<nodeId>` in storage. Standalone documents use the surface `document#<assetId>`.
 
 Document and conversation surfaces use their existing typed IDs. A Capability Artifact uses `capabilityArtifact#<hostAssetId>` on every embedded Asset. Settlement reconciles these surfaces from the registered Artifact document; host deletion sweeps only that exact prefix. Maintenance treats the surface as live only while the host Artifact Asset remains live.
 
@@ -260,7 +263,7 @@ The API validates workspace access, uses the workspace’s organization, sniffs 
 
 ## Revision-2 portability
 
-Workspace archives contain `manifest.json` plus `blobs/<sha256>`. The manifest includes workspace state, recursively referenced Assets, target-workspace references, lineage, document pointers, rendition maps, and one entry per unique Blob hash.
+Workspace archives contain `manifest.json` plus `blobs/<sha256>`. The manifest includes workspace state, recursively referenced Assets, target-workspace references, lineage, document pointers, rendition maps, and one entry per unique Blob hash. The required `workspace.artifacts` array carries the workspace catalog and each named canvas graph. Standalone documents use their Asset IDs.
 
 Import validates the entire graph, every byte size, and every SHA-256 before writes. It generates new Asset IDs, remaps canvas/panel/lineage identities, rewrites and rehashes every ProseMirror snapshot containing Asset identities, assigns target-workspace ownership/scope, creates fresh owner ACL/catalog/reference rows, then replaces canvas state. Exported ACLs and external catalog grants are never imported.
 

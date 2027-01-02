@@ -34,16 +34,6 @@ const settings: WorkspaceCanvasControlsSettings & { insertionWidth: number } = {
             tagPillFontSize: 12,
             tagPillFontWeight: 500,
         },
-        styles: {
-            backdropFill: '#fff',
-            backdropFillOpaque: '#fff',
-        },
-    },
-    modelMenuHoverBackground: '#abc',
-    palette: {
-        steelBlue: '#5d656d',
-        nightBlue: '#42494f',
-        offWhite: '#f5f3f3',
     },
     insertionWidth: 320,
 }
@@ -266,16 +256,16 @@ afterEach(() => {
 })
 
 describe('workspace canvas surface', () => {
-    it('can omit both toolbars without removing the viewport or zoom indicator', () => {
+    it('creates the viewport without any floating tools or prompt control mounts', () => {
         const view = setup()
-        const owner = view.mount({ showToolbars: false })
+        const owner = view.mount()
         expect(owner.el.querySelector('[aria-label="New Document"]')).toBeNull()
         expect(owner.el.querySelector('[aria-label="Add Image"]')).toBeNull()
         expect(owner.el.querySelector('.workspace-zoom-indicator')).not.toBeNull()
         expect(owner.el.querySelector('.workspace-viewport-mount')).not.toBeNull()
-        expect(view.callbacks().conversationControls).toBeUndefined()
-        expect(owner.el.contains(view.callbacks().mediaModeSwitchMountEl)).toBe(false)
-        expect(owner.el.contains(view.callbacks().modelMenuControlMountEl)).toBe(false)
+        expect(view.callbacks()).not.toHaveProperty('conversationControls')
+        expect(view.callbacks()).not.toHaveProperty('mediaModeSwitchMountEl')
+        expect(view.callbacks()).not.toHaveProperty('modelMenuControlMountEl')
     })
 
     it('renders only the loaded route workspace and releases its viewport lease on navigation', () => {
@@ -507,15 +497,15 @@ describe('workspace canvas surface', () => {
         const view = setup({
             configure: ports => void (ports.ingest.createDocument = () => creation.promise),
         })
-        const owner = view.mount()
-        owner.el.querySelector<HTMLButtonElement>('[aria-label="New Document"]')!.click()
+        view.mount()
+        const pending = view.callbacks().onCreateCanvasDocument!('Trace')
         view.change({ loadingStatus: LoadingStatus.loading })
         view.change({
             loadingStatus: LoadingStatus.success,
             canvasState: canvas(),
         })
         creation.resolve({ assetId: 'late' })
-        await vi.advanceTimersByTimeAsync(0)
+        await pending
         expect(view.ports.membership.attach).not.toHaveBeenCalled()
         expect(view.renderer.commitTransientCanvasState).not.toHaveBeenCalled()
     })
@@ -566,26 +556,25 @@ describe('workspace canvas surface', () => {
         expect(view.renderer.commitTransientCanvasState).not.toHaveBeenCalled()
     })
 
-    it('keeps upload placeholders transient without scheduling persistent geometry writes', async () => {
-        const pending = deferred<null>()
+    it('uploads chat attachments without creating canvas placeholders or writing geometry', async () => {
         const view = setup({
             configure: ports => {
-                ports.ingest.uploadFile = async request => {
-                    request.onStart()
-
-                    return await pending.promise
-                }
+                ports.ingest.uploadFile = async () => ({
+                    assetId: 'image',
+                    kind: 'image',
+                })
             },
         })
-        const owner = view.mount()
-        const input = owner.el.querySelector<HTMLInputElement>('input[type="file"]')!
-        Object.defineProperty(input, 'files', { value: [new File(['x'], 'image.png', { type: 'image/png' })] })
-        input.dispatchEvent(new Event('change'))
-        expect(view.ports.publishTransient).toHaveBeenCalledWith('a', expect.objectContaining({ nodes: [expect.objectContaining({ type: 'operationStatus' })] }))
+        view.mount()
+        const upload = view.callbacks().uploadConversationFile!
+        const file = new File(['x'], 'image.png', { type: 'image/png' })
+        const reply = await upload(file, {
+            conversationAssetId: 'chat',
+            interruptId: 'interrupt',
+        })
+        expect(reply).toEqual({ assetId: 'image' })
+        expect(view.ports.publishTransient).not.toHaveBeenCalled()
         expect(view.save).not.toHaveBeenCalled()
-        owner.destroy()
-        pending.resolve(null)
-        await vi.advanceTimersByTimeAsync(0)
     })
 
     it('flushes the trailing viewport with final renderer geometry during disposal', async () => {

@@ -2,7 +2,6 @@ import {
     LoadingStatus,
     type CanvasCollaborationEvent,
 } from '@lixpi/constants'
-import { lixpiPalette as colorPalette } from '@lixpi/themes'
 import {
     WorkspaceCanvasSurface,
     createWorkspaceCanvas,
@@ -240,8 +239,6 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
         return new WorkspaceCanvasSurface(
             {
                 panel: settings.rightSidePanel,
-                modelMenuHoverBackground: settings.aiPromptInput.modelMenu.styles.triggerActiveBackground,
-                palette: colorPalette,
                 insertionWidth: settings.mediaNode.image.defaultInsertionWidth,
             },
             {
@@ -283,6 +280,9 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
                     },
                 },
                 readSnapshot: () => ({
+                    canvasId: host.conversations.activeArtifact?.(
+                        workspaceStore.getData('workspaceId'),
+                    ).canvasId ?? null,
                     workspaceId: String(router.getCurrentRoute().routeParams.workspaceId ?? ''),
                     loadedWorkspaceId: workspaceStore.getData('workspaceId'),
                     organizationId: String(workspaceStore.getData('organizationId') ?? ''),
@@ -328,8 +328,14 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
                     cameraStorageKey: (workspaceId: string) => `lixpi:canvas-camera:${auth.userStore.getData('userId')}:${workspaceId}`,
                 } : {}),
                 membership: {
-                    attach: request => assetService.attach(request),
-                    detach: request => assetService.detach(request),
+                    attach: request => assetService.attach({
+                        ...request,
+                        canvasId: host.conversations.activeArtifact?.(request.workspaceId).canvasId,
+                    }),
+                    detach: request => assetService.detach({
+                        ...request,
+                        canvasId: host.conversations.activeArtifact?.(request.workspaceId).canvasId,
+                    }),
                     now: Date.now,
                 },
                 ingest: {
@@ -375,7 +381,6 @@ class WorkspaceCanvasView implements WorkspaceCanvasViewInstance {
                 createRenderer: options => createWorkspaceCanvas(options, host),
                 reportError: (message, error) => console.error(message, error),
             },
-            { showToolbars: false },
         )
     }
 

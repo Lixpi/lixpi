@@ -28,6 +28,44 @@ afterEach(() => {
 })
 
 describe('conversation drafts through the native prompt editor', () => {
+    it('mounts the workspace prompt without constructing media or model controls', () => {
+        const environment = createWebUiEditorEnvironment({} as never, {
+            getTokenSilently: async () => 'token-1',
+            userStore: { getData: () => 'user' },
+        } as never)
+        const createModeSwitch = vi.spyOn(environment.services.promptControls, 'createMediaModeSwitch')
+        const createModelMenu = vi.spyOn(environment.services.promptControls, 'createModelMenuTrigger')
+        const createModelMatrix = vi.spyOn(environment.services.modelControls, 'createMediaGenerationConfigMatrixView')
+        const composer = new WorkspacePromptComposer({
+            document,
+            workspaceId: 'workspace',
+            userId: 'user',
+            storage: {
+                getItem: () => null,
+                setItem: () => {},
+            },
+            appearance: {
+                popoverBoxShadow: '',
+                useShiftingGradientBackground: false,
+                gradientColors: [],
+            },
+            mountContextTray: () => ({
+                element: document.createElement('div'),
+                destroy: () => {},
+            }),
+            mountEditor: createPromptComposerEditorPort({ environment }),
+            onSubmit: vi.fn(),
+        })
+        composers.push(composer)
+        document.body.append(composer.element)
+
+        expect(composer.element.querySelector('.ai-prompt-input-controls button')).toBeInstanceOf(HTMLButtonElement)
+        expect(composer.element.querySelector('.ai-prompt-media-mode-switch, .ai-prompt-model-menu-trigger')).toBeNull()
+        expect(createModeSwitch).not.toHaveBeenCalled()
+        expect(createModelMenu).not.toHaveBeenCalled()
+        expect(createModelMatrix).not.toHaveBeenCalled()
+    })
+
     it('restores independent drafts after a rejected submission in the same expanded native editor', async () => {
         const stored = new Map<string, string>()
         let controller!: WorkspaceConversationController

@@ -14,7 +14,7 @@ import {
 } from './workspace-canvas-selection.ts'
 
 describe('WorkspaceCanvasSelection', () => {
-    it('filters missing nodes and reflects single-node selection in DOM and media ports', () => {
+    const fixture = () => {
         const pane = document.createElement('div')
         const viewport = document.createElement('div')
         const nodeElement = document.createElement('div')
@@ -54,6 +54,10 @@ describe('WorkspaceCanvasSelection', () => {
             },
         }
         const setSelectedImageNodes = vi.fn()
+        const setMarqueeRect = vi.fn()
+        const setMarquee = vi.fn()
+        const getHealth = vi.fn(() => 'initializing')
+        let marquee!: Parameters<WorkspaceCanvasSelectionPorts['runtime']['installMarquee']>[0]
         const showNode = vi.fn()
         const state = {
             nodes: [{
@@ -83,26 +87,27 @@ describe('WorkspaceCanvasSelection', () => {
                 selection,
                 installSelectionOverlay: () => ({
                     setGroup: vi.fn(),
-                    setMarquee: vi.fn(),
+                    setMarquee,
                     reset: vi.fn(),
                     contains: () => false,
                 }),
-                installMarquee: () => ({
-                    active: false,
-                    bounds: null,
-                    cancel: vi.fn(),
-                }),
+                installMarquee: options => {
+                    marquee = options
+
+                    return {
+                        active: false,
+                        bounds: null,
+                        cancel: vi.fn(),
+                    }
+                },
             },
             media: {
                 setSelectedImageNodes,
                 setSelectionOverlayBounds: vi.fn(),
-                setMarqueeRect: vi.fn(),
+                setMarqueeRect,
+                getHealth,
             },
             layers: { bringToFront: vi.fn() },
-            marqueeStyle: {
-                borderColor: 'red',
-                backgroundColor: 'blue',
-            },
             getState: () => state,
             getNodeWorldPosition: node => node.position,
             getNodeGeometryOverride: () => undefined,
@@ -121,6 +126,58 @@ describe('WorkspaceCanvasSelection', () => {
             },
         } as WorkspaceCanvasSelectionPorts)
 
+        return {
+            owner,
+            nodeElement,
+            setSelectedImageNodes,
+            showNode,
+            getHealth,
+            marquee,
+            setMarqueeRect,
+            setMarquee,
+        }
+    }
+
+    it('draws a single marquee when the renderer starts or becomes unavailable during a drag', () => {
+        const {
+            getHealth,
+            marquee,
+            setMarqueeRect,
+            setMarquee,
+        } = fixture()
+        const bounds = {
+            x: 2,
+            y: 3,
+            width: 80,
+            height: 60,
+        }
+        marquee.onStart()
+        marquee.onChange(bounds)
+        expect(setMarqueeRect).toHaveBeenLastCalledWith(null)
+        expect(setMarquee).toHaveBeenLastCalledWith(bounds)
+
+        getHealth.mockReturnValue('ready')
+        marquee.onChange(bounds)
+        expect(setMarqueeRect).toHaveBeenLastCalledWith(bounds)
+        expect(setMarquee).toHaveBeenLastCalledWith(null)
+
+        getHealth.mockReturnValue('failed')
+        marquee.onChange(bounds)
+        expect(setMarqueeRect).toHaveBeenLastCalledWith(null)
+        expect(setMarquee).toHaveBeenLastCalledWith(bounds)
+
+        marquee.onEnd(true)
+        expect(setMarqueeRect).toHaveBeenLastCalledWith(null)
+        expect(setMarquee).toHaveBeenLastCalledWith(null)
+    })
+
+    it('filters missing nodes and reflects single-node selection in DOM and media ports', () => {
+        const {
+            owner,
+            nodeElement,
+            setSelectedImageNodes,
+            showNode,
+        } = fixture()
         owner.setNodes(new Set([
             'missing',
             'image-1',

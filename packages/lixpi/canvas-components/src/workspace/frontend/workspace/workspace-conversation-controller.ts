@@ -36,6 +36,7 @@ import {
 } from './workspace-agent-configuration.ts'
 
 export type WorkspaceConversationPorts = {
+    activeArtifact?: (workspaceId: string) => Pick<ConversationSubmitRequest, 'canvasId' | 'documentId'>
     session?: WorkspaceConversationSessionPorts
     agentConfiguration?: WorkspaceAgentConfigurationPorts
     agentHarnessInventory?: () => Promise<AgentHarnessInventoryEntry[]>
@@ -490,6 +491,7 @@ export class WorkspaceConversationController {
             throw new Error(this.error)
         }
 
+        const target = this.ports.activeArtifact?.(this.workspaceId)
         this.submitting = true
         this.error = ''
         this.emit()
@@ -542,6 +544,7 @@ export class WorkspaceConversationController {
                 : selectedRecipient
             const request: ConversationSubmitRequest = {
                 protocolVersion: 1,
+                ...target,
                 workspaceId: this.workspaceId,
                 conversationAssetId,
                 clientMessageId: this.createId(),
@@ -555,6 +558,8 @@ export class WorkspaceConversationController {
             const previous = this.pendingSubmission
             this.pendingSubmission = previous
                 && previous.conversationAssetId === conversationAssetId
+                && previous.canvasId === request.canvasId
+                && previous.documentId === request.documentId
                 && JSON.stringify(previous.fragment) === JSON.stringify(fragment)
                 && previous.interruptId === request.interruptId
                 && previous.recipientParticipantId === request.recipientParticipantId

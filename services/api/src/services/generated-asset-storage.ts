@@ -745,7 +745,7 @@ export const attachGeneratedAssetNode = async ({
     generationRun: MediaGenerationRunMeta
     conversationAssetId: string
     assertCurrent?: GeneratedAssetPublicationCheck
-}): Promise<CanvasGeometryUpdate> => {
+}): Promise<CanvasGeometryUpdate | null> => {
     const maxAttempts = 5
     let lastError: unknown
 
@@ -761,8 +761,12 @@ export const attachGeneratedAssetNode = async ({
             userId,
         })
 
-        if ('error' in workspace)
+        if ('error' in workspace) {
+            if (workspace.error === 'NOT_FOUND')
+                return null
+
             throw new Error(workspace.error)
+        }
 
         const projection = projectGeneratedAssetNode({
             canvasState: workspace.canvasState,
@@ -788,6 +792,7 @@ export const attachGeneratedAssetNode = async ({
             && existingProjectedNode.generatedBy?.generationRequestId === generationRun.generationRequestId
         ) {
             return buildAssetCanvasGeometryUpdate({
+                workspaceId,
                 state: workspace.canvasState,
                 layoutRevision: persistedCanvasRevision,
                 generationRequestId: generationRun.generationRequestId,
@@ -827,6 +832,7 @@ export const attachGeneratedAssetNode = async ({
                 throw new Error(attached.error)
 
             return buildAssetCanvasGeometryUpdate({
+                workspaceId,
                 state: projection.canvasState,
                 layoutRevision: canvasStateUpdatedAt,
                 generationRequestId: generationRun.generationRequestId,

@@ -24,6 +24,7 @@ import MediaGenerationRequestModel from '../../models/media-generation-request.t
 import AssetSubjectIdentityService from '../../services/asset-subject-identity-service.ts'
 import { MediaGenerationRequestEventLog } from '../../services/media-generation-request-event-log.ts'
 import { updateMediaGenerationOperationNode } from '../../services/media-generation-operation-projection.ts'
+import { withMediaGenerationCanvas } from '../../services/media-generation-placement.ts'
 import { getAgentRunnerCustomerId } from '../../services/account-orchestration-options.ts'
 import { AccountRequestContext } from '../../services/account-request-context.ts'
 import { RunnerAccountIdentity } from '../../services/runner-account-identity.ts'
@@ -327,14 +328,17 @@ export class ProviderVerificationCoordinator {
             request: next,
             expectedRevision: authorized.revision,
         })
-        await updateMediaGenerationOperationNode({
-            workspaceId,
-            operationNodeId: run.operationNodeId,
-            status: 'action-required',
-            message: 'BytePlus requires identity verification for this reference.',
-            requestRevision: next.revision,
-            verificationAssetId: assetId,
-        })
+        await withMediaGenerationCanvas(
+            next,
+            () => updateMediaGenerationOperationNode({
+                workspaceId,
+                operationNodeId: run.operationNodeId,
+                status: 'action-required',
+                message: 'BytePlus requires identity verification for this reference.',
+                requestRevision: next.revision,
+                verificationAssetId: assetId,
+            }),
+        )
         await MediaGenerationRequestEventLog.fromSingleton().append({
             userId,
             workspaceId,
@@ -569,20 +573,23 @@ export class ProviderVerificationCoordinator {
             expectedRevision: authorized.revision,
         })
         const resumedRun = next.runs.find(run => run.generationRun === session.generationRun)!
-        await updateMediaGenerationOperationNode({
-            workspaceId: state.workspaceId,
-            operationNodeId: resumedRun.operationNodeId,
-            status: remainingVerificationAssetIds.length > 0 ? 'action-required' : 'in-progress',
-            message: remainingVerificationAssetIds.length > 0
-                ? 'BytePlus requires identity verification for another reference.'
-                : 'Verification completed. Resuming the media request.',
-            requestRevision: next.revision,
-            ...(remainingVerificationAssetIds[0]
-                ? {
-                    verificationAssetId: remainingVerificationAssetIds[0],
-                }
-                : { clearAction: true }),
-        })
+        await withMediaGenerationCanvas(
+            next,
+            () => updateMediaGenerationOperationNode({
+                workspaceId: state.workspaceId,
+                operationNodeId: resumedRun.operationNodeId,
+                status: remainingVerificationAssetIds.length > 0 ? 'action-required' : 'in-progress',
+                message: remainingVerificationAssetIds.length > 0
+                    ? 'BytePlus requires identity verification for another reference.'
+                    : 'Verification completed. Resuming the media request.',
+                requestRevision: next.revision,
+                ...(remainingVerificationAssetIds[0]
+                    ? {
+                        verificationAssetId: remainingVerificationAssetIds[0],
+                    }
+                    : { clearAction: true }),
+            }),
+        )
         await MediaGenerationRequestEventLog.fromSingleton().append({
             userId,
             workspaceId: state.workspaceId,

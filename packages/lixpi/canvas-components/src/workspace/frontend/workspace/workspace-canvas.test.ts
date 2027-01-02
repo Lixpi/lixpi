@@ -13,6 +13,7 @@ import {
     type ConversationSnapshot,
     type CanvasState,
     type WorkspaceAgentConfigurationState,
+    type WorkspaceArtifact,
 } from '@lixpi/constants'
 import {
     type EngineMedia,
@@ -192,7 +193,9 @@ const fixture = (overrides: Partial<WorkspaceCanvasHost> = {}, optionOverrides: 
     const paneEl = document.createElement('div')
     const viewportEl = document.createElement('div')
     paneEl.append(viewportEl)
-    document.body.append(paneEl)
+    const workspaceRoot = document.createElement('div')
+    workspaceRoot.append(paneEl)
+    document.body.append(workspaceRoot)
     const settings = {
         ...createLixpiCanvasSettings(),
         aiChatThread: {
@@ -231,7 +234,10 @@ const fixture = (overrides: Partial<WorkspaceCanvasHost> = {}, optionOverrides: 
         videoControls: {},
         helpTooltip: { interactiveHideDelayMs: 0 },
         dropdown: { styles: { popoverBoxShadow: '' } },
-        aiPromptInput: { useShiftingGradientBackground: false },
+        aiPromptInput: {
+            useShiftingGradientBackground: false,
+            useGlassBorder: false,
+        },
         gradient: { styles: { shiftingColors: [] } },
     } as WorkspaceCanvasHost['settings']
     settings.canvasControls.glassBorder.enabled = false
@@ -397,8 +403,6 @@ const fixture = (overrides: Partial<WorkspaceCanvasHost> = {}, optionOverrides: 
     const options: WorkspaceCanvasOptions = {
         paneEl,
         viewportEl,
-        mediaModeSwitchMountEl: document.createElement('div'),
-        modelMenuControlMountEl: document.createElement('div'),
         workspaceId: 'first',
         canvasState: state(),
         documents: [],
@@ -450,6 +454,46 @@ afterEach(() => {
 })
 
 describe('LixpiWorkspaceCanvas composition', () => {
+    it('keeps the docked catalog and its scroll position when the canvas scene changes', async () => {
+        const canvas: WorkspaceArtifact = {
+            kind: 'canvas',
+            id: 'training',
+            title: 'Training',
+            createdAt: 1,
+            updatedAt: 1,
+        }
+        const canvasState: CanvasState = {
+            ...state(),
+            aiChatPanel: {
+                isOpen: true,
+                topLevelMode: 'artifacts',
+                contextChips: [],
+            },
+        }
+        let active: WorkspaceArtifact | null = null
+        const f = fixture({}, { canvasState }, host => {
+            host.workspace.artifacts = async () => ({ artifacts: [canvas] })
+            host.workspace.activeArtifact = () => active
+            host.workspace.openArtifact = async (_workspaceId, item) => {
+                active = item
+                f.owner.render(canvasState, [], [], 'first')
+            }
+        })
+        await vi.advanceTimersByTimeAsync(1)
+        const root = f.paneEl.parentElement!
+        const list = root.querySelector<HTMLElement>('.workspace-browser-list')!
+        const row = list.querySelector<HTMLButtonElement>('.workspace-browser-open')!
+        list.scrollTop = 100
+        row.click()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(root.dataset.artifactKind).toBe('canvas')
+        expect(root.dataset.artifactOpen).toBe('true')
+        expect(f.owner.getCanvasState()?.aiChatPanel?.isOpen).toBe(true)
+        expect(root.querySelector('.workspace-browser-list')).toBe(list)
+        expect(list.scrollTop).toBe(100)
+        expect(row.getAttribute('aria-current')).toBe('true')
+    })
+
     it('switches prompt drafts through the workspace callback when the picker changes conversation', async () => {
         const stored = new Map<string, string>()
         const snapshot = (conversationAssetId: string): ConversationSnapshot => ({
@@ -515,7 +559,7 @@ describe('LixpiWorkspaceCanvas composition', () => {
         })
         await vi.advanceTimersByTimeAsync(1)
         f.owner.render(state(), [], [])
-        const panel = f.paneEl.querySelector('.workspace-conversation-panel')!
+        const panel = f.paneEl.parentElement!.querySelector('.workspace-conversation-panel')!
         const create = panel.querySelector<HTMLButtonElement>('[aria-label="New conversation"]')!
         create.click()
         await vi.advanceTimersByTimeAsync(1)
@@ -680,7 +724,7 @@ describe('LixpiWorkspaceCanvas composition', () => {
             workspaceId: 'first',
             threadId: 'conversation',
         }))
-        expect(f.paneEl.querySelector('.workspace-conversation-messages article')).toBeNull()
+        expect(f.paneEl.parentElement!.querySelector('.workspace-conversation-messages article')).toBeNull()
         expect(f.host.editors.createConversation).toHaveBeenCalledOnce()
         expect(snapshot.settings.models.imageModelIds).toEqual(['test:image'])
     })
@@ -937,7 +981,7 @@ describe('workspace presentation flags', () => {
             cancel: vi.fn(),
         }
         const main = fixture({}, {}, host => void (host.conversations.agentConfiguration = ports))
-        const footer = main.paneEl.querySelector<HTMLElement>('.workspace-canvas-global-composer .workspace-composer-actions')!
+        const footer = main.paneEl.parentElement!.querySelector<HTMLElement>('.workspace-canvas-global-composer .workspace-composer-actions')!
         const selector = footer.querySelector<HTMLElement>('.workspace-workflow-selector')!
         expect(selector.closest('[hidden]')).toBeNull()
         expect(footer.lastElementChild).toBe(selector)
@@ -1119,8 +1163,8 @@ describe('workspace presentation flags', () => {
         const f = fixture({}, {}, host => void (host.editors.createPrompt = createPrompt))
 
         expect(createPrompt).toHaveBeenCalledOnce()
-        expect(f.paneEl.querySelector('.workspace-canvas-global-composer-host')).not.toBeNull()
-        expect(f.paneEl.querySelector('.workspace-conversation-panel')).not.toBeNull()
+        expect(f.paneEl.parentElement!.querySelector('.workspace-canvas-global-composer-host')).not.toBeNull()
+        expect(f.paneEl.parentElement!.querySelector('.workspace-conversation-panel')).not.toBeNull()
         f.owner.destroy()
         expect(f.releaseCommand).toHaveBeenCalledOnce()
     })
@@ -1141,8 +1185,8 @@ describe('workspace presentation flags', () => {
         expect(createConversation).not.toHaveBeenCalled()
         expect(f.host.conversations.list).not.toHaveBeenCalled()
         expect(f.host.conversations.subscribe).not.toHaveBeenCalled()
-        expect(f.paneEl.querySelector('.workspace-canvas-global-composer-host')).toBeNull()
-        expect(f.paneEl.querySelector('.workspace-conversation-panel')).toBeNull()
+        expect(f.paneEl.parentElement!.querySelector('.workspace-canvas-global-composer-host')).toBeNull()
+        expect(f.paneEl.parentElement!.querySelector('.workspace-conversation-panel')).toBeNull()
         expect(f.releaseCommand).not.toHaveBeenCalled()
 
         expect(() => {
@@ -1184,8 +1228,8 @@ describe('workspace presentation flags', () => {
             sidePanel: false,
         }, host => void (host.editors.createConversation = createConversation))
         expect(createConversation).toHaveBeenCalledOnce()
-        expect(conversationOnly.paneEl.querySelector('.workspace-canvas-global-composer-host')).toBeNull()
-        expect(conversationOnly.paneEl.querySelector('.workspace-conversation-panel')).not.toBeNull()
+        expect(conversationOnly.paneEl.parentElement!.querySelector('.workspace-canvas-global-composer-host')).toBeNull()
+        expect(conversationOnly.paneEl.parentElement!.querySelector('.workspace-conversation-panel')).not.toBeNull()
         expect(conversationOnly.host.conversations.list).toHaveBeenCalledOnce()
     })
 })

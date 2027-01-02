@@ -15,7 +15,10 @@ import {
     type LixpiCanvasSettings,
 } from './types.ts'
 
-export const createLixpiCanvasSettings = (palette: Partial<LixpiCanvasPalette> = {}): LixpiCanvasSettings => {
+export const createLixpiCanvasSettings = (
+    palette: Partial<LixpiCanvasPalette> = {},
+    selection = lixpiLightTheme.components.canvasSelection,
+): LixpiCanvasSettings => {
     const canvasPalette: LixpiCanvasPalette = {
         steelBlue: lixpiLightTheme.text.muted,
         offWhite: lixpiLightTheme.accent.foreground,
@@ -66,13 +69,13 @@ export const createLixpiCanvasSettings = (palette: Partial<LixpiCanvasPalette> =
         selection: {
             styles: {
                 // Border color for the drag-to-select marquee rectangle.
-                marqueeBorderColor: 'rgba(176, 173, 224, 0.88)',
+                marqueeBorderColor: selection.border,
                 // Fill color for the drag-to-select marquee rectangle.
-                marqueeBackgroundColor: 'rgba(230, 233, 246, 0.38)',
+                marqueeBackgroundColor: selection.fill,
                 // Border color for the persistent multi-selection overlay.
-                overlayBorderColor: 'rgba(197, 192, 238, 0.62)',
+                overlayBorderColor: selection.overlayBorder,
                 // Fill color for the persistent multi-selection overlay.
-                overlayBackgroundColor: 'rgba(230, 233, 246, 0.42)',
+                overlayBackgroundColor: selection.overlayFill,
             },
         },
 

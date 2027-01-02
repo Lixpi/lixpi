@@ -9,6 +9,7 @@ import {
     type ConversationFailure,
     type ConversationSourceSnapshot,
     type ConversationResponseMetadata,
+    type ConversationTurn,
 } from './agent-conversation.ts'
 import {
     type AgentPrivateSandboxOperation,
@@ -737,15 +738,19 @@ export type ConversationNativeQuotaExhaustion = {
 
 export type ConversationParticipantDeliveryReference = Pick<ConversationSourceSnapshot, 'assetId' | 'role' | 'revision'> & { referenceId: number }
 
+export type ConversationArtifactTargets = Pick<ConversationTurn, 'canvasId' | 'documentId'>
+
 export type ConversationParticipantDeliveryContent =
     | {
         kind: 'deliver-message'
         instruction: string
         references: ConversationParticipantDeliveryReference[]
+        artifactTargets?: ConversationArtifactTargets
     }
     | {
         kind: 'deliver-task' | 'steer'
         instruction: string
+        artifactTargets?: ConversationArtifactTargets
     }
     | {
         kind: 'interrupt'

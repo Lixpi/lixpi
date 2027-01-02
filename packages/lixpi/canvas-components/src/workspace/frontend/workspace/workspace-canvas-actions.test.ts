@@ -57,7 +57,6 @@ const setup = (overrides: Partial<WorkspaceCanvasActionsPorts> = {}) => {
         prepareInsertion: vi.fn(() => state),
         commitDocument: vi.fn(),
         commitMedia: vi.fn(),
-        closeUploadMenu: vi.fn(),
         reportError: vi.fn(),
         ...overrides,
     }
@@ -169,7 +168,7 @@ describe('workspace canvas actions', () => {
         expect(ports.attach).not.toHaveBeenCalled()
     })
 
-    it('imports trimmed URLs, names their placeholder and closes the menu on success', async () => {
+    it('imports trimmed URLs and names their placeholder', async () => {
         const {
             owner,
             ports,
@@ -180,7 +179,6 @@ describe('workspace canvas actions', () => {
             url: 'https://example.test/path/image.png',
         }))
         expect(ports.insertPlaceholder).toHaveBeenCalledWith(expect.objectContaining({ title: 'image.png' }))
-        expect(ports.closeUploadMenu).toHaveBeenCalledOnce()
         expect(ports.commitMedia).toHaveBeenCalledOnce()
     })
 
@@ -238,7 +236,7 @@ describe('workspace canvas actions', () => {
 
             return request.prepare()
         })
-        await fixture.owner.createDocument()
+        await expect(fixture.owner.createDocument()).rejects.toThrow('WORKSPACE_CHANGED_DURING_CANVAS_MUTATION')
         expect(fixture.ports.prepareInsertion).not.toHaveBeenCalled()
         expect(fixture.ports.commitDocument).not.toHaveBeenCalled()
         expect(fixture.ports.reportError).toHaveBeenCalledWith('Error creating document:', expect.objectContaining({ message: 'WORKSPACE_CHANGED_DURING_CANVAS_MUTATION' }))

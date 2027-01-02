@@ -39,7 +39,9 @@ Small bitmap generation limits pixel work, but neither a fixed frame rate nor a 
 
 A background owns a renderer unless the caller explicitly supplies one. Equal palettes do not imply shared state. To synchronize several backgrounds and share bitmap work, pass the same renderer and keep its lifetime in a common owner.
 
-`subscribe(canvas)` registers a destination and draws immediately; `unsubscribe(canvas)` releases that subscriber. Visibility controls whether it receives updates. The background wrapper observes intersection, and explicit users can call `setVisibility`. `nextPhase()` starts the next transition, using the shared shifting curve and the renderer's transition duration.
+`subscribe(canvas)` registers a destination and draws immediately; `unsubscribe(canvas)` releases that subscriber. Visibility controls whether it receives updates. The background wrapper observes intersection, and explicit users can call `setVisibility`. `nextPhase()` moves each anchor one position in 500 ms using the shared shifting curve.
+
+`triggerAnimation('sweep')` calls `nextPhase('sweep')` on the renderer. Over 1.2 seconds each anchor follows a clockwise half circle and blends into its neighbor’s color. The motion eases in and out. If another transition starts before the first finishes, it picks up the positions and colors from the last rendered frame.
 
 The renderer keeps its bitmap visible during CSS resize and redraws immediately after a backing-store resize. Destroying one background must not dispose a renderer borrowed by another. Destroying the renderer cancels animation and pending pattern loads.
 

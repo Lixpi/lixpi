@@ -13,8 +13,15 @@ import {
     type Node as ProseMirrorNode,
 } from 'prosemirror-model'
 import { aiPromptInputNodeType } from '@lixpi/prosemirror'
-import { PromptInputSurface, renderModelMenuTriggerSummary } from '@lixpi/prosemirror/frontend/editor'
-import { applyAiModelMenuStyleSettings, settings } from '@lixpi/canvas-components/workspace/settings'
+import {
+    PromptInputSurface,
+    renderModelMenuTriggerSummary,
+    type PromptComposerHandle,
+} from '@lixpi/prosemirror/frontend/editor'
+import {
+    applyAiModelMenuStyleSettings,
+    settings,
+} from '@lixpi/canvas-components/workspace/settings'
 import { documentationDocumentKinds } from './document-kinds.ts'
 import { createCodeBlockPlugin } from '@lixpi/prosemirror/frontend/code-block'
 import {
@@ -48,8 +55,6 @@ import {
     PromptControlPortalScope,
     type PromptComposerEditorRequest,
     type PromptMediaMode,
-    type PromptMediaModeSwitch,
-    type PromptModelMenuTrigger,
 } from '@lixpi/canvas-components/workspace/composer'
 import {
     type CanvasConversationEditorMount,
@@ -279,24 +284,28 @@ class FixturePromptNodeView {
     }
 }
 
-export class FixturePromptEditor {
+type FixturePromptControlMounts = {
+    mountMediaModeSwitch: (element: HTMLElement) => void
+    mountModelMenuControl: (element: HTMLElement) => void
+}
+
+type FixturePromptEditorIntegration = WorkspacePromptEditorIntegration & {
+    mediaControls?: FixturePromptControlMounts
+}
+
+export class FixturePromptEditor implements PromptComposerHandle {
     readonly editorView: EditorView
     private readonly editor: FixtureEditor
     private readonly lifetime = new Lifetime()
-    private readonly modeSwitch: PromptMediaModeSwitch
-    private readonly modelTrigger: PromptModelMenuTrigger
-    private readonly menu: BubbleMenu
-    private readonly dropdowns = new Map<FixtureModelKind, SlidingDropdownInstance>()
-    private readonly sections = new Map<FixtureModelKind, HTMLElement>()
+    private readonly syncMediaControls?: () => void
     private disposed = false
 
     constructor(
         private readonly request: PromptComposerEditorRequest,
-        integration?: WorkspacePromptEditorIntegration,
+        integration?: FixturePromptEditorIntegration,
         theme?: CanvasThemeSource,
         private readonly report: (message: string) => void = () => {},
     ) {
-        theme ??= getExampleTheme(request.host)
         const html = createDocumentHtml(request.host.ownerDocument)
         const controls = html`
             <div
@@ -319,7 +328,59 @@ export class FixturePromptEditor {
         )
         this.editorView = this.editor.editorView
         this.lifetime.own(() => this.editor.destroy())
-        this.modeSwitch = createPromptMediaModeSwitch({
+
+        if (integration?.mediaControls)
+            this.syncMediaControls = this.mountMediaControls(integration.mediaControls, theme ?? getExampleTheme(request.host))
+
+        const submit = createPromptSubmitButton(request.host.ownerDocument, () => void this.submit())
+        this.lifetime.own(() => submit.destroy())
+        controls.append(submit.element)
+        this.lifetime.own(() => controls.remove())
+
+        const dispatch = this.editorView.props.dispatchTransaction
+        this.editorView.setProps({
+            dispatchTransaction: transaction => {
+                dispatch?.call(this.editorView, transaction)
+                this.syncMediaControls?.()
+            },
+            handleKeyDown: (_view, event) => {
+                const submitKey = event.key === 'Enter'
+                    && !event.isComposing
+                    && (event.metaKey || event.ctrlKey || integration?.submitOnEnter && !event.shiftKey)
+
+                if (
+                    !submitKey
+                    || request.signal.aborted
+                )
+                    return false
+
+                event.preventDefault()
+                void this.submit()
+
+                return true
+            },
+        })
+        request.signal.addEventListener(
+            'abort',
+            this.destroy,
+            { once: true },
+        )
+        this.lifetime.own(() => request.signal.removeEventListener('abort', this.destroy))
+        this.syncMediaControls?.()
+
+        if (request.signal.aborted)
+            this.destroy()
+    }
+
+    private mountMediaControls(
+        mounts: FixturePromptControlMounts,
+        theme: CanvasThemeSource | undefined,
+    ): () => void {
+        const { request } = this
+        const html = createDocumentHtml(request.host.ownerDocument)
+        const dropdowns = new Map<FixtureModelKind, SlidingDropdownInstance>()
+        const sections = new Map<FixtureModelKind, HTMLElement>()
+        const modeSwitch = createPromptMediaModeSwitch({
             document: request.host.ownerDocument,
             theme,
             value: this.mode(),
@@ -328,22 +389,22 @@ export class FixturePromptEditor {
                 this.report(`Selected ${value} generation in the local composer.`)
             },
         })
-        this.lifetime.own(() => this.modeSwitch.destroy())
-        this.modelTrigger = createPromptModelMenuTrigger({
+        this.lifetime.own(() => modeSwitch.destroy())
+        const modelTrigger = createPromptModelMenuTrigger({
             document: request.host.ownerDocument,
             theme,
             onClick: event => {
                 event.preventDefault()
                 event.stopPropagation()
 
-                if (this.menu.isVisible)
-                    this.menu.hide()
+                if (menu.isVisible)
+                    menu.hide()
                 else {
-                    this.syncControls()
-                    this.menu.show(
+                    this.syncMediaControls?.()
+                    menu.show(
                         'modelSettings',
                         {
-                            targetRect: this.modelTrigger.element.getBoundingClientRect(),
+                            targetRect: modelTrigger.element.getBoundingClientRect(),
                             placement: 'above',
                             horizontalAlignment: 'end',
                             clampToParent: false,
@@ -352,8 +413,8 @@ export class FixturePromptEditor {
                 }
             },
         })
-        applyAiModelMenuStyleSettings(this.modelTrigger.element)
-        this.lifetime.own(() => this.modelTrigger.destroy())
+        applyAiModelMenuStyleSettings(modelTrigger.element)
+        this.lifetime.own(() => modelTrigger.destroy())
         const menuContent = html`<div className="ai-prompt-model-menu-content"></div>` as HTMLDivElement
 
         for (const kind of ['reasoning', 'image', 'video'] as const) {
@@ -381,7 +442,7 @@ export class FixturePromptEditor {
                     </div>
                 </section>
             ` as HTMLElement
-            this.sections.set(kind, section)
+            sections.set(kind, section)
             menuContent.append(section)
             const options = fixtureModelOptions[kind]
             const scope = new PromptControlPortalScope(host)
@@ -415,37 +476,37 @@ export class FixturePromptEditor {
                     },
                 },
             )
-            this.dropdowns.set(kind, dropdown)
+            dropdowns.set(kind, dropdown)
             this.lifetime.own(() => dropdown.destroy())
         }
 
-        this.menu = new BubbleMenu({
+        const menu = new BubbleMenu({
             parentEl: request.host,
             items: [{
                 element: menuContent,
                 context: ['modelSettings'],
             }],
-            onShow: () => this.modelTrigger.setExpanded(true),
+            onShow: () => modelTrigger.setExpanded(true),
             onHide: () => {
-                for (const dropdown of this.dropdowns.values())
+                for (const dropdown of dropdowns.values())
                     dropdown.setOpen(false)
 
-                this.modelTrigger.setExpanded(false)
+                modelTrigger.setExpanded(false)
             },
         })
-        this.menu.element.classList.add(
+        menu.element.classList.add(
             'ai-prompt-model-menu-info-bubble',
             'nopan',
             'nowheel',
         )
-        this.menu.element.ariaLabel = 'Model settings'
-        this.lifetime.own(() => this.menu.destroy())
+        menu.element.ariaLabel = 'Model settings'
+        this.lifetime.own(() => menu.destroy())
         const dismissMenu = (event: MouseEvent): void => {
             const target = event.target as Node
 
             if (
-                this.menu.element.contains(target)
-                || this.modelTrigger.element.contains(target)
+                menu.element.contains(target)
+                || modelTrigger.element.contains(target)
             )
                 return
 
@@ -455,11 +516,11 @@ export class FixturePromptEditor {
             )
                 return
 
-            this.menu.hide()
+            menu.hide()
         }
         const dismissOnEscape = (event: KeyboardEvent): void => {
             if (event.key === 'Escape')
-                this.menu.hide()
+                menu.hide()
         }
         request.host.ownerDocument.addEventListener(
             'mousedown',
@@ -479,59 +540,48 @@ export class FixturePromptEditor {
         if (theme)
             this.lifetime.own(
                 bindCanvasTheme(
-                    this.menu.element,
+                    menu.element,
                     theme,
                     () => {
-                        for (const dropdown of this.dropdowns.values())
+                        for (const dropdown of dropdowns.values())
                             dropdown.render()
                     },
                 ),
             )
 
-        const submit = createPromptSubmitButton(request.host.ownerDocument, () => void this.submit())
-        this.lifetime.own(() => submit.destroy())
-        controls.append(submit.element)
-        this.lifetime.own(() => controls.remove())
+        mounts.mountMediaModeSwitch(modeSwitch.element)
+        mounts.mountModelMenuControl(modelTrigger.element)
 
-        if (integration) {
-            integration.mountMediaModeSwitch(this.modeSwitch.element)
-            integration.mountModelMenuControl(this.modelTrigger.element)
-        } else
-            controls.prepend(this.modeSwitch.element, this.modelTrigger.element)
+        return () => {
+            if (this.disposed)
+                return
 
-        const dispatch = this.editorView.props.dispatchTransaction
-        this.editorView.setProps({
-            dispatchTransaction: transaction => {
-                dispatch?.call(this.editorView, transaction)
-                this.syncControls()
-            },
-            handleKeyDown: (_view, event) => {
-                const submitKey = event.key === 'Enter'
-                    && !event.isComposing
-                    && (event.metaKey || event.ctrlKey || integration?.submitOnEnter && !event.shiftKey)
+            const mode = this.mode()
+            modeSwitch.setValue(mode)
 
-                if (
-                    !submitKey
-                    || request.signal.aborted
-                )
-                    return false
+            for (const [kind, dropdown] of dropdowns) {
+                sections.get(kind)!.dataset.visible = String(kind === 'reasoning' || kind === mode)
+                dropdown.setValue(this.selectedModel(kind).id)
+                dropdown.render()
+            }
 
-                event.preventDefault()
-                void this.submit()
-
-                return true
-            },
-        })
-        request.signal.addEventListener(
-            'abort',
-            this.destroy,
-            { once: true },
-        )
-        this.lifetime.own(() => request.signal.removeEventListener('abort', this.destroy))
-        this.syncControls()
-
-        if (request.signal.aborted)
-            this.destroy()
+            const selected = this.selectedModel(mode)
+            const aspectRatio = mode === 'image' ? '1:1' : '16:9'
+            renderModelMenuTriggerSummary(
+                modelTrigger.summary,
+                [
+                    {
+                        label: selected.title,
+                        icon: selected.icon,
+                    },
+                    {
+                        label: aspectRatio,
+                        aspectRatio,
+                    },
+                ],
+                settings,
+            )
+        }
     }
 
     private mode(): PromptMediaMode {
@@ -562,31 +612,6 @@ export class FixturePromptEditor {
                     ...patch,
                 },
             ),
-        )
-    }
-
-    private syncControls(): void {
-        if (this.disposed)
-            return
-
-        const mode = this.mode()
-        this.modeSwitch.setValue(mode)
-
-        for (const [kind, dropdown] of this.dropdowns) {
-            this.sections.get(kind)!.dataset.visible = String(kind === 'reasoning' || kind === mode)
-            dropdown.setValue(this.selectedModel(kind).id)
-            dropdown.render()
-        }
-
-        const selected = this.selectedModel(mode)
-        const aspectRatio = mode === 'image' ? '1:1' : '16:9'
-        renderModelMenuTriggerSummary(
-            this.modelTrigger.summary,
-            [
-                { label: selected.title, icon: selected.icon },
-                { label: aspectRatio, aspectRatio },
-            ],
-            settings,
         )
     }
 
@@ -622,7 +647,45 @@ export class FixturePromptEditor {
 
     restoreContent = (content: object): void => {
         this.editor.restoreContent(content)
-        this.syncControls()
+        this.syncMediaControls?.()
+    }
+
+    readContent = (): object | null => (this.disposed ? null : this.editorView.state.doc.toJSON())
+
+    emptyContent = (): object | null => (this.disposed ? null : (this.editorView.state.schema.topNodeType.createAndFill()?.toJSON() ?? null))
+
+    applyModelPreferences: PromptComposerHandle['applyModelPreferences'] = models => {
+        this.setAttributes({
+            aiReasoningModels: serializeAiModelSelectionAttr(models.reasoningModelIds),
+            aiImageModels: serializeAiModelSelectionAttr(models.imageModelIds),
+            aiVideoModels: serializeAiModelSelectionAttr(models.videoModelIds),
+        })
+    }
+
+    insertCapabilityReference: PromptComposerHandle['insertCapabilityReference'] = reference => {
+        const { state } = this.editorView
+        const referenceType = state.schema.nodes.prompt_reference
+
+        if (
+            this.disposed
+            || !referenceType
+        )
+            return
+
+        const atom = referenceType.create({
+            referenceType: reference.kind,
+            capabilityId: reference.capabilityId,
+            displayName: reference.displayName,
+        })
+        this.editorView.dispatch(
+            state.tr.replaceSelectionWith(atom).insertText(' '),
+        )
+        this.focus()
+    }
+
+    focus = (): void => {
+        if (!this.disposed)
+            this.editorView.focus()
     }
 
     destroy = (): void => {
@@ -636,7 +699,7 @@ export class FixturePromptEditor {
 
 export const mountPromptEditor = (
     request: PromptComposerEditorRequest,
-    integration?: WorkspacePromptEditorIntegration,
+    integration?: FixturePromptEditorIntegration,
     theme?: CanvasThemeSource,
     report?: (message: string) => void,
 ): FixturePromptEditor => new FixturePromptEditor(
@@ -667,32 +730,3 @@ class FixtureConversationEditor {
 }
 
 export const mountConversationEditor = (request: CanvasConversationEditorMount): FixtureConversationEditor => new FixtureConversationEditor(request)
-
-export const promptEditorIntegrationSource: readonly string[] = [
-    "import { createPromptMediaModeSwitch, createPromptModelMenuTrigger, createPromptSubmitButton, type PromptMediaMode, type PromptComposerEditorRequest } from '@lixpi/canvas-components/workspace/composer'",
-    "import { type WorkspacePromptEditorIntegration } from '@lixpi/canvas-components/workspace'",
-    "import { type CanvasThemeSource } from '@lixpi/canvas-components/theme'",
-    "",
-    "const mountNativeControls = (",
-    "    request: PromptComposerEditorRequest,",
-    "    integration: WorkspacePromptEditorIntegration,",
-    "    theme: CanvasThemeSource,",
-    "    mode: PromptMediaMode,",
-    "    onModeChange: (value: PromptMediaMode) => void,",
-    "    openModelMenu: (event: MouseEvent) => void,",
-    "    submitPrompt: () => void,",
-    ") => {",
-    "    const document = request.host.ownerDocument",
-    "    const mediaMode = createPromptMediaModeSwitch({ document, value: mode, onChange: onModeChange, theme })",
-    "    const modelMenu = createPromptModelMenuTrigger({ document, onClick: openModelMenu, theme })",
-    "    const submit = createPromptSubmitButton(document, submitPrompt)",
-    "    integration.mountMediaModeSwitch(mediaMode.element)",
-    "    integration.mountModelMenuControl(modelMenu.element)",
-    "    request.host.append(submit.element)",
-    "    // The editor owns ProseMirror attrs, the BubbleMenu, model choices and submission.",
-    "    return () => { mediaMode.destroy(); modelMenu.destroy(); submit.destroy() }",
-    "}",
-    "",
-    "// The documentation's real ProseMirror adapter uses the same factories as production.",
-    "import { FixturePromptEditor } from './fixture-editor.ts'"
-]

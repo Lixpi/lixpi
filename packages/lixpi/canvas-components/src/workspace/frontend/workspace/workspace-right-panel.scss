@@ -1,3 +1,5 @@
+@use "@lixpi/ui-primitives/styles/transitions" as transitions;
+
 .workspace-ai-chat-floating-panel .ai-chat-thread-node-editor .ProseMirror {
     padding: 0 0 1rem;
 }
@@ -21,7 +23,13 @@
 // (`@lixpi/ui-kit/styles/application-panel`). The rules here style only the
 // conversation content inside its body.
 
-// Top-level Capabilities / Media / AI Threads switch at the top of the right side panel.
+// Contextual views, such as media, replace the switch with a way back.
+.workspace-right-panel-return {
+    flex: 0 0 auto;
+    padding: 10px 0 18px;
+}
+
+// AI Threads / Artifacts switch at the top of the right side panel.
 .workspace-right-panel-mode-switch {
     position: relative;
     z-index: 3;
@@ -29,7 +37,7 @@
     box-sizing: border-box;
     width: 100%;
     flex: 0 0 auto;
-    padding: 10px 0px 18px;
+    padding: 0 0 14px;
 }
 
 .workspace-right-panel-mode-switch-svg {
@@ -46,4 +54,290 @@
 
 .workspace-ai-chat-floating-panel.is-resizing {
     user-select: none;
+}
+
+.workspace-right-panel-artifact-host {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.workspace-ai-chat-floating-panel .application-panel-header {
+    justify-content: flex-start;
+    color: var(--canvas-text);
+    font-size: 13px;
+    line-height: 20px;
+    padding-inline: 20px;
+    min-height: 36px;
+    padding-block: 8px;
+    font-weight: 500;
+}
+
+.workspace-ai-chat-floating-panel .application-panel-header::after {
+    display: none;
+}
+
+.workspace-ai-chat-floating-panel .application-panel-body {
+    padding-block-start: 0;
+}
+
+.workspace-browser,
+.workspace-browser-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.workspace-browser-list {
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding-block-end: 16px;
+}
+
+.workspace-browser p {
+    margin: 4px 8px;
+    font-size: inherit;
+    line-height: inherit;
+    color: var(--canvas-text-muted);
+}
+
+.workspace-browser-section {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px 3px 8px;
+}
+
+.workspace-browser-section ~ .workspace-browser-section {
+    margin-block-start: 19px;
+}
+
+.workspace-browser h3 {
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--canvas-text-muted);
+}
+
+.workspace-browser-section h3 {
+    flex: 1;
+}
+
+.workspace-browser-actions,
+.workspace-document-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.workspace-browser-actions {
+    padding: 4px 8px;
+}
+
+.workspace-browser-actions input[type="text"],
+.workspace-browser-actions select {
+    box-sizing: border-box;
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    background: var(--canvas-surface);
+    border: 1px solid var(--canvas-border);
+    padding: 7px 9px;
+    border-radius: 7px;
+}
+
+.workspace-browser-action,
+.workspace-browser-open,
+.workspace-browser-icon-button,
+.workspace-artifact-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: 100%;
+    padding: 5px 8px;
+    font: inherit;
+    text-align: start;
+    color: inherit;
+    border: 0;
+    border-radius: 7px;
+    background: var(--canvas-surface-raised);
+    cursor: pointer;
+    transition: transitions.hoverTransition(background-color);
+
+    &:hover,
+    &[aria-current="true"] {
+        background: var(--canvas-surface-hover);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--canvas-accent);
+        outline-offset: -2px;
+    }
+}
+
+.workspace-browser-row {
+    position: relative;
+    flex: none;
+}
+
+.workspace-browser-open {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 31px;
+    flex: none;
+    background: transparent;
+}
+
+.workspace-browser-row:has(.workspace-browser-more) .workspace-browser-open {
+    padding-inline-end: 34px;
+}
+
+.workspace-browser-row:hover .workspace-browser-open,
+.workspace-browser-row:has([aria-expanded="true"]) .workspace-browser-open {
+    background: color-mix(in srgb, var(--canvas-surface-hover) 68%, transparent);
+}
+
+.workspace-browser-open > span,
+.workspace-browser-icon-button svg {
+    pointer-events: none;
+}
+
+.workspace-browser-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.workspace-browser-icon,
+.workspace-browser-icon svg,
+.workspace-browser-menu span,
+.workspace-browser-menu svg {
+    display: block;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+}
+
+.workspace-browser-icon,
+.workspace-browser-state {
+    color: var(--canvas-text-muted);
+}
+
+.workspace-browser-state {
+    font-size: 12px;
+}
+
+.workspace-browser-icon-button {
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--canvas-text-muted);
+    background: transparent;
+
+    &:hover {
+        color: var(--canvas-text);
+    }
+}
+
+.workspace-browser-icon-button svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+}
+
+.workspace-browser-more {
+    position: absolute;
+    inset-inline-end: 2px;
+    inset-block-start: 3px;
+}
+
+.workspace-browser-more svg {
+    width: 16px;
+    height: 16px;
+    transform: rotate(90deg);
+}
+
+@media (hover: hover) {
+    .workspace-browser-row:not(:hover, :focus-within) .workspace-browser-more[aria-expanded="false"] {
+        opacity: 0;
+    }
+}
+
+.workspace-browser-menu {
+    position: absolute;
+    inset-inline-end: 2px;
+    inset-block-start: 100%;
+    z-index: 2;
+    min-width: 138px;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--canvas-border);
+    background: var(--canvas-surface-raised);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 15%);
+}
+
+.workspace-browser-menu.opens-above {
+    inset-block: auto 100%;
+}
+
+.workspace-browser-menu .workspace-browser-action {
+    width: 100%;
+}
+
+.workspace-browser-confirm {
+    color: var(--canvas-danger);
+}
+
+.workspace-artifact-cards {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 4px 20px;
+
+    &:empty {
+        display: none;
+    }
+}
+
+.workspace-artifact-card {
+    flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid var(--canvas-border);
+}
+
+.workspace-document-heading,
+.workspace-document-body {
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 16px 24px;
+    color: var(--canvas-text);
+}
+
+.workspace-document-name {
+    margin: 0;
+    flex: 1 1 auto;
+    font-size: 1.25rem;
+    overflow-wrap: anywhere;
+}
+
+.workspace-document-body .ProseMirror {
+    min-height: 55vh;
+    overflow-wrap: anywhere;
+    outline: none;
 }

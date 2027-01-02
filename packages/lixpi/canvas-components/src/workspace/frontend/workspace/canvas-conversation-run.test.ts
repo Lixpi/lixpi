@@ -10,6 +10,7 @@ import {
     type CanvasNode,
 } from '@lixpi/constants'
 import { WorkspaceGenerationContext } from '../../shared/generation/workspace-generation-context.ts'
+import { CanvasGenerationEvents } from '../../shared/generation/canvas-generation-events.ts'
 import { CanvasConversationEditors } from './canvas-conversation-editors.ts'
 import {
     CanvasConversationRun,
@@ -227,12 +228,14 @@ describe('canvas conversation run', () => {
         fixture.editors.destroy()
     })
     it('prepares explicit context and preflight before sending unchanged generation selections', async () => {
-        const fixture = setup()
+        const fixture = setup({}, { placementCanvasId: 'canvas-1' })
         fixture.ports.clearContext = vi.fn(() => expect(fixture.ports.preflight).toHaveBeenCalledTimes(1))
         fixture.transport.send.mockImplementation(async request => {
             expect(fixture.ports.clearContext).toHaveBeenCalledTimes(1)
             expect(request).toMatchObject({
                 generationRequestId: 'request-1',
+                canvasId: 'canvas-1',
+                placementCanvasId: 'canvas-1',
                 aiReasoningModels: ['reasoning-a', 'reasoning-b'],
                 mediaGenerationMode: 'video',
                 useMultipleReasoningModels: true,
@@ -273,6 +276,42 @@ describe('canvas conversation run', () => {
             undefined,
         )
         fixture.editors.destroy()
+    })
+
+    it('submits chat media without reserving canvas content', async () => {
+        const fixture = setup()
+        await fixture.callbacks.onSubmit(submitData())
+
+        expect(fixture.ports.preflight).not.toHaveBeenCalled()
+        expect(fixture.transport.send.mock.calls[0][0]).not.toHaveProperty('placementCanvasId')
+        fixture.editors.destroy()
+    })
+
+    it('routes generation events only while their target canvas is visible', () => {
+        let canvasId = 'other-canvas'
+        const events = new CanvasGenerationEvents(vi.fn(), () => canvasId)
+        const receive = vi.fn()
+        events.subscribeImages({ onImageErrorToCanvas: receive })
+        const event = {
+            conversationAssetId: 'thread-1',
+            type: 'image_error',
+            error: 'Generation failed',
+        }
+
+        events.route(event)
+        events.route({
+            ...event,
+            canvasId: 'canvas-1',
+        })
+        expect(receive).not.toHaveBeenCalled()
+
+        canvasId = 'canvas-1'
+        events.route({
+            ...event,
+            canvasId: 'canvas-1',
+        })
+        expect(receive).toHaveBeenCalledOnce()
+        events.destroy()
     })
 
     it('retains submitted options despite later composer mutation and passes regeneration through', async () => {

@@ -9,6 +9,7 @@ import {
     select,
     selection,
 } from 'd3-selection'
+import { fileIcon } from '../../svg/svgIcons.ts'
 import {
     createSlidingTabsSwitch,
     type SlidingTabsSwitchConfig,
@@ -81,6 +82,34 @@ const tabGroups = (svg: SVGSVGElement) => Array.from(svg.querySelectorAll('.tag-
 const closeIcons = (svg: SVGSVGElement) => Array.from(svg.querySelectorAll('.tag-pill-close'))
 
 describe('createSlidingTabsSwitch', () => {
+    it('can show an icon and a persistent close button on an artifact tab', () => {
+        const {
+            svg,
+            onClose,
+        } = mount('list', vi.fn(), vi.fn(), {
+            closeVisibility: 'always',
+            tabs: [
+                {
+                    value: 'list',
+                    label: 'Chat',
+                },
+                {
+                    value: 'grid',
+                    label: 'Notes',
+                    icon: fileIcon,
+                    closable: true,
+                    closeAriaLabel: 'Close Notes',
+                },
+            ],
+        })
+        const tab = svg.querySelector('[role="tab"][aria-label="Notes"]')!
+        expect(tab.querySelector('.tag-pill-icon path')?.getAttribute('fill')).toBe(tab.querySelector('.tag-pill-label')?.getAttribute('fill'))
+        const close = tab.querySelector('[aria-label="Close Notes"]')!
+        expect(close.getAttribute('aria-hidden')).toBe('false')
+        close.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        expect(onClose.mock.calls[0]?.[0]).toBe('grid')
+    })
+
     it('passes the switch typography and inactive state color to its tag-pill labels', () => {
         const { svg } = mount()
         const labels = [...svg.querySelectorAll('.tag-pill-label')]

@@ -20,8 +20,8 @@ vi.mock(
         WorkspaceCanvasSurface: class {
             readonly el = document.createElement('div')
 
-            constructor(_settings: unknown, _ports: unknown, controls: unknown) {
-                lifecycleMocks.surfaceConstructed(controls)
+            constructor() {
+                lifecycleMocks.surfaceConstructed()
             }
 
             destroy = (): void => void lifecycleMocks.surfaceDestroyed()
@@ -172,7 +172,7 @@ describe('workspace canvas mounted theme lifecycle', () => {
         secondParent.append(view.el)
         await flushMutationObserver()
 
-        expect(lifecycleMocks.surfaceConstructed).toHaveBeenCalledExactlyOnceWith({ showToolbars: false })
+        expect(lifecycleMocks.surfaceConstructed).toHaveBeenCalledOnce()
         expect([...view.el.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Compositions')).toBe(false)
         expect(view.el.querySelector('dialog[aria-label="Manage compositions"]')).toBeNull()
         expect(backgroundsAtConstruction).toEqual(['#121212'])

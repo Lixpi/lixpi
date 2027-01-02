@@ -479,6 +479,22 @@ describe('settleGeneratedAssetComposition', () => {
 })
 
 describe('attachGeneratedAssetNode', () => {
+    it('keeps the Asset available through chat when the placement canvas was deleted', async () => {
+        mocks.getAssetRecord.mockResolvedValue(asset(true))
+        mocks.getWorkspace.mockResolvedValueOnce({ error: 'NOT_FOUND' })
+
+        await expect(attachGeneratedAssetNode({
+            assetId: 'asset-1',
+            workspaceId: 'workspace-1',
+            kind: 'image',
+            aspectRatio: 1,
+            generationRun,
+            conversationAssetId: 'thread-1',
+        })).resolves.toBeNull()
+
+        expect(mocks.attachWorkspaceReference).not.toHaveBeenCalled()
+    })
+
     it.each([
         {
             originalReady: false,
@@ -514,7 +530,7 @@ describe('attachGeneratedAssetNode', () => {
                 canvasStateUpdatedAt: 101,
             }),
         }))
-        expect(geometry.layoutRevision).toBe(101)
+        expect(geometry?.layoutRevision).toBe(101)
     })
 
     it('re-reads and reprojects after a concurrent attachment wins the workspace condition', async () => {
@@ -558,7 +574,7 @@ describe('attachGeneratedAssetNode', () => {
         expect(mocks.getWorkspace).toHaveBeenCalledTimes(2)
         expect(mocks.projectGeneratedAssetNode).toHaveBeenCalledTimes(2)
         expect(mocks.attachWorkspaceReference).toHaveBeenCalledTimes(2)
-        expect(geometry.layoutRevision).toBe(102)
+        expect(geometry?.layoutRevision).toBe(102)
     })
 
     it('re-reads and reprojects when the workspace mutation rejects a stale pre-transaction snapshot', async () => {
@@ -601,7 +617,7 @@ describe('attachGeneratedAssetNode', () => {
         expect(mocks.getWorkspace).toHaveBeenCalledTimes(2)
         expect(mocks.projectGeneratedAssetNode).toHaveBeenCalledTimes(2)
         expect(mocks.attachWorkspaceReference).toHaveBeenCalledTimes(2)
-        expect(geometry.layoutRevision).toBe(102)
+        expect(geometry?.layoutRevision).toBe(102)
     })
 
     it('bounds repeated stale pre-transaction snapshots to five attachment attempts', async () => {
@@ -661,6 +677,6 @@ describe('attachGeneratedAssetNode', () => {
         expect(mocks.attachWorkspaceReference).toHaveBeenCalledWith(expect.objectContaining({
             workspaceMutation: expect.objectContaining({ canvasStateUpdatedAt: 100 }),
         }))
-        expect(geometry.layoutRevision).toBe(100)
+        expect(geometry?.layoutRevision).toBe(100)
     })
 })

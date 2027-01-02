@@ -20,7 +20,8 @@ const gradient = vi.hoisted(() => ({
     triggerAnimation: vi.fn(),
     destroy: vi.fn(),
 }))
-vi.mock('@lixpi/ui-primitives/gradients', () => ({ createShiftingGradientBackground: () => gradient }))
+const createBackground = vi.hoisted(() => vi.fn(() => gradient))
+vi.mock('@lixpi/ui-primitives/gradients', () => ({ createShiftingGradientBackground: createBackground }))
 
 const owners: WorkspacePromptComposer[] = []
 afterEach(() => {
@@ -93,12 +94,14 @@ describe('Workspace prompt composer', () => {
         }
         const composer = f.mount()
         const submit = f.requests[0]!.onSubmit
+        expect(createBackground).toHaveBeenCalledWith(composer.input.element, { colors: oneDarkProMarianaTheme.components.shiftingGradient.shiftingColors })
         expect(gradient.triggerAnimation).not.toHaveBeenCalled()
 
         const pending = Promise.withResolvers<void>()
         f.options.onSubmit = vi.fn(() => pending.promise)
         const result = submit({} as never)
         expect(gradient.triggerAnimation).toHaveBeenCalledOnce()
+        expect(gradient.triggerAnimation).toHaveBeenCalledWith('sweep')
         pending.resolve()
         await result
 

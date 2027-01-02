@@ -2,26 +2,43 @@
 // its top layer, without detaching it. A CALayer has no AppKit hit target.
 #![expect(
     unsafe_code,
-    reason = "Tauri exposes NSWindow as a raw pointer and Core Graphics requires a nullable transform pointer"
+    reason = "Attaching the native layer and deferring button placement require raw AppKit, Core Graphics and block bindings"
 )]
 
 use std::{
     cell::RefCell,
     io,
-    ptr,
+    ptr::{
+        self,
+        NonNull,
+    },
 };
 
+use block2::RcBlock;
 use objc2::{
     MainThreadMarker,
-    rc::Retained,
+    rc::{
+        Retained,
+        Weak,
+    },
+    runtime::{
+        NSObjectProtocol,
+        ProtocolObject,
+    },
 };
 use objc2_app_kit::{
+    NSButton,
     NSColor,
+    NSViewFrameDidChangeNotification,
     NSWindow,
+    NSWindowButton,
     NSWindowStyleMask,
 };
 use objc2_core_graphics::CGPath;
 use objc2_foundation::{
+    NSNotification,
+    NSNotificationCenter,
+    NSOperationQueue,
     NSPoint,
     NSRect,
     NSSize,
@@ -44,6 +61,7 @@ use super::{
     CONTROL_TOP,
     CONTROL_WIDTH,
     TRAFFIC_LIGHTS,
+    traffic_lights_displaced,
 };
 
 struct Paint {
@@ -59,11 +77,57 @@ struct Paint {
 include!("/usr/src/lixpi-themes/window-controls.rs");
 
 struct Backdrop {
+    native: Weak<NSWindow>,
+    window: WebviewWindow,
+    check_queued: bool,
+    observer: Option<ButtonObserver>,
     layer: Retained<CALayer>,
     flipped: bool,
     follows_system: bool,
     #[cfg(feature = "diagnostics")]
     diagnostics: std::sync::Arc<crate::diagnostics::Diagnostics>,
+}
+
+// Restoring the window can trigger another title bar layout after the page
+// has loaded. Observe the native button, independent of page and window size.
+struct ButtonObserver {
+    button: Retained<NSButton>,
+    token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+}
+
+impl ButtonObserver {
+    fn new(button: Retained<NSButton>) -> Self {
+        button.setPostsFrameChangedNotifications(true);
+        let center = NSNotificationCenter::defaultCenter();
+        let handler = RcBlock::new(|_: NonNull<NSNotification>| {
+            // AppKit can notify us halfway through layout. Only schedule a
+            // measurement here, including when Tauri moves the button back.
+            CONTROLS.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut()
+                    && let Some(controls) = slot.as_mut()
+                {
+                    controls.queue_button_check();
+                }
+            });
+        });
+        // SAFETY: AppKit exports this immutable notification name.
+        let name = unsafe { NSViewFrameDidChangeNotification };
+        // SAFETY: The block captures nothing. The observer retains the button
+        // until it unregisters, and the callback only queues main-thread work.
+        let token = unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), Some(&button), None, &handler) };
+
+        Self {
+            button,
+            token,
+        }
+    }
+}
+
+impl Drop for ButtonObserver {
+    fn drop(&mut self) {
+        // SAFETY: This token came from the default notification center.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(self.token.as_ref()) };
+    }
 }
 
 thread_local! {
@@ -73,6 +137,70 @@ thread_local! {
 }
 
 impl Backdrop {
+    // Restoring the saved window frame can reset the title bar after CEF's
+    // initial layout. Measure on the next AppKit turn, outside the resize.
+    fn queue_button_check(&mut self) {
+        if self.check_queued || self.layer.isHidden() {
+            return;
+        }
+
+        self.check_queued = true;
+        let operation = RcBlock::new(|| {
+            // Tauri may synchronously dispatch more window events. Release
+            // the thread-local borrow before requesting the correction.
+            let window = CONTROLS.with_borrow_mut(|slot| {
+                let controls = slot.as_mut()?;
+                controls.check_queued = false;
+
+                controls.displaced_buttons()
+            });
+            if let Some(window) = window
+                && let Err(error) = window.set_traffic_light_position(TRAFFIC_LIGHTS.into())
+            {
+                eprintln!("Could not restore the native window buttons: {error}");
+            }
+        });
+
+        // SAFETY: The block captures nothing and only accesses AppKit on its main queue.
+        unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&operation) };
+    }
+
+    fn displaced_buttons(&mut self) -> Option<WebviewWindow> {
+        let window = self.native.load()?;
+        if window.styleMask().contains(NSWindowStyleMask::FullScreen) || window.inLiveResize() || window.isMiniaturized() || self.layer.isHidden() {
+            return None;
+        }
+
+        let middle = window.standardWindowButton(NSWindowButton::MiniaturizeButton)?;
+        if self
+            .observer
+            .as_ref()
+            .is_none_or(|observer| Retained::as_ptr(&observer.button) != Retained::as_ptr(&middle))
+        {
+            self.observer = Some(ButtonObserver::new(middle.clone()));
+        }
+
+        let height = window.frame().size.height;
+        let center = |button: &NSButton| {
+            let rect = button.convertRect_toView(button.bounds(), None);
+
+            (rect.origin.x + rect.size.width / 2.0, height - rect.origin.y - rect.size.height / 2.0)
+        };
+        let (x, y) = center(&middle);
+        let displaced = traffic_lights_displaced(x, y);
+
+        #[cfg(feature = "diagnostics")]
+        {
+            let close = window.standardWindowButton(NSWindowButton::CloseButton).as_deref().map(center);
+            let zoom = window.standardWindowButton(NSWindowButton::ZoomButton).as_deref().map(center);
+            self.diagnostics.record(&format!(
+                "native window buttons: close={close:?} minimize=({x}, {y}) zoom={zoom:?} displaced={displaced}"
+            ));
+        }
+
+        displaced.then(|| self.window.clone())
+    }
+
     fn position(&self) {
         let Some(parent) = self.layer.superlayer() else {
             return;
@@ -143,6 +271,7 @@ fn update(change: impl FnOnce(&mut Backdrop)) {
             CATransaction::setDisableActions(true);
             change(controls);
             CATransaction::commit();
+            controls.queue_button_check();
         }
     });
 }
@@ -168,6 +297,11 @@ pub(crate) fn install(
     // SAFETY: Tauri returns the live main window's NSWindow on the AppKit
     // thread. The reference is used only during setup while Tauri owns it.
     let native = unsafe { handle.as_ref() }.ok_or_else(|| io::Error::other("Missing the native title bar window"))?;
+    crate::window_height::install(
+        native,
+        #[cfg(feature = "diagnostics")]
+        std::sync::Arc::clone(&diagnostics),
+    );
     let view = native.contentView().ok_or_else(|| io::Error::other("Missing the native content view"))?;
     view.setWantsLayer(true);
     let parent = view.layer().ok_or_else(|| io::Error::other("Missing the content view's backing layer"))?;
@@ -180,7 +314,11 @@ pub(crate) fn install(
         _ => window.theme()? == Theme::Dark,
     };
     let fullscreen = native.styleMask().contains(NSWindowStyleMask::FullScreen);
-    let controls = Backdrop {
+    let mut controls = Backdrop {
+        native: Weak::new(native),
+        window: window.clone(),
+        check_queued: false,
+        observer: None,
         layer,
         flipped,
         follows_system: saved == 0,
@@ -204,6 +342,7 @@ pub(crate) fn install(
     controls.position();
     controls.paint(dark);
     CATransaction::commit();
+    controls.queue_button_check();
     CONTROLS.set(Some(controls));
 
     Ok(())

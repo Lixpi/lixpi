@@ -5,7 +5,10 @@ import {
     type AiPromptComposerSubmitData,
 } from '../../shared/composer/canvas-conversation-content.ts'
 export type { AiPromptComposerSubmitData } from '../../shared/composer/canvas-conversation-content.ts'
-import { createShiftingGradientBackground } from '@lixpi/ui-primitives/gradients'
+import {
+    createShiftingGradientBackground,
+    type ShiftingGradientMotion,
+} from '@lixpi/ui-primitives/gradients'
 import { createDocumentHtml } from '@lixpi/ui-primitives/dom'
 import { Lifetime } from '@lixpi/canvas-engine/frontend/runtime'
 
@@ -46,7 +49,7 @@ export type AiPromptComposerInstance = {
     applyModelPreferences: PromptComposerHandle['applyModelPreferences']
     insertCapabilityReference: PromptComposerHandle['insertCapabilityReference']
     setGradient: (colors: string[] | null) => void
-    triggerGradientAnimation: () => void
+    triggerGradientAnimation: (motion?: ShiftingGradientMotion) => void
     focus: () => void
     restoreContent: (content: object) => void
     destroy: () => void
@@ -139,7 +142,7 @@ class AiPromptComposer implements AiPromptComposerInstance {
         }
     }
 
-    triggerGradientAnimation = (): void => void this.gradient?.triggerAnimation()
+    triggerGradientAnimation = (motion?: ShiftingGradientMotion): void => void this.gradient?.triggerAnimation(motion)
     focus = (): void => void this.editor?.focus()
 
     restoreContent = (content: object): void => {

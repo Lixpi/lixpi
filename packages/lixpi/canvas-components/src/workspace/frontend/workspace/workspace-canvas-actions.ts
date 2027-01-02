@@ -73,7 +73,6 @@ export type WorkspaceCanvasActionsPorts = {
         nodeId: string,
         placeholderNodeId?: string,
     ) => void
-    closeUploadMenu: () => void
     reportError: (
         message: string,
         error: unknown,
@@ -100,7 +99,7 @@ export class WorkspaceCanvasActions {
         this.clear()
     }
 
-    async createDocument(): Promise<void> {
+    async createDocument(title = 'New Document'): Promise<void> {
         const action = this.capture()
 
         if (!action)
@@ -110,7 +109,7 @@ export class WorkspaceCanvasActions {
             const document = await this.ports.createDocument({
                 workspaceId: action.scope.workspaceId,
                 organizationId: action.scope.organizationId,
-                title: 'New Document',
+                title,
             })
 
             if (!this.isCurrent(action))
@@ -142,6 +141,8 @@ export class WorkspaceCanvasActions {
                 this.ports.commitDocument(state)
         } catch (error) {
             this.ports.reportError('Error creating document:', error)
+
+            throw error
         }
     }
 
@@ -169,7 +170,6 @@ export class WorkspaceCanvasActions {
                 file,
                 onStart,
             }),
-            false,
         )
     }
 
@@ -200,7 +200,6 @@ export class WorkspaceCanvasActions {
                 url,
                 onStart,
             }),
-            true,
         )
     }
 
@@ -254,7 +253,6 @@ export class WorkspaceCanvasActions {
         title: string,
         failureMessage: string,
         request: (onStart: () => boolean) => Promise<CanvasIngestReply>,
-        closeMenu: boolean,
     ): Promise<void> {
         let placeholderId: string | undefined
 
@@ -280,12 +278,6 @@ export class WorkspaceCanvasActions {
 
                 return
             }
-
-            if (closeMenu)
-                this.ports.closeUploadMenu()
-
-            if (!this.isCurrent(action))
-                return
 
             await this.addAsset(
                 action,

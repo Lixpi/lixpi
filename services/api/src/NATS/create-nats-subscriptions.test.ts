@@ -6,12 +6,42 @@ import {
 } from 'vitest'
 import { createNatsSubscriptions, composeApiSubscriptions } from './create-nats-subscriptions.ts'
 import { activeContractGroups } from '@lixpi/nats-subject-registry'
+import { currentCanvasId } from '../services/workspace-canvas-scope.ts'
 
 const userReadId = getNatsSubjectPath(subjects => subjects.USER_SUBJECTS.GET_USER)
 const preferenceUpdateId = getNatsSubjectPath(subjects => subjects.USER_SUBJECTS.UPDATE_PREFERENCES)
 const userHandlers = Object.fromEntries(activeContractGroups.user.map(contract => [contract.id, async () => null]))
 
 describe('contract handler bindings', () => {
+    it('isolates concurrent canvas requests and never carries scope across workspaces', async () => {
+        const handlers = Object.fromEntries(activeContractGroups.workspace.map(contract => [
+            contract.id,
+            async () => {
+                await Promise.resolve()
+
+                return [currentCanvasId('workspace'), currentCanvasId('other')]
+            },
+        ]))
+        const { handler } = createNatsSubscriptions('workspace', handlers as never)[0]!
+        const results = await Promise.all(
+            ['first', 'second', undefined, ''].map(canvasId => handler(
+                {
+                    workspaceId: 'workspace',
+                    canvasId,
+                },
+                {} as never,
+            )),
+        )
+
+        expect(results).toEqual([
+            ['first', undefined],
+            ['second', undefined],
+            [undefined, undefined],
+            { error: 'INVALID_CANVAS_ID' },
+        ])
+        expect(currentCanvasId('workspace')).toBeUndefined()
+    })
+
     it('binds behavior without accepting permission overrides', async () => {
         const subscriptions = createNatsSubscriptions(
             'user',

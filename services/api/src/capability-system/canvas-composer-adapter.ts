@@ -31,7 +31,6 @@ import {
 import { getAssetRequesterContext } from '../services/asset-requester-context.ts'
 import { canvasLeaseTransaction } from '../services/canvas-collaboration-transaction.ts'
 import { scopeAssetRequesterToWorkspace } from '../services/workspace-reference-scope.ts'
-import { canvasAgentAccess } from './canvas-agent-adapter.ts'
 
 const ancestry = async (
     execution: AgentExecution,
@@ -235,19 +234,22 @@ export const canvasComposerAccess: CanvasComposerAccess = async context => {
             )
                 throw new Error('CONVERSATION_NOT_FOUND')
 
-            const canvas = await canvasAgentAccess(context)
-            const lease = await canvas.acquire(`asset:${targetId}`)
+            AgentExecutionScope.assertPermissions(
+                execution,
+                'execute',
+                [],
+                [targetId],
+            )
+            const renamed = await AssetModel.updateMetadata({
+                assetId: targetId,
+                title,
+                expectedRevision: asset.revision,
+                requester,
+                withWrite: write,
+            })
 
-            try {
-                await canvas.renameAsset(
-                    targetId,
-                    title,
-                    asset.revision,
-                    lease,
-                )
-            } finally {
-                await canvas.release(lease)
-            }
+            if ('error' in renamed)
+                throw new Error(renamed.error)
 
             return await readConversation(targetId)
         },

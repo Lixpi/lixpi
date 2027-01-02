@@ -102,6 +102,11 @@ import {
     formatProviderSafeReferenceContext,
 } from '@lixpi/agent-runtime/media/media-reference/provider-safe-context'
 import { MediaGenerationRequestService } from '../../services/media-generation-request-service.ts'
+import { withMediaGenerationCanvas } from '../../services/media-generation-placement.ts'
+import {
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+} from '../../services/workspace-canvas-scope.ts'
 import { resolveScalarMediaModelSelection } from '../../llm/orchestration/scalar-media-output-routing.ts'
 
 const { AI_INTERACTION_SUBJECTS } = NATS_SUBJECTS
@@ -927,8 +932,9 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                 videoSourceForExtension,
                 mediaBranchCandidateSnapshot,
                 workspaceContextSnapshot,
-                canvasVisibleArea,
+                canvasVisibleArea: submittedCanvasVisibleArea,
                 mediaGenerationRequest,
+                placementCanvasId: submittedPlacementCanvasId,
                 generationRequestId: submittedGenerationRequestId,
                 sourceGenerationRequestId,
                 resumeGenerationRequestId,
@@ -983,10 +989,44 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                 )
                     return rejectSend('AI_MODEL_REQUIRED')
 
-                const workspace = await Workspace.getWorkspace({
+                const persistedRequest = resumeGenerationRequestId
+                    ? await MediaGenerationRequestModel.getAuthorized({
+                        generationRequestId: resumeGenerationRequestId,
+                        workspaceId,
+                        userId,
+                    })
+                    : undefined
+
+                if (
+                    persistedRequest
+                    && 'error' in persistedRequest
+                )
+                    return rejectSend(persistedRequest)
+
+                if (
+                    persistedRequest
+                    && (persistedRequest.status !== 'submitted' || persistedRequest.conversationAssetId !== conversationAssetId)
+                )
+                    return rejectSend('MEDIA_REQUEST_NOT_RESUMABLE')
+
+                const placementCanvasId = persistedRequest ? persistedRequest.placementCanvasId : submittedPlacementCanvasId
+
+                if (
+                    placementCanvasId !== undefined
+                    && (typeof placementCanvasId !== 'string' || !/^[A-Za-z0-9_.:-]{1,192}$/.test(placementCanvasId))
+                )
+                    return rejectSend('INVALID_CANVAS_ID')
+
+                const contextCanvasId = currentCanvasId(workspaceId)
+                const canvasVisibleArea = placementCanvasId === contextCanvasId ? submittedCanvasVisibleArea : undefined
+                const workspace = await runWithWorkspaceCanvas(
                     workspaceId,
-                    userId,
-                })
+                    placementCanvasId ?? contextCanvasId,
+                    () => Workspace.getWorkspace({
+                        workspaceId,
+                        userId,
+                    }),
+                )
 
                 if ('error' in workspace)
                     return rejectSend(workspace)
@@ -1451,26 +1491,6 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                     const selectedNodeIds = Object.fromEntries(
                         selectedMediaReferences.map(reference => [reference.assetId, reference.nodeId]),
                     )
-                    const persistedRequest = resumeGenerationRequestId
-                        ? await MediaGenerationRequestModel.getAuthorized({
-                            generationRequestId: resumeGenerationRequestId,
-                            workspaceId,
-                            userId,
-                        })
-                        : undefined
-
-                    if (
-                        persistedRequest
-                        && 'error' in persistedRequest
-                    )
-                        return rejectSend(persistedRequest)
-
-                    if (
-                        persistedRequest
-                        && persistedRequest.status !== 'submitted'
-                    )
-                        return rejectSend('MEDIA_REQUEST_NOT_RESUMABLE')
-
                     const mediaReferenceBindings = persistedRequest
                         ? persistedRequest.bindings
                         : createMediaReferenceBindings({
@@ -1559,6 +1579,7 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                         const createRequest = async () => await new MediaGenerationRequestService().create({
                             generationRequestId,
                             workspaceId,
+                            placementCanvasId,
                             organizationId,
                             userId,
                             conversationAssetId,
@@ -1888,6 +1909,7 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                                         mediaBranchCandidateSnapshot: resolvedMediaBranchCandidateSnapshot,
                                         workspaceContextSnapshot: resolvedWorkspaceContextSnapshot,
                                         workspaceId,
+                                        placementCanvasId: durableMediaRequest?.placementCanvasId,
                                         aiChatThreadId,
                                         organizationId,
                                         assetLeaseId: lease.leaseId,
@@ -2073,6 +2095,7 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                                             mediaBranchCandidateSnapshot: resolvedMediaBranchCandidateSnapshot,
                                             workspaceContextSnapshot: resolvedWorkspaceContextSnapshot,
                                             canvasVisibleArea,
+                                            placementCanvasId: durableMediaRequest?.placementCanvasId,
                                             proseMirrorInitialDoc: authoritativeProseMirrorInitialDoc,
                                             proseMirrorBaseVersion: authoritativeProseMirrorBaseVersion,
                                             eventMeta: {
@@ -2306,19 +2329,40 @@ export const aiInteractionSubjects = createNatsSubscriptions(
 
             try {
                 if (generationRequestId) {
+                    const request = await MediaGenerationRequestModel.getAuthorized({
+                        generationRequestId,
+                        workspaceId,
+                        userId: data.user.userId,
+                    })
+
+                    if (
+                        'error' in request
+                        && request.error !== 'NOT_FOUND'
+                    )
+                        return request
+
+                    const activeRequest = 'error' in request ? undefined : request
+
+                    if (
+                        activeRequest
+                        && activeRequest.conversationAssetId !== conversationAssetId
+                    )
+                        return { error: 'MEDIA_REQUEST_NOT_FOUND' }
+
                     const llmModule = getLlmModule()
                     const [matrixStopResult, workflowStopResult, durableCancellationResult] = await Promise.allSettled([
                         llmModule.stopMediaGenerationMatrix({
                             workspaceId,
                             aiChatThreadId: conversationAssetId,
-                            ...(!generationRequestId.startsWith('canvas-') ? { generationRequestId } : {}),
+                            generationRequestId,
+                            ...(activeRequest?.placementCanvasId ? { placementCanvasId: activeRequest.placementCanvasId } : {}),
                         }),
                         llmModule.stop(instanceKey),
-                        new MediaGenerationRequestService().cancelCurrent({
+                        activeRequest ? new MediaGenerationRequestService().cancelCurrent({
                             generationRequestId,
                             workspaceId,
                             userId: data.user.userId,
-                        }),
+                        }) : undefined,
                     ])
 
                     if (matrixStopResult.status === 'rejected')
@@ -2333,12 +2377,18 @@ export const aiInteractionSubjects = createNatsSubscriptions(
                         )
 
                     try {
-                        const canvasGeometry = await removeMediaGenerationRequestFromCanvas({
-                            workspaceId,
-                            generationRequestId,
-                            conversationAssetId,
-                            requester,
-                        })
+                        const cancelled = durableCancellationResult.status === 'fulfilled' ? durableCancellationResult.value : undefined
+                        const canvasGeometry = cancelled?.conversationAssetId === conversationAssetId
+                            ? await withMediaGenerationCanvas(
+                                cancelled,
+                                () => removeMediaGenerationRequestFromCanvas({
+                                    workspaceId,
+                                    generationRequestId,
+                                    conversationAssetId,
+                                    requester,
+                                }),
+                            )
+                            : undefined
 
                         try {
                             await AssetModel.updateConversationStateSystem({
@@ -2412,10 +2462,17 @@ export const startAiInteractionCanvasRegeneration = async ({
     if (!handler)
         throw new Error('CANVAS_REGENERATION_UNAVAILABLE')
 
+    const canvasId = currentCanvasId(original.workspaceId)
+
+    if (!canvasId)
+        throw new Error('CANVAS_REQUIRED')
+
     const payload = {
         ...resumePayload,
         user: { userId: original.userId },
         workspaceId: original.workspaceId,
+        canvasId,
+        placementCanvasId: canvasId,
         organizationId: original.organizationId,
         conversationAssetId: original.conversationAssetId,
         generationRequestId: generation.generationRequestId,
@@ -2484,6 +2541,8 @@ export const resumeAiInteractionMediaGenerationRequest = async ({
         ...configuration.resumePayload,
         organizationId: request.organizationId,
         workspaceId: request.workspaceId,
+        canvasId: request.placementCanvasId ?? configuration.resumePayload.canvasId,
+        placementCanvasId: request.placementCanvasId,
         conversationAssetId: request.conversationAssetId,
         user: {
             userId: user.userId,

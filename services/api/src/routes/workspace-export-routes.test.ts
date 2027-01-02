@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
     archiveAbort: vi.fn(),
     archiveFinalize: vi.fn().mockResolvedValue(undefined),
     queryItems: vi.fn(),
+    getItem: vi.fn(),
     scanItems: vi.fn(),
 }))
 
@@ -67,6 +68,7 @@ vi.mock('../helpers/auth.ts', () => ({
     jwtVerifier: { verify: mocks.verify },
 }))
 vi.mock('../models/workspace.ts', () => ({
+    assertRevision2CanvasStorage: vi.fn(),
     default: {
         getWorkspace: mocks.getWorkspace,
         replaceWorkspaceContent: mocks.replaceWorkspaceContent,
@@ -149,6 +151,7 @@ const emptyManifest = () => ({
     exportedAt: new Date().toISOString(),
     workspace: {
         name: 'Test workspace',
+        artifacts: [],
         canvasState: {
             viewport: {
                 x: 0,
@@ -170,6 +173,7 @@ describe('Workspace export route', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         ;(globalThis as any).dynamoDBService = {
+            getItem: mocks.getItem,
             queryItems: mocks.queryItems,
             scanItems: mocks.scanItems,
         }
@@ -222,6 +226,39 @@ describe('Workspace export route', () => {
         expect(mocks.archiveFinalize).toHaveBeenCalledOnce()
     })
 
+    it('exports named canvases without session or deletion state', async () => {
+        const id = '30f1ae29-2b78-4b97-9617-ba421ba8d597'
+        const entry = {
+            kind: 'canvas',
+            id,
+            title: 'Board',
+            createdAt: 10,
+            updatedAt: 11,
+        }
+        mocks.queryItems.mockResolvedValueOnce({ items: [{
+            ...entry,
+            deletionRequested: true,
+        }] })
+        mocks.getItem.mockResolvedValueOnce({
+            ...entry,
+            workspaceId: 'workspace-1',
+            organizationId: 'org-1',
+            canvasState: emptyManifest().workspace.canvasState,
+            canvasStateUpdatedAt: 15,
+        })
+        const route = findRoute('/:workspaceId/export', 'get')
+        const req = makeWorkspaceRouteEnv()
+        const res = createResponse()
+        await runRouteAuthAndAccess(route, req, res)
+        await route.stack.at(-1).handle(req, res)
+        const manifest = JSON.parse(mocks.archiveAppend.mock.calls[0]![0])
+        expect(manifest.workspace.artifacts).toEqual([{
+            ...entry,
+            canvasState: emptyManifest().workspace.canvasState,
+            canvasStateUpdatedAt: 15,
+        }])
+    })
+
     it('returns 404 when workspace is missing', async () => {
         const route = findRoute('/:workspaceId/export', 'get')
         const req = makeWorkspaceRouteEnv()
@@ -239,6 +276,7 @@ describe('Workspace import route', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         ;(globalThis as any).dynamoDBService = {
+            getItem: mocks.getItem,
             queryItems: mocks.queryItems,
             scanItems: mocks.scanItems,
         }
@@ -335,6 +373,22 @@ describe('Workspace import route', () => {
             file: { buffer: createManifestZip(emptyManifest()) },
         }
         const res = createResponse()
+        mocks.queryItems.mockResolvedValueOnce({
+            items: [{
+                id: 'old',
+                title: 'Previous',
+                kind: 'canvas',
+                createdAt: 11,
+                updatedAt: 12,
+            }],
+        })
+        mocks.getItem.mockResolvedValueOnce({
+            id: 'old',
+            workspaceId: 'workspace-1',
+            organizationId: 'org-1',
+            canvasState: emptyManifest().workspace.canvasState,
+            canvasStateUpdatedAt: 29,
+        })
 
         await runRouteAuthAndAccess(route, req, res)
         await handler(req, res)
@@ -347,6 +401,33 @@ describe('Workspace import route', () => {
                 edges: [],
             }),
             expectedCanvasStateUpdatedAt: 200,
+            archive: expect.objectContaining({
+                operations: [
+                    expect.objectContaining({
+                        type: 'delete',
+                        key: {
+                            pk: 'WORKSPACE_ARTIFACTS#workspace-1',
+                            sk: 'old',
+                        },
+                        expressionAttributeValues: { ':expected': 12 },
+                    }),
+                    expect.objectContaining({
+                        type: 'delete',
+                        key: {
+                            pk: 'ARTIFACTS#workspace-1',
+                            sk: 'canvas#old',
+                        },
+                        expressionAttributeValues: { ':expected': 29 },
+                    }),
+                    expect.objectContaining({
+                        type: 'delete',
+                        key: {
+                            pk: 'CANVAS#workspace-1',
+                            sk: 'COLLABORATION#old',
+                        },
+                    }),
+                ],
+            }),
         }))
         expect(res.json).toHaveBeenCalledWith({
             success: true,
@@ -354,7 +435,129 @@ describe('Workspace import route', () => {
         })
     })
 
+    it('remaps the standalone document, catalog identity and surface together', async () => {
+        const id = 'a65cedde-b167-40c9-b045-c66f4cfa8d95'
+        const title = 'Notes'
+        const bytes = Buffer.from(JSON.stringify({
+            type: 'doc',
+            content: [{ type: 'paragraph' }],
+        }))
+        const blobHash = createHash('sha256').update(bytes).digest('hex')
+        const timestamp = {
+            createdAt: 10,
+            updatedAt: 11,
+        }
+        const manifest = {
+            ...emptyManifest(),
+            workspace: {
+                ...emptyManifest().workspace,
+                artifacts: [{
+                    kind: 'document',
+                    id,
+                    title,
+                    ...timestamp,
+                }],
+            },
+            assets: [{
+                assetId: id,
+                organizationId: 'org',
+                scope: 'workspace',
+                scopeOwnerId: 'source',
+                originWorkspaceId: 'source',
+                ownerUserId: 'author',
+                title,
+                documents: {
+                    content: {
+                        role: 'content',
+                        version: 0,
+                        blobHash,
+                        byteSize: bytes.byteLength,
+                        schemaVersion: '1',
+                        updatedAt: 11,
+                    },
+                },
+                states: {
+                    lifecycle: 'active',
+                    media: 'none',
+                    conversation: 'none',
+                    provenance: 'none',
+                },
+                referenceCount: 2,
+                revision: 1,
+                ...timestamp,
+            }],
+            references: [{
+                type: 'workspace',
+                assetId: id,
+                workspaceId: 'source',
+                referenceKey: 'workspace#source',
+                nodeIds: [],
+                surfaceIds: [`document#${id}`],
+                ...timestamp,
+            }],
+            blobs: [{
+                blobHash,
+                byteSize: bytes.byteLength,
+                mimeType: 'application/json',
+            }],
+        }
+        const zip = new AdmZip()
+        zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest)))
+        zip.addFile(`blobs/${blobHash}`, bytes)
+        mocks.blobStore.mockResolvedValue({ blobHash })
+        const route = findRoute('/:workspaceId/import', 'post')
+        const req = {
+            ...makeWorkspaceRouteEnv(),
+            file: { buffer: zip.toBuffer() },
+        }
+        const res = createResponse()
+        await runRouteAuthAndAccess(route, req, res)
+        await route.stack.at(-1).handle(req, res)
+
+        expect(res.json).toHaveBeenCalledWith({
+            success: true,
+            importedAssets: 1,
+        })
+        const created = mocks.assetCreate.mock.calls[0]![0]
+        expect(created.assetId).not.toBe(id)
+        expect(created.workspaceReference.surfaceIds).toEqual([`document#${created.assetId}`])
+        const { operations } = mocks.replaceWorkspaceContent.mock.calls[0]![0].archive
+        expect(operations).toMatchObject([{
+            type: 'put',
+            item: {
+                pk: 'WORKSPACE_ARTIFACTS#workspace-1',
+                sk: created.assetId,
+                id: created.assetId,
+                kind: 'document',
+                title,
+            },
+            conditionExpression: 'attribute_not_exists(pk)',
+        }])
+    })
+
+    it('rejects oversized workspace replacement before staging Assets', async () => {
+        const route = findRoute('/:workspaceId/import', 'post')
+        const req = {
+            ...makeWorkspaceRouteEnv(),
+            file: { buffer: createManifestZip(emptyManifest()) },
+        }
+        const res = createResponse()
+        mocks.queryItems.mockResolvedValueOnce({
+            items: Array.from({ length: 97 }, (_, index) => ({
+                id: String(index),
+                kind: 'document',
+                updatedAt: index,
+            })),
+        })
+        await runRouteAuthAndAccess(route, req, res)
+        await route.stack.at(-1).handle(req, res)
+        expect(res.json).toHaveBeenCalledWith({ error: 'WORKSPACE_ARCHIVE_TRANSACTION_TOO_LARGE' })
+        expect(mocks.assetCreate).not.toHaveBeenCalled()
+        expect(mocks.replaceWorkspaceContent).not.toHaveBeenCalled()
+    })
+
     it('imports a Media Pipeline Artifact document with its module-owned schema', async () => {
+        const canvasId = '30f1ae29-2b78-4b97-9617-ba421ba8d597'
         const sourceAssetId = '7e7d5caa-58b1-44dd-b9bd-38ab99f28b4a'
         const sourceWorkspaceId = 'source-workspace-1'
         const nodeId = 'capability-artifact-node-1'
@@ -397,28 +600,35 @@ describe('Workspace import route', () => {
             ...emptyManifest(),
             workspace: {
                 ...emptyManifest().workspace,
-                canvasState: {
-                    viewport: {
-                        x: 0,
-                        y: 0,
-                        zoom: 1,
-                    },
-                    nodes: [{
-                        nodeId,
-                        type: 'capabilityArtifact',
-                        assetId: sourceAssetId,
-                        artifactTypeId: MEDIA_PIPELINE_ARTIFACT_TYPE_ID,
-                        position: {
+                artifacts: [{
+                    id: canvasId,
+                    kind: 'canvas',
+                    title: 'New board',
+                    createdAt: 100,
+                    updatedAt: 200,
+                    canvasState: {
+                        viewport: {
                             x: 0,
                             y: 0,
+                            zoom: 1,
                         },
-                        dimensions: {
-                            width: 520,
-                            height: 360,
-                        },
-                    }],
-                    edges: [],
-                },
+                        nodes: [{
+                            nodeId,
+                            type: 'capabilityArtifact',
+                            assetId: sourceAssetId,
+                            artifactTypeId: MEDIA_PIPELINE_ARTIFACT_TYPE_ID,
+                            position: {
+                                x: 0,
+                                y: 0,
+                            },
+                            dimensions: {
+                                width: 520,
+                                height: 360,
+                            },
+                        }],
+                        edges: [],
+                    },
+                }],
             },
             assets: [{
                 assetId: sourceAssetId,
@@ -458,7 +668,7 @@ describe('Workspace import route', () => {
                 referenceKey: `workspace#${sourceWorkspaceId}`,
                 type: 'workspace',
                 workspaceId: sourceWorkspaceId,
-                nodeIds: [nodeId],
+                nodeIds: [`${canvasId}#${nodeId}`],
                 surfaceIds: [],
                 createdAt: 100,
                 updatedAt: 100,
@@ -486,6 +696,13 @@ describe('Workspace import route', () => {
         await runRouteAuthAndAccess(route, req, res)
         await handler(req, res)
 
+        const { archive } = mocks.replaceWorkspaceContent.mock.calls[0]![0]
+        const graph = archive.operations.find((operation: any) => operation.item?.canvasState).item
+        const created = mocks.assetCreate.mock.calls[0]![0]
+        expect(graph.id).not.toBe(canvasId)
+        expect(graph.sk).toBe(`canvas#${graph.id}`)
+        expect(graph.canvasState.nodes[0].assetId).toBe(created.assetId)
+        expect(created.workspaceReference.nodeIds).toEqual([`${graph.id}#${nodeId}`])
         expect(mocks.assetCreate).toHaveBeenCalledWith(expect.objectContaining({
             artifact: {
                 artifactTypeId: MEDIA_PIPELINE_ARTIFACT_TYPE_ID,

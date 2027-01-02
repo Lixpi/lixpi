@@ -5,6 +5,7 @@ import {
     type HeadlessProseMirrorEngine,
 } from '@lixpi/prosemirror/backend/headless-engine'
 import {
+    type CanvasAgentDocument,
     type CanvasAgentDocumentEdit,
     type CanvasAgentPreparedStep,
 } from './canvas-agent-ports.ts'
@@ -14,6 +15,40 @@ import {
     type CanvasNode,
     type ChartSpec,
 } from '@lixpi/constants'
+
+export type DocumentPassage = {
+    start: number
+    count: number
+    expectedVersion?: number
+}
+
+export const readDocumentPassage = (
+    document: CanvasAgentDocument,
+    passage?: DocumentPassage,
+) => {
+    if (!passage)
+        return document
+
+    if (
+        passage.expectedVersion !== undefined
+        && passage.expectedVersion !== document.version
+    )
+        throw new Error('CANVAS_DOCUMENT_VERSION_CONFLICT')
+
+    const blocks = 'content' in document.doc
+        && Array.isArray(document.doc.content)
+        ? document.doc.content
+        : []
+    const end = Math.min(passage.start + passage.count, blocks.length)
+
+    return {
+        version: document.version,
+        start: passage.start,
+        blocks: blocks.slice(passage.start, end),
+        totalBlocks: blocks.length,
+        ...(end < blocks.length ? { nextStart: end } : {}),
+    }
+}
 
 export const createCanvasDocumentContent = (content: string | undefined): object => ({
     type: 'doc',

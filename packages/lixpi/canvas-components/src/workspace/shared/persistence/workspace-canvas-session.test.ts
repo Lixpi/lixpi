@@ -51,6 +51,26 @@ const setup = () => {
 }
 
 describe('WorkspaceCanvasSessionHub', () => {
+    it('keeps independent queues for chat and each canvas in one workspace', async () => {
+        let selected: string | undefined
+        const { createPorts } = setup()
+        const hub = new WorkspaceCanvasSessionHub(createPorts, () => selected)
+        const chat = hub.get('workspace')
+        selected = 'a'
+        const first = hub.get('workspace')
+        selected = 'b'
+        const second = hub.get('workspace')
+
+        expect(first).not.toBe(chat)
+        expect(second).not.toBe(first)
+        expect(first.canvasId).toBe('a')
+        expect(second.canvasId).toBe('b')
+        selected = 'a'
+        expect(hub.get('workspace')).toBe(first)
+        expect(createPorts).toHaveBeenCalledTimes(3)
+        await hub.close()
+    })
+
     it('shares one queue between views of the same workspace', async () => {
         const {
             hub,

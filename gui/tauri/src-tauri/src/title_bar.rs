@@ -25,7 +25,7 @@ const TOGGLE_MAXIMIZE: &str = "core:window:allow-internal-toggle-maximize";
 
 // The native oval shares the 34-point height and 9-point margin of the panel toggles.
 #[cfg(any(target_os = "macos", test))]
-const TITLE_BAR_HEIGHT: f64 = 52.0;
+pub(crate) const TITLE_BAR_HEIGHT: f64 = 52.0;
 
 #[cfg(any(target_os = "macos", test))]
 const CONTROL_SIZE: f64 = 34.0;
@@ -60,6 +60,18 @@ pub(crate) const TRAFFIC_LIGHTS: LogicalPosition<f64> = LogicalPosition {
     x: 16.0,
     y: TITLE_BAR_HEIGHT / 2.0 + TRAFFIC_LIGHTS_RAISE,
 };
+
+// AppKit restores the standard button group as a unit. Use its middle
+// button as the anchor so macOS still controls the spacing between buttons.
+#[cfg(any(target_os = "macos", test))]
+fn traffic_lights_displaced(
+    center_x: f64,
+    center_y: f64,
+) -> bool {
+    let oval_center = TRAFFIC_LIGHTS.x - CONTROL_PADDING + CONTROL_WIDTH / 2.0;
+
+    (center_x - oval_center).abs() > 0.5 || (center_y - TITLE_BAR_HEIGHT / 2.0).abs() > 0.5
+}
 
 // How much of the row's left end the three buttons and the space after them
 // cover. The buttons end about 76 points in, and the page's first control
@@ -252,6 +264,7 @@ mod tests {
         fullscreen_script,
         initialization_script,
         remote_pattern,
+        traffic_lights_displaced,
     };
 
     #[test]
@@ -283,6 +296,16 @@ mod tests {
         assert!((TRAFFIC_LIGHTS.x - CONTROL_PADDING - 6.0).abs() < f64::EPSILON);
         assert!((CONTROL_WIDTH - 80.0).abs() < f64::EPSILON);
         assert!((CONTROL_TOP + CONTROL_SIZE / 2.0 - TITLE_BAR_HEIGHT / 2.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn detects_the_stock_appkit_position_after_saved_window_restoration() {
+        for (x, y) in [(39.0, 16.0), (39.0, 26.0), (46.0, 16.0)] {
+            assert!(traffic_lights_displaced(x, y), "{x}, {y}");
+        }
+
+        assert!(!traffic_lights_displaced(46.0, 26.0));
+        assert!(!traffic_lights_displaced(45.5, 26.5));
     }
 
     #[test]

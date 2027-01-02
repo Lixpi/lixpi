@@ -88,7 +88,7 @@ const commandFields: Record<keyof ConversationRequests, string[]> = {
     list: ['cursor', 'limit'],
     get: ['conversationAssetId', 'clientMessageId', 'includeChildTraces', 'childTraceCursor'],
     messages: ['conversationAssetId', 'cursor', 'limit'],
-    submit: ['conversationAssetId', 'clientMessageId', 'fragment', 'references', 'settingsRevision', 'midRunPolicy', 'interruptId', 'humanActionResult', 'recipientParticipantId'],
+    submit: ['conversationAssetId', 'clientMessageId', 'fragment', 'references', 'settingsRevision', 'midRunPolicy', 'interruptId', 'humanActionResult', 'recipientParticipantId', 'canvasId', 'documentId'],
     settings: ['conversationAssetId', 'expectedRevision', 'patch'],
     stop: ['conversationAssetId', 'runId', 'clientCommandId'],
     queue: ['conversationAssetId', 'expectedRevision', 'clientCommandId', 'action', 'turnIds'],
@@ -363,6 +363,19 @@ export class ConversationProtocol {
 
         if (kind === 'submit') {
             assertConversationId(data.clientMessageId)
+
+            if (
+                data.canvasId !== undefined
+                && data.documentId !== undefined
+            )
+                throw new Error('INVALID_CONVERSATION_TARGET')
+
+            if (data.canvasId !== undefined)
+                assertConversationId(data.canvasId)
+
+            if (data.documentId !== undefined)
+                assertConversationId(data.documentId)
+
             integer(data.settingsRevision, 1)
 
             if (data.midRunPolicy !== undefined)

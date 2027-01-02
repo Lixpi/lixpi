@@ -112,6 +112,7 @@ export class WorkspaceCanvasCollaborationClient {
             actorId: string,
         ) => void,
         private readonly joined?: () => Promise<void>,
+        readonly canvasId?: string,
     ) {}
 
     get actorId(): string | null {
@@ -533,6 +534,7 @@ export class WorkspaceCanvasCollaborationClient {
                 || binding !== this.binding
                 || this.composerReader !== reader
                 || message.workspaceId !== this.workspaceId
+                || message.canvasId !== this.canvasId
             )
                 return
 
@@ -648,6 +650,7 @@ export class WorkspaceCanvasCollaborationClient {
         if (
             this.closed
             || message.workspaceId !== this.workspaceId
+            || message.canvasId !== this.canvasId
         )
             return
 
@@ -934,6 +937,7 @@ export class WorkspaceCanvasCollaborationClient {
                     ...action,
                     token,
                     workspaceId: this.workspaceId,
+                    ...(this.canvasId ? { canvasId: this.canvasId } : {}),
                     sessionId: this.sessionId,
                 },
             )) as CanvasCollaborationResponse | undefined

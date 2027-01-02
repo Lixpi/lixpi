@@ -9,10 +9,12 @@ import {
 import {
     LoadingStatus,
     NATS_SUBJECTS,
+    type WorkspaceArtifact,
 } from '@lixpi/constants'
 
 const mocks = vi.hoisted(() => {
     const workspaceData: {
+        activeArtifact?: WorkspaceArtifact | null
         workspaceId: string
         updatedAt: number
         canvasStateUpdatedAt?: number
@@ -42,6 +44,9 @@ const mocks = vi.hoisted(() => {
         navigateTo: vi.fn(),
         getTokenSilently: vi.fn(),
         setDataValues: vi.fn((values: Record<string, any>) => {
+            if ('activeArtifact' in values)
+                workspaceData.activeArtifact = values.activeArtifact
+
             if (values.canvasState)
                 workspaceData.canvasState = values.canvasState
 
@@ -77,6 +82,9 @@ vi.mock('$src/stores/workspaceStore.ts', () => ({
         getData: vi.fn((key: string) => {
             if (key === 'workspaceId')
                 return mocks.workspaceData.workspaceId
+
+            if (key === 'activeArtifact')
+                return mocks.workspaceData.activeArtifact
 
             if (key === 'canvasState')
                 return mocks.workspaceData.canvasState
@@ -137,6 +145,7 @@ describe('WorkspaceService canvas save queue', () => {
         mocks.request.mockReset()
         mocks.getTokenSilently.mockReset()
         mocks.workspaceData.updatedAt = 10
+        mocks.workspaceData.activeArtifact = null
         mocks.workspaceData.canvasStateUpdatedAt = 5
         mocks.routeWorkspaceId = 'workspace-1'
         mocks.getTokenSilently.mockResolvedValue('token-1')
@@ -196,6 +205,54 @@ describe('WorkspaceService canvas save queue', () => {
         }))
         await vi.waitFor(() => void expect(mocks.setDataValues).toHaveBeenCalledWith({ updatedAt: 12 }))
         await vi.waitFor(() => void expect(mocks.setDataValues).toHaveBeenCalledWith({ canvasStateUpdatedAt: 7 }))
+    })
+
+    it('ignores late opens and saves only to the selected canvas', async () => {
+        const service = createWorkspaceService(router)
+        const artifact = {
+            kind: 'canvas',
+            title: 'Trace',
+            createdAt: 1,
+            updatedAt: 1,
+        } as const
+        const workspaceId = 'workspace-1'
+        const first = Promise.withResolvers<unknown>()
+        mocks.request.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+            workspaceId,
+            updatedAt: 8,
+            canvasStateUpdatedAt: 71,
+            canvasState: makeCanvasState('second'),
+        })
+        const wait = service.openArtifact(workspaceId, {
+            ...artifact,
+            id: 'a',
+        })
+        await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledOnce())
+        await service.openArtifact(workspaceId, {
+            ...artifact,
+            id: 'b',
+        })
+        first.resolve({
+            workspaceId,
+            canvasState: makeCanvasState('first'),
+        })
+        await wait
+        expect(mocks.workspaceData.activeArtifact?.id).toBe('b')
+        expect(mocks.workspaceData.canvasState.nodes[0].nodeId).toBe('second')
+        mocks.request.mockResolvedValueOnce({
+            workspaceId,
+            success: true,
+            canvasStateUpdatedAt: 72,
+        })
+        service.updateCanvasState({
+            workspaceId,
+            canvasState: makeCanvasState('edited'),
+        })
+        await service.canvasSessions.flush()
+        expect(mocks.request.mock.lastCall?.[1]).toMatchObject({
+            canvasId: 'b',
+            expectedCanvasStateUpdatedAt: 71,
+        })
     })
 
     it('forwards persistViewport across stale retry and preserves it on queued follow-up saves', async () => {

@@ -178,7 +178,16 @@ export class PixiDrawingResources implements DrawingResources {
         if (values.some(value => value !== undefined && !Number.isFinite(value)))
             throw new RangeError('Group transforms must be finite')
 
+        if (
+            transform.alpha !== undefined
+            && !(transform.alpha >= 0 && transform.alpha <= 1)
+        )
+            throw new RangeError('Group alpha must be between zero and one')
+
         this.changed(container)
+
+        if (transform.alpha !== undefined)
+            container.alpha = transform.alpha
 
         if (transform.position)
             container.position.set(transform.position.x, transform.position.y)

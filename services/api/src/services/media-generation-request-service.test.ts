@@ -77,10 +77,15 @@ import {
     assertSafeMediaGenerationCheckpoint,
     MediaGenerationRequestService,
 } from './media-generation-request-service.ts'
+import {
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+} from './workspace-canvas-scope.ts'
 
 const deferredRequest = (): MediaGenerationRequest => ({
     generationRequestId: 'media-request-1',
     workspaceId: 'workspace-1',
+    placementCanvasId: 'canvas-1',
     organizationId: 'organization-1',
     userId: 'user-1',
     conversationAssetId: 'conversation-1',
@@ -274,6 +279,40 @@ describe('media generation checkpoint safety', () => {
 })
 
 describe('media generation reference resolution actions', () => {
+    it('keeps ordinary media in chat when another canvas is open', async () => {
+        const eventLog = { append: vi.fn(async () => undefined) }
+        const onCanvasGeometryProjected = vi.fn()
+        const service = new MediaGenerationRequestService(eventLog as never)
+        const request = await runWithWorkspaceCanvas(
+            'workspace-1',
+            'open-canvas',
+            () => service.create({
+                generationRequestId: 'media-request-1',
+                workspaceId: 'workspace-1',
+                organizationId: 'organization-1',
+                userId: 'user-1',
+                conversationAssetId: 'conversation-1',
+                checkpoint: {
+                    promptDocument: { type: 'doc' },
+                    selectedReferences: [],
+                    modelSelection: {},
+                    configuration: {},
+                },
+                bindings: [],
+                unresolvedBindings: [],
+                runs: [pendingRun()],
+                onCanvasGeometryProjected,
+            }),
+        )
+
+        expect(request.placementCanvasId).toBeUndefined()
+        expect(request.plannedCanvasNodeIds).toEqual([])
+        expect(mocks.operationProjection.project).not.toHaveBeenCalled()
+        expect(mocks.canvasProjection.upsertLineage).not.toHaveBeenCalled()
+        expect(onCanvasGeometryProjected).not.toHaveBeenCalled()
+        expect(eventLog.append).toHaveBeenCalledOnce()
+    })
+
     it('projects only the candidates authorized for the first unresolved binding', async () => {
         const assets = [
             referenceAsset('asset-1', 'Source Drawing'),
@@ -295,6 +334,7 @@ describe('media generation reference resolution actions', () => {
         await new MediaGenerationRequestService(eventLog as never).create({
             generationRequestId: 'media-request-1',
             workspaceId: 'workspace-1',
+            placementCanvasId: 'canvas-1',
             organizationId: 'organization-1',
             userId: 'user-1',
             conversationAssetId: 'conversation-1',
@@ -343,6 +383,7 @@ describe('media generation reference resolution actions', () => {
         const eventLog = { append: vi.fn(async () => undefined) }
         mocks.mediaRequestModel.getAuthorized.mockResolvedValue(request)
         mocks.mediaRequestModel.transition.mockResolvedValue(undefined)
+        mocks.operationProjection.update.mockImplementationOnce(async () => void expect(currentCanvasId('workspace-1')).toBe(request.placementCanvasId))
         mocks.assetModel.get.mockImplementation(async ({ assetId }: { assetId: string }) => (
             assets.find(asset => asset.assetId === assetId)!
         ))
@@ -492,6 +533,7 @@ describe('media generation request lineage binding', () => {
         const result = await new MediaGenerationRequestService(eventLog as never).create({
             generationRequestId: 'media-request-1',
             workspaceId: 'workspace-1',
+            placementCanvasId: 'canvas-1',
             organizationId: 'organization-1',
             userId: 'user-1',
             conversationAssetId: 'conversation-1',

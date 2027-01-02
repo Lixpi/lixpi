@@ -181,6 +181,7 @@ export type AiPromptInputModelMenuSettings = {
 
 export type AiPromptInputSettings = {
     useShiftingGradientBackground: boolean
+    useGlassBorder: boolean
     mediaModeSwitch: {
         styles: {
             trackBackgroundColor: string
@@ -242,7 +243,7 @@ export const createLixpiUiSettings = (preset?: ApplicationTheme): Settings => {
     const rightPanel = components.rightPanel.geometry
 
     return {
-        ...createLixpiCanvasSettings(),
+        ...createLixpiCanvasSettings({}, components.canvasSelection),
         // Shared by startup, workspace switches, and pending document/artifact content.
         workspaceLoadingOutline: {
             // Before a workspace has a preset, the loading layer follows the document.
@@ -372,6 +373,7 @@ export const createLixpiUiSettings = (preset?: ApplicationTheme): Settings => {
         // Floating AI prompt input settings.
         aiPromptInput: {
             useShiftingGradientBackground: components.composer.input.inputFloating.base.rim === 'shifting',
+            useGlassBorder: components.composer.workspace.workspaceCanvasGlobalComposer.base.rimEffect === 'glass',
             // Image/video generation mode switch appearance.
             mediaModeSwitch: {
                 styles: components.composer.modeSwitch,

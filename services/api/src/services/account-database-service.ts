@@ -34,6 +34,11 @@ export class AccountDatabaseService extends DynamoDBService {
                 process.env.ORG_NAME,
                 process.env.STAGE,
             ),
+            getDynamoDbTableStageName(
+                'WORKSPACE_TREE',
+                process.env.ORG_NAME,
+                process.env.STAGE,
+            ),
         )
 
         return result

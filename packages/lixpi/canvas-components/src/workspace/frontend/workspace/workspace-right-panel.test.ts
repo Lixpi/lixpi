@@ -91,11 +91,13 @@ const owners: WorkspaceRightPanel[] = []
 const fixture = (isOpen = true) => {
     const state = {
         isOpen,
-        topLevelMode: 'media',
+        topLevelMode: 'artifacts',
         contextChips: [],
     } as CanvasAiChatPanelState
+    const root = document.createElement('div')
     const pane = document.createElement('div')
-    document.body.appendChild(pane)
+    root.append(pane)
+    document.body.append(root)
     const frames: FrameRequestCallback[] = []
     const timers: (() => void)[] = []
     const releasePan = vi.fn()
@@ -106,7 +108,7 @@ const fixture = (isOpen = true) => {
     }[] = []
     const options: WorkspaceRightPanelOptions = {
         pane,
-        widthHost: pane,
+        widthHost: root,
         settings: {
             defaultDimensions: { width: 494 },
             dimensions: {
@@ -150,6 +152,7 @@ const fixture = (isOpen = true) => {
         owner,
         options,
         state,
+        root,
         pane,
         frames,
         timers,
@@ -176,10 +179,10 @@ describe('WorkspaceRightPanel', () => {
         const side = mocks.panels[0]
         expect(side.config.side).toBe('right')
         expect(side.config.loadState?.()).toEqual({ width: 620 })
-        expect(f.options.mountContent).toHaveBeenCalledWith(expect.any(HTMLElement), 'media', expect.any(AbortSignal))
-        expect(f.mounted[0].host.classList.contains('workspace-right-panel-media-host')).toBe(true)
+        expect(f.options.mountContent).toHaveBeenCalledWith(expect.any(HTMLElement), 'artifacts', expect.any(AbortSignal))
+        expect(f.mounted[0].host.classList.contains('workspace-right-panel-artifact-host')).toBe(true)
         expect(f.owner.element?.style.getPropertyValue('--ai-chat-thread-node-border')).toBe('1px solid blue')
-        expect(f.pane.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('620px')
+        expect(f.root.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('620px')
         expect(mocks.switches[0].config).not.toHaveProperty('indicatorBoxShadow')
         expect(mocks.switches[0].config).not.toHaveProperty('indicatorInsetShadow')
         side.config.persistState?.({ width: 700 })
@@ -190,6 +193,61 @@ describe('WorkspaceRightPanel', () => {
         expect(side.instance.setOpen).toHaveBeenCalledWith(true, { animate: false })
     })
 
+    it('docks beside the whole workspace and switches only between AI threads and artifacts', () => {
+        const f = fixture()
+        f.owner.render()
+        const { config } = mocks.panels[0]
+
+        expect(config.container).toBe(f.root)
+        expect(config.content).toBe(f.root)
+        expect(config.placement).toBe('push')
+        expect(f.pane.contains(f.owner.element)).toBe(false)
+        expect(mocks.switches[0].config.options.map(({ value }) => value)).toEqual(['aiThreads', 'artifacts'])
+    })
+
+    it.each([
+        {
+            browser: 'aiThreads',
+            label: 'Back to AI Threads',
+        },
+        {
+            browser: 'artifacts',
+            label: 'Back to Artifacts',
+        },
+    ] as const)('returns from media to the $browser browser it opened over', ({
+        browser,
+        label,
+    }) => {
+        const f = fixture()
+        f.state.topLevelMode = browser
+        f.owner.render()
+        f.state.topLevelMode = 'media'
+        f.owner.render()
+
+        expect(mocks.switches[0].instance.destroy).toHaveBeenCalledOnce()
+        expect(f.owner.element?.querySelector('.workspace-right-panel-mode-switch')).toBeNull()
+        const button = f.owner.element!.querySelector<HTMLButtonElement>('.workspace-right-panel-return button')!
+        expect(button.textContent?.trim()).toBe(label)
+
+        button.click()
+        expect(f.options.onModeChange).toHaveBeenCalledWith(browser)
+        expect(f.options.mountContent).toHaveBeenLastCalledWith(expect.any(HTMLElement), browser, expect.any(AbortSignal))
+        expect(f.owner.element?.querySelector('.workspace-right-panel-return')).toBeNull()
+        expect(mocks.switches.at(-1)?.config.selectedValue).toBe(browser)
+    })
+
+    it('changes content when the mode changes while the panel is still opening', () => {
+        const f = fixture(false)
+        f.owner.render()
+        f.state.isOpen = true
+        f.owner.render()
+        f.state.topLevelMode = 'aiThreads'
+        f.owner.render()
+
+        expect(f.options.mountContent).toHaveBeenLastCalledWith(expect.any(HTMLElement), 'aiThreads', expect.any(AbortSignal))
+        expect(mocks.panels[0].instance.setOpen).toHaveBeenCalledOnce()
+    })
+
     it('mounts the thread straight into the panel body so its editor is the flex child that scrolls', () => {
         const f = fixture()
         f.state.topLevelMode = 'aiThreads'
@@ -197,7 +255,7 @@ describe('WorkspaceRightPanel', () => {
         const body = mocks.panels[0].instance.body
 
         expect(f.mounted[0].host).toBe(body)
-        f.state.topLevelMode = 'media'
+        f.state.topLevelMode = 'artifacts'
         f.owner.render({ preserveModeSwitch: true })
         expect(f.mounted[1].host.parentElement).toBe(body)
         expect([...body.children].filter(child => child !== f.mounted[1].host && !child.classList.contains('workspace-right-panel-mode-switch'))).toEqual([])
@@ -225,15 +283,15 @@ describe('WorkspaceRightPanel', () => {
         const first = f.mounted[0]
         const modeSwitch = mocks.switches[0]
         vi.mocked(modeSwitch.instance.resize).mockClear()
-        modeSwitch.config.onChange?.('capabilities', modeSwitch.config.id)
-        expect(f.state.topLevelMode).toBe('capabilities')
+        modeSwitch.config.onChange?.('aiThreads', modeSwitch.config.id)
+        expect(f.state.topLevelMode).toBe('aiThreads')
         expect(first.signal.aborted).toBe(true)
         expect(first.dispose).toHaveBeenCalledOnce()
         expect(f.owner.element?.querySelector('.workspace-right-panel-mode-switch')).toBe(switchElement)
         expect(mocks.switches).toHaveLength(1)
         expect(modeSwitch.instance.destroy).not.toHaveBeenCalled()
         expect(modeSwitch.instance.resize).not.toHaveBeenCalled()
-        expect(f.mounted[1].host.classList.contains('workspace-right-panel-capability-host')).toBe(true)
+        expect(f.mounted[1].host).toBe(mocks.panels[0].instance.body)
     })
 
     it('animates opening after the initial closed state, and retains content until closing settles', async () => {
@@ -284,7 +342,7 @@ describe('WorkspaceRightPanel', () => {
         f.owner.render()
         const side = mocks.panels[0]
         const modeSwitch = mocks.switches[0]
-        modeSwitch.config.onChange?.('artifacts', modeSwitch.config.id)
+        modeSwitch.config.onChange?.('aiThreads', modeSwitch.config.id)
         side.config.onResizeStart?.()
         side.config.onResizeStart?.()
         expect(f.options.acquirePanLock).toHaveBeenCalledOnce()
@@ -298,7 +356,7 @@ describe('WorkspaceRightPanel', () => {
 
         for (const frame of f.frames) frame(0)
 
-        modeSwitch.config.onChange?.('aiThreads', modeSwitch.config.id)
+        modeSwitch.config.onChange?.('artifacts', modeSwitch.config.id)
         side.config.persistState?.({ width: 800 })
         side.config.onOpenChange?.(true)
         side.config.onResize?.(800)
@@ -308,7 +366,7 @@ describe('WorkspaceRightPanel', () => {
         expect(f.options.onWidthChange).not.toHaveBeenCalled()
         expect(f.options.onOpenChange).not.toHaveBeenCalled()
         expect(f.options.acquirePanLock).toHaveBeenCalledOnce()
-        expect(f.pane.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('')
+        expect(f.root.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('')
     })
 
     it('releases a failed partial mount and supports retry without stale listeners', () => {
@@ -336,7 +394,7 @@ describe('WorkspaceRightPanel', () => {
         expect(mocks.switches[0].instance.destroy).toHaveBeenCalledOnce()
         expect(f.owner.element).toBeNull()
         expect(f.mounted[0].host.isConnected).toBe(false)
-        expect(f.pane.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('')
+        expect(f.root.style.getPropertyValue('--workspace-right-side-panel-width')).toBe('')
     })
 
     it('keeps independent controls and accessible switch identities for two canvases', () => {

@@ -41,6 +41,12 @@ const workspaceSlidingDropdown: ControlTheme['slidingDropdown']['workspace'] = {
 }
 
 export const controlValues: ControlTheme = {
+    canvasSelection: {
+        border: palette.lavender88,
+        fill: palette.periwinkleFog38,
+        overlayBorder: palette.lavender62,
+        overlayFill: palette.periwinkleFog42,
+    },
     dropdown: {
         menu: {
             trigger: {

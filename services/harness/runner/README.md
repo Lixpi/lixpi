@@ -54,7 +54,7 @@ Claude Code lists its tools when each turn starts. The runner requires that list
 
 Codex saves each new native thread before the runner publishes its binding by setting its existing title or the default title "Lixpi conversation". This writes session metadata only and lets the runner resume the same native thread before any prompt has been sent. Resumed threads keep their title.
 
-The native MCP initialization instructions describe how Claude Code, Codex and other native clients can deliver charts in replies. The invocation-scoped tool list exposes the authorized chart catalog and canvas and document tools, with the same chart specification used by the built-in agent.
+The native MCP initialization instructions describe how Claude Code, Codex and other native clients can deliver charts in replies or use authorized workspace tools. The invocation-scoped tool list exposes the same chart catalog, canvases and documents as the built-in agent. The runner adds the canvas or standalone document captured at message submission to the native harness prompt, while each tool call can name a different target by ID.
 
 The runner reports observations through the authenticated parent execution after the API registers its native turn. It holds the original lease until known native work drains. A later delivery gets its own MCP grant after the old work is quiescent and the old relay clients are disconnected. Child activity that arrives after parent completion can be reported for children already recognized by the API for that attempt. Late observations carry no MCP authority.
 

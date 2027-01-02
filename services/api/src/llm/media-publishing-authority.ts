@@ -24,6 +24,7 @@ type MediaPublishingScope = {
     organizationId: string
     workspaceId: string
     conversationAssetId: string
+    placementCanvasId?: string
     assetLeaseId?: string
     assetLeaseHolderId?: string
     proseMirrorInitialDoc?: object
@@ -230,6 +231,7 @@ export class MediaPublishingAuthority {
                     proseMirrorInitialDoc: this.scope.proseMirrorInitialDoc,
                     proseMirrorBaseVersion: this.scope.proseMirrorBaseVersion,
                     deferProseMirrorEnd: spec.deferProseMirrorEnd,
+                    placementCanvasId: this.scope.placementCanvasId,
                     canvasVisibleArea: spec.canvasVisibleArea,
                     assertCurrent: this.scope.assertCurrent,
                     proseMirrorContentMirror: mirror && (content => mirror.publishProseMirrorContent(content)),
@@ -271,12 +273,17 @@ export class MediaPublishingAuthority {
                     undefined,
                     undefined,
                     this.scope.assertCurrent,
+                    this.scope.placementCanvasId,
                 ),
             )
         else if (input.kind === 'video')
             this.videos.set(
                 input.outputId,
-                new VideoPublisher(...args, this.scope.assertCurrent),
+                new VideoPublisher(
+                    ...args,
+                    this.scope.assertCurrent,
+                    this.scope.placementCanvasId,
+                ),
             )
         else
             throw failed()

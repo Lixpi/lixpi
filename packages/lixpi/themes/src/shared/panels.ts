@@ -212,6 +212,10 @@ export const panelValues: PanelTheme = {
             },
         },
         row: {
+            workspace: {
+                marginInline: '8px',
+                radius: '7px',
+            },
             feedback: {
                 marginInline: '14px 8px',
                 radius: '8px',
@@ -342,7 +346,7 @@ export const panelValues: PanelTheme = {
             },
         },
         geometry: {
-            defaultWidth: 494,
+            defaultWidth: 320,
             minWidth: 320,
             maxPaneMargin: 64,
             contentInset: 10,

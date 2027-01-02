@@ -11,6 +11,7 @@ import AssetModel from '../models/asset.ts'
 import Organization from '../models/organization.ts'
 import Workspace from '../models/workspace.ts'
 import { createAssetRequesterForWorkspaceUser } from './workspace-reference-scope.ts'
+import { runWithWorkspaceCanvas } from './workspace-canvas-scope.ts'
 
 type ActiveRelay = {
     authorized: boolean
@@ -115,13 +116,17 @@ export const ensureAiInteractionEventRelay = ({
             for await (const message of subscription) {
                 try {
                     if (Date.now() - relay.authorizationRefreshedAt >= REQUESTER_REFRESH_INTERVAL_MS)
-                        await refreshRelayAuthorization({
-                            relay,
-                            userId,
-                            scopeId,
-                            pipelineId,
+                        await runWithWorkspaceCanvas(
                             workspaceId,
-                        })
+                            undefined,
+                            () => refreshRelayAuthorization({
+                                relay,
+                                userId,
+                                scopeId,
+                                pipelineId,
+                                workspaceId,
+                            }),
+                        )
 
                     if (relay.authorized)
                         connection.publish(targetSubject, message.data)

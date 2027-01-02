@@ -40,6 +40,7 @@ describe('theme definitions', () => {
 
     it('shares geometry while keeping each preset independently owned', () => {
         expect(oneDarkProMarianaTheme.components.navigation.geometry).toEqual(lixpiLightTheme.components.navigation.geometry)
+        expect(oneDarkProMarianaTheme.components.navigation.row.workspace).toEqual(lixpiLightTheme.components.navigation.row.workspace)
         expect(oneDarkProMarianaTheme.components).not.toBe(lixpiLightTheme.components)
         const first = createSharedComponentValues()
         const second = createSharedComponentValues()
@@ -142,6 +143,11 @@ describe('theme registry', () => {
         expect(input.inputFloating.base).toMatchObject({
             rim: 'shifting',
             rimColor: border.default,
+        })
+        expect(workspace.workspaceCanvasGlobalComposer.base).toMatchObject({
+            rimEffect: 'none',
+            rimWidth: '1px',
+            shadow: 'none',
         })
         expect(input.inputWrapper.base.background).toBe(surface.inset)
         expect(controls.sendIcon.base.fill).toBe(text.secondary)

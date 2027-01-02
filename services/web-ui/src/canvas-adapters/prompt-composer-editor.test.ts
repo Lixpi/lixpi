@@ -182,44 +182,15 @@ describe('createAiPromptComposer', () => {
         expect(composer.editorContainer.className).toBe('floating-input-editor nopan')
     })
 
-    it('applies default control factory set when no factories are provided', () => {
-        createComposer({
-            onSubmit: vi.fn(),
-            onStop: vi.fn(),
+    it('provides only workspace actions, submit and Capability controls to the editor', () => {
+        const composerActions = document.createElement('div')
+        createComposer({ composerActions })
+
+        expect(getLastEditor().options.context.prompt.controls).toEqual({
+            composerActions,
+            createSubmitButton: expect.any(Function),
+            createCapabilityControls: createInstalledCapabilityControls,
         })
-
-        const editor = getLastEditor()
-        expect(editor.options.context.prompt.controls.createModelDropdown).toBe(createGenericAiModelDropdown)
-        expect(editor.options.context.prompt.controls.createModelMultiSelect).toBe(createGenericAiModelMultiSelect)
-        expect(editor.options.context.prompt.controls.createImageModelDropdown).toBe(createGenericImageModelDropdown)
-        expect(editor.options.context.prompt.controls.createImageModelMultiSelect).toBe(createGenericImageModelMultiSelect)
-        expect(editor.options.context.prompt.controls.createImageSizeDropdown).toBe(createGenericImageSizeDropdown)
-        expect(editor.options.context.prompt.controls.createVideoModelDropdown).toBe(createGenericVideoModelDropdown)
-        expect(editor.options.context.prompt.controls.createVideoModelMultiSelect).toBe(createGenericVideoModelMultiSelect)
-        expect(editor.options.context.prompt.controls.createVideoAspectDropdown).toBe(createGenericVideoAspectDropdown)
-        expect(editor.options.context.prompt.controls.createVideoResolutionDropdown).toBe(createGenericVideoResolutionDropdown)
-        expect(editor.options.context.prompt.controls.createVideoDurationDropdown).toBe(createGenericVideoDurationDropdown)
-        expect(editor.options.context.prompt.controls.createSubmitButton).toBe(createGenericSubmitButton)
-    })
-
-    it('allows overriding all control factories via config', () => {
-        const customFactories = {
-            createContextTray: vi.fn(),
-            mountMediaModeSwitch: vi.fn(),
-            mountModelMenuControl: vi.fn(),
-            createModelDropdown: vi.fn(),
-            createImageModelDropdown: vi.fn(),
-            createSubmitButton: vi.fn(),
-        }
-
-        createComposer({
-            controlFactories: customFactories,
-            onSubmit: vi.fn(),
-            onStop: vi.fn(),
-        })
-
-        const editor = getLastEditor()
-        expect(editor.options.context.prompt.controls).toEqual(customFactories)
     })
 
     it('forwards editor submit callback to the composer onSubmit handler', () => {

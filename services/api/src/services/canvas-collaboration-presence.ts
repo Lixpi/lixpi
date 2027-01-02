@@ -26,6 +26,10 @@ import {
     type CanvasRoomState,
 } from './canvas-collaboration-state.ts'
 import { workspaceAccessResolver } from './workspace-tree.ts'
+import {
+    currentCanvasId,
+    runWithWorkspaceCanvas,
+} from './workspace-canvas-scope.ts'
 
 const AUTHORIZATION_TTL_MS = 2_000
 const PRESENCE_TTL_MS = 45_000
@@ -68,6 +72,7 @@ const sealComposerEvent = (
 
 type CanvasRoomInvalidation = {
     workspaceId: string
+    canvasId?: string
     roomRevision: number
 }
 
@@ -148,12 +153,18 @@ export class CanvasCollaborationPresenceRelay {
                         message.string(),
                     ) as CanvasInternalEvent
 
-                    if ('roomRevision' in event)
-                        onRoomChange(event)
-                    else if ('composerPresence' in event)
-                        this.rememberComposer(event)
-                    else
-                        this.remember(event)
+                    runWithWorkspaceCanvas(
+                        event.workspaceId,
+                        event.canvasId,
+                        () => {
+                            if ('roomRevision' in event)
+                                onRoomChange(event)
+                            else if ('composerPresence' in event)
+                                this.rememberComposer(event)
+                            else
+                                this.remember(event)
+                        },
+                    )
                 }
             } catch (error) {
                 err('Canvas presence subscription stopped', error)
@@ -511,6 +522,7 @@ export class CanvasCollaborationPresenceRelay {
 
         return {
             workspaceId,
+            canvasId: currentCanvasId(workspaceId),
             composerPresence: accepted,
         }
     }
@@ -541,6 +553,7 @@ export class CanvasCollaborationPresenceRelay {
         if (preview.contentSequence !== undefined)
             events.push({
                 workspaceId,
+                canvasId: currentCanvasId(workspaceId),
                 composerPresence: {
                     actorId: source,
                     sequence: preview.contentSequence,
@@ -551,6 +564,7 @@ export class CanvasCollaborationPresenceRelay {
         if (preview.selectionSequence !== undefined)
             events.push({
                 workspaceId,
+                canvasId: currentCanvasId(workspaceId),
                 composerPresence: {
                     actorId: source,
                     sequence: preview.selectionSequence,
@@ -784,6 +798,7 @@ export class CanvasCollaborationPresenceRelay {
 
         return {
             workspaceId,
+            canvasId: currentCanvasId(workspaceId),
             ...(mainCamera ? { mainCamera } : {}),
             presence: {
                 ...changes,
@@ -816,7 +831,7 @@ export class CanvasCollaborationPresenceRelay {
         workspaceId: string,
         id: string,
     ): string {
-        return JSON.stringify([workspaceId, id])
+        return JSON.stringify([workspaceId, currentCanvasId(workspaceId), id])
     }
 
     private trim<T>(entries: Map<string, T>): void {

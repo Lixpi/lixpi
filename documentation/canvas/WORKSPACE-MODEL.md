@@ -5,7 +5,7 @@ description: Workspace persistence, Asset-backed canvas nodes, membership transa
 
 # Workspace Model
 
-A Workspace is the local spatial arrangement of reusable Assets. It owns canvas geometry and workspace UI state. An Asset owns content, media, title, descriptor, scope, lifecycle, and lineage. The same Asset can appear through different node IDs in multiple workspaces without copying bytes or global metadata.
+A workspace owns conversations, content canvases and standalone documents. The Agent page shows chat on an empty background. A user can open one content canvas or standalone document alongside it. Other users and agents may edit the same canvas or different canvases at the same time. Assets own document content, media, metadata and lineage.
 
 ## Workspace record
 
@@ -25,6 +25,8 @@ type Workspace = {
 
 The Main/Meta/Access-List triad remains transactional. `organizationId` is authoritative for Assets, Blobs, and organization-scoped Capabilities created from the workspace.
 
+`GET_WORKSPACE` without a canvas ID returns the chat surface with empty nodes and edges. With a `canvasId` it returns that workspace’s named graph and revision. The browser lists metadata with `GET_WORKSPACE` and `artifact.action` set to `list`. `UPDATE_WORKSPACE` takes an `artifact` request to create, rename, request deletion, cancel deletion or delete. Each operation checks workspace access. Mutations require edit access and check the grant again at commit.
+
 ## Canvas state
 
 ```ts
@@ -37,7 +39,11 @@ type CanvasState = {
 }
 ```
 
-The persisted chat panel contains ordered conversation tabs, the active tab, open/history state, panel width, the `capabilities | artifacts | media | aiThreads` top-level mode, and explicit context-chip node IDs. Conversation tab `refId` values are conversation Asset IDs. Capability Runs are API records and are never persisted in Workspace state.
+The workspace browser switches between AI Threads and Artifacts. Selecting a conversation opens Chat. Selecting a canvas or standalone document opens or focuses its tab. The browser stays docked beside the active tab until you close it. Reopening the browser preserves the active tab. Closing a tab keeps the artifact in the catalog.
+
+A standalone document uses its Asset ID as its catalog ID. A document placed on a canvas belongs to that canvas and has no standalone catalog entry. Each named canvas has its own graph, revision, collaboration room, view and membership references. Panel state and the last conversation can persist while the chat graph stays empty.
+
+A submitted turn records its open canvas or standalone document. A named target in the request takes precedence. Agents can list and edit workspace artifacts without opening them for the user. Charts and media stay in the conversation by default. An explicit or implied request for a canvas can create one. Conversation-linked artifacts appear in chat without changing the active view.
 
 ## Participant views and shared edits
 
@@ -117,7 +123,7 @@ On route load:
 4. `content` and `conversation` document roles resume from immutable snapshots plus step events.
 5. The renderer resolves titles/descriptors from `assetsStore` and media URLs from `/api/assets/:assetId/renditions/:name`.
 
-The Media and Artifacts surfaces use paginated `Asset-Meta` directly, so Assets do not need to be mounted on the current canvas before they can be attached. Media excludes `capabilityArtifact`; Artifacts requests only that category.
+Contextual media and Capability libraries use paginated `Asset-Meta` directly. The workspace browser reads the artifact catalog separately, so these libraries do not populate its **Artifacts** list.
 
 ## Membership transactions
 
@@ -218,7 +224,7 @@ Changing an Asset title updates every placement after the Asset event/reload. Mo
 
 ## Workspace deletion
 
-Only an owner can delete a Workspace. The API marks the Workspace as deleting, removes all Asset workspace references, then deletes the Workspace Main/Meta rows and every Access-List row from the embedded access list. Final-reference Assets enter maintenance. Capability Runs remain separate records governed by Capability-run retention.
+The browser asks for confirmation before deleting a canvas and its contained documents or a standalone document. Agents can request deletion. A user can keep the item or confirm. The API marks the catalog entry and graph as deleting, removes the relevant Asset references and clears the graph, room and catalog entry. A retry can finish interrupted cleanup. Deleting the entire workspace requires owner access and removes all its artifact rows and workspace references.
 
 Organization/user-scoped Assets attached elsewhere survive. Blob deletion is controlled exclusively by Blob reference counts.
 

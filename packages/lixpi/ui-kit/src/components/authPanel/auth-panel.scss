@@ -189,6 +189,68 @@
     text-align: center;
 }
 
+.auth-panel-illustration {
+    display: none;
+}
+
+@media (width > 760px) {
+    .auth-panel[data-variant="workspace"] {
+        grid-template-rows: 1fr 1fr;
+    }
+
+    .auth-panel-illustration {
+        display: block;
+        grid-area: 1 / 1 / 3 / 2;
+        position: relative;
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    // Keep the gradient at full height behind both rows of the right column.
+    .auth-panel[data-variant="workspace"] .auth-panel-brand {
+        grid-area: 1 / 2 / 3 / 3;
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-brand-content {
+        align-self: end;
+        padding: 48px 40px clamp(64px, 11dvh, 116px);
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-brand-mark {
+        translate: max(-3vw, -48px) 0;
+        gap: 26px;
+        margin-bottom: 0;
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-logo {
+        width: min(15vw, 160px);
+        height: auto;
+        aspect-ratio: 1;
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-wordmark {
+        font-size: min(7vw, 75px);
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-title {
+        font-size: clamp(28px, 2.6vw, 36px);
+    }
+
+    .auth-panel[data-variant="workspace"] .auth-panel-main {
+        grid-area: 2 / 2;
+        z-index: 1;
+        justify-content: flex-start;
+        padding-block: 0 48px;
+    }
+
+    [data-theme="light"] .auth-panel[data-variant="workspace"] :is(.auth-panel-eyebrow, .auth-panel-title, .auth-panel-description) {
+        color: #{themeScope.token("heading", themePalette.$roles)};
+    }
+}
+
 @media (max-width: 760px) {
     .auth-panel {
         grid-template-columns: 1fr;

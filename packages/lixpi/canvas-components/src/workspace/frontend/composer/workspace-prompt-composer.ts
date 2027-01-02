@@ -86,7 +86,7 @@ export class WorkspacePromptComposer {
                     if (this.previewing)
                         return
 
-                    this.input.triggerGradientAnimation()
+                    this.input.triggerGradientAnimation('sweep')
 
                     return options.onSubmit(data)
                 },

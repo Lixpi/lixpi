@@ -11,8 +11,8 @@ export const createWorkspaceCanvasSkillPackage = (storage: InstructionSkillStora
         {
             capabilityId: WORKSPACE_CANVAS_SKILL_ID,
             name: 'Workspace Canvas',
-            description: 'Interact with the current shared workspace canvas.',
-            summary: 'Canvas geometry, Asset edits, participant presence and edit ownership.',
+            description: 'Find and work with named canvases and standalone documents in the workspace.',
+            summary: 'Workspace artifact discovery, canvas editing, document revisions and participant presence.',
             tags: WORKSPACE_CANVAS_TAGS,
             exportName: 'workspace-canvas',
             resourceId: 'workspace-canvas-instructions',

@@ -53,6 +53,11 @@ import {
     type CompositionRuntimeAccess,
     type CompositionRuntimePorts,
 } from './composition-runtime.ts'
+import {
+    createWorkspaceArtifactTools,
+    scopeCanvasTools,
+    type WorkspaceArtifactToolPorts,
+} from './workspace-artifact-tools.ts'
 
 export const createWorkspaceCanvasModule = (
     access: CanvasAgentAccess,
@@ -65,6 +70,7 @@ export const createWorkspaceCanvasModule = (
     compositions?: CompositionAccess,
     runtime?: CompositionRuntimeAccess,
     charts?: ChartRegistrySource,
+    artifacts?: WorkspaceArtifactToolPorts,
 ): CapabilityModuleDefinition => ({
     extensions: {
         runtime: (ports: CompositionRuntimePorts) => createRuntime(ports),
@@ -72,10 +78,10 @@ export const createWorkspaceCanvasModule = (
     moduleId: 'workspace-canvas',
     name: 'Workspace Canvas',
     normalizedName: 'workspace canvas',
-    summary: 'Inspect and interact with the active shared workspace canvas.',
+    summary: 'Find and edit the workspace’s shared canvases and standalone documents.',
     tags: WORKSPACE_CANVAS_TAGS,
     descriptionSheet: {
-        purpose: 'Move around the workspace canvas, inspect its shared state and edit the layout, connections and content.',
+        purpose: 'Find named canvases and documents, inspect their content or make authorized changes.',
         expectedInputs: [{
             name: 'Canvas action',
             requirement: 'required',
@@ -96,20 +102,35 @@ export const createWorkspaceCanvasModule = (
     },
     operationFamilies: [{
         family: WORKSPACE_CANVAS_OPERATION,
-        description: 'Interact with the current workspace canvas and its shared nodes, connections, documents and participant presence.',
+        description: 'Work with named canvases, standalone documents, shared nodes, connections and canvas participant presence.',
         operationKeys: ['canvas.interact'],
     }],
     tools: [],
     skills: [createWorkspaceCanvasSkillPackage(storage)],
     agentEntries: [
         createChartCatalogTool(charts),
-        ...createCanvasAgentTools(compositions ? withCompositionUpgrades(access, compositions) : access),
+        ...artifacts ? createWorkspaceArtifactTools(artifacts) : [],
+        ...bindCanvasTools(
+            createCanvasAgentTools(compositions ? withCompositionUpgrades(access, compositions) : access),
+            artifacts,
+        ),
         ...compositions ? createCompositionTools(compositions) : [],
         ...runtime ? createRuntimeTools(runtime) : [],
-        ...extended ? createExtendedCanvasAgentTools(access, extended) : [],
+        ...extended ? bindCanvasTools(
+            createExtendedCanvasAgentTools(access, extended),
+            artifacts,
+        ) : [],
         ...handoff ? createCanvasHandoffAgentTools(handoff) : [],
         ...composer ? createCanvasComposerAgentTools(composer) : [],
-        ...recovery ? createCanvasGenerationRecoveryTools(access, recovery) : [],
-        ...capture ? [createCanvasImageTool(capture)] : [],
+        ...recovery ? bindCanvasTools(
+            createCanvasGenerationRecoveryTools(access, recovery),
+            artifacts,
+        ) : [],
+        ...capture ? bindCanvasTools([createCanvasImageTool(capture)], artifacts) : [],
     ],
 })
+
+const bindCanvasTools = (
+    entries: Parameters<typeof scopeCanvasTools>[0],
+    ports: WorkspaceArtifactToolPorts | undefined,
+) => (ports ? scopeCanvasTools(entries, ports) : entries)

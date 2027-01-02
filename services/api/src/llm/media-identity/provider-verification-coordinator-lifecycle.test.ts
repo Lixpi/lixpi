@@ -102,6 +102,7 @@ const binding = (
 const request = (requiredVerificationAssetIds = ['asset-1']): MediaGenerationRequest => ({
     generationRequestId: 'request-1',
     workspaceId: 'workspace-1',
+    placementCanvasId: 'canvas-1',
     organizationId: 'organization-1',
     userId: 'user-1',
     conversationAssetId: 'conversation-1',

@@ -7,6 +7,7 @@ import {
     LoadingStatus,
     type CanvasState,
     type Workspace,
+    type WorkspaceArtifact,
 } from '@lixpi/constants'
 import { createStore } from '@lixpi/web-client-service-factory'
 
@@ -17,6 +18,7 @@ type Meta = {
 }
 
 type WorkspaceData = Omit<Workspace, 'accessList'> & {
+    activeArtifact?: WorkspaceArtifact | null
     error?: unknown
 }
 
@@ -59,6 +61,7 @@ export const workspaceStore = createStore({
                     data: {
                         ...state.data,
                         workspaceId,
+                        activeArtifact: null,
                         name: '',
                         error: null,
                         ...canvas.data,

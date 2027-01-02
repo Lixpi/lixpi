@@ -1,4 +1,7 @@
-import { AuthPanel } from '@lixpi/ui-kit/components/auth-panel'
+import {
+    AuthPanel,
+    type AuthPanelConfig,
+} from '@lixpi/ui-kit/components/auth-panel'
 import { lixpiLogo } from '@lixpi/ui-kit/svg'
 import { AccountSetupConflict } from './users/userService.ts'
 
@@ -8,7 +11,10 @@ export class AuthenticationFailure {
     private view?: AuthPanel
     private busy = false
 
-    constructor(private readonly retry: () => Promise<void>) {}
+    constructor(
+        private readonly retry: () => Promise<void>,
+        private readonly presentation: Pick<AuthPanelConfig, 'variant' | 'mountIllustration'> = {},
+    ) {}
 
     show(
         target: HTMLElement,
@@ -16,9 +22,10 @@ export class AuthenticationFailure {
     ): void {
         this.destroy()
         this.view = new AuthPanel({
+            ...this.presentation,
             brand: 'Lixpi',
             logo: lixpiLogo,
-            title: 'Welcome to Lixpi',
+            title: this.presentation.variant === 'workspace' ? 'Continue your work' : 'Welcome to Lixpi',
             description: 'Sign in to continue to your workspace.',
             message: failed instanceof AccountSetupConflict
                 ? 'Ask your server administrator to set up this account.'

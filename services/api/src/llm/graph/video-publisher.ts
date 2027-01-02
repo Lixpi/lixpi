@@ -3,7 +3,6 @@ import type NatsService from '@lixpi/nats-service'
 import {
     getAiInteractionCanonicalResponseSubject,
     STREAM_STATUS,
-    type CanvasGeometryUpdate,
     type MediaGenerationRunMeta,
     type ProviderName,
 } from '@lixpi/constants'
@@ -19,6 +18,7 @@ import {
 } from '../../services/generated-asset-storage.ts'
 import { materializeAssetProvenance } from '../../services/asset-provenance-materializer.ts'
 import { enqueueProvenanceRebuild } from '../../services/asset-maintenance-queue.ts'
+import { withMediaGenerationCanvas } from '../../services/media-generation-placement.ts'
 
 const isPng = (buffer: Buffer): boolean => buffer.length >= 8
     && buffer[0] === 0x89
@@ -51,6 +51,7 @@ export class VideoPublisher {
         },
         private readonly getProseMirrorSnapshot?: ProseMirrorSnapshotProvider,
         private readonly assertCurrent?: GeneratedAssetPublicationCheck,
+        private readonly placementCanvasId?: string,
     ) {}
 
     private publish(content: ChunkPayload['content']): void {
@@ -65,6 +66,7 @@ export class VideoPublisher {
             {
                 content,
                 conversationAssetId: this.aiChatThreadId,
+                ...(this.placementCanvasId ? { canvasId: this.placementCanvasId } : {}),
             },
         )
         this.onProseMirrorContent?.(content)
@@ -81,22 +83,29 @@ export class VideoPublisher {
         if (!assetId)
             throw new Error('Video pending is missing Asset assignment')
 
-        const canvasGeometry = await attachGeneratedAssetNode({
-            assetId,
-            workspaceId: this.workspaceId,
-            kind: 'video',
-            aspectRatio: 1,
-            generationRun: this.generationRun,
-            conversationAssetId: this.aiChatThreadId,
-            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
-        })
+        const generationRun = this.generationRun
+        const canvasGeometry = await withMediaGenerationCanvas(
+            {
+                workspaceId: this.workspaceId,
+                placementCanvasId: this.placementCanvasId,
+            },
+            () => attachGeneratedAssetNode({
+                assetId,
+                workspaceId: this.workspaceId,
+                kind: 'video',
+                aspectRatio: 1,
+                generationRun,
+                conversationAssetId: this.aiChatThreadId,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            }),
+        )
         await this.assertCurrent?.()
         this.publish({
             status: STREAM_STATUS.VIDEO_PENDING,
             videoUrl: '',
             assetId,
             aiProvider: this.provider,
-            canvasGeometry,
+            ...(canvasGeometry ? { canvasGeometry } : {}),
             generationRun: this.generationRun,
         })
     }
@@ -185,15 +194,22 @@ export class VideoPublisher {
         const parsedAspectRatio = aspectRatio.includes(':')
             ? Number(aspectRatio.split(':')[0]) / Number(aspectRatio.split(':')[1])
             : Number(aspectRatio)
-        const canvasGeometry: CanvasGeometryUpdate = await attachGeneratedAssetNode({
-            assetId: videoResult.assetId,
-            workspaceId: this.workspaceId,
-            kind: 'video',
-            aspectRatio: Number.isFinite(parsedAspectRatio) ? parsedAspectRatio : 16 / 9,
-            generationRun: this.generationRun,
-            conversationAssetId: this.aiChatThreadId,
-            ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
-        })
+        const generationRun = this.generationRun
+        const canvasGeometry = await withMediaGenerationCanvas(
+            {
+                workspaceId: this.workspaceId,
+                placementCanvasId: this.placementCanvasId,
+            },
+            () => attachGeneratedAssetNode({
+                assetId: videoResult.assetId,
+                workspaceId: this.workspaceId,
+                kind: 'video',
+                aspectRatio: Number.isFinite(parsedAspectRatio) ? parsedAspectRatio : 16 / 9,
+                generationRun,
+                conversationAssetId: this.aiChatThreadId,
+                ...(this.assertCurrent && { assertCurrent: this.assertCurrent }),
+            }),
+        )
 
         await this.assertCurrent?.()
         this.publish({
@@ -208,7 +224,7 @@ export class VideoPublisher {
             aiProvider: this.provider,
             videoModelProvider: this.provider,
             videoModelId,
-            canvasGeometry,
+            ...(canvasGeometry ? { canvasGeometry } : {}),
             ...(this.generationRun ? { generationRun: this.generationRun } : {}),
         })
         const provenancePayload = {
