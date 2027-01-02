@@ -108,9 +108,12 @@ export const leaderRing = {
     scale: 4.16,
     radius: 218,
     stroke: 1.5,
+    trackRadius: 200,
+    dotRadius: 15,
+    spectrum: ['#ff9666', '#ffe783', '#4bf4dc', '#76aaff', '#caa2ff', '#ff81ad'],
 }
 
-const outerEdge = (ring: typeof haloRing) => ((ring.radius + ring.stroke / 2) * ring.scale) / ring.size
+export const outerEdge = (ring: typeof haloRing) => ((ring.radius + ring.stroke / 2) * ring.scale) / ring.size
 const haloEdge = outerEdge(haloRing)
 const orbitEdge = outerEdge(leaderRing)
 

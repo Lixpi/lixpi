@@ -149,7 +149,7 @@ const mountSwarm = async (reduceMotion = false) => {
             for (let i = 0; i < frames; i++)
                 tick?.(50)
 
-            return resources.updateGroup.mock.calls.map(([, transform]) => transform).filter(transform => transform.rotation !== undefined)
+            return resources.updateGroup.mock.calls.map(([, transform]) => transform).filter(transform => transform.rotation !== undefined && transform.position)
         },
         destroy: () => {
             dispose()
@@ -344,10 +344,12 @@ describe('sign-in swarm', () => {
             expect(home.rotation).not.toBe(opening[0].rotation)
             resources.updateMesh.mockClear()
             step(2)
-            expect(resources.updateMesh).not.toHaveBeenCalled()
+            const rings = new Set(resources.updateMesh.mock.calls.map(([handle]) => handle))
+            expect(rings.size).toBe(2)
+            expect(resources.updateMesh).toHaveBeenCalledTimes(4)
             const handoff = step(54)
             expect(handoff.at(-1).position).not.toEqual(home.position)
-            expect(resources.updateMesh).toHaveBeenCalled()
+            expect(resources.updateMesh.mock.calls.some(([handle]) => !rings.has(handle))).toBe(true)
             const finale = step(190)
             expect(finale.at(-1).position).toEqual(home.position)
             expect(resources.createMesh).not.toHaveBeenCalled()
@@ -444,7 +446,10 @@ describe('sign-in swarm', () => {
             expect(held).toHaveLength(200)
             expect(held.every(frame => frame.position.x === home.position.x && frame.position.y === home.position.y)).toBe(true)
             expect(held.at(-1).rotation).not.toBe(home.rotation)
-            expect(resources.updateMesh).not.toHaveBeenCalled()
+            // Once settled, only the two ripple meshes change. All five
+            // connectors keep their original geometry.
+            expect(resources.updateMesh).toHaveBeenCalledTimes(400)
+            expect(new Set(resources.updateMesh.mock.calls.map(([handle]) => handle)).size).toBe(2)
 
             step(1)
             const moving = resources.updateGroup.mock.calls.filter(([, transform]) => transform.rotation === undefined)

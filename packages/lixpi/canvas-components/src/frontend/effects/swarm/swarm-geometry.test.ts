@@ -9,6 +9,7 @@ import {
     haloRing,
     leaderRing,
     orbitAngle,
+    outerEdge,
     prepareSwarm,
     sparkPosition,
     swarmDuration,
@@ -16,6 +17,7 @@ import {
     traceRibbon,
     type SwarmSequence,
 } from './swarm-geometry.ts'
+import { createRipple, rippleMotion } from './swarm-ripples.ts'
 import { iconScale } from './swarm-textures.ts'
 
 const sequence: SwarmSequence = {
@@ -330,6 +332,162 @@ describe('swarm animation', () => {
         expect(frameAt(0.27).links[3].opacity).toBeGreaterThan(0)
         expect(frameAt(0.5).links[3].opacity).toBe(0)
         expect(frameAt(0.5).links.slice(0, 3)).toEqual(swarmFrame(sequence, 5).links)
+    })
+
+    it('leaves the outer rim circular at every active port while the lights and wires move', () => {
+        const family = prepareSwarm({
+            ...sequence,
+            children: [{
+                agent: 0,
+                parent: 0,
+                enter: 1.1,
+                returnAt: 4.5,
+                offset: {
+                    x: 50,
+                    y: 190,
+                },
+            }],
+        })
+        const ripple = createRipple()
+        const { positions } = ripple.mesh
+        const rest = positions.slice()
+        const count = (rest.length - 2) / 8
+
+        for (let tick = 72; tick <= 420; tick++) {
+            const seconds = tick / 60
+            const frame = swarmFrame(family, seconds)
+            const motion = rippleMotion(seconds)
+            ripple.update(frame, motion, true)
+            const edge = frame.radius * outerEdge(leaderRing)
+
+            for (const link of frame.links) {
+                const x = link.from.x - frame.orbit.x
+                const y = link.from.y - frame.orbit.y
+
+                if (
+                    !link.opacity
+                    || Math.abs(Math.hypot(x, y) - edge) > 0.01
+                )
+                    continue
+
+                // Both sides of the strip stay fixed through the segment
+                // containing the port, including across the angular seam.
+                const sector = (Math.atan2(y, x) - motion.rim) * count / (2 * Math.PI)
+                const first = Math.floor(sector)
+
+                for (let i = first - 1; i <= first + 2; i++) {
+                    const k = 4 + 8 * (((i % count) + count) % count)
+                    expect(positions.subarray(k, k + 4)).toEqual(rest.subarray(k, k + 4))
+                }
+            }
+        }
+    })
+
+    it('ripples only the two lead outlines and resets the halo on handoff or reduced motion', () => {
+        const frame = swarmFrame(sequence, 2)
+        const inner = createRipple(0)
+        const outer = createRipple()
+        const follower = createRipple(2)
+        expect(follower.update(frame, rippleMotion(2), true)).toBe(false)
+
+        for (const ripple of [inner, outer]) {
+            const { positions } = ripple.mesh
+            const rest = positions.slice()
+            ripple.update(frame, rippleMotion(2), true)
+            const first = positions.slice()
+            ripple.update(frame, rippleMotion(2.45), true)
+            expect(positions).not.toEqual(first)
+            let maxShift = 0
+            let crests = 0
+            let inside = false
+
+            for (let i = 2; i < positions.length; i += 8) {
+                // The fixed rows keep the glow and the middle band round.
+                expect(positions.subarray(i, i + 2)).toEqual(rest.subarray(i, i + 2))
+                expect(positions.subarray(i + 6, i + 8)).toEqual(rest.subarray(i + 6, i + 8))
+                const shift = Math.hypot(positions[i + 2], positions[i + 3]) - Math.hypot(rest[i + 2], rest[i + 3])
+                maxShift = Math.max(maxShift, Math.abs(shift))
+
+                if (
+                    shift > 0
+                    && inside
+                )
+                    crests++
+
+                if (shift !== 0)
+                    inside = shift < 0
+            }
+
+            expect(crests).toBeGreaterThanOrEqual(6)
+            expect(maxShift).toBeGreaterThan(0.001)
+            expect(maxShift).toBeLessThan(0.0047)
+            ripple.update(swarmFrame(sequence, 4), rippleMotion(4), ripple === inner)
+            expect(positions).toEqual(rest)
+        }
+
+        expect(follower.update(swarmFrame(sequence, 4), rippleMotion(4), true)).toBe(true)
+    })
+
+    it('changes the ripple contour smoothly even with all three rotations held still', () => {
+        const frame = swarmFrame(sequence, 2)
+        const motion = rippleMotion(2)
+
+        for (const shape of [createRipple(), createRipple(0)]) {
+            const sample = (seconds: number) => {
+                shape.update(frame, {
+                    ...motion,
+                    seconds,
+                }, true)
+
+                return shape.mesh.positions.slice()
+            }
+            const start = sample(2)
+            const next = sample(2.4)
+            expect(next).not.toEqual(start)
+            expect(sample(2)).toEqual(start)
+            const adjacent = sample(2.001)
+            expect(start.every((v, index) => Math.abs(v - adjacent[index]) < 0.0001)).toBe(true)
+        }
+    })
+
+    it('keeps both moving outlines clear of every dot as they drift in opposite directions', () => {
+        const outer = createRipple()
+        const inner = createRipple(0)
+        const frame = swarmFrame(sequence, 2)
+        const count = (outer.mesh.positions.length - 2) / 8
+        const step = 2 * Math.PI / count
+        let clearance = Infinity
+        let previous = rippleMotion(0)
+
+        for (let tick = 1; tick <= 720; tick++) {
+            const motion = rippleMotion(tick / 60)
+            expect(motion.rim).toBeLessThan(previous.rim)
+            expect(motion.halo).toBeGreaterThan(previous.halo)
+            previous = motion
+            inner.update(frame, motion, true)
+            outer.update(frame, motion, true)
+
+            for (let i = 0; i < count; i++) {
+                const k = 4 + 8 * i
+                const a = inner.mesh.positions
+                const b = outer.mesh.positions
+                // Compare both strokes in the middle ring's texture units.
+                const halo = (Math.hypot(a[k + 2], a[k + 3]) * haloRing.size - 2 + haloRing.stroke / 2)
+                    * haloRing.scale / haloRing.size * leaderRing.size / leaderRing.scale
+                const rim = Math.hypot(b[k], b[k + 1]) * leaderRing.size + 2 - leaderRing.stroke / 2
+                clearance = Math.min(clearance, leaderRing.trackRadius - halo)
+
+                for (let dot = 0; dot < leaderRing.spectrum.length; dot++) {
+                    const angle = motion.orbit + dot * 2 * Math.PI / leaderRing.spectrum.length
+                    const arc = i * step + motion.rim - angle
+                    const x = rim * Math.cos(arc) - leaderRing.trackRadius
+                    const y = rim * Math.sin(arc)
+                    clearance = Math.min(clearance, Math.hypot(x, y))
+                }
+            }
+        }
+
+        expect(clearance).toBeGreaterThan(leaderRing.dotRadius + 0.9)
     })
 
     it('changes orbital speed smoothly without stopping or reversing', () => {

@@ -15,7 +15,6 @@ import {
     createRibbon,
     haloRing,
     leaderRing,
-    orbitAngle,
     prepareSwarm,
     sparkPosition,
     swarmDuration,
@@ -26,6 +25,10 @@ import {
     type SwarmSequence,
 } from './swarm-geometry.ts'
 import {
+    createRipple,
+    rippleMotion,
+} from './swarm-ripples.ts'
+import {
     atmosphereTexture,
     decodeIcon,
     haloTexture,
@@ -33,6 +36,7 @@ import {
     iconTexture,
     linkTexture,
     orbitTexture,
+    rimTexture,
     sparkTexture,
 } from './swarm-textures.ts'
 
@@ -97,10 +101,40 @@ const createSwarmGraphics = (
     const lines = group(stage)
     const lights = group(stage)
     const bodies = group(stage)
+    const ripples: {
+        shape: ReturnType<typeof createRipple>
+        mesh: ResourceHandle<'mesh'>
+    }[] = []
+    const rippleSprite = (
+        parent: Group,
+        texture: ResourceHandle<'texture'>,
+        index?: number,
+    ) => {
+        const container = group(parent)
+        const shape = createRipple(index)
+        const mesh = resources.createMesh(
+            container,
+            shape.mesh,
+            texture,
+        )
+        ripples.push({
+            shape,
+            mesh,
+        })
+
+        return container
+    }
     const ring = sprite(
         stage,
         resources.createTexture(
             orbitTexture(),
+        ),
+    )
+
+    const rim = rippleSprite(
+        ring,
+        resources.createTexture(
+            rimTexture(),
         ),
     )
 
@@ -164,7 +198,14 @@ const createSwarmGraphics = (
             spark,
             paints,
         } = symbols[index]
-        const glow = sprite(body, halo)
+        const glow = parent === undefined
+            && leaders.has(index)
+            ? rippleSprite(
+                body,
+                halo,
+                index,
+            )
+            : sprite(body, halo)
         const icon = sprite(body, mark)
         resources.updateGroup(glow, { scale: square(haloRing.scale) })
         resources.updateGroup(
@@ -207,6 +248,8 @@ const createSwarmGraphics = (
         stage,
         symbols,
         ring,
+        rim,
+        ripples,
         actors,
     }
 }
@@ -284,7 +327,10 @@ class SwarmPlayback {
         })
     }
 
-    private draw(seconds: number): void {
+    private draw(
+        seconds: number,
+        animate = true,
+    ): void {
         const {
             actors,
             ring,
@@ -401,15 +447,30 @@ class SwarmPlayback {
         }
 
         this.previous = frame
+        const motion = rippleMotion(seconds)
+
+        for (const {
+            shape,
+            mesh,
+        } of this.graphics.ripples)
+            if (shape.update(
+                frame,
+                motion,
+                animate,
+            ))
+                resources.updateMesh(mesh, shape.mesh)
+
         resources.updateGroup(
             ring,
             {
                 position: frame.orbit,
                 scale: square(frame.radius * leaderRing.scale),
-                rotation: orbitAngle(seconds),
+                rotation: motion.orbit,
                 alpha: frame.ringOpacity,
             },
         )
+        // The rim inherits the middle ring's position and scale only.
+        resources.updateGroup(this.graphics.rim, { rotation: motion.rim - motion.orbit })
     }
 
     private moveSparks(
@@ -466,7 +527,7 @@ class SwarmPlayback {
             && !this.sequence.previewMotion
         ) {
             this.pause()
-            this.draw(this.duration)
+            this.draw(this.duration, false)
 
             return
         }

@@ -161,64 +161,76 @@ export const haloTexture = (color: string): TextureInput =>
         },
     )
 
+const spectrumStroke = (
+    ctx: OffscreenCanvasRenderingContext2D,
+    radius: number,
+) => {
+    const { spectrum } = leaderRing
+    const gradient = ctx.createConicGradient(
+        0,
+        0,
+        0,
+    )
+    spectrum.forEach((color, index) => gradient.addColorStop(index / spectrum.length, color))
+    gradient.addColorStop(1, spectrum[0])
+    ctx.beginPath()
+    ctx.arc(
+        0,
+        0,
+        radius,
+        0,
+        circle,
+    )
+    ctx.strokeStyle = gradient
+}
+
+export const rimTexture = (): TextureInput =>
+    texture(
+        leaderRing.size,
+        leaderRing.size,
+        ctx => {
+            spectrumStroke(ctx, leaderRing.radius)
+            ctx.lineWidth = leaderRing.stroke
+            ctx.globalAlpha = 0.34
+            ctx.stroke()
+        },
+    )
+
 export const orbitTexture = (): TextureInput =>
     texture(
         leaderRing.size,
         leaderRing.size,
         ctx => {
-            const spectrum = ['#ff9666', '#ffe783', '#4bf4dc', '#76aaff', '#caa2ff', '#ff81ad']
-            const ring = ctx.createConicGradient(
-                0,
-                0,
-                0,
-            )
-            spectrum.forEach((color, index) => ring.addColorStop(index / spectrum.length, color))
-            ring.addColorStop(1, spectrum[0])
-            ctx.beginPath()
-            ctx.arc(
-                0,
-                0,
-                200,
-                0,
-                circle,
-            )
-            ctx.strokeStyle = ring
+            const {
+                trackRadius,
+                dotRadius,
+                spectrum,
+            } = leaderRing
+            spectrumStroke(ctx, trackRadius)
             ctx.lineWidth = 4
             ctx.shadowColor = '#ebdeff99'
             ctx.shadowBlur = 8
             ctx.stroke()
             ctx.shadowBlur = 0
-            ctx.beginPath()
-            ctx.arc(
-                0,
-                0,
-                leaderRing.radius,
-                0,
-                circle,
-            )
-            ctx.lineWidth = leaderRing.stroke
-            ctx.globalAlpha = 0.34
-            ctx.stroke()
-            ctx.globalAlpha = 1
 
             for (const color of spectrum) {
                 glow(
                     ctx,
-                    200,
+                    trackRadius,
                     0,
                     41,
                     `${color}96`,
                 )
                 glow(
                     ctx,
-                    200,
+                    trackRadius,
                     0,
-                    15,
+                    dotRadius,
                     color,
                 )
                 glow(
                     ctx,
-                    200,
+                    trackRadius,
                     0,
                     8,
                     '#ffffff',
