@@ -94,8 +94,12 @@ const pinPort = (
 
 // The rainbow lights, rim and halo have independent speeds and directions.
 // The slower oscillations change the pace without discontinuities between laps.
-export const rippleMotion = (seconds: number) => ({
+export const rippleMotion = (
+    seconds: number,
+    braking = 0,
+) => ({
     seconds,
+    strength: 1 - smooth(braking),
     orbit: orbitAngle(seconds),
     rim: -0.61 * seconds + 0.24 * Math.sin(1.36 * seconds) + 0.12 * Math.sin(0.81 * seconds),
     halo: 0.84 * seconds + 0.31 * Math.sin(1.61 * seconds + 0.8),
@@ -138,7 +142,7 @@ export const createRipple = (actor?: number) => {
         const edge = (node?.radius ?? frame.radius) * outerEdge(ring)
         let strength = animate
             && edge > 0
-            ? (node?.weight ?? 1)
+            ? motion.strength * (node?.weight ?? 1)
             : 0
 
         if (
@@ -155,13 +159,18 @@ export const createRipple = (actor?: number) => {
             )
         }
 
-        if (
-            !moving
-            && !strength
-        )
-            return false
+        if (!strength) {
+            if (!moving)
+                return false
 
-        moving = strength > 0
+            moving = false
+            mesh.positions.set(rest)
+            mesh.version++
+
+            return true
+        }
+
+        moving = true
         const rotation = outer ? motion.rim : 0
         weights.fill(1)
 

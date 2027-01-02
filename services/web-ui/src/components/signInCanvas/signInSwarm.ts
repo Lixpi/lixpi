@@ -14,6 +14,94 @@ import {
 export const createSignInSwarm = () =>
     createSwarmExtension({
         previewMotion: import.meta.env.DEV,
+        // Illustrative results from a single search experiment. No user
+        // research or model calls are needed on the sign-in page.
+        brief: {
+            question: 'Can we surface more relevant papers in the first 10 results?',
+            task: 'Review retrieval methods, train a reranker and test it against hybrid search.',
+            constraint: 'Keep 95% of searches under 60 ms.',
+        },
+        // Overlap the three reveals so all the notes are visible together
+        // before the wires retract.
+        results: [
+            {
+                kind: 'papers',
+                title: 'Literature review',
+                summary: '24 papers selected from 86 reviewed',
+                hypothesis: 'Reranking abstracts can lift relevant papers from ranks 11–50 into the first ten results.',
+                topics: [
+                    {
+                        name: 'Hybrid search',
+                        method: 'Combine keyword and vector matches.',
+                        count: 11,
+                    },
+                    {
+                        name: 'Reranking',
+                        method: 'Score each match with a cross-encoder.',
+                        count: 8,
+                    },
+                    {
+                        name: 'Query expansion',
+                        method: 'Add related terms before retrieval.',
+                        count: 5,
+                    },
+                ],
+                color: '#84adff',
+                duration: 0.08,
+            },
+            {
+                kind: 'evaluation',
+                title: 'Model evaluation',
+                summary: '8 epochs · 1,000 held-out queries',
+                method: 'Score the top 10, 25, 50 or 100 papers per query. Use the same test queries for all four runs.',
+                metric: 'Recall@10',
+                ranking: [0.64, 0.76],
+                latency: [42, 56],
+                baseline: 82,
+                epochs: [82, 84, 83.5, 86, 88, 87.5, 90, 91],
+                color: '#54d7be',
+                duration: 0.095,
+            },
+            {
+                kind: 'report',
+                title: 'Final report',
+                summary: '8 pages  ·  24 citations',
+                recommendation: 'Rerank the top 50 hybrid search results.',
+                finding: 'Recall@10 rose from 82% to 91%. The reranker kept 95% of queries under 56 ms, within the 60 ms limit.',
+                tradeoff: 'Scoring 100 candidates added only 0.5 percentage points of recall and pushed P95 latency to 70 ms.',
+                budget: 60,
+                trials: [
+                    {
+                        label: 'Baseline',
+                        latency: 42,
+                        recall: 82,
+                    },
+                    {
+                        label: 'Top 10',
+                        latency: 45,
+                        recall: 85,
+                    },
+                    {
+                        label: 'Top 25',
+                        latency: 49,
+                        recall: 88,
+                    },
+                    {
+                        label: 'Top 50',
+                        latency: 56,
+                        recall: 91,
+                    },
+                    {
+                        label: 'Top 100',
+                        latency: 70,
+                        recall: 91.5,
+                    },
+                ],
+                files: ['references.bib', 'query-scores.csv', 'retrieval.canvas'],
+                color: '#ffa875',
+                duration: 0.11,
+            },
+        ],
         agents: [
             {
                 icon: lixpiLogo,
@@ -101,7 +189,9 @@ export const createSignInSwarm = () =>
                 },
             },
         ],
-        // Lixpi's children fan down. OpenAI's children fan left, clear of
+        // Keep both Lixpi tiers below their parents. The first tier draws
+        // closer when Lixpi moves down so the grandchildren stay in view.
+        // OpenAI's children fan left, clear of
         // the ring's path to DeepSeek and the permanent agents on the right.
         // Stagger siblings by a few frames. Their entry and reply orders
         // are independent of the order in which their icons are drawn.
@@ -110,46 +200,46 @@ export const createSignInSwarm = () =>
                 parent: 0,
                 agent: 0,
                 enter: 1.416,
-                returnAt: 7.704,
+                returnAt: 5.39,
                 offset: {
                     x: -54,
-                    y: 216,
+                    y: 188,
                 },
                 followerOffset: {
                     x: -50,
-                    y: 184,
+                    y: 120,
                 },
             },
             {
                 parent: 0,
                 agent: 0,
                 enter: 1.36,
-                returnAt: 7.765,
+                returnAt: 5.45,
                 offset: {
                     x: 54,
-                    y: 216,
+                    y: 188,
                 },
                 followerOffset: {
                     x: 50,
-                    y: 184,
+                    y: 120,
                 },
                 children: [
                     {
                         agent: 3,
                         enter: 1.565,
-                        returnAt: 6.19,
+                        returnAt: 4.765,
                         offset: {
-                            x: 158,
-                            y: -41,
+                            x: -48,
+                            y: 118,
                         },
                     },
                     {
                         agent: 4,
                         enter: 1.636,
-                        returnAt: 6.14,
+                        returnAt: 4.715,
                         offset: {
-                            x: 158,
-                            y: 41,
+                            x: 48,
+                            y: 118,
                         },
                     },
                 ],
@@ -158,7 +248,7 @@ export const createSignInSwarm = () =>
                 parent: 1,
                 agent: 2,
                 enter: 3.972,
-                returnAt: 10.315,
+                returnAt: 6.42,
                 offset: {
                     x: -216,
                     y: -94,
@@ -172,7 +262,7 @@ export const createSignInSwarm = () =>
                 parent: 1,
                 agent: 1,
                 enter: 3.88,
-                returnAt: 10.397,
+                returnAt: 6.502,
                 offset: {
                     x: -216,
                     y: 0,
@@ -185,7 +275,7 @@ export const createSignInSwarm = () =>
                     {
                         agent: 2,
                         enter: 4.124,
-                        returnAt: 8.561,
+                        returnAt: 5.68,
                         offset: {
                             x: -154,
                             y: -41,
@@ -194,7 +284,7 @@ export const createSignInSwarm = () =>
                     {
                         agent: 5,
                         enter: 4.077,
-                        returnAt: 8.597,
+                        returnAt: 5.715,
                         offset: {
                             x: -154,
                             y: 41,
@@ -206,7 +296,7 @@ export const createSignInSwarm = () =>
                 parent: 1,
                 agent: 1,
                 enter: 3.917,
-                returnAt: 10.364,
+                returnAt: 6.469,
                 offset: {
                     x: -216,
                     y: 94,
@@ -217,10 +307,14 @@ export const createSignInSwarm = () =>
                 },
             },
         ],
+        // Give OpenAI time to launch both levels, then carry the remaining
+        // replies across the shorter DeepSeek and GLM turns.
         handoffs: [
             {
                 at: 3.3,
                 leader: 1,
+                // Gemini sits almost directly below OpenAI in this pose.
+                verticalTargets: [5],
                 positions: [
                     {
                         x: -368,
@@ -249,7 +343,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 6.9,
+                at: 5,
                 leader: 3,
                 reverseArc: true,
                 positions: [
@@ -280,7 +374,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 9.2,
+                at: 5.9,
                 leader: 4,
                 positions: [
                     {
@@ -310,7 +404,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 11.5,
+                at: 6.8,
                 leader: 0,
                 reverseArc: true,
             },

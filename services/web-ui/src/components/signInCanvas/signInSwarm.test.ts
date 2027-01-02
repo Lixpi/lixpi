@@ -41,7 +41,13 @@ const stubPainting = (reduceMotion = false) => {
         naturalHeight = 150
         async decode() {}
     })
-    const gradient = () => ({ addColorStop() {} })
+    const gradients: string[][] = []
+    const gradient = () => {
+        const stops: string[] = []
+        gradients.push(stops)
+
+        return { addColorStop: (_offset: number, color: string) => stops.push(color) }
+    }
     vi.stubGlobal('OffscreenCanvas', class {
         constructor(readonly width: number, readonly height: number) {}
         getContext() {
@@ -50,7 +56,18 @@ const stubPainting = (reduceMotion = false) => {
                 createConicGradient: gradient,
                 createLinearGradient: gradient,
                 createRadialGradient: gradient,
-                fillText: text,
+                font: '',
+                measureText: (value: string) => ({ width: value.length * 7.5 }),
+                fillText(label: string) {
+                    text(label, this.font, this.fillStyle)
+                },
+                roundRect() {},
+                moveTo() {},
+                lineTo() {},
+                bezierCurveTo() {},
+                save() {},
+                restore() {},
+                fill() {},
                 arc() {},
                 beginPath() {},
                 clip() {},
@@ -78,6 +95,7 @@ const stubPainting = (reduceMotion = false) => {
 
     return {
         text,
+        gradients,
         drawIcon,
         tintIcon,
         reduced,
@@ -87,6 +105,7 @@ const stubPainting = (reduceMotion = false) => {
 const mountSwarm = async (reduceMotion = false) => {
     const {
         text,
+        gradients,
         drawIcon,
         tintIcon,
         reduced,
@@ -102,7 +121,7 @@ const mountSwarm = async (reduceMotion = false) => {
     const resources = {
         createTexture: vi.fn(allocate),
         updateTexture: vi.fn(),
-        createGroup: allocate,
+        createGroup: vi.fn(allocate),
         createMesh: vi.fn(allocate),
         updateMesh: vi.fn(),
         setPaint: vi.fn(),
@@ -137,6 +156,7 @@ const mountSwarm = async (reduceMotion = false) => {
 
     return {
         text,
+        gradients,
         drawIcon,
         tintIcon,
         resources,
@@ -159,7 +179,7 @@ const mountSwarm = async (reduceMotion = false) => {
 }
 
 describe('sign-in swarm', () => {
-    it('leads with Lixpi, OpenAI, DeepSeek and GLM then keeps Lixpi moving on the local login canvas', async () => {
+    it('leads with Lixpi, OpenAI, DeepSeek and GLM then stops on the three findings', async () => {
         stubPainting(true)
         const url = window.location.href
         window.history.replaceState(null, '', '/login')
@@ -222,7 +242,10 @@ describe('sign-in swarm', () => {
             // Read the child bodies at the Pixi boundary, after the canvas
             // controller has applied visibility and position changes.
             const childCenters = (group: typeof app.stage): number[][] => {
-                if (!group.visible)
+                if (
+                    !group.visible
+                    || !group.renderable
+                )
                     return []
 
                 if (
@@ -232,6 +255,23 @@ describe('sign-in swarm', () => {
                     return [[group.x, group.y]]
 
                 return group.children.flatMap(childCenters)
+            }
+
+            const visibleCards = (group: typeof app.stage): number[][] => {
+                if (
+                    !group.visible
+                    || !group.renderable
+                    || group.alpha === 0
+                )
+                    return []
+
+                if (
+                    ([-462, 28].includes(group.x) && group.scale.x === 1)
+                    || Math.abs(group.scale.x - 0.8) < 0.001
+                )
+                    return [[group.x, group.y]]
+
+                return group.children.flatMap(visibleCards)
             }
 
             draw(0)
@@ -250,35 +290,53 @@ describe('sign-in swarm', () => {
             expect(home).toEqual([-337, 0])
             expect(childCenters(app.stage)).toEqual([])
             expect(centerAt(2200)).toEqual(home)
+            expect(childCenters(app.stage)).toEqual([[-391, 188], [-283, 188], [-331, 306], [-235, 306]])
             expect(centerAt(3250)).toEqual([-372, 0])
 
-            expect(childCenters(app.stage)).toEqual([[-426, 216], [-318, 216], [-160, 175], [-160, 257]])
+            expect(childCenters(app.stage)).toEqual([[-426, 188], [-318, 188], [-366, 306], [-270, 306]])
             expect(centerAt(3900)).toEqual([-82, -211])
-            const lixpiBranch = [[-418, 279], [-318, 279], [-160, 238], [-160, 320]]
+            const lixpiBranch = [[-418, 215], [-318, 215], [-366, 333], [-270, 333]]
             expect(childCenters(app.stage)).toEqual(lixpiBranch)
-            expect(centerAt(5800)).toEqual([-82, -211])
+            expect(centerAt(4550)).toEqual([-82, -211])
             const openAIBranch = [[-298, -305], [-298, -211], [-452, -252], [-452, -170], [-298, -117]]
             expect(childCenters(app.stage)).toEqual([...lixpiBranch, ...openAIBranch])
-            expect(centerAt(6850)).toEqual([-82, -211])
+            expect(centerAt(4950)).toEqual([-82, -211])
             expect(childCenters(app.stage)).toEqual([...lixpiBranch.slice(0, 2), ...openAIBranch])
 
-            expect(centerAt(7650)).toEqual([374, 0])
-            expect(centerAt(8250)).toEqual([374, 0])
+            expect(centerAt(5500)).toEqual([374, 0])
+            expect(centerAt(5650)).toEqual([374, 0])
             expect(childCenters(app.stage)).toEqual([[-333, -276], [-333, -188], [-487, -229], [-487, -147], [-333, -100]])
-            expect(centerAt(9050)).toEqual([374, 0])
+            expect(centerAt(5850)).toEqual([374, 0])
             expect(childCenters(app.stage)).toHaveLength(3)
-            expect(centerAt(9800)).toEqual([330, 180])
+            expect(centerAt(6400)).toEqual([330, 180])
             expect(childCenters(app.stage)).toHaveLength(3)
-            expect(centerAt(11400)).toEqual([330, 180])
+            expect(centerAt(6750)).toEqual([330, 180])
             expect(childCenters(app.stage)).toEqual([])
 
-            expect(centerAt(12100)).toEqual([-372, 0])
-            expect(centerAt(13500)).toEqual(home)
+            expect(centerAt(7300)[0]).toBeCloseTo(-372, 0)
+            expect(visibleCards(app.stage)).toEqual([])
+            expect(centerAt(7700)).toEqual(home)
+            expect(centerAt(8200)).toEqual([16, -8])
+            centerAt(8550)
+            expect(orbit.renderable).toBe(true)
+            expect(visibleCards(app.stage)).toHaveLength(3)
+            const radius = orbit.scale.x
+            centerAt(8850)
+            expect(orbit.alpha).toBe(1)
+            expect(orbit.scale.x).toBeGreaterThan(0)
+            expect(orbit.scale.x).toBeLessThan(radius)
+            centerAt(8900)
+            expect(orbit.renderable).toBe(false)
+            expect(orbit.alpha).toBe(0)
+            expect(orbit.scale.x).toBe(0)
+            // Allow 1.1 seconds from the first stroke to the settled report.
+            centerAt(9300)
+            expect(visibleCards(app.stage)).toEqual([[-462, -139], [28, -139], [-462, 274]])
             const angle = orbit.rotation
             paint.mockClear()
-            expect(centerAt(13550)).toEqual(home)
-            expect(orbit.rotation).not.toBe(angle)
-            expect(paint).toHaveBeenCalledOnce()
+            centerAt(15000)
+            expect(orbit.rotation).toBe(angle)
+            expect(paint).not.toHaveBeenCalled()
             expect(warning).not.toHaveBeenCalled()
         } finally {
             dispose()
@@ -315,14 +373,17 @@ describe('sign-in swarm', () => {
         }
 
         try {
-            expect(changingBodiesAt(1500)).toEqual([[-283, 216], [-391, 216]])
+            expect(changingBodiesAt(1500)).toEqual([[-283, 188], [-391, 188]])
             expect(changingBodiesAt(1700)).toHaveLength(2)
             expect(changingBodiesAt(4050)).toEqual([[-298, -211], [-298, -117], [-298, -305]])
             expect(changingBodiesAt(4200)).toHaveLength(2)
-            expect(changingBodiesAt(6250)).toHaveLength(2)
-            expect(changingBodiesAt(7850)).toHaveLength(2)
-            expect(changingBodiesAt(8700)).toHaveLength(2)
-            expect(changingBodiesAt(10450)).toEqual([[-402, -200], [-402, -112], [-402, -288]])
+            expect(changingBodiesAt(4850)).toHaveLength(2)
+            expect(changingBodiesAt(5500)).toHaveLength(2)
+            expect(changingBodiesAt(5800)).toHaveLength(2)
+            // The parent is still moving when its last three replies start.
+            const replies = changingBodiesAt(6550)
+            expect(replies).toHaveLength(3)
+            expect(replies.map(([x, y]) => [x - replies[0][0], Math.round(y - replies[0][1])])).toEqual([[0, 0], [0, 88], [0, -88]])
         } finally {
             destroy()
         }
@@ -350,8 +411,8 @@ describe('sign-in swarm', () => {
             const handoff = step(54)
             expect(handoff.at(-1).position).not.toEqual(home.position)
             expect(resources.updateMesh.mock.calls.some(([handle]) => !rings.has(handle))).toBe(true)
-            const finale = step(190)
-            expect(finale.at(-1).position).toEqual(home.position)
+            const finale = step(340)
+            expect(finale.at(-1).alpha).toBe(0)
             expect(resources.createMesh).not.toHaveBeenCalled()
             expect(resources.createTexture).not.toHaveBeenCalled()
         } finally {
@@ -361,23 +422,34 @@ describe('sign-in swarm', () => {
         expect(step(1)).toEqual([])
     })
 
-    it('keeps the Lixpi mark in sync with the sign-in logo when the theme changes', async () => {
+    it('keeps the sign-in mark and uses regular workspace type on the results in both themes', async () => {
         const root = document.documentElement
         const original = ['data-color-theme', 'data-theme'].map(name => [name, root.getAttribute(name)] as const)
         const {
             drawIcon,
             tintIcon,
+            text,
+            step,
+            requestFrame,
             destroy,
         } = await mountSwarm()
 
         try {
+            step(380)
             const logo = drawIcon.mock.calls[0][0]
 
             for (const theme of [oneDarkProMarianaTheme, lixpiLightTheme]) {
+                text.mockClear()
                 tintIcon.mockClear()
                 root.dataset.colorTheme = theme.name
                 root.dataset.theme = theme.colorScheme
+                const font = theme.typography.body.fontFamily
                 await vi.waitFor(() => expect(tintIcon).toHaveBeenCalledWith(logo, theme.components.authPanel.brand.base.foreground))
+                expect(text).toHaveBeenCalledWith('Literature review', `400 18px ${font}`, theme.text.body)
+                expect(text).toHaveBeenCalledWith('Reranking', `400 ${theme.typography.panel.fontSize} ${font}`, theme.text.body)
+                expect(text).toHaveBeenCalledWith('24 papers selected from 86 reviewed', `400 ${theme.typography.control.fontSize} ${font}`, theme.text.muted)
+                expect(text.mock.calls.every(([, style]) => style.startsWith('400 ') && style.endsWith(font))).toBe(true)
+                expect(requestFrame).toHaveBeenCalledOnce()
             }
         } finally {
             destroy()
@@ -388,6 +460,41 @@ describe('sign-in swarm', () => {
                 else
                     root.setAttribute(name, value)
             }
+        }
+    })
+
+    it('connects the evidence, training curve and report with their original colors', async () => {
+        const {
+            gradients,
+            text,
+            destroy,
+        } = await mountSwarm()
+
+        try {
+            for (const color of ['#84adff', '#54d7be', '#ffa875'])
+                expect(gradients).toContainEqual(['#ff9856', '#a4a9c3', color])
+
+            const labels = text.mock.calls.map(([label]) => label)
+            expect(labels).toEqual(expect.arrayContaining([
+                'Hybrid search', '11 papers · 46%', 'Reranking', '8 papers · 33%', 'Query expansion', '5 papers · 21%',
+                '8 epochs · 1,000 held-out queries', 'Recall@10', 'Epoch 1', 'Epoch 8', '82%', '91%', '+9 pp',
+                'MRR', '0.64', '0.76', '+0.12', 'P95 latency', '42 ms', '56 ms', '+14 ms',
+                '8 pages  ·  24 citations', 'Rerank the top 50 hybrid search results.',
+                'references.bib', 'query-scores.csv', 'retrieval.canvas',
+            ]))
+            expect(labels.join(' ')).toContain('P95 latency to 70 ms.')
+            expect(labels).toContain('Research brief')
+            expect(labels).toContain('Can we surface more relevant papers in the first 10 results?')
+            expect(labels).toContain('60 ms limit')
+            expect(labels).toEqual(expect.arrayContaining([
+                'Research hypothesis', 'Experiment design', 'Candidates reranked',
+                'Baseline', 'Top 10', 'Top 25', 'Top 50', 'Top 100',
+                'Time left in budget', '18 ms', '15 ms', '11 ms', '4 ms', '10 ms over',
+            ]))
+            expect(labels).not.toContain('Source library')
+            expect(labels).not.toContain('Search canvas')
+        } finally {
+            destroy()
         }
     })
 
@@ -405,7 +512,9 @@ describe('sign-in swarm', () => {
         } = await mountSwarm(true)
 
         try {
-            expect(text).not.toHaveBeenCalled()
+            for (const title of ['Literature review', 'Model evaluation', 'Final report'])
+                expect(text).toHaveBeenCalledWith(title, expect.any(String), expect.any(String))
+
             expect(drawIcon.mock.calls.map(([image]) => decodeURIComponent(image.src.split(',')[1]))).toEqual([
                 lixpiLogo,
                 codexIcon,
@@ -420,7 +529,18 @@ describe('sign-in swarm', () => {
                 expect.objectContaining({ alpha: 0.82 }),
             )
             expect(drawIcon.mock.calls[0].slice(1)).toEqual([-126, -94.5, 252, 189])
-            expect(resources.updateMesh).toHaveBeenCalledTimes(5)
+            // Reduced motion goes directly to the expanded documents, without lead or wires.
+            expect(resources.updateMesh).not.toHaveBeenCalled()
+            expect(resources.updateGroup).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({
+                    position: {
+                        x: -462,
+                        y: 274,
+                    },
+                    alpha: 1,
+                }),
+            )
             expect(requestFrame).not.toHaveBeenCalled()
             reduced.matches = false
             reduced.dispatchEvent(new Event('change'))
@@ -430,39 +550,113 @@ describe('sign-in swarm', () => {
         }
     })
 
-    it('keeps the ring and sparks moving on the five settled links even without window focus', async () => {
-        vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    it('fits the brief and full report on short and narrow panels without replaying the swarm', async () => {
+        vi.stubEnv('DEV', false)
+        const {
+            resources,
+            resize,
+            requestFrame,
+            destroy,
+        } = await mountSwarm(true)
+
+        try {
+            const stage = resources.createGroup.mock.results[0].value
+
+            for (const width of [600, 1200]) {
+                resources.updateGroup.mockClear()
+                resize(width)
+                const [, transform] = resources.updateGroup.mock.calls.find(([group]) => group === stage)!
+                const {
+                    position,
+                    scale,
+                } = transform
+                expect(position.x - 462 * scale.x).toBeGreaterThan(0)
+                expect(position.x + 494 * scale.x).toBeLessThan(width)
+                expect(position.y - 448 * scale.y).toBeGreaterThan(0)
+                expect(position.y + 459 * scale.y).toBeLessThan(800)
+                expect(907 * scale.y).toBeGreaterThan(0.86 * Math.min(width, 800))
+            }
+
+            expect(requestFrame).not.toHaveBeenCalled()
+        } finally {
+            destroy()
+        }
+    })
+
+    it('restores both circular meshes before releasing the last animation frame', async () => {
+        const {
+            resources,
+            step,
+            destroy,
+        } = await mountSwarm()
+
+        try {
+            const rest = new Map(resources.createMesh.mock.calls.map(([, mesh]) => [mesh, mesh.positions.slice()] as const))
+            step(169)
+            resources.updateMesh.mockClear()
+            // The wires have settled. Only the inner and outer outlines
+            // still change while the report appears.
+            step(1)
+            const outlines = resources.updateMesh.mock.calls.map(([, mesh]) => mesh)
+            expect(outlines).toHaveLength(2)
+
+            for (const outline of outlines)
+                expect(outline.positions).not.toEqual(rest.get(outline))
+
+            step(80)
+            expect(step(1)).toEqual([])
+
+            for (const outline of outlines)
+                expect(outline.positions).toEqual(rest.get(outline))
+        } finally {
+            destroy()
+        }
+    })
+
+    it('reveals the findings without sparks and stays idle after a resize or tab change', async () => {
         const {
             step,
             resources,
+            requestFrame,
             resize,
             destroy,
         } = await mountSwarm()
 
         try {
-            const home = step(270).at(-1)
+            step(165)
+            const frames = step(100)
+            expect(frames.length).toBeGreaterThan(0)
+            expect(frames.length).toBeLessThan(100)
+            const updates = resources.updateGroup.mock.calls.map(([, transform]) => transform)
+            // Only the ring, retiring lead, brief and expanding documents move.
+            expect(updates.filter(transform => transform.scale && transform.rotation === undefined)
+                .every(transform => transform.scale.x <= 1 || transform.scale.x > 200 || transform.position?.x === 16)).toBe(true)
+            const findings = updates.filter(transform => transform.position && !transform.scale)
+            expect(findings.some(transform => transform.alpha > 0 && transform.alpha < 1)).toBe(true)
+            expect(findings.at(-1)).toMatchObject({
+                alpha: 1,
+                position: {
+                    x: 0,
+                    y: 0,
+                },
+            })
             resources.updateMesh.mockClear()
-            const held = step(200)
-            expect(held).toHaveLength(200)
-            expect(held.every(frame => frame.position.x === home.position.x && frame.position.y === home.position.y)).toBe(true)
-            expect(held.at(-1).rotation).not.toBe(home.rotation)
-            // Once settled, only the two ripple meshes change. All five
-            // connectors keep their original geometry.
-            expect(resources.updateMesh).toHaveBeenCalledTimes(400)
-            expect(new Set(resources.updateMesh.mock.calls.map(([handle]) => handle)).size).toBe(2)
+            expect(step(200)).toEqual([])
+            expect(resources.updateMesh).not.toHaveBeenCalled()
+            expect(resources.updateGroup).not.toHaveBeenCalled()
 
-            step(1)
-            const moving = resources.updateGroup.mock.calls.filter(([, transform]) => transform.rotation === undefined)
-            expect(moving).toHaveLength(10)
-            step(1)
-
-            for (const [pulse, transform] of moving) {
-                const next = resources.updateGroup.mock.calls.find(([group]) => group === pulse)
-                expect(next?.[1].position).not.toEqual(transform.position)
-            }
-
+            resize(1)
             resize(640)
-            expect(step(1)[0].position).toEqual(home.position)
+            document.dispatchEvent(new Event('visibilitychange'))
+            expect(resources.updateGroup).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({
+                    rotation: frames.at(-1).rotation,
+                    position: frames.at(-1).position,
+                }),
+            )
+            expect(requestFrame).toHaveBeenCalledOnce()
+            expect(step(10)).toEqual([])
         } finally {
             destroy()
         }

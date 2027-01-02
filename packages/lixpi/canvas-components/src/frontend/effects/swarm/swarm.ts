@@ -10,6 +10,8 @@ import {
 import {
     type Dispose,
 } from '@lixpi/canvas-engine/shared'
+import { documentTheme } from '@lixpi/themes/browser'
+import { createCanvasDefaultsFromPreset } from '../../theme/light-theme.ts'
 import {
     connectionPoint,
     createRibbon,
@@ -24,6 +26,12 @@ import {
     type SwarmLink,
     type SwarmSequence,
 } from './swarm-geometry.ts'
+import {
+    briefSize,
+    briefTexture,
+    resultLayers,
+    resultTexture,
+} from './swarm-results.ts'
 import {
     createRipple,
     rippleMotion,
@@ -56,7 +64,7 @@ const quad: MeshData = {
 
 const createSwarmGraphics = (
     context: CanvasDrawingContext,
-    dark: boolean,
+    document: Document,
     sequence: SwarmSequence,
     icons: HTMLImageElement[],
 ) => {
@@ -64,6 +72,7 @@ const createSwarmGraphics = (
         resources,
         layers,
     } = context
+    const isDark = () => document.documentElement.dataset.theme !== 'light'
     const group = (layer: CanvasLayer | Group) =>
         resources.createGroup({
             layer,
@@ -153,7 +162,9 @@ const createSwarmGraphics = (
         const ink = (isDark: boolean) => agent.ink ?? (isDark ? '#f3f5fc' : '#202431')
         const artwork = iconTexture(
             icons[index],
-            ink(dark),
+            ink(
+                isDark(),
+            ),
         )
         const mark = resources.createTexture(artwork)
         const paints = new Map<number, ResourceHandle<'texture'>>()
@@ -176,15 +187,40 @@ const createSwarmGraphics = (
             spark: resources.createTexture(
                 sparkTexture(agent.color),
             ),
-            updateTheme: (isDark: boolean) => resources.updateTexture(
+            updateTheme: () => resources.updateTexture(
                 mark,
                 iconTexture(
                     icons[index],
-                    ink(isDark),
+                    ink(
+                        isDark(),
+                    ),
                 ),
             ),
         }
     })
+
+    const createWire = (
+        paint: ResourceHandle<'texture'>,
+        spark?: ResourceHandle<'texture'>,
+    ) => {
+        const line = group(lines)
+        const ribbon = createRibbon()
+        const mesh = resources.createMesh(
+            line,
+            ribbon,
+            paint,
+        )
+        const pulses = spark ? [sprite(line, spark), sprite(line, spark)] : []
+        const pulse = spark ? sprite(lights, spark) : undefined
+
+        return {
+            line,
+            ribbon,
+            mesh,
+            pulses,
+            pulse,
+        }
+    }
 
     const createActor = (
         index: number,
@@ -216,25 +252,11 @@ const createSwarmGraphics = (
             },
         )
 
-        const line = group(lines)
-        const ribbon = createRibbon()
-        const mesh = resources.createMesh(
-            line,
-            ribbon,
-            paints.get(parent ?? 0)!,
-        )
-        const pulses = [sprite(line, spark), sprite(line, spark)]
-        const pulse = sprite(lights, spark)
-
         return {
             body,
             parent,
             paints,
-            line,
-            ribbon,
-            mesh,
-            pulses,
-            pulse,
+            wire: createWire(paints.get(parent ?? 0)!, spark),
         }
     }
     const actors = sequence.agents.map((_, index) => createActor(index))
@@ -244,9 +266,103 @@ const createSwarmGraphics = (
             createActor(child.agent, providers[child.parent]),
         )
 
+    const wires = actors.map(actor => actor.wire)
+    const finalLeader = sequence.handoffs.at(-1)?.leader ?? 0
+    const resultTheme = () => createCanvasDefaultsFromPreset(
+        documentTheme(document),
+    )
+    const theme = sequence.results ? resultTheme() : undefined
+    const brief = theme
+        && sequence.brief
+        ? resources.createTexture(
+            briefTexture(sequence.brief, theme),
+        )
+        : undefined
+    const question = brief ? sprite(bodies, brief) : undefined
+    const cards = theme && sequence.results ? sequence.results.map(result => {
+        const body = group(bodies)
+        const layers = resultLayers(result.kind)
+        const texture = resources.createTexture(
+            resultTexture(result, theme),
+        )
+        resources.createMesh(
+            body,
+            layers.panel,
+            texture,
+        )
+        const figure = group(body)
+        resources.createMesh(
+            figure,
+            layers.figure,
+            texture,
+        )
+        const finding = group(body)
+        resources.createMesh(
+            finding,
+            layers.finding,
+            texture,
+        )
+        const paint = resources.createTexture(
+            linkTexture(sequence.agents[finalLeader].color, result.color),
+        )
+        wires.push(
+            createWire(paint),
+        )
+
+        return {
+            body,
+            reveal: (progress: number) => {
+                // Show the charts before their data and open the report with its recommendation.
+                const first = Math.min(1, progress / 0.74)
+                const last = Math.max(0, (progress - 0.26) / 0.74)
+                const graphic = result.kind === 'report' ? last : first
+                resources.updateGroup(
+                    figure,
+                    {
+                        alpha: graphic,
+                        position: {
+                            x: 0,
+                            y: 6 * (1 - graphic),
+                        },
+                    },
+                )
+                resources.updateGroup(finding, { alpha: result.kind === 'report' ? first : last })
+            },
+            updateTheme: (next: ReturnType<typeof resultTheme>) => resources.updateTexture(
+                texture,
+                resultTexture(result, next),
+            ),
+        }
+    }) : []
+
+    const updateTheme = () => {
+        for (const symbol of symbols)
+            symbol.updateTheme()
+
+        if (cards.length) {
+            const next = resultTheme()
+
+            if (
+                brief
+                && sequence.brief
+            )
+                resources.updateTexture(
+                    brief,
+                    briefTexture(sequence.brief, next),
+                )
+
+            for (const card of cards)
+                card.updateTheme(next)
+        }
+    }
+
     return {
         stage,
-        symbols,
+        atmosphere,
+        question,
+        updateTheme,
+        cards,
+        wires,
         ring,
         rim,
         ripples,
@@ -263,6 +379,11 @@ class SwarmPlayback {
     private previous?: ReturnType<typeof swarmFrame>
     private stop?: Dispose
     private zoom = 0
+    private resultZoom = 0
+    private center = {
+        x: 0,
+        y: 0,
+    }
     private time = 0
 
     constructor(
@@ -271,14 +392,10 @@ class SwarmPlayback {
         private readonly sequence: SwarmSequence,
         icons: HTMLImageElement[],
     ) {
-        const {
-            signal,
-            resources,
-        } = context
-        const isDark = () => document.documentElement.dataset.theme !== 'light'
+        const { signal } = context
         this.graphics = createSwarmGraphics(
             context,
-            isDark(),
+            document,
             sequence,
             icons,
         )
@@ -286,13 +403,8 @@ class SwarmPlayback {
         this.settled = swarmFrame(sequence, this.duration)
         const view = document.defaultView!
         this.reduced = view.matchMedia('(prefers-reduced-motion: reduce)')
-        this.theme = new MutationObserver(() => {
-            for (const symbol of this.graphics.symbols)
-                symbol.updateTheme(
-                    isDark(),
-                )
-        })
-        this.theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+        this.theme = new MutationObserver(this.graphics.updateTheme)
+        this.theme.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-color-theme'] })
         this.reduced.addEventListener(
             'change',
             this.sync,
@@ -313,16 +425,11 @@ class SwarmPlayback {
                 || height <= 1
                 ? 0
                 : Math.min(width / 1110, height / 744)
-            resources.updateGroup(
-                this.graphics.stage,
-                {
-                    position: {
-                        x: width / 2 - 16 * this.zoom,
-                        y: height / 2 - 6 * this.zoom,
-                    },
-                    scale: square(this.zoom),
-                },
-            )
+            this.center = {
+                x: width / 2,
+                y: height / 2,
+            }
+            this.resultZoom = Math.min(width / 1032, height / 980)
             this.sync()
         })
     }
@@ -340,17 +447,114 @@ class SwarmPlayback {
             previous,
             zoom,
         } = this
-        // The formation plays once. The orbit and sparks keep their own time.
         const frame = seconds >= this.duration ? this.settled : swarmFrame(this.sequence, seconds)
 
-        for (const [index, actor] of actors.entries()) {
-            const node = frame.nodes[index]
+        if (previous !== frame) {
+            const {
+                question,
+                atmosphere,
+            } = this.graphics
+
+            // Frame the full-height previews before drawing their connectors.
+            if (frame.reframe !== previous?.reframe) {
+                const scale = zoom + (this.resultZoom - zoom) * frame.reframe
+                resources.updateGroup(
+                    this.graphics.stage,
+                    {
+                        position: {
+                            x: this.center.x - 16 * scale,
+                            y: this.center.y - 6 * scale,
+                        },
+                        scale: square(scale),
+                    },
+                )
+            }
+
+            if (frame.expand !== previous?.expand)
+                resources.updateGroup(atmosphere, { alpha: 1 - frame.expand })
+
+            if (
+                question
+                && previous?.brief.opacity !== frame.brief.opacity
+            ) {
+                resources.setVisible(question, frame.brief.opacity > 0)
+                resources.updateGroup(
+                    question,
+                    {
+                        position: frame.brief.position,
+                        scale: briefSize,
+                        alpha: frame.brief.opacity,
+                    },
+                )
+            }
+
+            for (const [index, actor] of actors.entries()) {
+                const node = frame.nodes[index]
+                const position = {
+                    x: node.x,
+                    y: node.y,
+                }
+
+                resources.setVisible(actor.body, node.opacity > 0)
+                const before = previous?.nodes[index]
+
+                if (
+                    node.opacity > 0
+                    && (before?.opacity !== node.opacity || before.radius !== node.radius || before.x !== node.x || before.y !== node.y)
+                ) {
+                    resources.updateGroup(
+                        actor.body,
+                        {
+                            position,
+                            scale: square(node.radius),
+                            alpha: node.opacity,
+                        },
+                    )
+                }
+
+                if (
+                    actor.parent === undefined
+                    && previous?.leader !== frame.leader
+                )
+                    resources.setPaint(actor.wire.mesh, actor.paints.get(frame.leader)!)
+            }
+
+            for (const [index, card] of this.graphics.cards.entries()) {
+                const state = frame.results[index]
+                const before = previous?.results[index]
+                resources.setVisible(card.body, state.opacity > 0)
+
+                if (state.opacity <= 0)
+                    continue
+
+                if (
+                    state.scale !== before?.scale
+                    || state.opacity !== before.opacity
+                )
+                    resources.updateGroup(
+                        card.body,
+                        {
+                            position: state.position,
+                            scale: square(state.scale),
+                            alpha: state.opacity,
+                        },
+                    )
+
+                if (
+                    !before?.opacity
+                    || state.progress !== before.progress
+                )
+                    card.reveal(state.progress)
+            }
+        }
+
+        for (const [index, wire] of this.graphics.wires.entries()) {
             const link = frame.links[index]
 
             if (previous === frame) {
                 if (link.opacity > 0)
                     this.moveSparks(
-                        actor.pulses,
+                        wire.pulses,
                         link,
                         index,
                         seconds,
@@ -359,54 +563,28 @@ class SwarmPlayback {
                 continue
             }
 
-            const position = {
-                x: node.x,
-                y: node.y,
-            }
-
-            resources.setVisible(actor.body, node.opacity > 0)
-            const before = previous?.nodes[index]
-
-            if (
-                node.opacity > 0
-                && (before?.opacity !== node.opacity || before.radius !== node.radius || before.x !== node.x || before.y !== node.y)
-            ) {
-                resources.updateGroup(
-                    actor.body,
-                    {
-                        position,
-                        scale: square(node.radius),
-                        alpha: node.opacity,
-                    },
-                )
-            }
-
-            if (
-                actor.parent === undefined
-                && previous?.leader !== frame.leader
-            )
-                resources.setPaint(actor.mesh, actor.paints.get(frame.leader)!)
-
             const visible = link.opacity > 0 && link.progress > 0
-            resources.setVisible(actor.line, visible)
-            // The final spark lingers on the parent just after the wire closes.
-            const headVisible = link.opacity > 0 && link.progress < 1
-            resources.setVisible(actor.pulse, headVisible)
+            resources.setVisible(wire.line, visible)
 
-            if (headVisible)
-                resources.updateGroup(
-                    actor.pulse,
-                    {
-                        position: connectionPoint(
-                            link.from,
-                            link.to,
-                            link.progress,
-                            link.vertical,
-                        ),
-                        scale: square(link.returning ? 68 + 40 * (1 - link.progress) : 44),
-                        alpha: link.opacity * Math.min(1, (1 - link.progress) * (link.returning ? 24 : 12)),
-                    },
-                )
+            if (wire.pulse) {
+                const headVisible = link.opacity > 0 && link.progress < 1
+                resources.setVisible(wire.pulse, headVisible)
+
+                if (headVisible)
+                    resources.updateGroup(
+                        wire.pulse,
+                        {
+                            position: connectionPoint(
+                                link.from,
+                                link.to,
+                                link.progress,
+                                link.verticalWeight,
+                            ),
+                            scale: square(link.returning ? 68 + 40 * (1 - link.progress) : 44),
+                            alpha: link.opacity * Math.min(1, (1 - link.progress) * (link.returning ? 24 : 12)),
+                        },
+                    )
+            }
 
             if (!visible)
                 continue
@@ -417,7 +595,7 @@ class SwarmPlayback {
 
             if (
                 !priorLink?.opacity
-                || priorLink.vertical !== link.vertical
+                || priorLink.verticalWeight !== link.verticalWeight
                 || priorLink.progress !== link.progress
                 || priorLink.from.x !== link.from.x
                 || priorLink.from.y !== link.from.y
@@ -425,21 +603,21 @@ class SwarmPlayback {
                 || priorLink.to.y !== link.to.y
             ) {
                 traceRibbon(
-                    actor.ribbon,
+                    wire.ribbon,
                     link.from,
                     link.to,
                     link.progress,
                     Math.max(2.8, 1.8 / zoom),
-                    link.vertical,
+                    link.verticalWeight,
                 )
-                resources.updateMesh(actor.mesh, actor.ribbon)
+                resources.updateMesh(wire.mesh, wire.ribbon)
             }
 
             if (previous?.links[index].opacity !== link.opacity)
-                resources.updateGroup(actor.line, { alpha: link.opacity * 0.67 })
+                resources.updateGroup(wire.line, { alpha: link.opacity * 0.67 })
 
             this.moveSparks(
-                actor.pulses,
+                wire.pulses,
                 link,
                 index,
                 seconds,
@@ -447,7 +625,7 @@ class SwarmPlayback {
         }
 
         this.previous = frame
-        const motion = rippleMotion(seconds)
+        const motion = rippleMotion(seconds, 1 - frame.ringOpacity)
 
         for (const {
             shape,
@@ -460,6 +638,7 @@ class SwarmPlayback {
             ))
                 resources.updateMesh(mesh, shape.mesh)
 
+        resources.setVisible(ring, frame.ringOpacity > 0)
         resources.updateGroup(
             ring,
             {
@@ -493,7 +672,7 @@ class SwarmPlayback {
                         link.from,
                         link.to,
                         t,
-                        link.vertical,
+                        link.verticalWeight,
                     ),
                     scale: square(48 + 5 * Math.cos(11 * seconds + index)),
                     alpha: t > link.progress ? 0 : Math.sin(t * Math.PI),
@@ -509,6 +688,16 @@ class SwarmPlayback {
 
     private tick = (elapsed: number): void => {
         this.time += Math.min(elapsed, 100) / 1000
+
+        if (
+            this.sequence.results
+            && this.time >= this.duration
+        ) {
+            this.sync()
+
+            return
+        }
+
         this.draw(this.time)
     }
 
@@ -528,6 +717,16 @@ class SwarmPlayback {
         ) {
             this.pause()
             this.draw(this.duration, false)
+
+            return
+        }
+
+        if (
+            this.sequence.results
+            && this.time >= this.duration
+        ) {
+            this.pause()
+            this.draw(this.duration)
 
             return
         }
