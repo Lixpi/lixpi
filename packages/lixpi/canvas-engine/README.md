@@ -160,6 +160,8 @@ Components acquire images and native playback URLs through their drawing scope's
 
 `CanvasRenderer` mounts a transparent drawing surface and exposes `ready`, `setViewport`, `resize`, and `destroy`. Create a drawing scope with `createScope()` for each component or effect. Its `resources` accept opaque handles, pixels, mesh arrays and vector paths. A scope can sample borrowed textures and layers, but can only mutate or release its own allocations. Its abort signal, frame subscriptions and resources end together when the scope or renderer is destroyed. `requestFrame` supplies milliseconds since the preceding frame, starting with zero.
 
+A [drawing group](docs/RENDERING-RESOURCES.md#scopes-and-layers) can fade all its children together. Pass `alpha` between 0 and 1 to `updateGroup` to change opacity without changing the group's position or scale.
+
 Enable [Web UI profiling](../../../documentation/platform/DEVELOPMENT.md#profiling-the-web-ui) to measure synchronous frame, capture and draw phases.
 
 Window and host resizing preserve scene positions and viewport zoom. `resize` queues the latest surface dimensions; the renderer applies its CSS/backing-store size and draws the matching frame together. Between frames, the displayed canvas keeps its last painted pixel size instead of stretching to the host.

@@ -1,7 +1,6 @@
 import {
     type CanvasController,
 } from '@lixpi/canvas-engine/frontend/runtime'
-import { createDiagramConnectorSettings } from '@lixpi/canvas-components/connectors'
 import '@lixpi/canvas-engine/styles/interaction'
 
 // Only load the renderer once the desktop panel is visible. Sign-in remains
@@ -13,10 +12,13 @@ export const mountSignInCanvas = (root: HTMLElement): (() => void) => {
 
     const mount = async (): Promise<void> => {
         try {
-            const {
+            const [{
                 CanvasController,
                 NodeRegistry,
-            } = await import('@lixpi/canvas-engine/frontend/runtime')
+            }, { createSignInSwarm }] = await Promise.all([
+                import('@lixpi/canvas-engine/frontend/runtime'),
+                import('./signInSwarm.ts'),
+            ])
 
             if (disposed)
                 return
@@ -35,13 +37,19 @@ export const mountSignInCanvas = (root: HTMLElement): (() => void) => {
                     y: 0,
                     zoom: 1,
                 },
-                connectors: { settings: createDiagramConnectorSettings() },
                 interaction: false,
                 locked: true,
-                autoFit: true,
                 onIntent: () => {},
                 onError,
             })
+
+            if (
+                (await canvas.ready)
+                && !disposed
+            )
+                canvas.installExtension(
+                    createSignInSwarm(),
+                )
         } catch (error) {
             onError(error)
         }

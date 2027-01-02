@@ -7,6 +7,12 @@ description: Glass refraction, traveling outlines, material pixels and effect li
 
 Glass and traveling outlines compose the engine's generic drawing API. Their geometry, material shading, animation and appearance belong here. The engine allocates resources, orders captures and retires GPU storage. Generic gradients and easing belong to [UI Primitives](../../ui-primitives/docs/GRADIENTS.md).
 
+## Agent swarms
+
+Install `createSwarmExtension({ agents, handoffs })` from `@lixpi/canvas-components/effects/swarm` on a `CanvasController`. Each agent has a label, a six-digit hex color, an entry time in seconds and an expanded position. Agents with a `fan` position also appear in the opening layout. Positions use a centered 1110 by 744 design area that scales to fit the canvas. The first agent leads until a handoff selects another agent by index.
+
+The extension draws the orbs, labels, connections and moving lights in screen space. It samples each connection and its lights from one cubic curve so the lights stay on the path as the agents move. The canvas stays transparent between elements. The handoffs play once, then the agents hold their opening positions while the orbit and lights continue to move. Hiding the tab or panel pauses playback. By default, users who prefer reduced motion see the stationary opening layout. The Web UI sets `previewMotion: true` on the development login page so designers can review the handoffs without changing their system settings. Production follows the system preference.
+
 ## Traveling outlines
 
 Import `TravelingOutline` from `@lixpi/canvas-components/effects/outline`. Supply a drawing scope, texture pixels and `TravelingOutlineStyle`. Synchronize datums with stable IDs, bounds, radius and visibility. A datum can override direction, duration and snake length.

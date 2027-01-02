@@ -92,6 +92,7 @@ export type VectorShape = PathPaint & {
 }
 
 export type GroupTransform = {
+    alpha?: number
     position: CanvasEnginePoint
     scale: CanvasEnginePoint
     rotation: number

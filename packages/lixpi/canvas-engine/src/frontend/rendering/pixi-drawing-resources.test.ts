@@ -35,6 +35,28 @@ const fixture = () => {
 }
 
 describe('Pixi drawing backend', () => {
+    it('fades a drawing group independently of its position and checks alpha before updating', () => {
+        const {
+            stage,
+            resources,
+            layer,
+        } = fixture()
+        const group = resources.createGroup({
+            layer,
+            space: 'screen',
+        })
+        const container = stage.children[1].children[0]
+        resources.updateGroup(group, { alpha: 0.4 })
+        resources.updateGroup(group, { rotation: 1 })
+        expect(container.alpha).toBeCloseTo(0.4)
+
+        for (const alpha of [-0.1, 1.1, NaN])
+            expect(() => resources.updateGroup(group, { alpha })).toThrow(RangeError)
+
+        expect(container.alpha).toBeCloseTo(0.4)
+        resources.destroy()
+    })
+
     it('releases groups immediately from the scene but delays physical disposal', () => {
         const {
             resources,
