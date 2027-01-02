@@ -10,7 +10,10 @@ import {
     type CanvasExtension,
     type CanvasView,
 } from '@lixpi/canvas-engine/frontend/runtime'
-import { lixpiLightTheme } from '@lixpi/themes'
+import {
+    lixpiLightTheme,
+    oneDarkProMarianaTheme,
+} from '@lixpi/themes'
 import {
     claudeIcon,
     codexIcon,
@@ -98,6 +101,7 @@ const mountSwarm = async (reduceMotion = false) => {
     const allocate = () => ({})
     const resources = {
         createTexture: vi.fn(allocate),
+        updateTexture: vi.fn(),
         createGroup: allocate,
         createMesh: vi.fn(allocate),
         updateMesh: vi.fn(),
@@ -288,6 +292,36 @@ describe('sign-in swarm', () => {
         expect(step(1)).toEqual([])
     })
 
+    it('keeps the Lixpi mark in sync with the sign-in logo when the theme changes', async () => {
+        const root = document.documentElement
+        const original = ['data-color-theme', 'data-theme'].map(name => [name, root.getAttribute(name)] as const)
+        const {
+            drawIcon,
+            tintIcon,
+            destroy,
+        } = await mountSwarm()
+
+        try {
+            const logo = drawIcon.mock.calls[0][0]
+
+            for (const theme of [oneDarkProMarianaTheme, lixpiLightTheme]) {
+                tintIcon.mockClear()
+                root.dataset.colorTheme = theme.name
+                root.dataset.theme = theme.colorScheme
+                await vi.waitFor(() => expect(tintIcon).toHaveBeenCalledWith(logo, theme.components.authPanel.brand.base.foreground))
+            }
+        } finally {
+            destroy()
+
+            for (const [name, value] of original) {
+                if (value === null)
+                    root.removeAttribute(name)
+                else
+                    root.setAttribute(name, value)
+            }
+        }
+    })
+
     it('honors reduced motion on production logins and responds to preference changes', async () => {
         vi.stubEnv('DEV', false)
         const {
@@ -311,7 +345,6 @@ describe('sign-in swarm', () => {
                 zaiIcon,
                 geminiColorIcon,
             ])
-            expect(tintIcon).toHaveBeenCalledWith(drawIcon.mock.calls[0][0], lixpiLightTheme.components.authPanel.brandGradient[0])
             expect(tintIcon).toHaveBeenCalledWith(drawIcon.mock.calls[5][0], 'transparent')
             expect(resources.updateGroup).toHaveBeenCalledWith(
                 expect.anything(),

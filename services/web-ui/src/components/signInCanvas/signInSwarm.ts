@@ -1,5 +1,5 @@
 import { createSwarmExtension } from '@lixpi/canvas-components/effects/swarm'
-import { lixpiPalette } from '@lixpi/themes'
+import { documentTheme } from '@lixpi/themes/browser'
 import {
     claudeIcon,
     codexIcon,
@@ -18,7 +18,9 @@ export const createSignInSwarm = () =>
             {
                 icon: lixpiLogo,
                 color: '#ff9856',
-                ink: lixpiPalette.fernSage,
+                get ink() {
+                    return documentTheme(document).components.authPanel.brand.base.foreground
+                },
                 enter: 0,
                 fan: {
                     x: -337,
