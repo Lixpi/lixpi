@@ -219,6 +219,21 @@ describe('sign-in swarm', () => {
                 }
             }
 
+            // Read the child bodies at the Pixi boundary, after the canvas
+            // controller has applied visibility and position changes.
+            const childCenters = (group: typeof app.stage): number[][] => {
+                if (!group.visible)
+                    return []
+
+                if (
+                    group.scale.x === 23
+                    || group.scale.x === 18
+                )
+                    return [[group.x, group.y]]
+
+                return group.children.flatMap(childCenters)
+            }
+
             draw(0)
             const orbit = findOrbit(app.stage)!
             let time = 0
@@ -233,23 +248,35 @@ describe('sign-in swarm', () => {
 
             const home = centerAt(1200)
             expect(home).toEqual([-337, 0])
+            expect(childCenters(app.stage)).toEqual([])
             expect(centerAt(2200)).toEqual(home)
             expect(centerAt(3250)).toEqual([-372, 0])
 
-            for (const [time, x, y] of [
-                [3900, -182, -226],
-                [6200, 374, 0],
-                [8500, 330, 180],
-            ]) {
-                expect(centerAt(time)).toEqual([x, y])
-                expect(centerAt(time + 1500)).toEqual([x, y])
-            }
+            expect(childCenters(app.stage)).toEqual([[-426, 216], [-318, 216], [-160, 175], [-160, 257]])
+            expect(centerAt(3900)).toEqual([-82, -211])
+            const lixpiBranch = [[-418, 279], [-318, 279], [-160, 238], [-160, 320]]
+            expect(childCenters(app.stage)).toEqual(lixpiBranch)
+            expect(centerAt(5800)).toEqual([-82, -211])
+            const openAIBranch = [[-298, -305], [-298, -211], [-452, -252], [-452, -170], [-298, -117]]
+            expect(childCenters(app.stage)).toEqual([...lixpiBranch, ...openAIBranch])
+            expect(centerAt(6850)).toEqual([-82, -211])
+            expect(childCenters(app.stage)).toEqual([...lixpiBranch.slice(0, 2), ...openAIBranch])
 
-            expect(centerAt(10800)).toEqual([-372, 0])
-            expect(centerAt(12700)).toEqual(home)
+            expect(centerAt(7650)).toEqual([374, 0])
+            expect(centerAt(8250)).toEqual([374, 0])
+            expect(childCenters(app.stage)).toEqual([[-333, -276], [-333, -188], [-487, -229], [-487, -147], [-333, -100]])
+            expect(centerAt(9050)).toEqual([374, 0])
+            expect(childCenters(app.stage)).toHaveLength(3)
+            expect(centerAt(9800)).toEqual([330, 180])
+            expect(childCenters(app.stage)).toHaveLength(3)
+            expect(centerAt(11400)).toEqual([330, 180])
+            expect(childCenters(app.stage)).toEqual([])
+
+            expect(centerAt(12100)).toEqual([-372, 0])
+            expect(centerAt(13500)).toEqual(home)
             const angle = orbit.rotation
             paint.mockClear()
-            expect(centerAt(12750)).toEqual(home)
+            expect(centerAt(13550)).toEqual(home)
             expect(orbit.rotation).not.toBe(angle)
             expect(paint).toHaveBeenCalledOnce()
             expect(warning).not.toHaveBeenCalled()
@@ -259,6 +286,46 @@ describe('sign-in swarm', () => {
         }
 
         expect(root.querySelector('canvas')).toBeNull()
+    })
+
+    it('overlaps sibling launches and replies in different orders at both depths', async () => {
+        const {
+            step,
+            resources,
+            destroy,
+        } = await mountSwarm()
+        let frame = 0
+        const changingBodiesAt = (ms: number) => {
+            const target = ms / 50
+            step(target - frame - 1)
+            step(1)
+            frame = target
+
+            // Only child bodies scale below 30 while fading. Their lights
+            // and the leader ring have larger, independent transforms.
+            return resources.updateGroup.mock.calls
+                .map(([, transform]) => transform)
+                .filter(({
+                    position,
+                    scale,
+                    alpha,
+                }) => position && scale?.x < 30 && alpha > 0 && alpha < 1)
+                .sort((a, b) => b.alpha - a.alpha)
+                .map(body => [body.position.x, body.position.y])
+        }
+
+        try {
+            expect(changingBodiesAt(1500)).toEqual([[-283, 216], [-391, 216]])
+            expect(changingBodiesAt(1700)).toHaveLength(2)
+            expect(changingBodiesAt(4050)).toEqual([[-298, -211], [-298, -117], [-298, -305]])
+            expect(changingBodiesAt(4200)).toHaveLength(2)
+            expect(changingBodiesAt(6250)).toHaveLength(2)
+            expect(changingBodiesAt(7850)).toHaveLength(2)
+            expect(changingBodiesAt(8700)).toHaveLength(2)
+            expect(changingBodiesAt(10450)).toEqual([[-402, -200], [-402, -112], [-402, -288]])
+        } finally {
+            destroy()
+        }
     })
 
     it('moves the ring between agents on a normal page load and reuses the drawing resources', async () => {
@@ -281,7 +348,7 @@ describe('sign-in swarm', () => {
             const handoff = step(54)
             expect(handoff.at(-1).position).not.toEqual(home.position)
             expect(resources.updateMesh).toHaveBeenCalled()
-            const finale = step(174)
+            const finale = step(190)
             expect(finale.at(-1).position).toEqual(home.position)
             expect(resources.createMesh).not.toHaveBeenCalled()
             expect(resources.createTexture).not.toHaveBeenCalled()
@@ -371,7 +438,7 @@ describe('sign-in swarm', () => {
         } = await mountSwarm()
 
         try {
-            const home = step(254).at(-1)
+            const home = step(270).at(-1)
             resources.updateMesh.mockClear()
             const held = step(200)
             expect(held).toHaveLength(200)
@@ -411,8 +478,8 @@ describe('sign-in swarm', () => {
             hidden.mockReturnValue(false)
             document.dispatchEvent(new Event('visibilitychange'))
             expect(step(4).at(-1).position).toEqual({
-                x: -182,
-                y: -226,
+                x: -82,
+                y: -211,
             })
         } finally {
             destroy()
@@ -436,8 +503,8 @@ describe('sign-in swarm', () => {
             resize(760)
             const resumed = step(4)
             expect(resumed.at(-1).position).toEqual({
-                x: -182,
-                y: -226,
+                x: -82,
+                y: -211,
             })
         } finally {
             destroy()

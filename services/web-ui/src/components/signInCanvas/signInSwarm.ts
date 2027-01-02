@@ -96,8 +96,124 @@ export const createSignInSwarm = () =>
                     y: 260,
                 },
                 expanded: {
-                    x: -110,
+                    x: 50,
                     y: 245,
+                },
+            },
+        ],
+        // Lixpi's children fan down. OpenAI's children fan left, clear of
+        // the ring's path to DeepSeek and the permanent agents on the right.
+        // Stagger siblings by a few frames. Their entry and reply orders
+        // are independent of the order in which their icons are drawn.
+        children: [
+            {
+                parent: 0,
+                agent: 0,
+                enter: 1.416,
+                returnAt: 7.704,
+                offset: {
+                    x: -54,
+                    y: 216,
+                },
+                followerOffset: {
+                    x: -50,
+                    y: 184,
+                },
+            },
+            {
+                parent: 0,
+                agent: 0,
+                enter: 1.36,
+                returnAt: 7.765,
+                offset: {
+                    x: 54,
+                    y: 216,
+                },
+                followerOffset: {
+                    x: 50,
+                    y: 184,
+                },
+                children: [
+                    {
+                        agent: 3,
+                        enter: 1.565,
+                        returnAt: 6.19,
+                        offset: {
+                            x: 158,
+                            y: -41,
+                        },
+                    },
+                    {
+                        agent: 4,
+                        enter: 1.636,
+                        returnAt: 6.14,
+                        offset: {
+                            x: 158,
+                            y: 41,
+                        },
+                    },
+                ],
+            },
+            {
+                parent: 1,
+                agent: 2,
+                enter: 3.972,
+                returnAt: 10.315,
+                offset: {
+                    x: -216,
+                    y: -94,
+                },
+                followerOffset: {
+                    x: -186,
+                    y: -88,
+                },
+            },
+            {
+                parent: 1,
+                agent: 1,
+                enter: 3.88,
+                returnAt: 10.397,
+                offset: {
+                    x: -216,
+                    y: 0,
+                },
+                followerOffset: {
+                    x: -186,
+                    y: 0,
+                },
+                children: [
+                    {
+                        agent: 2,
+                        enter: 4.124,
+                        returnAt: 8.561,
+                        offset: {
+                            x: -154,
+                            y: -41,
+                        },
+                    },
+                    {
+                        agent: 5,
+                        enter: 4.077,
+                        returnAt: 8.597,
+                        offset: {
+                            x: -154,
+                            y: 41,
+                        },
+                    },
+                ],
+            },
+            {
+                parent: 1,
+                agent: 1,
+                enter: 3.917,
+                returnAt: 10.364,
+                offset: {
+                    x: -216,
+                    y: 94,
+                },
+                followerOffset: {
+                    x: -186,
+                    y: 88,
                 },
             },
         ],
@@ -108,11 +224,11 @@ export const createSignInSwarm = () =>
                 positions: [
                     {
                         x: -368,
-                        y: 127,
+                        y: 95,
                     },
                     {
-                        x: -182,
-                        y: -226,
+                        x: -82,
+                        y: -211,
                     },
                     {
                         x: 270,
@@ -133,7 +249,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 5.6,
+                at: 6.9,
                 leader: 3,
                 reverseArc: true,
                 positions: [
@@ -142,8 +258,8 @@ export const createSignInSwarm = () =>
                         y: 0,
                     },
                     {
-                        x: -253,
-                        y: -170,
+                        x: -147,
+                        y: -188,
                     },
                     {
                         x: 105,
@@ -164,7 +280,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 7.9,
+                at: 9.2,
                 leader: 4,
                 positions: [
                     {
@@ -194,7 +310,7 @@ export const createSignInSwarm = () =>
                 ],
             },
             {
-                at: 10.2,
+                at: 11.5,
                 leader: 0,
                 reverseArc: true,
             },

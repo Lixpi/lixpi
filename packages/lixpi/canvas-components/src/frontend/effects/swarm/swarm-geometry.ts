@@ -26,10 +26,54 @@ export type SwarmHandoff = {
     positions?: readonly CanvasEnginePoint[]
 }
 
-export type SwarmSequence = {
+type SwarmChild = {
+    agent: number
+    enter: number
+    returnAt: number
+    offset: CanvasEnginePoint
+    followerOffset?: CanvasEnginePoint
+}
+
+type SwarmBranch = SwarmChild & {
+    children?: readonly SwarmBranch[]
+}
+
+export type SwarmOptions = {
     previewMotion?: boolean
     agents: readonly SwarmAgent[]
     handoffs: readonly SwarmHandoff[]
+    children?: readonly (SwarmBranch & { parent: number })[]
+}
+
+export type SwarmSequence = Omit<SwarmOptions, 'children'> & {
+    children?: readonly (SwarmChild & { parent: number })[]
+}
+
+// Give each instance its own slot once, in parent-first order. Two workers
+// with the same icon can own different branches and receive different replies.
+export const prepareSwarm = (options: SwarmOptions): SwarmSequence => {
+    const children: (SwarmChild & { parent: number })[] = []
+    const append = (
+        branch: SwarmBranch,
+        parent: number,
+    ) => {
+        const index = options.agents.length + children.length
+        children.push({
+            ...branch,
+            parent,
+        })
+
+        for (const child of branch.children ?? [])
+            append(child, index)
+    }
+
+    for (const branch of options.children ?? [])
+        append(branch, branch.parent)
+
+    return {
+        ...options,
+        children,
+    }
 }
 
 const clamp = (value: number) => Math.min(
@@ -71,8 +115,33 @@ const haloEdge = outerEdge(haloRing)
 const orbitEdge = outerEdge(leaderRing)
 
 const foldDuration = 0.78
-const foldTime = (sequence: SwarmSequence) => (sequence.handoffs.at(-1)?.at ?? 3.3) + 0.88
+const launchDuration = 0.24
+const replyDuration = 0.26
+const impactDuration = 0.13
+const foldTime = (sequence: SwarmSequence) => {
+    let at = (sequence.handoffs.at(-1)?.at ?? 3.3) + 0.88
+
+    for (const child of sequence.children ?? [])
+        at = Math.max(at, child.returnAt + replyDuration + impactDuration)
+
+    return at
+}
 export const swarmDuration = (sequence: SwarmSequence) => foldTime(sequence) + foldDuration
+
+// Share the lead's quick acceleration and soft landing with both levels
+// of dispatch. Most branches are at rest between handoffs.
+const handoffEase = (
+    age: number,
+    duration: number,
+) => {
+    if (age <= 0)
+        return 0
+
+    if (age >= duration)
+        return 1
+
+    return Easing.shiftingGradientTransition(age / duration)
+}
 
 // Vary the pace within a lap and shift the fastest point from lap to lap.
 export const orbitAngle = (seconds: number) => {
@@ -99,6 +168,30 @@ const handoffPoint = (
     }
 }
 
+export type SwarmLink = {
+    from: CanvasEnginePoint
+    to: CanvasEnginePoint
+    opacity: number
+    progress: number
+    vertical?: boolean
+    sparkPhase?: number
+    returning?: boolean
+}
+
+// On completion the lights reverse from their current positions. The last
+// light carries the far end of the wire back to the parent.
+export const sparkPosition = (
+    link: SwarmLink,
+    index: number,
+    seconds: number,
+    spark: number,
+) => {
+    const phase = link.sparkPhase ?? seconds * 0.39 + index * 0.213
+    const t = (phase + spark * 0.5) % 1
+
+    return link.returning ? t * link.progress : t
+}
+
 export const swarmFrame = (
     sequence: SwarmSequence,
     seconds: number,
@@ -115,9 +208,7 @@ export const swarmFrame = (
     const leader = handoffs[step]?.leader ?? 0
     const previous = handoffs[step - 1]?.leader ?? 0
     const handoffAge = t - (handoffs[step]?.at ?? 0)
-    const travel = step < 0 ? 1 : Easing.shiftingGradientTransition(
-        clamp(handoffAge / 0.38),
-    )
+    const travel = step < 0 ? 1 : handoffEase(handoffAge, 0.38)
     const start = handoffs[step - 1]?.positions
     const finish = handoffs[step]?.positions
     const emphasis = step < 0 ? 1 : easePupOut(handoffAge / 0.48)
@@ -129,9 +220,7 @@ export const swarmFrame = (
             : index === leader
                 ? 0.05
                 : 0.12
-        const shift = Easing.shiftingGradientTransition(
-            clamp((handoffAge - delay) / (index === leader ? 0.43 : 0.6)),
-        )
+        const shift = handoffEase(handoffAge - delay, index === leader ? 0.43 : 0.6)
         const expanded = interpolatePoint(
             start?.[index] ?? agent.expanded,
             finish?.[index] ?? agent.expanded,
@@ -153,6 +242,7 @@ export const swarmFrame = (
             ...point,
             opacity: ease(age / 0.16),
             age,
+            weight,
             radius: (radius + (expandedRadius - radius) * spread) * appearance,
         }
     })
@@ -166,47 +256,118 @@ export const swarmFrame = (
     const radius = nodes[previous].radius + (nodes[leader].radius - nodes[previous].radius) * travel
     const orbitRadius = orbitEdge * radius
 
+    const links: SwarmLink[] = nodes.map((node, index) => {
+        // The ring is the hub even in flight. Its spoke to the arriving
+        // icon shortens as the spoke to the departing icon opens.
+        const distance = Math.hypot(node.x - orbit.x, node.y - orbit.y)
+        const haloRadius = node.radius * haloEdge
+        const gap = distance - orbitRadius - haloRadius
+        const elapsed = node.age + 0.065
+
+        return {
+            opacity: ease(gap / 12) * ease(elapsed / 0.1),
+            progress: ease(elapsed / 0.31),
+            from: connectionPort(
+                orbit,
+                node,
+                orbitRadius,
+            ),
+            to: connectionPort(
+                node,
+                orbit,
+                haloRadius,
+            ),
+        }
+    })
+
+    for (const child of sequence.children ?? []) {
+        // Only primary spokes follow the traveling ring. A child remains
+        // attached to its original parent through every handoff.
+        const parent = nodes[child.parent]
+        const offset = interpolatePoint(
+            child.followerOffset ?? child.offset,
+            child.offset,
+            clamp(parent.weight),
+        )
+        const age = t - child.enter
+        const replyAge = t - child.returnAt
+        // The icon meets the outgoing spark, overshoots slightly and
+        // settles. A short kick on completion releases the return spark.
+        const appear = handoffEase(age - 0.04, 0.145)
+        const settle = 1 + 0.13 * (1 - handoffEase(age - 0.14, 0.12))
+        const kick = 1 + 0.14 * handoffEase(replyAge, 0.05)
+        const disappear = handoffEase(replyAge - 0.035, 0.13)
+        const visibility = appear * (1 - disappear)
+        const point = {
+            x: parent.x + offset.x,
+            y: parent.y + offset.y,
+        }
+        const childRadius = child.parent < agents.length ? 23 : 18
+        const bodyRadius = childRadius * visibility * settle * kick
+        nodes.push({
+            ...point,
+            age,
+            weight: 0,
+            radius: bodyRadius,
+            opacity: visibility,
+        })
+
+        const separation = Math.hypot(parent.x - orbit.x, parent.y - orbit.y)
+        const parentRadius = Math.max(parent.radius * haloEdge, orbitRadius - separation)
+        const progress = handoffEase(age, launchDuration) * (1 - handoffEase(replyAge, replyDuration))
+        // Sample close to the parent end so siblings leave the same
+        // small arc of the ring and fan out toward their own halos.
+        const vertical = Math.abs(offset.y) > Math.abs(offset.x)
+        links.push({
+            from: connectionPort(
+                parent,
+                point,
+                parentRadius,
+                vertical,
+                0.08,
+            ),
+            to: connectionPort(
+                point,
+                parent,
+                Math.max(childRadius, bodyRadius) * haloEdge,
+                vertical,
+            ),
+            vertical,
+            progress,
+            opacity: handoffEase(age, 0.08) * (1 - handoffEase(replyAge - replyDuration, impactDuration)),
+            sparkPhase: Math.max(
+                0,
+                Math.min(age, child.returnAt - child.enter),
+            ) * 0.72,
+            returning: replyAge >= 0,
+        })
+    }
+
     return {
         nodes,
         leader,
         orbit,
         radius,
         ringOpacity: ease((t - 0.13) / 0.28),
-        links: nodes.map((node, index) => {
-            // The ring is the hub even in flight. Its spoke to the arriving
-            // icon shortens as the spoke to the departing icon opens.
-            const distance = Math.hypot(node.x - orbit.x, node.y - orbit.y)
-            const haloRadius = node.radius * haloEdge
-            const gap = distance - orbitRadius - haloRadius
-            const elapsed = node.age + 0.065
-
-            return {
-                opacity: ease(gap / 12) * ease(elapsed / 0.1),
-                progress: ease(elapsed / 0.31),
-                from: connectionPort(
-                    orbit,
-                    node,
-                    orbitRadius,
-                ),
-                to: connectionPort(
-                    node,
-                    orbit,
-                    haloRadius,
-                ),
-            }
-        }),
+        links,
     }
 }
 
-// Both the ribbon and its moving lights sample the same cubic with horizontal tangents.
+// The ribbon and its lights follow the same cubic along the fan's main axis.
 export const connectionPoint = (
     a: CanvasEnginePoint,
     b: CanvasEnginePoint,
     t: number,
-): CanvasEnginePoint => ({
-    x: a.x + (b.x - a.x) * t * (1.5 + t * (t - 1.5)),
-    y: a.y + (b.y - a.y) * t * t * (3 - 2 * t),
-})
+    vertical = false,
+): CanvasEnginePoint => {
+    const along = t * (1.5 + t * (t - 1.5))
+    const across = t * t * (3 - 2 * t)
+
+    return {
+        x: a.x + (b.x - a.x) * (vertical ? across : along),
+        y: a.y + (b.y - a.y) * (vertical ? along : across),
+    }
+}
 
 // Stop at each stroke's outer edge, using the direction of the curve near
 // that end. This keeps short links from cutting through the icon or ring.
@@ -214,6 +375,8 @@ const connectionPort = (
     center: CanvasEnginePoint,
     other: CanvasEnginePoint,
     radius: number,
+    vertical = false,
+    maxSample = 0.5,
 ): CanvasEnginePoint => {
     const distance = Math.hypot(other.x - center.x, other.y - center.y)
 
@@ -226,7 +389,8 @@ const connectionPort = (
     const tangent = connectionPoint(
         center,
         other,
-        Math.min(0.5, radius / distance),
+        Math.min(maxSample, radius / distance),
+        vertical,
     )
     const x = tangent.x - center.x
     const y = tangent.y - center.y
@@ -264,6 +428,7 @@ export const traceRibbon = (
     b: CanvasEnginePoint,
     progress: number,
     width: number,
+    vertical = false,
 ): void => {
     for (let i = 0; i <= segments; i++) {
         const t = (progress * i) / segments
@@ -274,9 +439,12 @@ export const traceRibbon = (
             a,
             b,
             t,
+            vertical,
         )
-        const dx = (b.x - a.x) * (1.5 - 3 * t * (1 - t))
-        const dy = (b.y - a.y) * 6 * t * (1 - t)
+        const along = 1.5 - 3 * t * (1 - t)
+        const across = 6 * t * (1 - t)
+        const dx = (b.x - a.x) * (vertical ? across : along)
+        const dy = (b.y - a.y) * (vertical ? along : across)
         const half = (width * 0.5) / (Math.hypot(dx, dy) || 1)
         const offset = 4 * i
         mesh.positions[offset] = x - dy * half

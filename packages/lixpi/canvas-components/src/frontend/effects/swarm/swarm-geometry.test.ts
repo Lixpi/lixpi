@@ -9,6 +9,8 @@ import {
     haloRing,
     leaderRing,
     orbitAngle,
+    prepareSwarm,
+    sparkPosition,
     swarmDuration,
     swarmFrame,
     traceRibbon,
@@ -184,6 +186,152 @@ describe('swarm animation', () => {
         }
     })
 
+    it('fans siblings from adjacent ports on their parent and follows it across handoffs', () => {
+        const family = {
+            ...sequence,
+            children: [-1, 1].map(side => ({
+                parent: 0,
+                agent: 1,
+                enter: 1.4,
+                returnAt: 4.5,
+                offset: {
+                    x: 54 * side,
+                    y: 216,
+                },
+                followerOffset: {
+                    x: 50 * side,
+                    y: 184,
+                },
+            })),
+        }
+        expect(swarmFrame(family, 1).nodes[3].opacity).toBe(0)
+
+        for (let i = 180; i <= 252; i++) {
+            const frame = swarmFrame(family, i / 60)
+            const [parent, , , left, right] = frame.nodes
+            const [a, b] = frame.links.slice(3)
+            expect(left.opacity).toBe(1)
+            expect(right.opacity).toBe(1)
+            expect(right.x - left.x).toBeGreaterThanOrEqual(100)
+            expect(Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y)).toBeLessThan(10)
+
+            for (const link of [a, b]) {
+                expect(link.vertical).toBe(true)
+                expect(link.progress).toBe(1)
+                expect(link.from.y).toBeGreaterThan(parent.y)
+
+                if (
+                    frame.leader !== 0
+                    && i >= 222
+                )
+                    expect(Math.hypot(link.from.x - parent.x, link.from.y - parent.y))
+                        .toBeCloseTo(parent.radius * (haloRing.radius + haloRing.stroke / 2) * haloRing.scale / haloRing.size)
+            }
+        }
+
+        const after = swarmFrame(family, 4.2)
+        expect(after.leader).toBe(2)
+        expect(after.nodes[3].y - after.nodes[0].y).toBe(184)
+    })
+
+    it('returns each nested reply to the instance that started it even when siblings share an icon', () => {
+        const worker = {
+            agent: 0,
+            parent: 0,
+            enter: 1,
+            returnAt: 5.1,
+        }
+        const family = prepareSwarm({
+            ...sequence,
+            children: [
+                {
+                    ...worker,
+                    offset: {
+                        x: -50,
+                        y: 180,
+                    },
+                },
+                {
+                    ...worker,
+                    offset: {
+                        x: 50,
+                        y: 180,
+                    },
+                    children: [1, 2].map(agent => ({
+                        agent,
+                        enter: 2,
+                        returnAt: 4.3,
+                        offset: {
+                            x: 158,
+                            y: agent === 1 ? -41 : 41,
+                        },
+                    })),
+                },
+            ],
+        })
+
+        for (const seconds of [3, 3.41, 4.4, 4.67]) {
+            const frame = swarmFrame(family, seconds)
+            const owner = frame.nodes[4]
+            const [a, b] = frame.links.slice(5)
+            expect(a.from.x).toBeGreaterThan(owner.x)
+            expect(Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y)).toBeLessThan(4)
+            expect(Math.hypot(a.from.x - owner.x, a.from.y - owner.y))
+                .toBeCloseTo(owner.radius * (haloRing.radius + haloRing.stroke / 2) * haloRing.scale / haloRing.size)
+            expect(frame.links[4].returning).toBe(false)
+        }
+
+        const received = swarmFrame(family, 4.67)
+        expect(received.links[5].progress).toBe(0)
+        expect(received.nodes[4].opacity).toBe(1)
+        const upstream = swarmFrame(family, 5.2)
+        expect(upstream.links[4].returning).toBe(true)
+        expect(upstream.links[5].opacity).toBe(0)
+        expect(upstream.links[6].opacity).toBe(0)
+    })
+
+    it('reverses both sparks in place, collapses the child and lands the reply on the parent', () => {
+        const family = {
+            ...sequence,
+            children: [{
+                parent: 0,
+                agent: 1,
+                enter: 1.4,
+                returnAt: 4.5,
+                offset: {
+                    x: -212,
+                    y: 50,
+                },
+            }],
+        }
+        const frameAt = (elapsed: number) => swarmFrame(family, 4.5 + elapsed)
+        const sparkAt = (elapsed: number, spark: number) => sparkPosition(
+            frameAt(elapsed).links[3], 3, 4.5 + elapsed, spark,
+        )
+
+        for (const i of [0, 1]) {
+            expect(sparkAt(-0.05, i)).toBeLessThan(sparkAt(0, i))
+            expect(sparkAt(-0.000001, i)).toBeCloseTo(sparkAt(0, i), 5)
+            expect(sparkAt(0.1, i)).toBeLessThan(sparkAt(0, i))
+            expect(sparkAt(0.2, i)).toBeLessThan(sparkAt(0.1, i))
+            expect(sparkAt(0.27, i)).toBe(0)
+        }
+
+        // By half time the wire has covered most of its path in either direction.
+        const opening = swarmFrame(family, 1.52)
+        expect(opening.links[3].progress).toBeGreaterThan(0.85)
+        expect(opening.nodes[3].opacity).toBeGreaterThan(0.75)
+        expect(swarmFrame(family, 1.54).nodes[3].radius).toBeGreaterThan(frameAt(0).nodes[3].radius)
+        expect(frameAt(0.04).nodes[3].radius).toBeGreaterThan(frameAt(0).nodes[3].radius)
+        expect(frameAt(0.13).links[3].progress).toBeCloseTo(1 - opening.links[3].progress)
+        expect(frameAt(0.17).nodes[3].opacity).toBe(0)
+        expect(frameAt(0.17).links[3].progress).toBeGreaterThan(0)
+        expect(frameAt(0.27).links[3].progress).toBe(0)
+        expect(frameAt(0.27).links[3].opacity).toBeGreaterThan(0)
+        expect(frameAt(0.5).links[3].opacity).toBe(0)
+        expect(frameAt(0.5).links.slice(0, 3)).toEqual(swarmFrame(sequence, 5).links)
+    })
+
     it('changes orbital speed smoothly without stopping or reversing', () => {
         const speeds = Array.from({ length: 1200 }, (_, index) =>
             (orbitAngle((index + 1) / 60) - orbitAngle(index / 60)) * 60)
@@ -210,9 +358,10 @@ describe('swarm animation', () => {
             y: 200,
         }]) {
             for (const progress of [0, 0.23, 0.77, 1]) {
-                traceRibbon(mesh, from, to, progress, 3)
+                const vertical = to.x === from.x
+                traceRibbon(mesh, from, to, progress, 3, vertical)
                 const [x1, y1, x2, y2] = mesh.positions.slice(-4)
-                const spark = connectionPoint(from, to, progress)
+                const spark = connectionPoint(from, to, progress, vertical)
                 expect((x1 + x2) / 2).toBeCloseTo(spark.x)
                 expect((y1 + y2) / 2).toBeCloseTo(spark.y)
                 expect(mesh.positions.every(Number.isFinite)).toBe(true)
