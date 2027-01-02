@@ -14,6 +14,9 @@ import {
 import {
     connectionPoint,
     createRibbon,
+    haloRing,
+    leaderRing,
+    orbitAngle,
     swarmDuration,
     swarmFrame,
     traceRibbon,
@@ -21,12 +24,12 @@ import {
 } from './swarm-geometry.ts'
 import {
     atmosphereTexture,
-    bakeLens,
+    decodeIcon,
     haloTexture,
-    labelTexture,
+    iconScale,
+    iconTexture,
     linkTexture,
     orbitTexture,
-    orbTexture,
     sparkTexture,
 } from './swarm-textures.ts'
 
@@ -48,6 +51,7 @@ const createSwarmGraphics = (
     context: CanvasDrawingContext,
     dark: boolean,
     sequence: SwarmSequence,
+    icons: HTMLImageElement[],
 ) => {
     const {
         resources,
@@ -96,14 +100,12 @@ const createSwarmGraphics = (
             orbitTexture(),
         ),
     )
-    const labels = group(stage)
 
-    const lens = bakeLens()
     const leaders = new Set([
         0,
         ...sequence.handoffs.map(step => step.leader),
     ])
-    const actors = sequence.agents.map(agent => {
+    const actors = sequence.agents.map((agent, index) => {
         const body = group(bodies)
         const glow = sprite(
             body,
@@ -111,18 +113,23 @@ const createSwarmGraphics = (
                 haloTexture(agent.color),
             ),
         )
-        const glass = sprite(
-            body,
-            resources.createTexture(
-                orbTexture(agent.color, lens),
-            ),
+        const ink = (isDark: boolean) => agent.ink ?? (isDark ? '#f3f5fc' : '#202431')
+        const artwork = iconTexture(
+            icons[index],
+            ink(dark),
         )
-        resources.updateGroup(glow, { scale: square(10) })
-        resources.updateGroup(glass, { scale: square(200 / 96) })
-        const caption = resources.createTexture(
-            labelTexture(agent.label, dark),
+        const mark = resources.createTexture(artwork)
+        const icon = sprite(body, mark)
+        resources.updateGroup(glow, { scale: square(haloRing.scale) })
+        resources.updateGroup(
+            icon,
+            {
+                scale: square(
+                    iconScale(artwork.source),
+                ),
+                alpha: agent.iconOpacity ?? 1,
+            },
         )
-        const label = sprite(labels, caption)
 
         const line = group(lines)
         const paints = new Map<number, ResourceHandle<'texture'>>()
@@ -149,8 +156,13 @@ const createSwarmGraphics = (
 
         return {
             body,
-            label,
-            caption,
+            updateTheme: (isDark: boolean) => resources.updateTexture(
+                mark,
+                iconTexture(
+                    icons[index],
+                    ink(isDark),
+                ),
+            ),
             paints,
             line,
             ribbon,
@@ -171,6 +183,7 @@ class SwarmPlayback {
     private readonly graphics: ReturnType<typeof createSwarmGraphics>
     private readonly reduced: MediaQueryList
     private readonly theme: MutationObserver
+    private readonly duration: number
     private readonly settled: ReturnType<typeof swarmFrame>
     private previous?: ReturnType<typeof swarmFrame>
     private stop?: Dispose
@@ -181,6 +194,7 @@ class SwarmPlayback {
         private readonly context: CanvasDrawingContext,
         private readonly document: Document,
         private readonly sequence: SwarmSequence,
+        icons: HTMLImageElement[],
     ) {
         const {
             signal,
@@ -191,18 +205,16 @@ class SwarmPlayback {
             context,
             isDark(),
             sequence,
+            icons,
         )
-        this.settled = swarmFrame(sequence, swarmDuration)
+        this.duration = swarmDuration(sequence)
+        this.settled = swarmFrame(sequence, this.duration)
         const view = document.defaultView!
         this.reduced = view.matchMedia('(prefers-reduced-motion: reduce)')
         this.theme = new MutationObserver(() => {
-            for (const [index, actor] of this.graphics.actors.entries())
-                resources.updateTexture(
-                    actor.caption,
-                    labelTexture(
-                        sequence.agents[index].label,
-                        isDark(),
-                    ),
+            for (const actor of this.graphics.actors)
+                actor.updateTheme(
+                    isDark(),
                 )
         })
         this.theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
@@ -231,7 +243,7 @@ class SwarmPlayback {
                 {
                     position: {
                         x: width / 2 - 16 * this.zoom,
-                        y: height / 2 - 22 * this.zoom,
+                        y: height / 2 - 6 * this.zoom,
                     },
                     scale: square(this.zoom),
                 },
@@ -251,13 +263,7 @@ class SwarmPlayback {
             zoom,
         } = this
         // The formation plays once. The orbit and sparks keep their own time.
-        const frame = seconds >= swarmDuration ? this.settled : swarmFrame(this.sequence, seconds)
-        const source = frame.nodes[frame.leader]
-        const moved = previous?.spread !== frame.spread || previous.leader !== frame.leader
-        const labelScale = Math.min(
-            1.32,
-            Math.max(1, 0.58 / zoom),
-        )
+        const frame = seconds >= this.duration ? this.settled : swarmFrame(this.sequence, seconds)
 
         for (const [index, actor] of actors.entries()) {
             const node = frame.nodes[index]
@@ -267,8 +273,8 @@ class SwarmPlayback {
                 if (link.opacity > 0)
                     this.moveSparks(
                         actor.pulses,
-                        source,
-                        node,
+                        link.from,
+                        link.to,
                         index,
                         seconds,
                         link.progress,
@@ -283,33 +289,17 @@ class SwarmPlayback {
             }
 
             resources.setVisible(actor.body, node.opacity > 0)
-            resources.setVisible(actor.label, node.opacity > 0)
             const before = previous?.nodes[index]
 
             if (
                 node.opacity > 0
-                && (moved || before?.opacity !== node.opacity || before.radius !== node.radius || before.ring !== node.ring)
+                && (before?.opacity !== node.opacity || before.radius !== node.radius || before.x !== node.x || before.y !== node.y)
             ) {
-                const scale = labelScale * (1 + node.ring * 0.08)
                 resources.updateGroup(
                     actor.body,
                     {
                         position,
                         scale: square(node.radius),
-                        alpha: node.opacity,
-                    },
-                )
-                resources.updateGroup(
-                    actor.label,
-                    {
-                        position: {
-                            x: node.x,
-                            y: node.y + node.radius * (1.43 + 0.37 * node.ring) + 23 * scale,
-                        },
-                        scale: {
-                            x: 256 * scale,
-                            y: 128 / 3 * scale,
-                        },
                         alpha: node.opacity,
                     },
                 )
@@ -327,14 +317,20 @@ class SwarmPlayback {
 
             // The moving head and the repeating sparks follow the exact ribbon,
             // including while the fan opens and the leadership changes.
+            const priorLink = previous?.links[index]
+
             if (
-                moved
-                || previous?.links[index].progress !== link.progress
+                !priorLink?.opacity
+                || priorLink.progress !== link.progress
+                || priorLink.from.x !== link.from.x
+                || priorLink.from.y !== link.from.y
+                || priorLink.to.x !== link.to.x
+                || priorLink.to.y !== link.to.y
             ) {
                 traceRibbon(
                     actor.ribbon,
-                    source,
-                    node,
+                    link.from,
+                    link.to,
                     link.progress,
                     Math.max(2.8, 1.8 / zoom),
                 )
@@ -349,19 +345,19 @@ class SwarmPlayback {
                     actor.pulse,
                     {
                         position: connectionPoint(
-                            source,
-                            node,
+                            link.from,
+                            link.to,
                             link.progress,
                         ),
                         scale: square(44),
-                        alpha: link.opacity,
+                        alpha: link.opacity * Math.min(1, (1 - link.progress) * 12),
                     },
                 )
 
             this.moveSparks(
                 actor.pulses,
-                source,
-                node,
+                link.from,
+                link.to,
                 index,
                 seconds,
                 link.progress,
@@ -373,8 +369,8 @@ class SwarmPlayback {
             ring,
             {
                 position: frame.orbit,
-                scale: square(frame.radius * 4.16),
-                rotation: 2.9 + (seconds - swarmDuration) * 1.62,
+                scale: square(frame.radius * leaderRing.scale),
+                rotation: orbitAngle(seconds),
                 alpha: frame.ringOpacity,
             },
         )
@@ -430,7 +426,7 @@ class SwarmPlayback {
             && !this.sequence.previewMotion
         ) {
             this.pause()
-            this.draw(swarmDuration)
+            this.draw(this.duration)
 
             return
         }
@@ -444,11 +440,18 @@ class SwarmPlayback {
     }
 }
 
-export const createSwarmExtension = (sequence: SwarmSequence): CanvasExtension => ({
-    id: 'swarm',
-    mount: context => new SwarmPlayback(
-        context,
-        context.overlayRoot.ownerDocument,
-        sequence,
-    ).destroy,
-})
+export const createSwarmExtension = async (sequence: SwarmSequence): Promise<CanvasExtension> => {
+    const icons = await Promise.all(
+        sequence.agents.map(agent => decodeIcon(agent.icon)),
+    )
+
+    return {
+        id: 'swarm',
+        mount: context => new SwarmPlayback(
+            context,
+            context.overlayRoot.ownerDocument,
+            sequence,
+            icons,
+        ).destroy,
+    }
+}

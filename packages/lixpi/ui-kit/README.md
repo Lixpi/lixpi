@@ -22,6 +22,8 @@ The `styles/documentation` entry styles the Product article and embedded diagram
 
 `@lixpi/ui-kit` owns Lixpi's framework-agnostic browser components and icon catalog. Shared DOM, SVG and animation utilities come from [UI Primitives](../ui-primitives/README.md). Consuming applications import public component or style subpaths from UI-kit.
 
+Import `lixpiLogo`, `codexIcon`, `claudeIcon`, `deepSeekIcon`, `zaiIcon` and `geminiColorIcon` from `@lixpi/ui-kit/svg` for the sign-in diagram. These SVGs contain the symbols without wordmarks or app tiles. `geminiColorIcon` keeps Google's four colors. Use `geminiIcon` for the same spark with a single fill.
+
 ```text
 src/
   components/          DOM, SVG, and Sass component implementations

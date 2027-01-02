@@ -43,13 +43,16 @@ export const mountSignInCanvas = (root: HTMLElement): (() => void) => {
                 onError,
             })
 
+            const [ready, swarm] = await Promise.all([
+                canvas.ready,
+                createSignInSwarm(),
+            ])
+
             if (
-                (await canvas.ready)
+                ready
                 && !disposed
             )
-                canvas.installExtension(
-                    createSignInSwarm(),
-                )
+                canvas.installExtension(swarm)
         } catch (error) {
             onError(error)
         }

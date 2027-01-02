@@ -1,128 +1,200 @@
 import { createSwarmExtension } from '@lixpi/canvas-components/effects/swarm'
+import { lixpiPalette } from '@lixpi/themes'
+import {
+    claudeIcon,
+    codexIcon,
+    deepSeekIcon,
+    geminiColorIcon,
+    lixpiLogo,
+    zaiIcon,
+} from '@lixpi/ui-kit/svg'
 
-// The first five agents form the fan. Their positions then open into the full swarm.
+// Poses follow the fan from top to bottom after Lixpi: Codex, Claude, DeepSeek, GLM and Gemini.
+// Claude and Gemini remain followers. The longer sweeps bend away from them.
 export const createSignInSwarm = () =>
     createSwarmExtension({
         previewMotion: import.meta.env.DEV,
         agents: [
             {
-                label: 'Claude Code',
+                icon: lixpiLogo,
                 color: '#ff9856',
+                ink: lixpiPalette.fernSage,
                 enter: 0,
                 fan: {
                     x: -337,
                     y: 0,
                 },
                 expanded: {
-                    x: -426,
+                    x: -372,
                     y: 0,
                 },
             },
             {
-                label: 'Codex',
+                icon: codexIcon,
                 color: '#5a9aff',
                 enter: 0.37,
                 fan: {
-                    x: 273,
-                    y: -231,
+                    x: 259,
+                    y: -260,
                 },
                 expanded: {
-                    x: 210,
-                    y: -204,
+                    x: -110,
+                    y: -245,
                 },
             },
             {
-                label: 'WorkBuddy',
-                color: '#1acfc0',
+                icon: claudeIcon,
+                color: '#f28e62',
+                ink: '#d97757',
                 enter: 0.48,
                 fan: {
-                    x: 415,
-                    y: -73,
+                    x: 386,
+                    y: -135,
                 },
                 expanded: {
-                    x: 413,
-                    y: -82,
+                    x: 260,
+                    y: -181,
                 },
             },
             {
-                label: 'DeepSeek Harness',
-                color: '#ffc451',
+                icon: deepSeekIcon,
+                color: '#6289ff',
+                ink: '#4d6bfe',
                 enter: 0.59,
                 fan: {
-                    x: 415,
-                    y: 87,
+                    x: 432,
+                    y: 0,
                 },
                 expanded: {
-                    x: 413,
-                    y: 76,
+                    x: 420,
+                    y: 0,
                 },
             },
             {
-                label: 'Muse Code',
+                icon: zaiIcon,
                 color: '#ad8dfd',
                 enter: 0.7,
                 fan: {
-                    x: 273,
-                    y: 244,
+                    x: 386,
+                    y: 135,
                 },
                 expanded: {
-                    x: 210,
-                    y: 209,
-                },
-            },
-            {
-                label: 'Grok Build',
-                color: '#b6c4de',
-                enter: 1.91,
-                expanded: {
-                    x: -322,
-                    y: -156,
+                    x: 260,
+                    y: 181,
                 },
             },
             {
-                label: 'Hermes',
-                color: '#ff659d',
-                enter: 1.98,
-                expanded: {
-                    x: -61,
-                    y: -232,
+                icon: geminiColorIcon,
+                color: '#77a9a2',
+                ink: 'transparent',
+                iconOpacity: 0.82,
+                enter: 0.81,
+                fan: {
+                    x: 259,
+                    y: 260,
                 },
-            },
-            {
-                label: 'Nanobot',
-                color: '#bade61',
-                enter: 2.05,
                 expanded: {
-                    x: -61,
-                    y: 231,
-                },
-            },
-            {
-                label: 'GitHub Copilot',
-                color: '#51c2f6',
-                enter: 2.12,
-                expanded: {
-                    x: -322,
-                    y: 157,
+                    x: -110,
+                    y: 245,
                 },
             },
         ],
         handoffs: [
             {
-                at: 2.31,
-                leader: 6,
+                at: 3.3,
+                leader: 1,
+                positions: [
+                    {
+                        x: -368,
+                        y: 127,
+                    },
+                    {
+                        x: -182,
+                        y: -226,
+                    },
+                    {
+                        x: 270,
+                        y: -210,
+                    },
+                    {
+                        x: 410,
+                        y: -32,
+                    },
+                    {
+                        x: 315,
+                        y: 175,
+                    },
+                    {
+                        x: 22,
+                        y: 245,
+                    },
+                ],
             },
             {
-                at: 2.72,
-                leader: 2,
+                at: 5.6,
+                leader: 3,
+                reverseArc: true,
+                positions: [
+                    {
+                        x: -418,
+                        y: 0,
+                    },
+                    {
+                        x: -253,
+                        y: -170,
+                    },
+                    {
+                        x: 105,
+                        y: -240,
+                    },
+                    {
+                        x: 374,
+                        y: 0,
+                    },
+                    {
+                        x: 105,
+                        y: 240,
+                    },
+                    {
+                        x: -253,
+                        y: 170,
+                    },
+                ],
             },
             {
-                at: 3.12,
-                leader: 7,
+                at: 7.9,
+                leader: 4,
+                positions: [
+                    {
+                        x: -411,
+                        y: 0,
+                    },
+                    {
+                        x: -216,
+                        y: -200,
+                    },
+                    {
+                        x: 94,
+                        y: -248,
+                    },
+                    {
+                        x: 417,
+                        y: -133,
+                    },
+                    {
+                        x: 330,
+                        y: 180,
+                    },
+                    {
+                        x: -180,
+                        y: 240,
+                    },
+                ],
             },
             {
-                at: 3.53,
+                at: 10.2,
                 leader: 0,
+                reverseArc: true,
             },
         ],
     })

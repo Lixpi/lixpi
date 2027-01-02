@@ -10,6 +10,15 @@ import {
     type CanvasExtension,
     type CanvasView,
 } from '@lixpi/canvas-engine/frontend/runtime'
+import { lixpiLightTheme } from '@lixpi/themes'
+import {
+    claudeIcon,
+    codexIcon,
+    deepSeekIcon,
+    geminiColorIcon,
+    lixpiLogo,
+    zaiIcon,
+} from '@lixpi/ui-kit/svg'
 import { createSignInSwarm } from './signInSwarm.ts'
 import { mountSignInCanvas } from './signInCanvas.ts'
 
@@ -20,13 +29,21 @@ afterEach(() => {
 })
 
 const stubPainting = (reduceMotion = false) => {
+    const drawIcon = vi.fn()
+    const tintIcon = vi.fn()
     const text = vi.fn()
+    vi.stubGlobal('Image', class {
+        src = ''
+        naturalWidth = 200
+        naturalHeight = 150
+        async decode() {}
+    })
     const gradient = () => ({ addColorStop() {} })
     vi.stubGlobal('OffscreenCanvas', class {
         constructor(readonly width: number, readonly height: number) {}
         getContext() {
             return {
-                createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+                getImageData: (x: number, y: number, width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
                 createConicGradient: gradient,
                 createLinearGradient: gradient,
                 createRadialGradient: gradient,
@@ -34,8 +51,13 @@ const stubPainting = (reduceMotion = false) => {
                 arc() {},
                 beginPath() {},
                 clip() {},
-                drawImage() {},
-                fillRect() {},
+                drawImage: drawIcon,
+                globalCompositeOperation: 'source-over',
+                fillStyle: '',
+                fillRect() {
+                    if (this.globalCompositeOperation === 'source-atop')
+                        tintIcon(drawIcon.mock.lastCall?.[0], this.fillStyle)
+                },
                 putImageData() {},
                 resetTransform() {},
                 rotate() {},
@@ -53,13 +75,17 @@ const stubPainting = (reduceMotion = false) => {
 
     return {
         text,
+        drawIcon,
+        tintIcon,
         reduced,
     }
 }
 
-const mountSwarm = (reduceMotion = false) => {
+const mountSwarm = async (reduceMotion = false) => {
     const {
         text,
+        drawIcon,
+        tintIcon,
         reduced,
     } = stubPainting(reduceMotion)
     const lifetime = new AbortController()
@@ -80,7 +106,8 @@ const mountSwarm = (reduceMotion = false) => {
         updateGroup: vi.fn(),
     }
     let resize: (width: number) => void
-    const dispose = createSignInSwarm().mount({
+    const swarm = await createSignInSwarm()
+    const dispose = swarm.mount({
         overlayRoot: document.createElement('div'),
         layers: { media: {} },
         signal: lifetime.signal,
@@ -106,6 +133,8 @@ const mountSwarm = (reduceMotion = false) => {
 
     return {
         text,
+        drawIcon,
+        tintIcon,
         resources,
         reduced,
         requestFrame,
@@ -126,7 +155,7 @@ const mountSwarm = (reduceMotion = false) => {
 }
 
 describe('sign-in swarm', () => {
-    it('keeps the ordinary /login canvas moving after the handoff with reduced motion enabled locally', async () => {
+    it('leads with Lixpi, OpenAI, DeepSeek and GLM then keeps Lixpi moving on the local login canvas', async () => {
         stubPainting(true)
         const url = window.location.href
         window.history.replaceState(null, '', '/login')
@@ -200,14 +229,23 @@ describe('sign-in swarm', () => {
 
             const home = centerAt(1200)
             expect(home).toEqual([-337, 0])
-            expect(centerAt(2600)).toEqual([-61, -232])
-            expect(centerAt(3000)).toEqual([413, -82])
-            expect(centerAt(3400)).toEqual([-61, 231])
-            expect(centerAt(3800)).toEqual([-426, 0])
-            expect(centerAt(6000)).toEqual(home)
+            expect(centerAt(2200)).toEqual(home)
+            expect(centerAt(3250)).toEqual([-372, 0])
+
+            for (const [time, x, y] of [
+                [3900, -182, -226],
+                [6200, 374, 0],
+                [8500, 330, 180],
+            ]) {
+                expect(centerAt(time)).toEqual([x, y])
+                expect(centerAt(time + 1500)).toEqual([x, y])
+            }
+
+            expect(centerAt(10800)).toEqual([-372, 0])
+            expect(centerAt(12700)).toEqual(home)
             const angle = orbit.rotation
             paint.mockClear()
-            expect(centerAt(6050)).toEqual(home)
+            expect(centerAt(12750)).toEqual(home)
             expect(orbit.rotation).not.toBe(angle)
             expect(paint).toHaveBeenCalledOnce()
             expect(warning).not.toHaveBeenCalled()
@@ -219,12 +257,12 @@ describe('sign-in swarm', () => {
         expect(root.querySelector('canvas')).toBeNull()
     })
 
-    it('moves the ring between agents on a normal page load and reuses the drawing resources', () => {
+    it('moves the ring between agents on a normal page load and reuses the drawing resources', async () => {
         const {
             step,
             resources,
             destroy,
-        } = mountSwarm()
+        } = await mountSwarm()
 
         try {
             resources.createMesh.mockClear()
@@ -236,10 +274,10 @@ describe('sign-in swarm', () => {
             resources.updateMesh.mockClear()
             step(2)
             expect(resources.updateMesh).not.toHaveBeenCalled()
-            const handoff = step(26)
+            const handoff = step(54)
             expect(handoff.at(-1).position).not.toEqual(home.position)
             expect(resources.updateMesh).toHaveBeenCalled()
-            const finale = step(36)
+            const finale = step(174)
             expect(finale.at(-1).position).toEqual(home.position)
             expect(resources.createMesh).not.toHaveBeenCalled()
             expect(resources.createTexture).not.toHaveBeenCalled()
@@ -250,23 +288,37 @@ describe('sign-in swarm', () => {
         expect(step(1)).toEqual([])
     })
 
-    it('honors reduced motion on production logins and responds to preference changes', () => {
+    it('honors reduced motion on production logins and responds to preference changes', async () => {
         vi.stubEnv('DEV', false)
         const {
             text,
+            drawIcon,
+            tintIcon,
             resources,
             requestFrame,
             reduced,
             step,
             destroy,
-        } = mountSwarm(true)
+        } = await mountSwarm(true)
 
         try {
-            expect(text.mock.calls.map(([label]) => label)).toEqual([
-                'Claude Code', 'Codex', 'WorkBuddy', 'DeepSeek Harness', 'Muse Code',
-                'Grok Build', 'Hermes', 'Nanobot', 'GitHub Copilot',
+            expect(text).not.toHaveBeenCalled()
+            expect(drawIcon.mock.calls.map(([image]) => decodeURIComponent(image.src.split(',')[1]))).toEqual([
+                lixpiLogo,
+                codexIcon,
+                claudeIcon,
+                deepSeekIcon,
+                zaiIcon,
+                geminiColorIcon,
             ])
-            expect(resources.updateMesh).toHaveBeenCalledTimes(4)
+            expect(tintIcon).toHaveBeenCalledWith(drawIcon.mock.calls[0][0], lixpiLightTheme.components.authPanel.brandGradient[0])
+            expect(tintIcon).toHaveBeenCalledWith(drawIcon.mock.calls[5][0], 'transparent')
+            expect(resources.updateGroup).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ alpha: 0.82 }),
+            )
+            expect(drawIcon.mock.calls[0].slice(1)).toEqual([-126, -94.5, 252, 189])
+            expect(resources.updateMesh).toHaveBeenCalledTimes(5)
             expect(requestFrame).not.toHaveBeenCalled()
             reduced.matches = false
             reduced.dispatchEvent(new Event('change'))
@@ -276,17 +328,17 @@ describe('sign-in swarm', () => {
         }
     })
 
-    it('keeps the ring and sparks moving on the four settled links even without window focus', () => {
+    it('keeps the ring and sparks moving on the five settled links even without window focus', async () => {
         vi.spyOn(document, 'hasFocus').mockReturnValue(false)
         const {
             step,
             resources,
             resize,
             destroy,
-        } = mountSwarm()
+        } = await mountSwarm()
 
         try {
-            const home = step(100).at(-1)
+            const home = step(254).at(-1)
             resources.updateMesh.mockClear()
             const held = step(200)
             expect(held).toHaveLength(200)
@@ -296,7 +348,7 @@ describe('sign-in swarm', () => {
 
             step(1)
             const moving = resources.updateGroup.mock.calls.filter(([, transform]) => transform.rotation === undefined)
-            expect(moving).toHaveLength(8)
+            expect(moving).toHaveLength(10)
             step(1)
 
             for (const [pulse, transform] of moving) {
@@ -311,23 +363,23 @@ describe('sign-in swarm', () => {
         }
     })
 
-    it('pauses when the tab is hidden and cancels playback on disposal', () => {
+    it('pauses when the tab is hidden and cancels playback on disposal', async () => {
         const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
         const {
             step,
             destroy,
-        } = mountSwarm()
+        } = await mountSwarm()
 
         try {
-            step(48)
+            step(74)
             hidden.mockReturnValue(true)
             document.dispatchEvent(new Event('visibilitychange'))
             expect(step(100)).toHaveLength(0)
             hidden.mockReturnValue(false)
             document.dispatchEvent(new Event('visibilitychange'))
             expect(step(4).at(-1).position).toEqual({
-                x: -61,
-                y: -232,
+                x: -182,
+                y: -226,
             })
         } finally {
             destroy()
@@ -337,22 +389,22 @@ describe('sign-in swarm', () => {
         expect(step(1)).toHaveLength(0)
     })
 
-    it('pauses while collapsed and resumes from the same point', () => {
+    it('pauses while collapsed and resumes from the same point', async () => {
         const {
             resize,
             step,
             destroy,
-        } = mountSwarm()
+        } = await mountSwarm()
 
         try {
-            step(48)
+            step(74)
             resize(1)
             expect(step(60)).toEqual([])
             resize(760)
             const resumed = step(4)
             expect(resumed.at(-1).position).toEqual({
-                x: -61,
-                y: -232,
+                x: -182,
+                y: -226,
             })
         } finally {
             destroy()

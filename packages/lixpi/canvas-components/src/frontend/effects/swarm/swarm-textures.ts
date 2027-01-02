@@ -1,18 +1,20 @@
 import {
     type TextureInput,
 } from '@lixpi/canvas-engine/frontend/rendering'
-import { CircularGlassMaterial } from '../glass/glass-material.ts'
-import { createCanvasEffectsTheme } from '../../theme/effects-theme.ts'
+import {
+    haloRing,
+    leaderRing,
+} from './swarm-geometry.ts'
 
 const circle = Math.PI * 2
 
 // Only bake texture inputs here. The scene, animation and compositing belong
-// to the engine's drawing scope, including the lettering.
+// to the engine's drawing scope.
 const texture = (
     width: number,
     height: number,
     paint: (ctx: OffscreenCanvasRenderingContext2D) => void,
-): TextureInput => {
+): TextureInput & { source: OffscreenCanvas } => {
     const source = new OffscreenCanvas(width, height)
     const context = source.getContext('2d')!
     context.translate(width / 2, height / 2)
@@ -51,114 +53,78 @@ const glow = (
     )
 }
 
-// Share the expensive refraction and rim sample across every color.
-export const bakeLens = (): OffscreenCanvas => {
-    const glass = createCanvasEffectsTheme().circularGlass
-    const size = 192
-    const disc = new CircularGlassMaterial(
-        ['#66718a', '#9099ac', '#b4c3dc'],
-        1,
-        {
-            ...glass.material,
-            shadowColor: '#162448',
-        },
-        {
-            size,
-            rimFeatherFraction: 0.025,
-            discStyle: glass.discMaterial,
-        },
-    ).bake()
-    const lens = new OffscreenCanvas(size, size)
-    const ctx = lens.getContext('2d')!
-    const image = ctx.createImageData(size, size)
-    image.data.set(disc.rgba)
-    ctx.putImageData(
-        image,
-        0,
-        0,
-    )
+// Decode once before the timeline starts. The browser preserves SVG transforms,
+// compound paths and aspect ratios, including the inverted Lixpi coordinate system.
+export const decodeIcon = async (svg: string): Promise<HTMLImageElement> => {
+    const image = new Image()
+    image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`
+    await image.decode()
 
-    return lens
+    return image
 }
 
-export const orbTexture = (
-    color: string,
-    lens: OffscreenCanvas,
-): TextureInput =>
+export const iconTexture = (
+    icon: HTMLImageElement,
+    ink: string,
+) =>
     texture(
-        200,
-        200,
+        256,
+        256,
         ctx => {
-            ctx.beginPath()
-            ctx.arc(
-                0,
-                0,
-                96,
-                0,
-                circle,
-            )
-            ctx.clip()
-            const body = ctx.createRadialGradient(
-                -24,
-                -29,
-                0,
-                0,
-                0,
-                101,
-            )
-            body.addColorStop(0, '#ffffff')
-            body.addColorStop(0.12, '#ffffffb5')
-            body.addColorStop(0.4, '#ffffff30')
-            body.addColorStop(0.78, '#ffffff00')
-            body.addColorStop(0.95, '#19234330')
-            body.addColorStop(1, '#ffffff70')
-            ctx.fillStyle = color
-            ctx.fillRect(
-                -100,
-                -100,
-                200,
-                200,
-            )
-            ctx.fillStyle = body
-            ctx.fillRect(
-                -100,
-                -100,
-                200,
-                200,
-            )
-            ctx.globalCompositeOperation = 'overlay'
-            ctx.globalAlpha = 0.7
+            const scale = 252 / Math.max(icon.naturalWidth, icon.naturalHeight)
+            const width = icon.naturalWidth * scale
+            const height = icon.naturalHeight * scale
             ctx.drawImage(
-                lens,
-                -96,
-                -96,
+                icon,
+                -width / 2,
+                -height / 2,
+                width,
+                height,
             )
-            ctx.globalCompositeOperation = 'source-over'
-            ctx.globalAlpha = 1
-            glow(
-                ctx,
-                -24,
-                -29,
-                47,
-                '#ffffff73',
+
+            // A translucent tint blends with the SVG colors while preserving the silhouette.
+            ctx.globalCompositeOperation = 'source-atop'
+            ctx.fillStyle = ink
+            ctx.fillRect(
+                -128,
+                -128,
+                256,
+                256,
             )
-            glow(
-                ctx,
-                29,
-                83,
-                84,
-                '#ffffff3d',
-            )
-            ctx.strokeStyle = '#ffffff55'
-            ctx.lineWidth = 1.8
-            ctx.stroke()
         },
     )
+
+// Fit the painted silhouette inside a common circle. Measuring the farthest
+// opaque pixel once keeps diagonal marks clear of the rim without shrinking
+// round marks to the diagonal of their transparent bounding box.
+export const iconScale = (source: OffscreenCanvas): number => {
+    const size = source.width
+    const half = size / 2
+    const { data } = source.getContext('2d')!.getImageData(
+        0,
+        0,
+        size,
+        size,
+    )
+    let farthest = 0
+
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            if (data[4 * (y * size + x) + 3] < 128)
+                continue
+
+            const distanceSquared = (x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2
+            farthest = Math.max(farthest, distanceSquared)
+        }
+    }
+
+    return (size * 0.91) / (Math.sqrt(farthest) || half)
+}
 
 export const haloTexture = (color: string): TextureInput =>
     texture(
-        480,
-        480,
+        haloRing.size,
+        haloRing.size,
         ctx => {
             glow(
                 ctx,
@@ -185,20 +151,20 @@ export const haloTexture = (color: string): TextureInput =>
             ctx.arc(
                 0,
                 0,
-                68,
+                haloRing.radius,
                 0,
                 circle,
             )
             ctx.strokeStyle = `${color}62`
-            ctx.lineWidth = 1.55
+            ctx.lineWidth = haloRing.stroke
             ctx.stroke()
         },
     )
 
 export const orbitTexture = (): TextureInput =>
     texture(
-        512,
-        512,
+        leaderRing.size,
+        leaderRing.size,
         ctx => {
             const spectrum = ['#ff9666', '#ffe783', '#4bf4dc', '#76aaff', '#caa2ff', '#ff81ad']
             const ring = ctx.createConicGradient(
@@ -226,11 +192,11 @@ export const orbitTexture = (): TextureInput =>
             ctx.arc(
                 0,
                 0,
-                218,
+                leaderRing.radius,
                 0,
                 circle,
             )
-            ctx.lineWidth = 1.5
+            ctx.lineWidth = leaderRing.stroke
             ctx.globalAlpha = 0.34
             ctx.stroke()
             ctx.globalAlpha = 1
@@ -349,29 +315,6 @@ export const linkTexture = (
                 -16,
                 128,
                 32,
-            )
-        },
-    )
-
-export const labelTexture = (
-    text: string,
-    dark: boolean,
-): TextureInput =>
-    texture(
-        768,
-        128,
-        ctx => {
-            ctx.font = '500 66px Inter, system-ui, sans-serif'
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'middle'
-            ctx.fillStyle = dark ? '#f1f4ff' : '#323946'
-            ctx.shadowColor = dark ? '#131821ee' : '#ffffff'
-            ctx.shadowBlur = 10
-            ctx.fillText(
-                text,
-                0,
-                3,
-                740,
             )
         },
     )
